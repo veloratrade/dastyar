@@ -34,7 +34,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
     private var track: AudioTrack? = null
-    private val http = OkHttpClient.Builder().connectTimeout(20, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
 
     /** وضعیت گفتن، برای انیمیشن گوی. */
     val speakingListeners = mutableSetOf<(Boolean) -> Unit>()
@@ -128,10 +128,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private suspend fun speakGemini(text: String): Boolean {
         if (System.currentTimeMillis() < failUntil) return false
         val models = listOf(prefs.ttsModel, "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview").distinct()
-        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "interactions", m to "generate") }).distinct()
+        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "interactions", m to "generate") }).distinct().take(4)
+        val started = System.currentTimeMillis()
         val audio = withContext(Dispatchers.IO) {
             val errors = mutableListOf<String>()
             for ((m, style) in combos) {
+                // بیشتر از ۲۰ ثانیه منتظر صدا نماند؛ با صدای گوشی ادامه بده
+                if (System.currentTimeMillis() - started > 20_000) break
                 try {
                     val r = if (style == "generate") ttsGenerate(m, text) else ttsInteractions(m, text)
                     if (r != null) { lastError = null; good = m to style; return@withContext r }
@@ -223,7 +226,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                .setUsage(AudioAttributes.USAGE_MEDIA)
                 .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
             .setAudioFormat(AudioFormat.Builder().setSampleRate(rate)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)

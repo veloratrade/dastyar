@@ -78,6 +78,9 @@ class AgentService : AccessibilityService() {
 
     private suspend fun runTask(request: String, fromApp: Boolean) {
         DastyarApp.app.chat.add("user", request)
+        // تا آخر کار میکروفون در دسترس بماند (برای تأیید صوتی وقتی دستیار داخل اپ دیگری است)
+        val holdMic = !sessionActive && !WakeWordService.isRunning
+        if (holdMic) MicHoldService.start(this)
         taskRunning = true
         notifyRunning(true)
         try {
@@ -89,6 +92,7 @@ class AgentService : AccessibilityService() {
             if (!inApp()) overlay.showError(msg)
             onReply("⚠️ $msg", speak = false)
         } finally {
+            if (holdMic && !sessionActive) MicHoldService.stop(this)
             taskRunning = false
             notifyRunning(false)
             if (!sessionActive && !speaker.isSpeaking) WakeWordService.resume(this)

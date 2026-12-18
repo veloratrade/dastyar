@@ -73,7 +73,7 @@ class Overlay(private val service: AgentService) {
             text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow() }
+            setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
         }
         row.addView(orb); row.addView(texts); row.addView(stopBtn)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
@@ -117,10 +117,14 @@ class Overlay(private val service: AgentService) {
         }
     }
 
-    private fun hideNow() {
+    private fun hideNow(force: Boolean = false) {
         val r = root ?: return
         if (!shown) return
-        if (service.isRunning || service.sessionActive || confirmDeferred != null) return
+        if (!force && (service.isRunning || service.sessionActive || confirmDeferred != null)) {
+            // هنوز کاری در جریان است؛ کمی بعد دوباره امتحان کن تا گوی هیچ‌وقت گیر نکند
+            r.removeCallbacks(hideRunnable); r.postDelayed(hideRunnable, 3000); return
+        }
+        if (force) confirmDeferred?.complete(false)
         card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
             r.visibility = View.GONE; shown = false; orb.mode = OrbView.Mode.IDLE
         }.start()

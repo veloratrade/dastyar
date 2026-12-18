@@ -166,6 +166,10 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         setRunning(AgentService.instance?.isRunning == true)
         if (prefs.wakeEnabled) WakeWordService.start(this)
         renderMessages()
+        // اگر گفت‌وگوی صوتی وقتی بیرون بودی تمام شده، صفحه‌ی صوتی هم بسته شود
+        if (voiceMode && AgentService.instance?.sessionActive != true) {
+            voiceMode = false; voiceLayer.visibility = View.GONE
+        }
     }
 
     override fun onPause() {

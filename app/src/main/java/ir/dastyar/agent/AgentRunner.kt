@@ -17,6 +17,22 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private var pendingCall: FunctionCall? = null
     private var pendingAt = 0L
 
+    /** اگر درخواست فقط «باز کردن یک برنامه» است، اسم برنامه را برمی‌گرداند. */
+    private fun openAppTarget(req: String): String? {
+        val t = req.trim().trimEnd('.', '!', '؟', '?').replace("\u200c", " ")
+        val patterns = listOf(
+            Regex("^(?:لطفا\\s+)?(?:برنامه(?:ی)?|اپ(?:لیکیشن)?|اپلیکیشن)?\\s*(.{2,30}?)\\s*(?:رو|را|و)?\\s*(?:باز|اجرا)\\s*(?:کن|بکن|کن ببینم)$"),
+            Regex("^(?:برو|بریم)\\s+(?:تو|توی|داخل)\\s+(?:برنامه(?:ی)?\\s+|اپ\\s+)?(.{2,30})$"),
+            Regex("^(?:open|launch|start)\\s+(.{2,30})$", RegexOption.IGNORE_CASE)
+        )
+        for (p in patterns) {
+            val m = p.find(t) ?: continue
+            val name = m.groupValues[1].trim()
+            if (name.split(Regex("\\s+")).size <= 3 && !name.contains("و ") ) return name
+        }
+        return null
+    }
+
     suspend fun run(request: String, fromApp: Boolean) {
         val maxSteps = prefs.maxSteps.coerceIn(1, 25)
         val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 10 * 60_000
@@ -31,6 +47,16 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         pending = null; pendingCall = null
 
         if (!fromApp) service.overlay.showRunning(request)
+
+        // «فلان برنامه رو باز کن» بدون فکر کردن و بدون گشتن داخل اپ فعلی، مستقیم باز می‌شود
+        if (!continuing) openAppTarget(request)?.let { target ->
+            val r = service.actions.openApp(target)
+            if (r.startsWith("اپ «")) {
+                val name = r.substringAfter("«").substringBefore("»")
+                service.onReply("$name رو باز کردم.", "$name رو باز کَردَم.")
+                return
+            }
+        }
 
         for (step in 1..maxSteps) {
             service.overlay.setStep(step, maxSteps)

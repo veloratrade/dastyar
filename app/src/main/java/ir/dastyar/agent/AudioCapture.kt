@@ -61,7 +61,7 @@ object AudioCapture {
 
                 // سطح نویز محیط در ۳۰۰ میلی‌ثانیه‌ی اول
                 if (noiseFrames < 15) { noise = (noise * noiseFrames + rms) / (noiseFrames + 1); noiseFrames++ }
-                val threshold = maxOf(noise * 2.8, 450.0)
+                val threshold = maxOf(noise * 2.6, 320.0)
                 val loud = rms > threshold
                 onLevel(((rms / (threshold * 3)).toFloat()).coerceIn(0f, 1f))
 

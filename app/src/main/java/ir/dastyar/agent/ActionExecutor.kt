@@ -307,7 +307,7 @@ class ActionExecutor(private val service: AgentService) {
         else openApp("camera")
     }
 
-    private fun openApp(name: String): String {
+    fun openApp(name: String): String {
         val pm = service.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
         val apps = if (Build.VERSION.SDK_INT >= 33)
