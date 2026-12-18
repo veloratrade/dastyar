@@ -33,15 +33,18 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         return null
     }
 
+    /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
+    fun clearPending() { pending = null; pendingCall = null }
+
     suspend fun run(request: String, fromApp: Boolean) {
         val maxSteps = prefs.maxSteps.coerceIn(1, 25)
-        val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 10 * 60_000
+        val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 2 * 60_000
         val memory = if (!continuing) DastyarApp.app.chat.contextText(6) else ""
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
-            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request") else emptyList()
+            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)") else emptyList()
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
         var firstUserText = if (continuing) "" else "درخواست کاربر: $request"
         pending = null; pendingCall = null

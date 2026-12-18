@@ -114,9 +114,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
             val engine = prefs.ttsEngine
             if (engine == "live" && prefs.apiKey.isNotBlank() && System.currentTimeMillis() > liveFailUntil) {
                 ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
-                if (!ok) liveFailUntil = System.currentTimeMillis() + 3 * 60_000
+                if (!ok) liveFailUntil = System.currentTimeMillis() + 20_000
             }
-            if (!ok && isActive && (engine == "gemini" || engine == "live") && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
+            // صدای Gemini TTS فقط وقتی خود کاربر انتخابش کرده؛ برای پشتیبان استفاده نمی‌شود تا صدا عوض نشود
+            if (!ok && isActive && engine == "gemini" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
             if (!ok && isActive && engine != "system") ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
 
             if (!ok && isActive) {

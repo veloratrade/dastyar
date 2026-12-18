@@ -47,11 +47,21 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     }
 
     suspend fun speak(text: String): Boolean {
+        // همیشه همان مدل و همان صدا؛ فقط وقتی مدل واقعاً در دسترس نیست سراغ مدل بعدی برو
         val models = listOfNotNull(goodModel, prefs.liveModel, "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest").distinct()
         for (m in models) {
-            val r = try { speakWith(m, text) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) { log("live $m error: ${e.message?.take(160)}"); -1 }
-            if (r > 0) { goodModel = m; return true }
-            if (r == 0) return false   // وصل شد ولی صدایی نیامد: مدل دیگر هم احتمالاً همین است
+            for (attempt in 0..1) {
+                val r = try { speakWith(m, text) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
+                    val msg = e.message ?: ""
+                    log("live $m try$attempt error: ${msg.take(160)}")
+                    if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
+                }
+                if (r > 0) { goodModel = m; return true }
+                if (r == 0) return false
+                if (r == -2) break          // این مدل قابل استفاده نیست → مدل بعدی
+                // خطای گذرا (اتصال/زمان): یک بار دیگر با همین مدل
+            }
+            if (goodModel == m) return false   // مدلی که قبلاً کار می‌کرد موقتاً جواب نداد؛ صدا را عوض نکن
         }
         return false
     }

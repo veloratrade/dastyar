@@ -43,7 +43,10 @@ class ChatStore(private val prefs: Prefs) {
     fun removeListener(l: () -> Unit) { listeners.remove(l) }
 
     /** چند پیام آخر به‌عنوان زمینه برای مدل */
-    fun contextText(n: Int = 6): String = items.takeLast(n).joinToString("\n") {
-        (if (it.role == "user") "کاربر: " else "دستیار: ") + it.text.take(300)
+    /** فقط گفت‌وگوی همین چند دقیقه‌ی اخیر (بدون پیام فعلی)؛ کارهای قدیمی نباید دوباره انجام شوند. */
+    fun contextText(n: Int = 4, withinMs: Long = 3 * 60_000): String {
+        val now = System.currentTimeMillis()
+        val recent = items.dropLast(1).filter { now - it.time < withinMs }.takeLast(n)
+        return recent.joinToString("\n") { (if (it.role == "user") "کاربر: " else "دستیار: ") + it.text.take(200) }
     }
 }

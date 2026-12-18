@@ -74,11 +74,17 @@ class Overlay(private val service: AgentService) {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
+            visibility = View.GONE
+        }
+        // ✕ فقط وقتی روی گوی بزنی ظاهر می‌شود (چند ثانیه)؛ برای بستن کافی است بگویی «بسه» یا «قطع شو»
+        val hideStop = Runnable { stopBtn.visibility = View.GONE }
+        orb.setOnClickListener {
+            stopBtn.visibility = View.VISIBLE
+            stopBtn.removeCallbacks(hideStop); stopBtn.postDelayed(hideStop, 4000)
         }
         row.addView(orb); row.addView(texts); row.addView(stopBtn)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
-        confirmRow.addView(chip("انجام بده", "#14B8A6", "#04201D") { confirmDeferred?.complete(true) })
-        confirmRow.addView(chip("نه", "#1E293B") { confirmDeferred?.complete(false) })
+        // تأیید فقط با صداست؛ دکمه‌ای وجود ندارد
         card.addView(row); card.addView(confirmRow)
         r.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         r.visibility = View.GONE
@@ -135,7 +141,6 @@ class Overlay(private val service: AgentService) {
     fun showListening(text: String) = ui {
         showCard(); orb.mode = OrbView.Mode.LISTENING
         title.text = "گوش می‌دهم…"; status.text = text
-        stopBtn.visibility = View.VISIBLE
     }
 
     fun setLevel(level: Float) = service.runOnMain { if (root != null) orb.level = level }
@@ -143,7 +148,6 @@ class Overlay(private val service: AgentService) {
     fun showRunning(request: String) = ui {
         showCard(); orb.mode = OrbView.Mode.THINKING
         title.text = request.take(60); status.text = "در حال فکر کردن…"
-        stopBtn.visibility = View.VISIBLE
     }
 
     fun setStep(step: Int, max: Int) = ui { title.text = "قدم $step" }
@@ -192,21 +196,16 @@ class Overlay(private val service: AgentService) {
             confirmRow.visibility = View.GONE
         }
         DastyarApp.app.speaker.speak(question)
+        var heardNothing = false
         val voiceJob = service.listenYesNo(question) { ans ->
-            if (ans != null) d.complete(ans)
-            else ui {
-                // صدا جواب نداد: راه دستی، فقط به‌عنوان آخرین راه
-                title.text = if (fa) "جوابت رو نشنیدم" else "I didn't hear you"
-                status.text = text
-                confirmRow.visibility = View.VISIBLE
-                setTouchable(true)
-            }
+            if (ans == null) heardNothing = true
+            d.complete(ans ?: false)
         }
-        val result = withTimeoutOrNull(90_000) { d.await() } ?: false
+        val result = withTimeoutOrNull(60_000) { d.await() } ?: false
         voiceJob.cancel()
         confirmDeferred = null
         ui { confirmRow.visibility = View.GONE; title.text = ""; status.text = "" }
-        if (!result && fa) DastyarApp.app.speaker.speak("باشه، اَنجامِش نِمی‌دَم.")
+        if (!result && fa) DastyarApp.app.speaker.speak(if (heardNothing) "جَوابی نَشنیدَم، فِعلاً اَنجامِش نَدادَم. هَر وَقت خواستی بِگو." else "باشه، اَنجامِش نِمی‌دَم.")
         return result
     }
 

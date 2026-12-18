@@ -127,7 +127,9 @@ class AgentService : AccessibilityService() {
         private set
     private var sessionJob: Job? = null
     private val gemini by lazy { GeminiClient(prefs) }
-    private val stopWords = listOf("بسه", "کافیه", "تمومه", "تموم شد", "خداحافظ", "خدافظ", "ممنون کافیه", "مرسی کافیه", "فعلا", "قطع کن", "قطعش کن", "دیگه کاری ندارم", "stop", "bye", "goodbye", "that's all")
+    private val stopWords = listOf("بسه", "کافیه", "تمومه", "تموم شد", "تموم کن", "تمومش کن", "خداحافظ", "خدافظ", "خدانگهدار", "ممنون کافیه", "مرسی کافیه", "مرسی", "ممنون", "فعلا",
+        "قطع کن", "قطعش کن", "قطع شو", "برو", "برو دیگه", "برو بیرون", "خاموش شو", "خاموش", "ساکت شو", "ساکت", "ولش کن", "بیخیال", "کنسل", "دیگه کاری ندارم", "کاری ندارم", "نمی‌خوام", "نمیخوام",
+        "stop", "bye", "goodbye", "that's all", "cancel")
 
     /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
     fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
@@ -142,6 +144,7 @@ class AgentService : AccessibilityService() {
         if (!fromWake) Sounds.wake(this)
         if (!WakeWordService.isRunning) MicHoldService.start(this)
         mediaStarted = false
+        runner.clearPending()
         takeFocus()
         sessionJob = scope.launch {
             var turns = 0
@@ -273,7 +276,12 @@ class AgentService : AccessibilityService() {
 
     private fun isStop(t: String): Boolean {
         val n = t.replace(Regex("[\\p{Punct}،؟!.]"), "").trim().lowercase()
-        return n.length <= 20 && stopWords.any { n == it || n.startsWith("$it ") || n.endsWith(" $it") }
+        val exactOnly = setOf("برو", "مرسی", "ممنون", "خاموش", "ساکت", "کنسل", "فعلا", "نمی‌خوام", "نمیخوام", "cancel", "stop")
+        if (n.length > 25) return false
+        return stopWords.any { w ->
+            n == w || n == "$w دیگه" || n == "دیگه $w" ||
+                (w !in exactOnly && (n.startsWith("$w ") || n.endsWith(" $w")))
+        }
     }
 
     private fun setVoice(state: String, text: String) = runOnMain {
