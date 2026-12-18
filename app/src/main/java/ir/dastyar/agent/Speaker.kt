@@ -47,7 +47,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun diagnostics(): String {
         val am = appContext.getSystemService(android.media.AudioManager::class.java)
         val head = "volume media=${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}, " +
-            "engine=${prefs.ttsEngine} (now ${currentEngine()}), edgeVoice=${edgeVoice()}, model=${prefs.ttsModel}, voice=${prefs.ttsVoice}, systemFa=$languageAvailable, good=$good, lastError=$lastError\n"
+            "engine=${profile().engine} (now ${currentEngine()}, session=${lock.inSession}), edgeVoice=${edgeVoice()}, model=${profile().ttsModel}, voice=${profile().ttsVoice}, systemVoice=$sessionSystemVoice, systemFa=$languageAvailable, good=$good, lastError=$lastError\n"
         return head + synchronized(diag) { diag.joinToString("\n") }
     }
 
@@ -93,71 +93,72 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     fun applyLanguage() {
         if (!sysReady) return
-        val loc = if (prefs.language.startsWith("fa")) Locale("fa", "IR") else Locale.US
+        val p = profile()
+        val loc = if (p.language.startsWith("fa")) Locale("fa", "IR") else Locale.US
         val r = tts.setLanguage(loc)
         languageAvailable = r != TextToSpeech.LANG_MISSING_DATA && r != TextToSpeech.LANG_NOT_SUPPORTED
-        tts.setSpeechRate(prefs.speechRate)
+        tts.setSpeechRate(p.rate)
     }
 
     private fun clean(text: String) = text.replace(Regex("[\\p{So}\\p{Cn}*_#`]"), " ").trim()
 
-    // ───── صدای ثابت
-    // علت «پریدن صدا»: قبلاً هر جمله جداگانه از اول زنجیره‌ی Live → Edge → گوشی را امتحان می‌کرد.
-    // اگر Live برای یک جمله شکست می‌خورد، همان جمله با Edge (صدای پیش‌فرض «دلارا»، مستقل از صدای انتخابی) گفته می‌شد
-    // و جمله‌ی بعد دوباره Live جواب می‌داد؛ پس صدا (و گاهی جنسیتش) وسط گفت‌وگو عوض می‌شد. مدل Live هم
-    // ممکن بود وسط گفت‌وگو به مدل دیگری برود که همان اسم صدا را با رنگ دیگری می‌خواند.
-    // حالا: موتور و مدلی که در این گفت‌وگو حرف زده تا آخر گفت‌وگو ثابت می‌ماند؛ اگر موتور اصلی شکست خورد،
-    // پشتیبانِ هم‌جنس تا پایان گفت‌وگو (بیرون از گفت‌وگو چند دقیقه) قفل می‌شود و جمله‌به‌جمله عوض نمی‌شود.
+    // ───── صدای ثابت (2.16: VoiceLock)
+    // علت «پریدن صدا» (تا 2.14): هر جمله جداگانه از اول زنجیره‌ی Live → Edge → گوشی را امتحان می‌کرد. 2.15 پشتیبان را قفل کرد،
+    // ولی سه راه باقی ماند (جزئیات در VoiceLock.kt): رفت‌وبرگشت Edge↔گوشی وقتی گوشی فارسی نداشت، خواندن دوباره‌ی تنظیمات صدا
+    // در هر جمله، و کارهای بیرون از گفت‌وگو (تایپی/تأییدها) با قفل ۳ دقیقه‌ای. حالا در هر گفت‌وگو یا کار:
+    // تنظیمات صدا یک‌بار عکس گرفته می‌شود، موتور فقط یک‌بار پایین می‌رود و برنمی‌گردد، مدل Gemini TTS/Live و صدای گوشی ثابت می‌ماند.
 
-    /** موتور پشتیبانی که بعد از شکست موتور اصلی قفل شده («edge» یا «system»)؛ null یعنی همان موتور انتخابی کاربر. */
-    @Volatile private var fallback: String? = null
-    @Volatile private var fallbackUntil = 0L
-    @Volatile private var inSession = false
+    private val lock = VoiceLock()
+    @Volatile private var sessionProfile: VoiceProfile? = null
+    /** صدای گوشیِ انتخاب‌شده برای این گفت‌وگو (اسم)؛ null یعنی هنوز انتخاب نشده */
+    @Volatile private var sessionSystemVoice: String? = null
+    @Volatile private var warnedNoFa = false
 
-    private fun rank(e: String) = when (e) { "live", "gemini" -> 0; "edge" -> 1; else -> 2 }
+    private fun snapshot() = VoiceProfile(prefs.ttsEngine, prefs.ttsVoice, prefs.edgeVoice, prefs.language, prefs.speechRate, prefs.ttsModel)
+    /** تنظیمات صدای فعلی: داخل گفت‌وگو همان عکس شروع، بیرون از آن تازه. */
+    private fun profile(): VoiceProfile = sessionProfile ?: snapshot()
 
     private fun primaryEngine(): String {
-        val e = prefs.ttsEngine
+        val e = profile().engine
         return if ((e == "live" || e == "gemini") && prefs.apiKey.isBlank()) "edge" else e
     }
 
     /** موتوری که الان باید حرف بزند. */
-    private fun currentEngine(): String {
-        val primary = primaryEngine()
-        val fb = fallback
-        if (fb != null && System.currentTimeMillis() < fallbackUntil && rank(fb) > rank(primary)) return fb
-        fallback = null; fallbackUntil = 0L
-        return primary
+    private fun currentEngine(): String = lock.current(primaryEngine())
+
+    private fun lockFallback(failed: String, why: String): String {
+        val next = lock.failed(failed) ?: "system"
+        log("voice locked to $next (${if (lock.inSession) "until end of conversation" else "for ${FALLBACK_COOLDOWN_MS / 60_000} min"}): $why")
+        return next
     }
 
-    private fun lockFallback(engine: String, why: String) {
-        fallback = engine
-        fallbackUntil = if (inSession) Long.MAX_VALUE else System.currentTimeMillis() + FALLBACK_COOLDOWN_MS
-        log("voice locked to $engine (${if (inSession) "until end of conversation" else "for ${FALLBACK_COOLDOWN_MS / 60_000} min"}): $why")
-    }
-
-    /** شروع گفت‌وگوی صوتی: از این‌جا تا endSession صدا عوض نمی‌شود. */
+    /** شروع گفت‌وگوی صوتی یا یک کار: از این‌جا تا endSession متناظر صدا عوض نمی‌شود (تودرتو شمرده می‌شود). */
     fun beginSession() {
-        inSession = true
-        live.beginSession()
-        // اگر همین چند دقیقه پیش موتور اصلی شکست خورده، این گفت‌وگو را از اول با پشتیبان برو (نه وسطش)
-        if (fallback != null && System.currentTimeMillis() < fallbackUntil) fallbackUntil = Long.MAX_VALUE
-        else { fallback = null; fallbackUntil = 0L }
+        if (lock.begin()) {
+            sessionProfile = snapshot()
+            sessionSystemVoice = null
+            warnedNoFa = false
+            pinnedInSession = false
+            live.beginSession(sessionProfile!!.ttsVoice)
+        }
     }
 
     fun endSession() {
-        inSession = false
-        live.endSession()
-        if (fallback != null) fallbackUntil = System.currentTimeMillis() + FALLBACK_COOLDOWN_MS
+        if (lock.end()) {
+            sessionProfile = null
+            sessionSystemVoice = null
+            pinnedInSession = false
+            live.endSession()
+        }
     }
 
     /** صدای Edge هم‌جنسِ صدایی که کاربر انتخاب کرده. */
-    private fun edgeVoice(): String =
-        if (prefs.ttsEngine == "edge") prefs.edgeVoice
-        else if (Prefs.isFemale(prefs.ttsVoice)) EdgeTts.FEMALE else EdgeTts.MALE
+    private fun edgeVoice(p: VoiceProfile = profile()): String =
+        if (p.engine == "edge") p.edgeVoice
+        else if (Prefs.isFemale(p.ttsVoice)) EdgeTts.FEMALE else EdgeTts.MALE
 
-    private fun wantFemale(): Boolean =
-        if (prefs.ttsEngine == "edge") prefs.edgeVoice != EdgeTts.MALE else Prefs.isFemale(prefs.ttsVoice)
+    private fun wantFemale(p: VoiceProfile = profile()): Boolean =
+        if (p.engine == "edge") p.edgeVoice != EdgeTts.MALE else Prefs.isFemale(p.ttsVoice)
 
     /** متن را می‌خواند؛ onDone بعد از تمام شدن صدا صدا زده می‌شود. */
     fun speak(text: String, onDone: (() -> Unit)? = null) {
@@ -175,25 +176,33 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (engine == "live") {
                 ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
                 // شکست Live: همین جمله و بقیه‌ی گفت‌وگو با پشتیبانِ هم‌جنس (نه بی‌صدا، نه جمله‌به‌جمله عوض شدن)
-                if (!ok && isActive) { lockFallback("edge", "live failed"); engine = "edge" }
+                if (!ok && isActive) engine = lockFallback("live", "live failed")
             }
             if (engine == "gemini") {
                 ok = try { speakGemini(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-                if (!ok && isActive) { lockFallback("edge", "gemini tts failed"); engine = "edge" }
+                if (!ok && isActive) engine = lockFallback("gemini", "gemini tts failed")
             }
             if (!ok && isActive && engine == "edge") {
-                ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
-                if (!ok && isActive) {
-                    // صدای گوشی فقط وقتی قفل می‌شود که واقعاً فارسی بلد باشد؛ وگرنه جمله‌ی بعد دوباره Edge امتحان شود
-                    if (languageAvailable || !prefs.language.startsWith("fa")) lockFallback("system", "edge failed")
-                    engine = "system"
+                // یک تلاش دوباره‌ی سریع در همان جمله تا یک قطعی لحظه‌ای کل گفت‌وگو را به صدای گوشی نبرد
+                val t0 = System.currentTimeMillis()
+                for (attempt in 0..1) {
+                    ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
+                    if (ok || !isActive || System.currentTimeMillis() - t0 > 6000) break
                 }
+                // 2.16: صدای گوشی همیشه قفل می‌شود (حتی اگر فارسی بلد نباشد)؛ دیگر Edge↔گوشی جمله‌به‌جمله رفت‌وبرگشت نمی‌کند
+                if (!ok && isActive) lockFallback("edge", "edge failed")
             }
             if (!ok && isActive) {
-                log("tts fallback to system (${lastError?.take(120)}); system fa=$languageAvailable")
-                if (!languageAvailable && prefs.language.startsWith("fa"))
-                    android.widget.Toast.makeText(appContext, "صدای ولورا پخش نشد: ${lastError?.take(100) ?: "اینترنت در دسترس نیست"}", android.widget.Toast.LENGTH_LONG).show()
-                speakSystemAndWait(t)
+                log("tts system (${lastError?.take(120)}); system fa=$languageAvailable")
+                val p = profile()
+                if (sysReady) applyLanguage()
+                if (!languageAvailable && p.language.startsWith("fa")) {
+                    // گوشی صدای فارسی ندارد: متن فارسی با صدای انگلیسی خوانده نمی‌شود (صدای نامفهوم و متفاوت)؛ متن روی صفحه هست
+                    if (!warnedNoFa) {
+                        warnedNoFa = true
+                        android.widget.Toast.makeText(appContext, "صدای ولورا پخش نشد (${lastError?.take(80) ?: "اینترنت در دسترس نیست"})؛ گوشی هم صدای فارسی ندارد. جواب‌ها روی صفحه نوشته می‌شوند.", android.widget.Toast.LENGTH_LONG).show()
+                    }
+                } else speakSystemAndWait(t)
             }
             setSpeaking(false)
             onDone?.invoke()
@@ -204,7 +213,12 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun prewarm() { if (currentEngine() == "live") try { live.prewarm() } catch (_: Exception) {} }
 
     /** بعد از تغییر تنظیمات صدا دوباره از موتور انتخابی شروع شود */
-    fun resetEngine() { good = null; failUntil = 0L; fallback = null; fallbackUntil = 0L; try { live.reset() } catch (_: Exception) {} }
+    fun resetEngine() {
+        good = null; failUntil = 0L; lock.reset(); sessionSystemVoice = null
+        // تغییر صدا از تنظیمات وسط گفت‌وگو: عکس تازه (تغییر خواسته‌ی خود کاربر است)
+        if (lock.inSession) sessionProfile = snapshot()
+        try { live.reset(sessionProfile?.ttsVoice) } catch (_: Exception) {}
+    }
 
     /** قطع صدای فعلی (اتصال آماده‌ی Live برای جمله‌ی بعد حفظ می‌شود). */
     private fun halt() {
@@ -248,12 +262,16 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     /** Gemini TTS: متن اعراب‌دار → صدا. چند مدل و دو شکل API امتحان می‌شود. */
     private var good: Pair<String, String>? = null
+    @Volatile private var pinnedInSession = false
     private var failUntil = 0L
 
     private suspend fun speakGemini(text: String): Boolean {
         if (System.currentTimeMillis() < failUntil) return false
-        val models = listOf(prefs.ttsModel, "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview").distinct()
-        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "interactions", m to "generate") }).distinct().take(4)
+        val models = listOf(profile().ttsModel, "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview").distinct()
+        // وسط گفت‌وگو فقط مدلی که همین گفت‌وگو با آن حرف زده (هر مدل رنگ صدای خودش را دارد)؛ شکستش = پشتیبانِ قفل‌شده، نه مدل دیگر
+        val pinned = good
+        val combos = if (lock.inSession && pinned != null && pinnedInSession) listOf(pinned)
+            else (listOfNotNull(good) + models.flatMap { m -> listOf(m to "interactions", m to "generate") }).distinct().take(4)
         val started = System.currentTimeMillis()
         val audio = withContext(Dispatchers.IO) {
             val errors = mutableListOf<String>()
@@ -264,7 +282,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                     val t0 = System.currentTimeMillis()
                     val r = if (style == "generate") ttsGenerate(m, text) else ttsInteractions(m, text)
                     log("$m/$style → ${r?.first?.size ?: 0} bytes @${r?.second} in ${System.currentTimeMillis() - t0}ms")
-                    if (r != null) { lastError = null; good = m to style; return@withContext r }
+                    if (r != null) { lastError = null; good = m to style; if (lock.inSession) pinnedInSession = true; return@withContext r }
                 } catch (e: Exception) { log("$m/$style error: ${e.message?.take(150)}"); errors.add("$m/$style: ${e.message}") }
             }
             lastError = errors.lastOrNull() ?: "پاسخ صوتی خالی بود"
@@ -294,12 +312,12 @@ class Speaker(context: Context, private val prefs: Prefs) {
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("speechConfig", JSONObject().put("voiceConfig",
-                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
+                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", profile().ttsVoice)))))
         return findAudio(post("${base()}/models/$model:generateContent", body))
     }
 
     /** لحن: محاوره‌ای و طبیعی، مثل یک آدم واقعی */
-    private fun style() = if (prefs.language.startsWith("fa"))
+    private fun style() = if (profile().language.startsWith("fa"))
         "casual, warm and natural conversational Tehrani Persian, relaxed pace, like chatting with a friend, not reading a book"
     else "casual, warm, natural and conversational, like chatting with a friend"
 
@@ -310,7 +328,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)
                     .put("annotations", JSONArray().put(JSONObject().put("type", "speech_metadata").put("style", style())))))))
             .put("response_format", JSONObject().put("type", "audio").put("mime_type", "audio/l16").put("sample_rate", 24000))
-            .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", prefs.ttsVoice))))
+            .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", profile().ttsVoice))))
         return findAudio(post("${base()}/interactions", body))
     }
 
@@ -354,18 +372,24 @@ class Speaker(context: Context, private val prefs: Prefs) {
         playWithTrack(data, rate)
     }
 
-    /** صدای گوشی هم با جنسیت صدای انتخابی (اگر موتور گوشی اطلاعاتش را بدهد). */
+    /**
+     * صدای گوشی: یک صدای آفلاینِ ثابت (همان در همه‌ی جمله‌های گفت‌وگو). صدای «شبکه‌ای» موتور گوگل بسته به اینترنت
+     * جمله‌به‌جمله با نسخه‌ی آفلاینش عوض می‌شد؛ حالا با SystemVoicePick فقط صدای آفلاین انتخاب و با اسم قفل می‌شود.
+     */
     private fun pickSystemVoice() {
         try {
-            val lang = if (prefs.language.startsWith("fa")) "fa" else "en"
-            val female = wantFemale()
-            val cands = tts.voices?.filter { it.locale.language == lang && !it.isNetworkConnectionRequired } ?: return
-            val tagged = cands.firstOrNull { v ->
-                val f = (v.name + " " + v.features.joinToString(" ")).lowercase()
-                if (female) f.contains("female") || f.contains("-f-") || f.contains("#female")
-                else (f.contains("male") && !f.contains("female")) || f.contains("-m-") || f.contains("#male")
+            val p = profile()
+            val lang = if (p.language.startsWith("fa")) "fa" else "en"
+            val all = tts.voices ?: return
+            val pinned = sessionSystemVoice
+            val v = if (pinned != null) all.firstOrNull { it.name == pinned } else {
+                val cands = all.map { SystemVoicePick.V(it.name, it.locale.language, it.isNetworkConnectionRequired, it.quality, it.features ?: emptySet(),
+                    it.features?.contains(TextToSpeech.Engine.KEY_FEATURE_NOT_INSTALLED) == true) }
+                SystemVoicePick.choose(cands, lang, wantFemale(p))?.let { c -> all.firstOrNull { it.name == c.name } }
             } ?: return
-            if (tts.voice?.name != tagged.name) tts.setVoice(tagged)
+            if (lock.inSession) sessionSystemVoice = v.name
+            if (tts.voice?.name != v.name) tts.setVoice(v)
+            log("system voice ${v.name}")
         } catch (_: Exception) {}
     }
 
@@ -376,7 +400,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private suspend fun speakEdge(text: String): Boolean {
         val t0 = System.currentTimeMillis()
         val voice = edgeVoice()
-        val mp3 = EdgeTts.synth(text, voice, ((prefs.speechRate - 1f) * 100).toInt().coerceIn(-50, 50))
+        val mp3 = EdgeTts.synth(text, voice, ((profile().rate - 1f) * 100).toInt().coerceIn(-50, 50))
         log("edge $voice → ${mp3.size} bytes in ${System.currentTimeMillis() - t0}ms")
         lastError = null
         val f = java.io.File(appContext.cacheDir, "tts.mp3")

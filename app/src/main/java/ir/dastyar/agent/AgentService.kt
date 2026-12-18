@@ -154,15 +154,21 @@ class AgentService : AccessibilityService() {
         currentRequest = request
         taskRunning = true
         notifyRunning(true)
+        // 2.16: یک کار (حتی تایپی یا با تأییدهای صوتی) یک «گفت‌وگو»ی صداست؛ صدا وسط کار عوض نمی‌شود
+        speaker.beginSession()
         try {
             runner.run(request, fromApp, hint)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
+            // 2.16: قبلاً این‌جا بی‌صدا بود (speak=false): کاربر دستور داده بود و هیچ صدایی نمی‌شنید. حالا یک جمله‌ی کوتاه گفته می‌شود
+            // و متن کامل خطا روی صفحه/در گفت‌وگو می‌ماند.
             val msg = e.message ?: "خطای ناشناخته"
-            if (!inApp()) overlay.showError(msg)
-            onReply("خطا: $msg", speak = false)
+            TurnFallback.log(TurnFallback.Drop.TASK_ERROR, e.javaClass.simpleName)
+            val line = TurnFallback.forError(msg)
+            onReply("${line.first}\n(خطا: $msg)", line.second, success = false)
         } finally {
+            speaker.endSession()
             if (holdMic && !sessionActive) MicHoldService.stop(this)
             taskRunning = false
             notifyRunning(false)
@@ -220,6 +226,7 @@ class AgentService : AccessibilityService() {
             var lastActive = System.currentTimeMillis()
             var reprompts = 0
             var micRetries = 0
+            var misses = 0   // نوبت‌های پشت‌سرهمِ نفهمیدن/خطای گفتار
             val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
             try {
                 while (sessionActive) {
@@ -229,13 +236,14 @@ class AgentService : AccessibilityService() {
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
                     // صدای نوبت قبلی که کاربر وسط حرف دستیار گفت (barge-in) همین‌جا استفاده می‌شود
-                    val pre = (if (turns == 0) firstPcm else null) ?: bargePcm.also { bargePcm = null }
+                    val pre = (if (turns == 0) firstPcm?.let { AudioCapture.Result(it) } else null) ?: bargePcm.also { bargePcm = null }
                     val pendingQ = runner.hasPendingQuestion
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
                     if (pre == null && remaining <= 0 && !pendingQ) break
                     if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
                     if (!sessionActive) break
-                    val heard = if (pre != null) AudioCapture.Result(pre) else try {
+                    var micFailed = false
+                    val heard = if (pre != null) pre else try {
                         AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
@@ -247,14 +255,19 @@ class AgentService : AccessibilityService() {
                         // اندروید میکروفونِ پس‌زمینه را بی‌صدا کرده (بعد از رفتن دستیار به اپ دیگر): یک بار دوباره نگهش دار و باز گوش بده
                         if (inPhoneCall()) { quietEnd = true; null }
                         else if (micRetries < 1) { micRetries++; startMicHold(); delay(1500); continue }
-                        else { setVoice("error", "میکروفون در پس‌زمینه بی‌صدا شده؛ از دکمه‌ها استفاده کن یا دوباره صدام کن."); delay(1500); null }
+                        else {
+                            // 2.16: میکروفون را اپ دیگری گرفته/اندروید بی‌صدا کرده: گفته و نوشته شود، نه فقط بسته شدن بی‌دلیل
+                            sayFallback("میکروفون در پس‌زمینه بی‌صدا شده؛ از دکمه‌ها استفاده کن یا دوباره صدام کن.", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE)
+                            micFailed = true; null
+                        }
                     } catch (e: Exception) {
                         // میکروفون را تماس تلفنی گرفته: گفت‌وگو بی‌سروصدا تمام شود (این خطا نیست)
                         if (inPhoneCall()) { quietEnd = true; null }
-                        else { setVoice("error", "میکروفون در دسترس نیست: ${e.message}"); delay(1500); null }
+                        else { sayFallback("${TurnFallback.MIC}\n(${e.message})", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE); micFailed = true; null }
                     }
                     if (heard == null) {
                         if (inPhoneCall()) { quietEnd = true; break }
+                        if (micFailed) break
                         // سؤال بی‌جواب مانده: یک بار دیگر یادآوری کن، بعد بی‌آن‌که سؤال فراموش شود ببند
                         if (pendingQ && reprompts < 1) { reprompts++; speaker.speak("مُنتَظِرِ جَوابِتَم."); continue }
                         if (pendingQ) { keepPendingOnce = true; speaker.speak("باشه، هَر وَقت خواستی صِدام کُن؛ اَدامه‌ش می‌دیم."); while (speaker.isSpeaking) delay(100) }
@@ -265,22 +278,52 @@ class AgentService : AccessibilityService() {
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
                     // نوبت اولِ بیدارباش: تأیید دوم با متن دقیق (اسم باید واقعاً به‌صورت کلمه‌ی کامل گفته شده باشد)
                     val verifyWake = fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && prefs.wakeVerify
+                    var sttError: Exception? = null
                     val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        if (!verifyWake) { setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500) }
+                        sttError = e
                         ""
+                    }
+                    if (sttError != null) {
+                        // 2.16: قبلاً فقط یک خطای نوشتاری ۱٫۵ ثانیه‌ای (و در نوبت بیدارباش هیچ) و بعد بی‌صدا ادامه/بسته شدن
+                        misses++
+                        val line = TurnFallback.forError(sttError.message, stt = true)
+                        sayFallback(line.first, line.second, TurnFallback.Drop.STT_ERROR)
+                        // نوبت بیدارباش را بدون متن نمی‌شود تأیید کرد؛ گفت‌وگو بسته می‌شود (کاربر می‌داند چرا)
+                        if (verifyWake || TurnFallback.shouldEndAfter(misses)) break
+                        turns++; continue
                     }
                     if (verifyWake && !WakeMatcher.verifyTranscript(rawText, prefs.wakePhrase)) {
                         // بیدار شدن بی‌جا (کلمه‌ی هم‌آوا یا صدای دیگر): بی‌صدا بسته شود و چیزی اجرا نشود
                         speaker.log("wake: second-stage rejected")
+                        TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                         quietEnd = true
                         break
                     }
                     // اسم دستیار را از اول جمله بردار (کاربرها برای دستور دوم هم اغلب اول اسم را می‌گویند)؛
                     // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «ولورا» را دستور حساب کنی
                     val text0 = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) } else rawText
-                    if (rawText.isNotBlank() && text0.isBlank()) { turns++; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
+                    if (rawText.isNotBlank() && text0.isBlank()) {
+                        // فقط اسم: با «بله؟» معلوم شود که شنیده و حالا منتظر دستور است (قبلاً بی‌صدا دوباره گوش می‌داد)
+                        if (prefs.wakeSound != "none") {
+                            // صدای «گوش می‌دم» (کوتاه‌تر از جمله و بدون خطر این‌که مدل صدا به «بله؟» جواب بدهد)
+                            TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
+                            setVoice("listening", "بفرمایید…")
+                            val ms = Sounds.wake(this@AgentService)
+                            delay(ms + 120L)
+                        } else sayFallback(TurnFallback.NAME_ONLY, "بَله؟", TurnFallback.Drop.NAME_ONLY)
+                        turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
+                    }
                     var text = text0
-                    if (text.isBlank()) { turns++; continue }
+                    if (text.isBlank()) {
+                        // رونویسی خالی: اگر واقعاً صحبتی ضبط شده بود «نفهمیدم، دوباره بگو»؛ صدای خیلی کوتاه (تق/سرفه) فقط نادیده
+                        if (TurnFallback.shouldSayDidntGet(heard.voicedMs)) {
+                            misses++
+                            sayFallback(TurnFallback.DIDNT_GET, TurnFallback.DIDNT_GET_SPOKEN, TurnFallback.Drop.EMPTY_TRANSCRIPT)
+                            if (TurnFallback.shouldEndAfter(misses)) break
+                        } else TurnFallback.log(TurnFallback.Drop.NOISE, "voiced=${heard.voicedMs}ms")
+                        turns++; continue
+                    }
+                    misses = 0
                     lastActive = System.currentTimeMillis()
                     setVoice("thinking", text)
                     var hint = ""
@@ -374,7 +417,7 @@ class AgentService : AccessibilityService() {
     }
 
     // ───── قطع حرف دستیار (barge-in، 2.15)
-    @Volatile private var bargePcm: ByteArray? = null
+    @Volatile private var bargePcm: AudioCapture.Result? = null
     @Volatile private var yesNoJob: Job? = null
 
     /** خروجی صدا الان هدفون/هندزفری است؟ (پژواک صدای دستیار در میکروفون تقریباً صفر) */
@@ -393,7 +436,7 @@ class AgentService : AccessibilityService() {
         return when (prefs.bargeIn) { "on" -> true; "auto" -> headphonesOut(); else -> false }
     }
 
-    private suspend fun awaitReplyOrBargeIn(): ByteArray? {
+    private suspend fun awaitReplyOrBargeIn(): AudioCapture.Result? {
         delay(200)
         if (!speaker.isSpeaking) return null
         val onSpeaker = !headphonesOut()
@@ -408,7 +451,7 @@ class AgentService : AccessibilityService() {
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
             )
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-        return r?.pcm
+        return r
     }
 
     /** قبل از شروع تماس: صبر تا حرف دستیار تمام شود، بعد میکروفون، فوکوس صدا و کلمه‌ی بیدارباش آزاد شوند. */
@@ -493,6 +536,24 @@ class AgentService : AccessibilityService() {
     }
 
     @Volatile private var firstHeardOnlyName = false
+
+    /**
+     * 2.16: به‌جای سکوت، یک جمله‌ی کوتاه هم روی صفحه/گوی و هم با صدا (اگر «خواندن جواب‌ها» روشن است و وسط تماس نیستیم).
+     * دلیل فقط در نسخه‌ی debug ثبت می‌شود.
+     */
+    private suspend fun sayFallback(text: String, spoken: String, reason: TurnFallback.Drop) {
+        TurnFallback.log(reason)
+        runOnMain {
+            if (!inApp()) overlay.showSpeaking(text)
+            listeners.toList().forEach { it.onVoiceState("speaking", text) }
+        }
+        if (prefs.speakReplies && !inPhoneCall()) {
+            speaker.speak(spoken)
+            delay(50)
+            var w = 0
+            while (speaker.isSpeaking && w < 150) { delay(100); w++ }
+        } else delay(1200)
+    }
     @Volatile private var keepPendingOnce = false
 
     private fun setVoice(state: String, text: String) = runOnMain {

@@ -134,7 +134,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
             val calls = turn.calls
             if (calls.isEmpty()) {
-                service.onReply(turn.text.ifBlank { "پاسخی دریافت نشد." })
+                // 2.16: پاسخ بی‌ابزار و بی‌متن قبلاً «پاسخی دریافت نشد.» بود؛ حالا روشن می‌گوید چه کند
+                if (turn.text.isBlank()) { TurnFallback.log(TurnFallback.Drop.MODEL_EMPTY); service.onReply(TurnFallback.MODEL_EMPTY, TurnFallback.MODEL_EMPTY_SPOKEN, success = false) }
+                else service.onReply(turn.text)
                 return
             }
 

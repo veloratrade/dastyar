@@ -12,7 +12,8 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-class GeminiException(message: String) : Exception(message)
+/** @param retryable پاسخ خالی/خراب (مثلاً MALFORMED_FUNCTION_CALL) که با یک تلاش دوباره معمولاً درست می‌شود */
+class GeminiException(message: String, val retryable: Boolean = false) : Exception(message)
 
 data class FunctionCall(val id: String?, val name: String, val args: JSONObject)
 
@@ -96,6 +97,10 @@ class GeminiClient(private val prefs: Prefs) {
                     if (!resp.isSuccessful) throw GeminiException("خطای ${resp.code}: ${errorMessage(text)}")
                     parse(text)
                 }?.let { return@withContext it }
+            } catch (e: GeminiException) {
+                // 2.16: پاسخ خالی یا فراخوانی خراب (MALFORMED_FUNCTION_CALL) قبلاً مستقیم خطا می‌شد و کار بی‌صدا رها می‌شد
+                if (e.retryable && attempt <= 2) { delay(400); continue }
+                throw e
             } catch (e: IOException) {
                 if (attempt <= 1) { delay(1000); continue }
                 throw GeminiException("اتصال به Gemini برقرار نشد (${e.message}). اگر در ایران هستید Base URL پراکسی یا VPN را بررسی کنید.")
@@ -104,6 +109,9 @@ class GeminiClient(private val prefs: Prefs) {
         @Suppress("UNREACHABLE_CODE")
         throw GeminiException("unreachable")
     }
+
+    /** پایان‌هایی که با تلاش دوباره معمولاً درست می‌شوند (نه SAFETY/RECITATION که همیشه همان‌اند). */
+    private fun isRetryableFinish(f: String) = f.isEmpty() || f == "MALFORMED_FUNCTION_CALL" || f == "OTHER" || f == "STOP" || f == "UNEXPECTED_TOOL_CALL"
 
     private fun errorMessage(text: String): String = try {
         JSONObject(text).optJSONObject("error")?.optString("message") ?: text.take(300)
@@ -114,10 +122,13 @@ class GeminiClient(private val prefs: Prefs) {
         val cands = root.optJSONArray("candidates")
         if (cands == null || cands.length() == 0) {
             val block = root.optJSONObject("promptFeedback")?.optString("blockReason")
-            throw GeminiException("پاسخی از مدل نیامد${if (!block.isNullOrEmpty()) " ($block)" else ""}.")
+            throw GeminiException("پاسخی از مدل نیامد${if (!block.isNullOrEmpty()) " ($block)" else ""}.", retryable = block.isNullOrEmpty())
         }
+        val finish = cands.getJSONObject(0).optString("finishReason")
         val content = cands.getJSONObject(0).optJSONObject("content")
-            ?: throw GeminiException("پاسخ مدل خالی بود (${cands.getJSONObject(0).optString("finishReason")}).")
+            ?: throw GeminiException("پاسخ مدل خالی بود ($finish).", retryable = isRetryableFinish(finish))
+        if ((content.optJSONArray("parts")?.length() ?: 0) == 0 && isRetryableFinish(finish))
+            throw GeminiException("پاسخ مدل خالی بود ($finish).", retryable = true)
         if (!content.has("role")) content.put("role", "model")
         val parts = content.optJSONArray("parts") ?: JSONArray()
         val calls = mutableListOf<FunctionCall>()
@@ -150,22 +161,35 @@ class GeminiClient(private val prefs: Prefs) {
                     "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else ""))))))
             .put("generationConfig", JSONObject().put("temperature", 0))
         val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
-        val req = Request.Builder()
-            .url("${base()}/models/$model:generateContent")
-            .header("x-goog-api-key", key)
-            .post(body.toString().toRequestBody(json))
-            .build()
-        http.newCall(req).execute().use { resp ->
-            val text = resp.body?.string().orEmpty()
-            if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
-            val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-            val sb = StringBuilder()
-            if (parts != null) for (i in 0 until parts.length()) {
-                val p = parts.getJSONObject(i)
-                if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
+        // 2.16: یک تلاش دوباره برای قطعی لحظه‌ای/شلوغی (قبلاً هر خطای شبکه نوبت کاربر را بی‌صدا دور می‌ریخت)
+        var attempt = 0
+        while (true) {
+            attempt++
+            val req = Request.Builder()
+                .url("${base()}/models/$model:generateContent")
+                .header("x-goog-api-key", key)
+                .post(body.toString().toRequestBody(json))
+                .build()
+            try {
+                http.newCall(req).execute().use { resp ->
+                    val text = resp.body?.string().orEmpty()
+                    if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(800); return@use null }
+                    if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
+                    val parts = try { JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") } catch (_: Exception) { null }
+                    val sb = StringBuilder()
+                    if (parts != null) for (i in 0 until parts.length()) {
+                        val p = parts.getJSONObject(i)
+                        if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
+                    }
+                    TurnFallback.cleanTranscript(sb.toString())
+                }?.let { return@withContext it }
+            } catch (e: IOException) {
+                if (attempt < 2) { delay(600); continue }
+                throw GeminiException("تشخیص گفتار: اتصال برقرار نشد (${e.message})")
             }
-            sb.toString().trim().trim('"', '«', '»')
         }
+        @Suppress("UNREACHABLE_CODE")
+        ""
     }
 
     /** پاسخ کاربر به یک سؤال تأیید: yes / no / unclear (برای جواب‌های طبیعی مثل «همینه»، «اوهوم»، «بفرست بره»). */

@@ -93,6 +93,29 @@ object WakeMatcher {
         }
     }
 
+    /**
+     * 2.16: آیا در حدسِ برنده‌ی Vosk (اولین حدسی که اسم را دارد) بعد از اسم کلمه‌ی دیگری هم هست؟
+     * یعنی کاربر دستور را در همان نفس گفته («ولورا آهنگ بذار») و ضبط می‌تواند زود تمام شود؛
+     * وگرنه فقط اسم را گفته و باید چند ثانیه منتظر شروع دستور ماند.
+     */
+    fun hasWordsAfterWake(alternatives: List<Pair<String, Double>>, phrase: String): Boolean {
+        val targets = spotTargets(phrase)
+        if (targets.isEmpty()) return false
+        val maxLen = targets.maxOf { it.length }
+        for ((text, _) in alternatives) {
+            val t = tokens(text)
+            for (i in t.indices) {
+                val sb = StringBuilder()
+                for (j in i until minOf(t.size, i + 4)) {
+                    sb.append(t[j])
+                    if (sb.length > maxLen) break
+                    if (sb.toString() in targets) return j < t.size - 1
+                }
+            }
+        }
+        return false
+    }
+
     /** اسم‌هایی که از اول جمله برداشته می‌شوند («ولورا، آهنگ بذار» / «Velora, …»). */
     fun aliases(phrase: String): List<String> =
         if (isDefault(phrase)) listOf(phrase.trim(), DEFAULT_PHRASE, "Velora").distinct() else listOf(phrase.trim())

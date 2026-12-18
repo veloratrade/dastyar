@@ -71,11 +71,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     @Volatile private var sessionModel: String? = null
     @Volatile private var inSession = false
 
-    fun beginSession() { inSession = true; sessionModel = null }
-    fun endSession() { inSession = false; sessionModel = null; closeSpare() }
+    /** 2.16: اسم صدا در شروع گفت‌وگو ثابت می‌شود (نه این‌که هر جمله دوباره از تنظیمات خوانده شود). */
+    @Volatile private var sessionVoice: String? = null
+    private fun voice(): String = sessionVoice ?: prefs.ttsVoice
+
+    fun beginSession(voice: String? = null) { inSession = true; sessionModel = null; sessionVoice = voice }
+    fun endSession() { inSession = false; sessionModel = null; sessionVoice = null; closeSpare() }
 
     /** بعد از عوض شدن صدا/مدل در تنظیمات */
-    fun reset() { goodModel = null; sessionModel = null; closeSpare() }
+    fun reset(voice: String? = null) { goodModel = null; sessionModel = null; if (inSession) sessionVoice = voice; closeSpare() }
 
     /**
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
@@ -94,8 +98,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 val r = try { speakWith(m, text, deadline) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
                     val msg = e.message ?: ""
                     log("live $m try$attempt error: ${msg.take(160)}")
-                    // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن
-                    if (msg.contains("language", true) && noLanguageCode.add(m)) -1
+                    // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن — ولی نه وسط گفت‌وگویی که همین مدل با languageCode
+                    // حرف زده (لهجه عوض می‌شد)؛ آن‌وقت شکست حساب می‌شود و Speaker پشتیبانِ قفل‌شده را می‌گیرد
+                    if (msg.contains("language", true) && pinned == null && noLanguageCode.add(m)) -1
                     else if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
                 }
                 if (r > 0) { goodModel = m; if (inSession) sessionModel = m; return true }
@@ -123,17 +128,20 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         @Volatile var onMsg: ((String) -> Unit)? = null
         @Volatile var onEnd: ((String?) -> Unit)? = null
         @Volatile var error: String? = null
+        /** سرور اتصال آماده را بسته (حتی با کد عادی ۱۰۰۰)؛ دیگر قابل استفاده نیست */
+        @Volatile var closed = false
+        fun usable(model: String, voice: String, maxAgeMs: Long) = !closed && error == null && this.model == model && this.voice == voice && System.currentTimeMillis() - at < maxAgeMs
     }
     @Volatile private var spare: Conn? = null
 
     private fun open(model: String): Conn {
-        val c = Conn(model, prefs.ttsVoice)
+        val c = Conn(model, voice())
         val setup = JSONObject().put("setup", JSONObject()
             .put("model", "models/$model")
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("temperature", 0.4)
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", c.voice)))
                     .apply { if (model !in noLanguageCode) put("languageCode", languageCode()) }))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
         fun msg(t: String) {
@@ -146,12 +154,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = msg(bytes.utf8())
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 val e = if (code != 1000) "close $code $reason" else null
+                c.closed = true
                 c.error = c.error ?: e; c.ready.complete(false); c.onEnd?.invoke(e)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 // پراکسی سفارشی هدر را قبول نکرد: کلید هرگز در آدرس گذاشته نمی‌شود؛ فقط خطای روشن
                 val proxyRejected = customHost && response?.code in setOf(400, 401, 403)
                 val e = if (proxyRejected) "proxy rejected x-goog-api-key header (${response?.code}); key is never sent in the URL" else "${response?.code ?: ""} ${t.message}"
+                c.closed = true
                 c.error = e; c.ready.complete(false); c.onEnd?.invoke(e)
             }
         })
@@ -163,7 +173,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         if (prefs.apiKey.isBlank()) return
         val m = sessionModel ?: goodModel ?: prefs.liveModel
         val s = spare
-        if (s != null && s.model == m && s.voice == prefs.ttsVoice && System.currentTimeMillis() - s.at < 80_000 && s.error == null) return
+        if (s != null && s.usable(m, voice(), 80_000)) return
         try { s?.ws?.close(1000, null) } catch (_: Exception) {}
         spare = try { open(m) } catch (_: Exception) { null }
     }
@@ -181,7 +191,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             .put("turnComplete", true))
 
         val s = spare; spare = null
-        val conn = if (s != null && s.model == model && s.voice == prefs.ttsVoice && System.currentTimeMillis() - s.at < 90_000 && s.error == null) s
+        // 2.16: اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
+        val conn = if (s != null && s.usable(model, voice(), 90_000)) s
             else { try { s?.ws?.close(1000, null) } catch (_: Exception) {}; open(model) }
         conn.onMsg = { msg ->
             val o = try { JSONObject(msg) } catch (_: Exception) { null }
@@ -208,7 +219,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val socket = conn.ws
         ws = socket
         log("live $model ready in ${System.currentTimeMillis() - t0}ms${if (conn === s) " (prewarmed)" else ""}")
-        socket.send(turn.toString())
+        if (!socket.send(turn.toString())) { try { socket.cancel() } catch (_: Exception) {}; throw Exception("socket closed before send") }
 
         // پخش هم‌زمان با رسیدن تکه‌ها
         var played = 0
@@ -252,7 +263,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         }
         try { socket.close(1000, null) } catch (_: Exception) {}
         if (ws === socket) ws = null
-        log("live $model voice=${prefs.ttsVoice} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
+        log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         if (played == 0 && setupError != null) throw Exception(setupError)
         return played
     }

@@ -20,7 +20,8 @@ import kotlin.math.sqrt
 object AudioCapture {
     const val RATE = 16000
 
-    class Result(val pcm: ByteArray)
+    /** @param voicedMs میلی‌ثانیه‌های «بلند» (صحبت) در ضبط؛ برای تشخیص «صحبت واقعی ولی رونویسی خالی» از نویز */
+    class Result(val pcm: ByteArray, val voicedMs: Long = 0L)
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
     class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
@@ -48,9 +49,13 @@ object AudioCapture {
         // اگر موزیک در حال پخش است، منبع «تماس» با حذف پژواک استفاده شود تا صدای آهنگ دستور حساب نشود
         val musicOn = try { DastyarApp.app.getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
         val src = if (musicOn) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-        val rec = AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
-        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); throw Exception("میکروفون در دسترس نیست") }
+        // 2.16: میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
+        fun open(): AudioRecord? {
+            val r = try { AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10)) } catch (_: Exception) { null }
+            if (r != null && r.state != AudioRecord.STATE_INITIALIZED) { r.release(); return null }
+            return r
+        }
+        val rec = open() ?: run { kotlinx.coroutines.delay(400); open() } ?: throw Exception("میکروفون در دسترس نیست")
         val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
 
@@ -61,7 +66,8 @@ object AudioCapture {
         val now0 = System.currentTimeMillis()
         val gate = VadGate(prior = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0)
         var speaking = false
-        var speechMs = 0L; var silenceMs = 0L; var elapsed = 0L
+        var speechMs = 0L; var silenceMs = 0L; var elapsed = 0L; var voicedMs = 0L
+        val onset = SpeechOnset()
         var readErrors = 0
         try {
             rec.startRecording()
@@ -90,14 +96,12 @@ object AudioCapture {
                     // اندروید میکروفون را بی‌صدا کرده (فقط صفر می‌رسد): به گفت‌وگو خبر بده تا دوباره نگهش دارد
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
-                    if (loud) {
-                        speechMs += 20
-                        if (speechMs >= 120) { speaking = true; onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
-                    } else speechMs = 0
+                    // 2.16: پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
+                    if (onset.feed(loud)) { speaking = true; speechMs = 100; voicedMs = 100; onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
                     if (elapsed > waitForSpeechMs) return@withContext null
                 } else {
                     out.write(bytes)
-                    if (loud) { silenceMs = 0; speechMs += 20 } else silenceMs += 20
+                    if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20 } else silenceMs += 20
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ برای جمله‌های بلندتر صبر بیشتری می‌کند
                     val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
                     if (silenceMs >= needed) break
@@ -109,7 +113,7 @@ object AudioCapture {
             rec.release(); ns?.release(); aec?.release()
             if (gate.calibrated && gate.noise > 0 && gate.noise < 3000) { lastNoise = gate.noise; lastNoiseAt = System.currentTimeMillis() }
         }
-        if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray())
+        if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs)
     }
 
     /**
@@ -174,7 +178,7 @@ object AudioCapture {
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
         }
-        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray())
+        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), afterMs)
     }
 
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {

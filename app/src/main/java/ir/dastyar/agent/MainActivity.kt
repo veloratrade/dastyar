@@ -381,8 +381,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 if (r == null) { input.hint = "چیزی نشنیدم"; return@launch }
                 input.hint = "دارم می‌نویسم…"
                 val t = GeminiClient(prefs).transcribe(AudioCapture.wav(r.pcm))
-                if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length) }
-                input.hint = "از ولورا بپرسید…"
+                if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length); input.hint = "از ولورا بپرسید…" }
+                else { input.hint = TurnFallback.DIDNT_GET; Toast.makeText(this@MainActivity, TurnFallback.DIDNT_GET, Toast.LENGTH_SHORT).show() }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 input.hint = "از ولورا بپرسید…"
                 Toast.makeText(this@MainActivity, e.message ?: "خطا", Toast.LENGTH_SHORT).show()

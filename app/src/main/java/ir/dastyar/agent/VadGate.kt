@@ -63,3 +63,23 @@ class VadGate(
         return loud
     }
 }
+
+/**
+ * 2.16: تشخیص شروع صحبت با پنجره (منطق خالص، با تست واحد).
+ *
+ * ریشه‌ی «جمله‌ی کوتاه/آرام را نمی‌شنود»: AudioCapture شروع صحبت را فقط با ۱۲۰ میلی‌ثانیه (۶ قاب) «بلندِ پشت‌سرهم» می‌پذیرفت
+ * و هر قاب غیرِبلند شمارنده را صفر می‌کرد. هجاهای فارسی (به‌خصوص «نه»، «آره»، «بزن» و صامت‌های سایشی س/ش/ف) بین قاب‌ها
+ * افت دارند؛ پس شمارنده مدام صفر می‌شد و جمله‌ی کوتاه یا آرام اصلاً «صحبت» حساب نمی‌شد (پنجره تمام می‌شد → پایان گفت‌وگو).
+ * حالا: اگر در ۲۰۰ میلی‌ثانیه‌ی اخیر دست‌کم ۵ قاب بلند (۱۰۰ میلی‌ثانیه) بود و قاب فعلی هم بلند است، صحبت شروع شده.
+ * نویز ثابت زیر آستانه هنوز هیچ‌وقت قاب بلند نمی‌دهد، پس حساسیت به نویز تغییری نمی‌کند.
+ */
+class SpeechOnset(private val window: Int = 10, private val need: Int = 5) {
+    private val recent = ArrayDeque<Boolean>()
+    private var loudCount = 0
+    fun feed(loud: Boolean): Boolean {
+        recent.addLast(loud); if (loud) loudCount++
+        if (recent.size > window) { if (recent.removeFirst()) loudCount-- }
+        return loud && loudCount >= need
+    }
+    fun reset() { recent.clear(); loudCount = 0 }
+}

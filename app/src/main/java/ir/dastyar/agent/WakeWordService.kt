@@ -211,7 +211,7 @@ class WakeWordService : Service() {
                 val rms = ArrayDeque<Double>()
                 var capturing = false
                 val cap = java.io.ByteArrayOutputStream()
-                var silence = 0; var capMs = 0; var thr = 350.0
+                var wc: WakeCapture? = null
                 while (loopRun) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) { Thread.sleep(20); continue }
@@ -223,13 +223,15 @@ class WakeWordService : Service() {
                         utter.addLast(bytes); if (utter.size > 150) { lead.addLast(utter.removeFirst()); if (lead.size > 3) lead.removeFirst() }
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
                         if (r.acceptWaveForm(buf, n)) {
-                            val hit = wakeIn(r.result)
+                            val json = r.result
+                            val hit = wakeIn(json)
                             if (hit) {
                                 capturing = true
                                 lead.forEach { cap.write(it) }; utter.forEach { cap.write(it) }
                                 val noise = rms.sorted().let { it[it.size / 4] }
-                                thr = maxOf(noise * 2.5, 300.0)
-                                silence = 0; capMs = 0
+                                // 2.16: اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
+                                val inline = WakeMatcher.hasWordsAfterWake(WakeMatcher.parseAlternatives(json), prefs.wakePhrase)
+                                wc = WakeCapture(maxOf(noise * 2.5, 300.0), commandInline = inline)
                                 main.post { onWakeStart() }
                             } else {
                                 // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
@@ -237,10 +239,9 @@ class WakeWordService : Service() {
                             }
                         }
                     } else {
-                        cap.write(bytes); capMs += 100
-                        if (level > thr) silence = 0 else silence += 100
-                        // بعد از اسم اگر حرفی نزد (۱٫۲ ثانیه سکوت) یا حرفش تمام شد، تمام
-                        if ((silence >= 1200 && capMs >= 1200) || capMs >= 15000) {
+                        cap.write(bytes)
+                        // بعد از اسم: اگر دستور در همان نفس بود یا بعد از بوق شروع شد، با ۱٫۲ ثانیه سکوت تمام؛ اگر حرفی نزد، بعد از مهلت
+                        if (wc?.feed(level, (n * 1000 / 16000).coerceAtLeast(1)) != false) {
                             val pcm = cap.toByteArray()
                             loopRun = false
                             main.post { onWakeDone(pcm) }

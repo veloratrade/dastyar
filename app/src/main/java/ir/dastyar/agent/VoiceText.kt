@@ -37,12 +37,27 @@ object VoiceText {
     private val exactOnly = setOf("برو", "مرسی", "ممنون", "خاموش", "ساکت", "کنسل", "فعلا", "نمیخوام", "cancel", "stop").map { normFa(it) }.toSet()
     private val stopNorm = stopWords.map { normFa(it) }.distinct()
 
+    /** کلمه‌هایی که کنار یک کلمه‌ی توقف معنی جمله را عوض نمی‌کنند («بسه دیگه»، «تمومش کن لطفاً»). */
+    private val softWords = (setOf("دیگه", "دیگ", "لطفا", "مرسی", "ممنون", "خب", "باشه", "اره", "آره", "جان", "جون", "عزیزم", "پس", "فعلا", "دستیار", "ولورا", "velora", "please", "thanks", "ok", "okay") +
+        stopWords).map { normFa(it) }.toSet()
+
+    /**
+     * 2.16 — ریشه‌ی «شنید ولی انجام نداد»: قبلاً هر جمله‌ی کوتاهی که با یک کلمه‌ی توقف شروع/تمام می‌شد گفت‌وگو را می‌بست؛
+     * «قطع کن آهنگو»، «بیخیال اون، یه آهنگ بذار»، «خاموش کن چراغ قوه رو» به‌جای اجرا با «باشه، هر وقت کار داشتی صدام کن» تمام می‌شد.
+     * حالا پیشوند/پسوند فقط وقتی توقف است که بقیه‌ی جمله کلمه‌های بی‌اثر (دیگه، لطفاً، مرسی…) باشد.
+     */
     fun isStop(t: String): Boolean {
         val n = normFa(t)
         if (n.length > 25 || n.isEmpty()) return false
         return stopNorm.any { w ->
-            n == w || n == "$w دیگه" || n == "دیگه $w" ||
-                (w !in exactOnly && (n.startsWith("$w ") || n.endsWith(" $w")))
+            if (n == w || n == "$w دیگه" || n == "دیگه $w") return@any true
+            if (w in exactOnly) return@any false
+            val restWords = when {
+                n.startsWith("$w ") -> n.removePrefix("$w ")
+                n.endsWith(" $w") -> n.removeSuffix(" $w")
+                else -> return@any false
+            }.split(' ').filter { it.isNotBlank() }
+            restWords.isNotEmpty() && restWords.all { it in softWords }
         }
     }
 
@@ -56,7 +71,12 @@ object VoiceText {
         val n = normFa(t)
         if (n.length > 25) return false
         val c = listOf("کنسل", "ولش کن", "ولش", "بیخیال", "بیخیالش", "نمیخوام", "نمیخواد", "لازم نیست", "بسه", "کافیه", "cancel", "never mind", "forget it")
-        return c.any { n == it || n == "نه $it" || n.startsWith("$it ") || n.endsWith(" $it") } || n == "نه"
+        // 2.16: «بیخیال اون، یه آهنگ بذار» درخواست تازه است، نه فقط لغو (قبلاً دور ریخته می‌شد)
+        return c.any { w ->
+            if (n == w || n == "نه $w") return@any true
+            val rest = when { n.startsWith("$w ") -> n.removePrefix("$w "); n.endsWith(" $w") -> n.removeSuffix(" $w"); else -> return@any false }
+            rest.split(' ').filter { it.isNotBlank() }.let { r -> r.isNotEmpty() && r.all { it in softWords || it == "نه" } }
+        } || n == "نه"
     }
 
     enum class Turn { RUN, END_SESSION, CANCEL_PENDING, RUN_WITH_STOP_HINT }
@@ -82,19 +102,34 @@ object VoiceText {
     private fun nw(x: String) = x.replace('ي', 'ی').replace('ك', 'ک').replace("آ", "ا")
         .replace(Regex("[\\u064B-\\u065F\\u200c\\p{Punct}،؟!.]"), "").lowercase()
 
-    /** «سارا، آهنگ فلان رو پخش کن» → «آهنگ فلان رو پخش کن». اسم فقط وقتی برداشته می‌شود که قبلش فقط کلمه‌های پرکننده باشد. */
+    /**
+     * «سارا، آهنگ فلان رو پخش کن» → «آهنگ فلان رو پخش کن». اسم فقط وقتی برداشته می‌شود که قبلش فقط کلمه‌های پرکننده باشد.
+     *
+     * 2.16 — ریشه‌ی «دستور را خورد»: قبلاً هر کلمه‌ی ۳+ حرفی که با سه حرف اول اسم شروع می‌شد «اسم» حساب می‌شد؛
+     * برای «ولورا» یعنی «ولوم رو زیاد کن» → «رو زیاد کن» و «ولو کن…» → اول جمله بریده می‌شد و مدل دستور ناقص می‌گرفت.
+     * حالا فقط تطبیق کامل کلمه (بعد از یکسان‌سازی) یا شکل‌های چندتکه‌ی همان اسم («ولو را»، «و لورا») که WakeMatcher می‌شناسد.
+     */
     fun stripWake(t: String, wakePhrase: String): String {
         val phrase = wakePhrase.trim()
         if (phrase.isEmpty()) return t
         val pw = phrase.split(Regex("\\s+")).map { nw(it) }.filter { it.isNotEmpty() }
+        if (pw.isEmpty()) return t
+        val targets = WakeMatcher.spotTargets(phrase).map { nw(it) }.toSet() + pw.joinToString("")
         val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }
         for (start in 0 until minOf(5, words.size)) {
             if (words.take(start).any { nw(it) !in fillers }) break
+            // ۱) همان کلمه‌های اسم، دقیق
             val cand = words.drop(start).take(pw.size).map { nw(it) }
-            if (cand.size == pw.size && cand.zip(pw).all { (a, b) -> a == b || (a.length >= 3 && (a.startsWith(b.take(3)) || b.startsWith(a.take(3)))) }) {
-                return words.drop(start + pw.size).joinToString(" ").trim().trimStart('،', ',', '.', '!').trim()
+            if (cand.size == pw.size && cand == pw) return rest(words, start + pw.size)
+            // ۲) اسم که چندتکه نوشته شده («ولو را» / «و لورا»): ۱ تا ۳ کلمه‌ی کامل که چسبیده دقیقاً اسم می‌شوند
+            val sb = StringBuilder()
+            for (k in 0 until minOf(3, words.size - start)) {
+                sb.append(nw(words[start + k]))
+                if (sb.toString() in targets) return rest(words, start + k + 1)
             }
         }
         return t
     }
+
+    private fun rest(words: List<String>, from: Int) = words.drop(from).joinToString(" ").trim().trimStart('،', ',', '.', '!').trim()
 }
