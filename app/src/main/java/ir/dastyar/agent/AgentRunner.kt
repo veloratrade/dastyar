@@ -108,7 +108,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             var lastName = ""
             for ((i, call) in calls.withIndex()) {
                 if (i >= 3) stopBatch = true
-                if (stopBatch) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
+                // بعد از یک اقدام یک‌قدمیِ موفق (پخش آهنگ، باز کردن لینک، دوربین…) اجازه‌ی finish در همان نوبت
+                val quickFinish = stopBatch && call.name == "finish" && lastName in setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app") &&
+                    results.lastOrNull()?.second?.let { !it.startsWith("خطا") && !it.startsWith("رد") && it != ActionExecutor.REJECTED && !it.contains("پیدا نشد") } == true
+                if (stopBatch && !quickFinish) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
                 if (call.name == "finish" || call.name == "ask_user") {
                     // اگر هنوز جمله‌ی say در حال پخش است، تمام شود
                     var w = 0

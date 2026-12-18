@@ -1,5 +1,7 @@
 package ir.dastyar.agent
 
+import android.annotation.SuppressLint
+
 import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
@@ -161,16 +163,59 @@ class WakeWordService : Service(), RecognitionListener {
         if (DastyarApp.app.speaker.isSpeaking) { main.postDelayed({ resumeListening() }, 800); return }
         try {
             r.reset()
-            speech = SpeechService(r, 16000f).also { it.startListening(this) }
+            startLoop(r)
             listening = true
         } catch (_: Throwable) {
-            speech = null; listening = false
+            listening = false
             main.postDelayed({ resumeListening() }, 4000)
         }
     }
 
+    // حلقه‌ی ضبط خودمان با حذف پژواک (AEC): صدای آهنگی که خود گوشی پخش می‌کند از میکروفون کم می‌شود
+    // تا «سارا» گفتن وسط موزیک هم شنیده شود.
+    @Volatile private var loopRun = false
+    private var loopThread: Thread? = null
+
+    @SuppressLint("MissingPermission")
+    private fun startLoop(r: Recognizer) {
+        stopLoop()
+        loopRun = true
+        loopThread = thread(name = "wake-loop") {
+            var rec: android.media.AudioRecord? = null
+            var aec: android.media.audiofx.AcousticEchoCanceler? = null
+            var ns: android.media.audiofx.NoiseSuppressor? = null
+            try {
+                val min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                rec = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
+                    android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400))
+                if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) throw IllegalStateException("mic")
+                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
+                if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
+                rec.startRecording()
+                val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
+                while (loopRun) {
+                    val n = rec.read(buf, 0, buf.size)
+                    if (n <= 0) { Thread.sleep(20); continue }
+                    if (r.acceptWaveForm(buf, n)) check(r.result, "text") else check(r.partialResult, "partial")
+                }
+            } catch (_: Throwable) {
+                if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
+            } finally {
+                try { rec?.stop() } catch (_: Throwable) {}
+                try { aec?.release(); ns?.release(); rec?.release() } catch (_: Throwable) {}
+            }
+        }
+    }
+
+    private fun stopLoop() {
+        loopRun = false
+        val t = loopThread; loopThread = null
+        try { t?.join(600) } catch (_: Throwable) {}
+    }
+
     private fun pauseListening() {
         listening = false
+        stopLoop()
         val s = speech; speech = null
         try { s?.stop(); s?.shutdown() } catch (_: Throwable) {}
     }

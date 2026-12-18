@@ -61,7 +61,7 @@ class GeminiClient(private val prefs: Prefs) {
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             .put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "ANY")))
             .put("generationConfig", JSONObject().put("temperature", 0.2).apply {
-                if (!noThinkingConfig.contains(prefs.model))
+                if (prefs.thinking != "off" && !noThinkingConfig.contains(prefs.model))
                     put("thinkingConfig", JSONObject().put("thinkingLevel", prefs.thinking))
             })
 

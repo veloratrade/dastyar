@@ -141,6 +141,8 @@ class AgentService : AccessibilityService() {
         WakeWordService.pause()
         if (!fromWake) Sounds.wake(this)
         if (!WakeWordService.isRunning) MicHoldService.start(this)
+        mediaStarted = false
+        takeFocus()
         sessionJob = scope.launch {
             var turns = 0
             try {
@@ -149,6 +151,7 @@ class AgentService : AccessibilityService() {
                     if (speaker.isSpeaking) { while (speaker.isSpeaking) delay(100); delay(350) }
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
+                    speaker.prewarm()
                     val heard = try {
                         AudioCapture.record(
                             waitForSpeechMs = if (turns == 0) 8000 else 9000,
@@ -171,9 +174,16 @@ class AgentService : AccessibilityService() {
                         while (speaker.isSpeaking) delay(100)
                         break
                     }
+                    mediaStarted = false
                     runTask(text, inApp())
                     turns++
                     if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
+                    if (mediaStarted) {
+                        // موزیک شروع شد: گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
+                        while (speaker.isSpeaking) delay(100)
+                        quietEnd = true
+                        break
+                    }
                 }
             } finally {
                 finishSession()
@@ -182,6 +192,15 @@ class AgentService : AccessibilityService() {
     }
 
     @Volatile private var endAfterReply = false
+    /** در این نوبت آهنگ/ویدیو پخش شد: گفت‌وگو بی‌صدا بسته می‌شود تا موزیک قطع نشود و میکروفون موزیک را دستور حساب نکند. */
+    @Volatile var mediaStarted = false
+
+    // ───── فوکوس صدا: وقتی صدایت می‌کنم، موزیکِ در حال پخش موقتاً می‌ایستد و بعد ادامه پیدا می‌کند (مثل دستیار گوگل)
+    private val focusAttrs by lazy { android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build() }
+    private val focusReq by lazy { android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(focusAttrs).setOnAudioFocusChangeListener { }.build() }
+    private var hasFocus = false
+    private fun takeFocus() { try { if (!hasFocus) hasFocus = getSystemService(android.media.AudioManager::class.java).requestAudioFocus(focusReq) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) {} }
+    private fun releaseFocus() { try { if (hasFocus) getSystemService(android.media.AudioManager::class.java).abandonAudioFocusRequest(focusReq) } catch (_: Exception) {}; hasFocus = false }
     /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
     fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
 
@@ -218,8 +237,11 @@ class AgentService : AccessibilityService() {
         listeners.toList().forEach { it.onVoiceState(state, text) }
     }
 
+    @Volatile private var quietEnd = false
     private fun finishSession() {
-        if (sessionActive || voiceSessionActive) Sounds.end(this)
+        if ((sessionActive || voiceSessionActive) && !quietEnd) Sounds.end(this)
+        quietEnd = false
+        releaseFocus()
         sessionActive = false
         voiceSessionActive = false
         sessionJob = null

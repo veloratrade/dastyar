@@ -72,7 +72,11 @@ class Prefs(context: Context) {
     // ───── سرعت
     /** low = سریع (پیش‌فرض)، medium، high */
     var thinking: String
-        get() = sp.getString("thinking", "low") ?: "low"
+        get() {
+            // پیش‌فرض جدید: بدون «فکر کردن» (حدود دو برابر سریع‌تر)
+            if (!sp.getBoolean("think_v2", false)) sp.edit().putString("thinking", "off").putBoolean("think_v2", true).apply()
+            return sp.getString("thinking", "off") ?: "off"
+        }
         set(v) = sp.edit().putString("thinking", v).apply()
 
     // ───── صدا

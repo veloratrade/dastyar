@@ -85,8 +85,8 @@ class ActionExecutor(private val service: AgentService) {
                 if (service.performGlobalAction(act)) "انجام شد." else "خطا: انجام نشد."
             }
             "open_app" -> openApp(a.optString("name"))
-            "play_media" -> playMedia(a.optString("query"), a.optString("app"), a.optString("kind", "music"))
-            "media_control" -> mediaControl(a.optString("action"))
+            "play_media" -> playMedia(a.optString("query"), a.optString("app"), a.optString("kind", "music")).also { service.mediaStarted = true }
+            "media_control" -> mediaControl(a.optString("action")).also { val act = a.optString("action"); if (act in listOf("play", "next", "previous", "resume")) service.mediaStarted = true }
             "open_url" -> openUrl(a.optString("url"))
             "camera" -> camera(a.optString("mode", "photo"))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }

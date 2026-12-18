@@ -56,6 +56,55 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         return false
     }
 
+    /** یک اتصال آماده (setup شده) که فقط منتظر متن است؛ تا ۹۰ ثانیه قابل استفاده. */
+    private class Conn(val model: String, val voice: String) {
+        lateinit var ws: WebSocket
+        val at = System.currentTimeMillis()
+        val ready = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        @Volatile var onMsg: ((String) -> Unit)? = null
+        @Volatile var onEnd: ((String?) -> Unit)? = null
+        @Volatile var error: String? = null
+    }
+    @Volatile private var spare: Conn? = null
+
+    private fun open(model: String): Conn {
+        val c = Conn(model, prefs.ttsVoice)
+        val setup = JSONObject().put("setup", JSONObject()
+            .put("model", "models/$model")
+            .put("generationConfig", JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
+        fun msg(t: String) {
+            if (!c.ready.isCompleted && t.contains("setupComplete")) { c.ready.complete(true); return }
+            c.onMsg?.invoke(t)
+        }
+        c.ws = http.newWebSocket(Request.Builder().url(wsUrl()).build(), object : WebSocketListener() {
+            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(setup.toString()) }
+            override fun onMessage(webSocket: WebSocket, text: String) = msg(text)
+            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = msg(bytes.utf8())
+            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
+                val e = if (code != 1000) "close $code $reason" else null
+                c.error = c.error ?: e; c.ready.complete(false); c.onEnd?.invoke(e)
+            }
+            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                val e = "${response?.code ?: ""} ${t.message}"
+                c.error = e; c.ready.complete(false); c.onEnd?.invoke(e)
+            }
+        })
+        return c
+    }
+
+    /** وقتی دستیار شروع به گوش دادن می‌کند، اتصال صدا را از قبل آماده کن تا جواب بی‌معطلی گفته شود. */
+    fun prewarm() {
+        if (prefs.apiKey.isBlank()) return
+        val m = goodModel ?: prefs.liveModel
+        val s = spare
+        if (s != null && s.model == m && s.voice == prefs.ttsVoice && System.currentTimeMillis() - s.at < 80_000 && s.error == null) return
+        try { s?.ws?.close(1000, null) } catch (_: Exception) {}
+        spare = try { open(m) } catch (_: Exception) { null }
+    }
+
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
     private suspend fun speakWith(model: String, text: String): Int {
         val t0 = System.currentTimeMillis()
@@ -63,42 +112,38 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         var setupError: String? = null
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
 
-        val setup = JSONObject().put("setup", JSONObject()
-            .put("model", "models/$model")
-            .put("generationConfig", JSONObject()
-                .put("responseModalities", JSONArray().put("AUDIO"))
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
         val turn = JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
             .put("turnComplete", true))
 
-        fun handle(msg: String) {
-            val o = try { JSONObject(msg) } catch (_: Exception) { return }
-            if (o.has("setupComplete")) { ws?.send(turn.toString()); return }
-            o.optJSONObject("error")?.let { setupError = it.optString("message"); done.complete(Unit); return }
-            val sc = o.optJSONObject("serverContent") ?: return
-            val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
-            if (parts != null) for (i in 0 until parts.length()) {
-                val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
-                if (d.optString("mimeType").startsWith("audio")) chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT))
+        val s = spare; spare = null
+        val conn = if (s != null && s.model == model && s.voice == prefs.ttsVoice && System.currentTimeMillis() - s.at < 90_000 && s.error == null) s
+            else { try { s?.ws?.close(1000, null) } catch (_: Exception) {}; open(model) }
+        conn.onMsg = { msg ->
+            val o = try { JSONObject(msg) } catch (_: Exception) { null }
+            if (o != null) {
+                o.optJSONObject("error")?.let { setupError = it.optString("message"); done.complete(Unit) }
+                val sc = o.optJSONObject("serverContent")
+                if (sc != null) {
+                    val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
+                    if (parts != null) for (i in 0 until parts.length()) {
+                        val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
+                        if (d.optString("mimeType").startsWith("audio")) chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT))
+                    }
+                    if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
+                }
             }
-            if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
         }
-
-        val socket = http.newWebSocket(Request.Builder().url(wsUrl()).build(), object : WebSocketListener() {
-            override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(setup.toString()) }
-            override fun onMessage(webSocket: WebSocket, text: String) = handle(text)
-            override fun onMessage(webSocket: WebSocket, bytes: ByteString) = handle(bytes.utf8())
-            override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
-                if (code != 1000 && !done.isCompleted) setupError = "close $code $reason"
-                done.complete(Unit)
-            }
-            override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                setupError = "${response?.code ?: ""} ${t.message}"; done.complete(Unit)
-            }
-        })
+        conn.onEnd = { e -> if (e != null) setupError = setupError ?: e; done.complete(Unit) }
+        val ok = try { withTimeout(8000) { conn.ready.await() } } catch (_: Exception) { false }
+        if (!ok) {
+            try { conn.ws.cancel() } catch (_: Exception) {}
+            throw Exception(conn.error ?: "setup timeout")
+        }
+        val socket = conn.ws
         ws = socket
+        log("live $model ready in ${System.currentTimeMillis() - t0}ms${if (conn === s) " (prewarmed)" else ""}")
+        socket.send(turn.toString())
 
         // پخش هم‌زمان با رسیدن تکه‌ها
         var played = 0

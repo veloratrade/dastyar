@@ -131,6 +131,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     /** بعد از تغییر تنظیمات صدا دوباره امتحان شود */
+    fun prewarm() { if (prefs.ttsEngine == "live" && System.currentTimeMillis() > liveFailUntil) try { live.prewarm() } catch (_: Exception) {} }
+
     fun resetEngine() { good = null; failUntil = 0L; liveFailUntil = 0L }
 
     fun stop() {

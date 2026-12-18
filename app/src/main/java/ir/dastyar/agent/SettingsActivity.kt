@@ -57,7 +57,7 @@ class SettingsActivity : AppCompatActivity() {
         ai.addView(model)
         ai.addView(UiKit.text(this, "سرعت پاسخ", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
         val speedRow = UiKit.row(this)
-        val speeds = listOf("low" to "سریع", "medium" to "متعادل", "high" to "دقیق")
+        val speeds = listOf("off" to "خیلی سریع", "low" to "سریع", "medium" to "متعادل", "high" to "دقیق")
         val speedViews = mutableListOf<TextView>()
         fun paintSpeeds() = speedViews.forEachIndexed { i, v ->
             val sel = speeds[i].first == prefs.thinking
