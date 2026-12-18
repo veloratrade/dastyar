@@ -245,6 +245,10 @@ class SettingsActivity : AppCompatActivity() {
         paintBi()
         cl.addView(biRow)
         cl.addView(UiKit.text(this, "وقتی ولورا حرف می‌زند و شما شروع به صحبت کنید، صدایش فوراً قطع می‌شود و حرف شما شنیده می‌شود. روی بلندگو ممکن است صدای خود ولورا را حرف شما بگیرد؛ برای همین پیش‌فرض فقط با هدفون است.", 12f, UiKit.MUTED))
+        cl.addView(UiKit.divider(this))
+        cl.addView(UiKit.settingRow(this, "تماس هوشمند (ولورا با مخاطب حرف می‌زند)", "جفت کردن یک‌باره با اشکال‌زدایی بی‌سیم و «روشن کردن» بعد از هر ری‌استارت", null) {
+            startActivity(Intent(this, ir.dastyar.agent.calls.CallSetupActivity::class.java))
+        })
         root.addView(cl)
 
         // ───── ایجنت

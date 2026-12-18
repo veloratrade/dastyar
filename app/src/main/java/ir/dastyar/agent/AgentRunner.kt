@@ -47,7 +47,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
     private val readOnly = setOf("read_page", "say", "wait", "find_file")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
-    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call")
+    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
     fun clearPending() { pending = null; pendingCall = null }
@@ -247,7 +247,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 if (call.name in screenChanging || (call.name == "global_action" && call.args.optString("action") == "back")) { changedScreen = true; screenTouched = true }
                 lastName = call.name
                 if (res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") || res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res == ActionExecutor.REJECTED ||
-                    call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "send_message", "pick_file")) stopBatch = true
+                    call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "smart_call", "send_message", "pick_file")) stopBatch = true
                 else if (calls.size > 1 && call.name in screenChanging) service.waitForUiIdle(200, 1200, needEvent = false)
             }
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده

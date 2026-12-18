@@ -44,7 +44,7 @@ class CommActions(private val service: AgentService) {
     }
 
     /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/پیدا نشد/اجازه). */
-    private suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
+    internal suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
         if (PhoneUtil.looksLikeNumber(who)) return Num(who, PhoneUtil.clean(who), "") to null
         if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
@@ -116,5 +116,32 @@ class CommActions(private val service: AgentService) {
         service.waitForUiIdle(400, 3000, needEvent = true)
         return "پیام در ${service.apps.label(target)} برای $label آماده شد (هنوز فرستاده نشده). حالا دکمه‌ی ارسال را با risk=send_message تپ کن؛ " +
             "تأیید کاربر همین الان گرفته شده و دوباره پرسیده نمی‌شود. بعد در صفحه ببین پیام در گفت‌وگو آمده باشد و finish را با evidence=متن پیام بزن."
+    }
+
+    /**
+     * smart_call (شاخه‌ی تماس هوشمند): ولورا خودش با طرف مقابل حرف می‌زند (ir.dastyar.agent.calls.SmartCall).
+     * اگر ممکن نیست (helper خاموش، اندروید قدیمی، گوشی پشتیبانی نمی‌کند، Wi-Fi Calling)، صادقانه می‌گوید چرا و با تأیید کاربر تماس عادی می‌گیرد.
+     */
+    suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean): String {
+        if (goal.isBlank()) return "خطا: goal خالی است؛ بپرس از طرف مقابل دقیقاً چه بپرسم/بگویم، یا اگر فقط تماس می‌خواهد place_call بزن."
+        val (num, msg) = resolve(who, choice)
+        if (num == null) return msg ?: "خطا"
+        val label = if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
+        val intl = PhoneUtil.international(num.number)
+        val (ready, why) = kotlinx.coroutines.withContext(Dispatchers.IO) { ir.dastyar.agent.calls.SmartCall.preflight(service) }
+        val always: suspend (SafetyGuard.Risk, String, String, String) -> Boolean = { _, _, _, _ -> true }
+        if (ready == null) {
+            if (!confirm(SafetyGuard.Risk.CALL, "dial:$intl", "ولورا نمی‌تواند خودش حرف بزند: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
+                    "خودَم نِمی‌تونَم باهاش حَرف بِزَنَم. زَنگِ مَعمولی بِزَنَم؟")) return ActionExecutor.REJECTED
+            val r = placeCall(num.number, 0, always)
+            return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند."
+        }
+        if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
+                "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
+        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always) }
+        if (!r.startsWith(FinishGate.VERIFIED)) return r
+        return "${FinishGate.VERIFIED} تماس هوشمند با $label فرستاده شد؛ ولورا بعد از جواب دادن طرف مقابل خودش را دستیار هوش مصنوعی معرفی می‌کند و حرف می‌زند. " +
+            "صفحه‌ی تماس هوشمند رونویسی زنده و دکمه‌های «خودم ادامه می‌دم» و «قطع تماس» را دارد؛ نتیجه بعد از تماس در گفت‌وگو می‌آید. " +
+            "به کاربر فقط بگو «دارم زنگ می‌زنم و خودم می‌پرسم؛ نتیجه رو بعد از تماس می‌گم». نگو جواب داد یا نتیجه را حدس نزن."
     }
 }

@@ -147,6 +147,7 @@ class ActionExecutor(private val service: AgentService) {
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
             "place_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect) }
+            "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
