@@ -36,6 +36,34 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private var track: AudioTrack? = null
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
 
+    // ───── گزارش عیب‌یابی صدا (در تنظیمات قابل کپی است)
+    private val diag = ArrayDeque<String>()
+    fun log(msg: String) {
+        val line = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()) + " " + msg
+        synchronized(diag) { diag.addLast(line); while (diag.size > 40) diag.removeFirst() }
+        android.util.Log.d("DastyarTTS", msg)
+    }
+    fun diagnostics(): String {
+        val am = appContext.getSystemService(android.media.AudioManager::class.java)
+        val head = "volume media=${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}, " +
+            "engine=${prefs.ttsEngine}, model=${prefs.ttsModel}, voice=${prefs.ttsVoice}, systemFa=$languageAvailable, good=$good, lastError=$lastError\n"
+        return head + synchronized(diag) { diag.joinToString("\n") }
+    }
+
+    /** اگر صدای مدیا صفر است، صدا شنیده نمی‌شود: تا نصف زیادش کن و خبر بده. */
+    private fun ensureVolume() {
+        try {
+            val am = appContext.getSystemService(android.media.AudioManager::class.java)
+            val st = android.media.AudioManager.STREAM_MUSIC
+            val v = am.getStreamVolume(st); val max = am.getStreamMaxVolume(st)
+            if (v <= max / 8) {
+                am.setStreamVolume(st, (max * 0.5).toInt().coerceAtLeast(1), android.media.AudioManager.FLAG_SHOW_UI)
+                log("media volume was $v/$max → raised")
+                scope.launch { android.widget.Toast.makeText(appContext, "صدای مدیا خیلی کم بود؛ زیادش کردم تا صدای دستیار شنیده شود.", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        } catch (e: Exception) { log("volume check failed: ${e.message}") }
+    }
+
     /** وضعیت گفتن، برای انیمیشن گوی. */
     val speakingListeners = mutableSetOf<(Boolean) -> Unit>()
     @Volatile var isSpeaking = false
@@ -79,12 +107,19 @@ class Speaker(context: Context, private val prefs: Prefs) {
         if (t.isBlank()) { onDone?.invoke(); return }
         // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
         setSpeaking(true)
+        log("speak: ${t.take(40)}")
+        ensureVolume()
         job = scope.launch {
             var ok = false
             if (prefs.ttsEngine == "gemini" && prefs.apiKey.isNotBlank()) {
                 ok = try { speakGemini(t) } catch (_: Exception) { false }
             }
-            if (!ok && isActive) speakSystemAndWait(t)
+            if (!ok && isActive) {
+                log("gemini tts failed (${lastError?.take(120)}); system tts fa=$languageAvailable")
+                if (!languageAvailable && prefs.language.startsWith("fa"))
+                    android.widget.Toast.makeText(appContext, "صدای Gemini پخش نشد: ${lastError?.take(100) ?: "نامشخص"}", android.widget.Toast.LENGTH_LONG).show()
+                speakSystemAndWait(t)
+            }
             setSpeaking(false)
             onDone?.invoke()
         }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
@@ -95,6 +130,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     fun stop() {
         job?.cancel(); job = null
+        try { player?.stop(); player?.release() } catch (_: Exception) {}
+        player = null
         try { track?.stop(); track?.release() } catch (_: Exception) {}
         track = null
         if (sysReady) tts.stop()
@@ -136,9 +173,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 // بیشتر از ۲۰ ثانیه منتظر صدا نماند؛ با صدای گوشی ادامه بده
                 if (System.currentTimeMillis() - started > 20_000) break
                 try {
+                    val t0 = System.currentTimeMillis()
                     val r = if (style == "generate") ttsGenerate(m, text) else ttsInteractions(m, text)
+                    log("$m/$style → ${r?.first?.size ?: 0} bytes @${r?.second} in ${System.currentTimeMillis() - t0}ms")
                     if (r != null) { lastError = null; good = m to style; return@withContext r }
-                } catch (e: Exception) { errors.add("$m/$style: ${e.message}") }
+                } catch (e: Exception) { log("$m/$style error: ${e.message?.take(150)}"); errors.add("$m/$style: ${e.message}") }
             }
             lastError = errors.lastOrNull() ?: "پاسخ صوتی خالی بود"
             good = null
@@ -209,12 +248,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
         return null
     }
 
-    private suspend fun playPcm(raw: ByteArray, defaultRate: Int) = withContext(Dispatchers.IO) {
+    private suspend fun playPcm(raw: ByteArray, defaultRate: Int) {
         var data = raw
         var rate = defaultRate
         if (raw.size > 44 && String(raw, 0, 4) == "RIFF") {
             rate = ByteBuffer.wrap(raw, 24, 4).order(ByteOrder.LITTLE_ENDIAN).int
-            // پیدا کردن تکه‌ی data
             var off = 12
             while (off + 8 < raw.size) {
                 val id = String(raw, off, 4)
@@ -223,6 +261,39 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 off += 8 + len
             }
         }
+        if (playWithMediaPlayer(data, rate)) return
+        log("MediaPlayer failed, using AudioTrack")
+        playWithTrack(data, rate)
+    }
+
+    private var player: android.media.MediaPlayer? = null
+
+    /** پخش با MediaPlayer از یک فایل WAV موقت (روی گوشی‌های سامسونگ مطمئن‌تر است). */
+    private suspend fun playWithMediaPlayer(pcm: ByteArray, rate: Int): Boolean {
+        val f = java.io.File(appContext.cacheDir, "tts.wav")
+        withContext(Dispatchers.IO) { f.writeBytes(AudioCapture.wav(pcm, rate)) }
+        val am = appContext.getSystemService(android.media.AudioManager::class.java)
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
+        return try {
+            am.requestAudioFocus(focus)
+            kotlinx.coroutines.suspendCancellableCoroutine<Boolean> { cont ->
+                val mp = android.media.MediaPlayer()
+                player = mp
+                mp.setAudioAttributes(attrs)
+                mp.setDataSource(f.absolutePath)
+                mp.setOnCompletionListener { log("played ${pcm.size / 2 * 1000L / rate}ms"); it.release(); if (player === it) player = null; if (cont.isActive) cont.resume(true) {} }
+                mp.setOnErrorListener { p, w, x -> log("MediaPlayer error $w/$x"); p.release(); if (player === p) player = null; if (cont.isActive) cont.resume(false) {}; true }
+                mp.setOnPreparedListener { it.start() }
+                cont.invokeOnCancellation { try { mp.stop(); mp.release() } catch (_: Exception) {}; if (player === mp) player = null }
+                mp.prepareAsync()
+            }
+        } catch (e: kotlinx.coroutines.CancellationException) { throw e
+        } catch (e: Exception) { log("MediaPlayer exception ${e.message}"); false
+        } finally { am.abandonAudioFocusRequest(focus) }
+    }
+
+    private suspend fun playWithTrack(data: ByteArray, rate: Int) = withContext(Dispatchers.IO) {
         val minBuf = AudioTrack.getMinBufferSize(rate, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val t = AudioTrack.Builder()
             .setAudioAttributes(AudioAttributes.Builder()
@@ -242,7 +313,6 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (n <= 0) break
             pos += n
         }
-        // صبر تا پخش تمام شود
         val totalFrames = data.size / 2
         while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && t.playbackHeadPosition < totalFrames) {
             kotlinx.coroutines.delay(50)

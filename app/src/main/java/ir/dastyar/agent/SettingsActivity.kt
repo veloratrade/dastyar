@@ -123,6 +123,11 @@ class SettingsActivity : AppCompatActivity() {
         paintVoices()
         vc.addView(voiceScroll)
         vc.addView(UiKit.secondaryButton(this, "🔊 تست صدا") { testVoice() })
+        vc.addView(UiKit.secondaryButton(this, "کپی گزارش صدا") {
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("tts", DastyarApp.app.speaker.diagnostics()))
+            Toast.makeText(ctx, "گزارش صدا کپی شد", Toast.LENGTH_SHORT).show()
+        })
         root.addView(vc)
 
         // ───── بیدارباش
@@ -258,8 +263,7 @@ class SettingsActivity : AppCompatActivity() {
         val s = if (prefs.language.startsWith("fa")) "سَلام! مَن دَستیارِ شُما هَستَم. هَر کاری داشتید، بِگویید." else "Hi! I'm your assistant."
         sp.speak(s) {
             val err = sp.lastError
-            if (prefs.ttsEngine == "gemini" && err != null)
-                Toast.makeText(this, "صدای Gemini کار نکرد: ${err.take(140)}", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, if (prefs.ttsEngine == "gemini" && err != null) "صدای Gemini کار نکرد: ${err.take(140)}" else "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
         }
     }
 
