@@ -26,9 +26,8 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > $RUNNER_TEMP/release.jks
           else
-            echo "No KEYSTORE_BASE64 secret: generating a throwaway key (updates will need reinstall)."
-            keytool -genkeypair -keystore $RUNNER_TEMP/release.jks -alias dastyar -keyalg RSA -keysize 2048 \
-              -validity 10000 -storepass dastyar123 -keypass dastyar123 -dname "CN=Dastyar, C=IR"
+            echo "KEYSTORE_BASE64 secret is required for release builds." >&2
+            exit 1
           fi
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
 
@@ -39,9 +38,9 @@ jobs:
 
       - name: Build
         env:
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'dastyar123' }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'dastyar123' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           chmod +x gradlew
           VER=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts)
