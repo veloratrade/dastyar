@@ -46,6 +46,12 @@ class ConfirmScope {
         const val MAX_USES = 2
         const val ANY = "*"
 
+        /**
+         * سهمیه‌ی باقی‌مانده بعد از «آره»: تماس هیچ (هر تماس یک تأیید و یک شماره‌گیری؛ تلاش دوباره‌ی مدل بی‌سؤال دوباره زنگ نمی‌زند)،
+         * بقیه یک بار دیگر (تلاش دوباره بعد از خطای لحظه‌ای).
+         */
+        fun leftoverUses(risk: SafetyGuard.Risk): Int = if (risk == SafetyGuard.Risk.CALL) 0 else MAX_USES - 1
+
         private fun matches(token: Key, key: Key): Boolean {
             if (token.risk != key.risk) return false
             if (token.pkg != ANY && token.pkg != key.pkg) return false

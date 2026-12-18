@@ -79,7 +79,30 @@ class GeminiClient(private val prefs: Prefs) {
     private val kv by lazy { prefs.memKV() }
     private fun today() = ModelQuota.pacificDay(System.currentTimeMillis())
 
-    @Synchronized private fun exhaustedToday(): Set<String> = try { ModelQuota.exhausted(kv.get(ModelQuota.K_EXHAUSTED), today()) } catch (_: Exception) { emptySet() }
+    @Synchronized private fun exhaustedToday(): Set<String> {
+        val day = try { ModelQuota.exhausted(kv.get(ModelQuota.K_EXHAUSTED), today()) } catch (_: Exception) { emptySet() }
+        val cool = try { ModelQuota.cooling(kv.get(ModelQuota.K_COOLDOWN), System.currentTimeMillis()) } catch (_: Exception) { emptySet() }
+        return day + cool
+    }
+
+    /** چرا هر مدل کنار رفته (برای گزارش صدا؛ فقط در حافظه) */
+    private val skipWhy = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @Synchronized private fun markCooldown(model: String, ms: Long, why: String) {
+        val now = System.currentTimeMillis()
+        try { kv.put(ModelQuota.K_COOLDOWN, ModelQuota.markCooldown(kv.get(ModelQuota.K_COOLDOWN), model, now + ms, now)) } catch (_: Exception) {}
+        skipWhy[model] = "$why, cooldown ${ms / 60_000} min"
+        logThinking("model: $model skipped for ${ms / 60_000} min ($why; not for the day)")
+    }
+
+    /** خطای 429 روزانه/404 تا نیمه‌شب؛ بی‌پاسخی و 5xx فقط چند دقیقه (ModelQuota.skipFor) */
+    private fun skip(model: String, code: Int, body: String, timeout: Boolean, why: String) {
+        when (ModelQuota.skipFor(code, body, timeout)?.first) {
+            ModelQuota.Skip.DAY -> { skipWhy[model] = "$why, until PT midnight"; markExhausted(model, why) }
+            ModelQuota.Skip.COOLDOWN -> markCooldown(model, ModelQuota.skipFor(code, body, timeout)!!.second, why)
+            null -> {}
+        }
+    }
 
     @Synchronized private fun markExhausted(model: String, why: String = "429/day") {
         try { kv.put(ModelQuota.K_EXHAUSTED, ModelQuota.markExhausted(kv.get(ModelQuota.K_EXHAUSTED), model, today())) } catch (_: Exception) {}
@@ -129,8 +152,10 @@ class GeminiClient(private val prefs: Prefs) {
         val chain = if (quick) ModelQuota.quickChain(model) else ModelQuota.taskChain(model)
         val models = ModelQuota.available(chain, exhaustedToday())
         var quotaHit = models.size < chain.size
+        // مدل اصلی کنار گذاشته شده: دلیلش در گزارش صدا (قبلاً بی‌صدا روی مدل lite می‌رفت)
+        chain.firstOrNull()?.takeIf { it !in models }?.let { logThinking("model: $it not used (${skipWhy[it] ?: "unavailable today"}) → ${models.firstOrNull() ?: "none"}") }
         for ((i, m) in models.withIndex()) {
-            if (i > 0) logThinking("fallback: using $m")
+            if (i > 0) logThinking("fallback: using $m after ${models[i - 1]} (${skipWhy[models[i - 1]] ?: "failed"})")
             // امضای فکر مدل دیگر برای این مدل معتبر نیست
             val c = if (i > 0) JSONArray(contents.toString()).also { ModelHistory.forOtherModel(it) } else contents
             when (val r = generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0)) {
@@ -200,20 +225,33 @@ class GeminiClient(private val prefs: Prefs) {
                     if (ModelQuota.isQuotaError(resp.code, text)) {
                         if (ModelQuota.isPerMinute(text)) {
                             if (attempt <= 1) { delay(2500L); return@use null }
+                            skipWhy[model] = "429/minute"
                             return@withContext Outcome.Quota
                         }
-                        markExhausted(model, "429/day")
+                        skip(model, resp.code, text, false, "429/day")
                         return@withContext Outcome.Quota
                     }
-                    if (fallback && resp.code == 404) return@withContext Outcome.Unavailable
+                    if (resp.code == 404) {
+                        skip(model, 404, text, false, "404 model not found")
+                        return@withContext Outcome.Unavailable
+                    }
                     if (resp.code >= 500) {
-                        markExhausted(model, "http ${resp.code}")
+                        skip(model, resp.code, text, false, "http ${resp.code}")
                         return@withContext Outcome.Unavailable
                     }
                     if (ThinkingPolicy.isThinkingError(resp.code, text) && thinkIdx < chain.size) {
                         // این مدل این شکل thinkingConfig را نمی‌پذیرد: گزینه‌ی بعدی زنجیره (minimal → low → …)
+                        logThinking("$model rejected thinkingConfig ${thinkingAt(chain, thinkIdx)} (${errorMessage(text).take(80)})")
                         thinkIdx++
                         if (thinkIdx >= chain.size) logThinking("$model rejected all thinking configs (${think.name}); using model default")
+                        applyThinking()
+                        attempt--
+                        return@use null
+                    }
+                    if (ThinkingPolicy.maybeConfigError(resp.code, text, gen.has("thinkingConfig")) && thinkIdx < chain.size) {
+                        // ۴۰۰ کلی با thinkingConfig: یک بار بی‌تنظیم فکر (مدل کنار نمی‌رود)
+                        logThinking("$model 400 with thinkingConfig (${errorMessage(text).take(80)}) → retry without it")
+                        thinkIdx = chain.size
                         applyThinking()
                         attempt--
                         return@use null
@@ -227,8 +265,8 @@ class GeminiClient(private val prefs: Prefs) {
                 if (e.retryable && attempt <= 2) { delay(400); continue }
                 throw e
             } catch (e: java.io.InterruptedIOException) {
-                // بی‌پاسخی بیش از سقف: این مدل تا پایان روز کنار می‌رود
-                markExhausted(model, "timeout ${ModelQuota.TIMEOUT_S}s")
+                // بی‌پاسخی بیش از سقف: فقط چند دقیقه کنار می‌رود (نه تا نیمه‌شب)
+                skip(model, 0, "", true, "timeout ${ModelQuota.TIMEOUT_S}s")
                 return@withContext Outcome.Unavailable
             } catch (e: IOException) {
                 if (attempt <= 1) { delay(1000); continue }

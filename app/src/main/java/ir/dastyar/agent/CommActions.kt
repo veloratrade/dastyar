@@ -58,7 +58,7 @@ class CommActions(private val service: AgentService) {
         }
         if (shown.size == 1) return shown[0] to null
         return null to "MULTIPLE: چند شماره/مخاطب پیدا شد:\n" + rows(shown) +
-            "\nبا ask_user کوتاه بپرس کدام (مثلاً «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟»)، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن."
+            "\nبا ask_user کوتاه بپرس کدام (مثلاً «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟») و برای تماس confirm_risk=call بگذار، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن (انتخاب کاربر همان تأیید است و دوباره پرسیده نمی‌شود)."
     }
 
     private fun rows(shown: List<Num>) = shown.mapIndexed { i, n ->
@@ -66,7 +66,7 @@ class CommActions(private val service: AgentService) {
     }.joinToString("\n")
 
     /** place_call: تأیید ← آزاد کردن میکروفون ← ACTION_CALL (یا ACTION_DIAL اگر اجازه‌ی تماس نیست) ← بررسی صفحه‌ی تماس. */
-    suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean): String {
+    suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null): String {
         val (num, msg) = resolve(who, choice)
         if (num == null) return msg ?: "خطا"
         val label = if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
@@ -84,6 +84,7 @@ class CommActions(private val service: AgentService) {
         if (canCall) CallMonitor.trackOutgoing(label)
         val ok = try { service.startActivity(Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
         if (!ok) { service.callFailed(); return "خطا: صفحه‌ی تماس باز نشد." }
+        guard?.onDialed(label)
         // شماره‌گیر باز شد ≠ تماس گرفته شد
         if (!canCall) return CallText.dialerOnly(num.number)
         val evidence = CallMonitor.awaitDialing(4500)
@@ -122,7 +123,7 @@ class CommActions(private val service: AgentService) {
      * smart_call (شاخه‌ی تماس هوشمند): ولورا خودش با طرف مقابل حرف می‌زند (ir.dastyar.agent.calls.SmartCall).
      * اگر ممکن نیست (helper خاموش، اندروید قدیمی، گوشی پشتیبانی نمی‌کند، Wi-Fi Calling)، صادقانه می‌گوید چرا و با تأیید کاربر تماس عادی می‌گیرد.
      */
-    suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean): String {
+    suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null): String {
         if (goal.isBlank()) return "خطا: goal خالی است؛ بپرس از طرف مقابل دقیقاً چه بپرسم/بگویم، یا اگر فقط تماس می‌خواهد place_call بزن."
         val (num, msg) = resolve(who, choice)
         if (num == null) return msg ?: "خطا"
@@ -133,12 +134,13 @@ class CommActions(private val service: AgentService) {
         if (ready == null) {
             if (!confirm(SafetyGuard.Risk.CALL, "dial:$intl", "ولورا نمی‌تواند خودش حرف بزند: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
                     "خودَم نِمی‌تونَم باهاش حَرف بِزَنَم. زَنگِ مَعمولی بِزَنَم؟")) return ActionExecutor.REJECTED
-            val r = placeCall(num.number, 0, always)
-            return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند."
+            // همان یک تأیید بالا: تماس عادی دیگر پرسیده نمی‌شود
+            val r = placeCall(num.number, 0, always, guard)
+            return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."
         }
         if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
                 "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
-        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always) }
+        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard) }
         if (!r.startsWith(FinishGate.VERIFIED)) return r
         return "${FinishGate.VERIFIED} تماس هوشمند با $label فرستاده شد؛ ولورا بعد از جواب دادن طرف مقابل خودش را دستیار هوش مصنوعی معرفی می‌کند و حرف می‌زند. " +
             "صفحه‌ی تماس هوشمند رونویسی زنده و دکمه‌های «خودم ادامه می‌دم» و «قطع تماس» را دارد؛ نتیجه بعد از تماس در گفت‌وگو می‌آید. " +

@@ -37,7 +37,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private val diag = ArrayDeque<String>()
     fun log(msg: String) {
         val line = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()) + " " + msg
-        synchronized(diag) { diag.addLast(line); while (diag.size > 40) diag.removeFirst() }
+        synchronized(diag) { diag.addLast(line); while (diag.size > DIAG_LINES) diag.removeFirst() }
         // logcat فقط در نسخه‌ی debug (نسخه‌ی release هیچ چیزی در logcat نمی‌نویسد)
         if (BuildConfig.DEBUG) android.util.Log.d("VeloraTTS", msg)
     }
@@ -200,7 +200,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
             var engine = currentEngine()
             val startEngine = engine
             if (engine == "live") {
-                ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                // اولین «یه لحظه…» با Live گفته و صدایش برای پخش فوری دفعه‌های بعد نگه داشته می‌شود
+                val cap = if (t == clean(WorkNarrator.ACK)) java.io.ByteArrayOutputStream() else null
+                ok = try { live.speak(t, capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                if (ok && cap != null) saveAck(cap.toByteArray())
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed")
             }
@@ -227,6 +230,58 @@ class Speaker(context: Context, private val prefs: Prefs) {
             setSpeaking(false)
             onDone?.invoke()
         }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
+    }
+
+    // ───── «یه لحظه…» فوری
+    private fun ackFile(): java.io.File = java.io.File(appContext.filesDir, AckAudio.fileName(profile().ttsVoice))
+
+    private fun saveAck(pcm: ByteArray) {
+        if (!AckAudio.keep(pcm.size, pcm.size >= AckAudio.MAX_BYTES)) return
+        try { ackFile().writeBytes(pcm); log("ack: cached ${pcm.size / 48}ms for instant playback") } catch (_: Exception) {}
+    }
+
+    /**
+     * «یه لحظه، دارم فکر می‌کنم…» بی‌معطلی: اگر صدای همین گوینده قبلاً از Live گرفته شده، همان محلی پخش می‌شود (~۵۰ میلی‌ثانیه)،
+     * وگرنه مثل جمله‌ی عادی با Live (و صدایش برای دفعه‌ی بعد نگه داشته می‌شود).
+     */
+    fun speakAck() {
+        val f = ackFile()
+        val pcm = if (currentEngine() == "live" && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
+        if (pcm == null || pcm.size < AckAudio.MIN_BYTES) { speak(WorkNarrator.ACK); return }
+        val prev = job
+        halt()
+        val t0 = System.currentTimeMillis()
+        currentText = clean(WorkNarrator.ACK); speakStartedAt = t0
+        speakDeadline = SpeakWatchdog.deadlineMs(t0, currentText.length)
+        setSpeaking(true)
+        job = scope.launch {
+            if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
+            val played = playPcm24k(pcm)
+            log("latency: ack ${if (played) "local" else "local failed"} started in ${System.currentTimeMillis() - t0}ms")
+            setSpeaking(false)
+        }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
+    }
+
+    private suspend fun playPcm24k(pcm: ByteArray): Boolean = withContext(Dispatchers.IO) {
+        val t = try {
+            val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            AudioTrack.Builder()
+                .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
+                .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
+        } catch (_: Exception) { return@withContext false }
+        track = t
+        try {
+            t.play()
+            if (!TrackWriter.writeAll(t, pcm) { isActive && track === t }) return@withContext false
+            val w = PlaybackWait((pcm.size / 2).toLong(), 24000, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
+            while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
+            true
+        } catch (_: Exception) { false } finally {
+            try { t.stop() } catch (_: Exception) {}
+            try { t.release() } catch (_: Exception) {}
+            if (track === t) track = null
+        }
     }
 
     /** وقتی دستیار شروع به گوش دادن می‌کند، اتصال صدا را از قبل آماده کن (فقط اگر واقعاً با Live حرف می‌زنیم). */
@@ -329,5 +384,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     companion object {
         /** بیرون از گفت‌وگو، بعد از شکست Live چند دقیقه با صدای گوشی بماند (بدون تلاش دوباره در هر جمله). */
         const val FALLBACK_COOLDOWN_MS = 3 * 60_000L
+        /** خط‌های «کپی گزارش صدا» (یک تماس هوشمند به‌تنهایی چند ده خط دارد) */
+        const val DIAG_LINES = 160
     }
 }

@@ -175,6 +175,14 @@ object ThinkingPolicy {
     /** خطای ۴۰۰ مربوط به thinkingConfig است؟ */
     fun isThinkingError(code: Int, body: String): Boolean = code == 400 && body.contains("thinking", ignoreCase = true)
 
+    /**
+     * ۴۰۰ «INVALID_ARGUMENT» بی‌اسمِ thinking وقتی درخواست thinkingConfig داشت: یک بار بدون آن امتحان می‌شود
+     * (بعضی مدل‌ها پیام خطا را کلی می‌دهند)، نه این‌که کار با خطا تمام شود یا مدل کنار برود.
+     */
+    fun maybeConfigError(code: Int, body: String, hadThinking: Boolean): Boolean =
+        hadThinking && code == 400 && !body.contains("API key", ignoreCase = true) &&
+            (body.contains("INVALID_ARGUMENT") || body.contains("Unknown name", ignoreCase = true) || body.contains("generation_config", ignoreCase = true) || body.contains("generationConfig"))
+
     fun cacheKey(model: String, want: Want) = "think_ok_${model.trim()}_${want.name.lowercase()}"
 }
 
@@ -205,5 +213,42 @@ object ModelHistory {
             if (out.length() == 0) out.put(org.json.JSONObject().put("text", "…"))
             c.put("parts", out)
         }
+    }
+}
+
+
+/**
+ * مسیر سریع دقیقاً یک فراخوانی مدل است (منطق خالص، با تست): بعد از اجرای ابزارهای همان یک نوبت،
+ * یا جواب محلی و پایان، یا رفتن به مسیر کار (با صفحه)؛ هرگز «قدم دوم سریع».
+ */
+object QuickTurn {
+    enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, TASK }
+
+    private fun ok(res: String): Boolean = !(res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") ||
+        res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res.startsWith("BAD_CHOICE") || res.startsWith("NOT_") || res.startsWith("SMART_CALL_UNAVAILABLE") ||
+        res.startsWith(CallGuard.ALREADY_CALLED) || res.startsWith(CallGuard.NO_CALL_COMMAND) || res.startsWith("finish پذیرفته نشد") ||
+        res == REJECTED_TEXT || res.startsWith("اجرا نشد"))
+
+    const val REJECTED_TEXT = ActionExecutorTexts.REJECTED
+
+    /** @param results (اسم ابزار، نتیجه) به ترتیب اجرا */
+    fun next(results: List<Pair<String, String>>, handoff: Set<String>, rejectedText: String = REJECTED_TEXT): Next {
+        if (results.isEmpty()) return Next.TASK
+        if (results.any { it.second == rejectedText }) return Next.REJECTED
+        // تماس عادیِ جایگزین همین الان (با همان یک تأیید) گرفته شد: نوبت دوم مدل فقط خطر شماره‌گیری دوباره دارد
+        if (results.any { it.second.startsWith("SMART_CALL_UNAVAILABLE") }) return Next.CALL_FALLBACK
+        if (results.any { it.second.startsWith(CallGuard.ALREADY_CALLED) || it.second.startsWith(CallGuard.NO_CALL_COMMAND) }) return Next.CALL_BLOCKED
+        if (results.any { it.first in handoff }) return Next.TASK
+        if (results.all { ok(it.second) }) return Next.REPLY_LOCAL
+        return Next.TASK
+    }
+
+    /** جواب صادقانه بعد از SMART_CALL_UNAVAILABLE: (متن، گفتار) */
+    fun fallbackReply(result: String): Pair<String, String> {
+        val why = result.substringAfter("SMART_CALL_UNAVAILABLE:").substringBefore(". به‌جایش").trim().take(160)
+        val placed = result.contains(FinishGate.VERIFIED) || result.contains("شماره‌گیر")
+        return if (placed) ("این بار خودم نمی‌تونم داخل تماس حرف بزنم ($why)؛ تماس عادی گرفتم، خودت صحبت کن." to
+            "این بار خودَم نِمی‌تونَم داخِلِ تَماس حَرف بِزَنَم؛ تَماسِ مَعمولی گِرِفتَم، خودِت صُحبَت کُن.")
+        else ("این بار خودم نمی‌تونم داخل تماس حرف بزنم ($why)؛ تماسی گرفته نشد." to "این بار خودَم نِمی‌تونَم داخِلِ تَماس حَرف بِزَنَم؛ تَماسی گِرِفته نَشُد.")
     }
 }

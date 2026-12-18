@@ -76,6 +76,7 @@ object AudioCapture {
         val onset = SpeechOnset()
         val eos = if (endSilenceMs < 0) EndOfSpeech(prior = EndOfSpeech.learnedPause) else null
         var readErrors = 0
+        OwnCapture.begin()
         try {
             rec.startRecording()
             while (isActive) {
@@ -119,6 +120,7 @@ object AudioCapture {
                 }
             }
         } finally {
+            OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
             // نویز برای نوبت بعد، با سقف رشد (NoisePrior)
@@ -170,6 +172,7 @@ object AudioCapture {
         var silenceMs = 0L; var afterMs = 0L; var readErrors = 0
         // بعد از قطع صدای دستیار، پایان حرف با سطح نویز نوبت قبل سنجیده می‌شود
         val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
+        OwnCapture.begin()
         try {
             rec.startRecording()
             while (isActive) {
@@ -210,6 +213,7 @@ object AudioCapture {
                 }
             }
         } finally {
+            OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
         }
@@ -225,4 +229,14 @@ object AudioCapture {
         o.write("data".toByteArray()); i32(pcm.size); o.write(pcm)
         return o.toByteArray()
     }
+}
+
+
+/** ضبط‌های در جریانِ خود ولورا (بیدارباش، نوبت گفت‌وگو، barge-in) برای AudioModePolicy */
+object OwnCapture {
+    private var count = 0
+    @Volatile var since = 0L
+        private set
+    @Synchronized fun begin() { if (count++ == 0) since = System.currentTimeMillis() }
+    @Synchronized fun end() { if (count > 0 && --count == 0) since = 0L }
 }

@@ -46,6 +46,8 @@ class WakeWordService : Service() {
     private var listening = false
     private var lastTrigger = 0L
     private var loading = false
+    private var lastArm: WakeArm.Decision? = null
+    private fun wlog(m: String) { try { DastyarApp.app.speaker.log(m) } catch (_: Throwable) {} }
 
     private val screenReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context?, i: Intent?) {
@@ -172,6 +174,7 @@ class WakeWordService : Service() {
             inCall = CallMonitor.inCall(), callAware = prefs.callAwareMic,
             sessionOrTask = agent != null && (agent.voiceSessionActive || agent.isRunning),
             assistantSpeaking = DastyarApp.app.speaker.isSpeaking, musicActive = MediaFocus.musicActive(this)))
+        if (d != lastArm) { lastArm = d; if (d != WakeArm.Decision.LISTEN || listening) DastyarApp.app.speaker.log("wake: arm=$d (inCall=${CallMonitor.inCall()}, session=${agent?.voiceSessionActive == true}, task=${agent?.isRunning == true})") }
         when (d) {
             WakeArm.Decision.SKIP -> return
             WakeArm.Decision.RETRY_SOON -> { main.postDelayed({ resumeListening() }, 800); return }
@@ -198,6 +201,7 @@ class WakeWordService : Service() {
         loopRun = true
         loopThread = thread(name = "wake-loop") {
             var rec: android.media.AudioRecord? = null
+            var owning = false
             var aec: android.media.audiofx.AcousticEchoCanceler? = null
             var ns: android.media.audiofx.NoiseSuppressor? = null
             try {
@@ -208,6 +212,9 @@ class WakeWordService : Service() {
                 if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
                 if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
                 rec.startRecording()
+                OwnCapture.begin()
+                owning = true
+                wlog("wake: listening (VOICE_COMMUNICATION, aec=${aec?.enabled == true}, ns=${ns?.enabled == true}, playback=${MediaFocus.playbackActive(this@WakeWordService)})")
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
                 // «ولورا، آهنگ فلان رو پخش کن» در یک نفس: صدای همین جمله (از پایان جمله‌ی قبلی) نگه داشته می‌شود و یک‌جا فرستاده می‌شود.
                 // تشخیص فقط روی «نتیجه‌ی نهایی» هر جمله است (نه حدس‌های ناتمام که مدام عوض می‌شوند).
@@ -219,6 +226,7 @@ class WakeWordService : Service() {
                 var wc: WakeCapture? = null
                 var frame = 0
                 var music = false
+                var silentFrames = 0
                 var utterFrames = 0
                 var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 var wakeMusic = false
@@ -230,8 +238,21 @@ class WakeWordService : Service() {
                     for (i in 0 until n) { val v = buf[i].toInt(); sum += v.toDouble() * v; bytes[2 * i] = (v and 0xff).toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
                     val level = kotlin.math.sqrt(sum / n)
                     frame++
-                    // هر ثانیه بررسی پخش موزیک (روی موزیک پیوسته Vosk نتیجه‌ی نهایی نمی‌دهد؛ WakeArm)
-                    if (frame % 10 == 1) music = MediaFocus.musicActive(this@WakeWordService)
+                    // هر ثانیه بررسی پخش (موزیک ولورا یا صدای هر اپی مثل ویدیوی اینستاگرام؛ روی پخش پیوسته Vosk نتیجه‌ی نهایی نمی‌دهد؛ WakeArm)
+                    if (frame % 10 == 1) {
+                        val m = MediaFocus.playbackActive(this@WakeWordService)
+                        if (m != music) wlog("wake: playback ${if (m) "started" else "stopped"} (stage-1 sensitivity ${WakeArm.sensitivity(prefs.wakeSensitivity, m)})")
+                        music = m; playbackNow = m
+                    }
+                    // سکوت مطلق: میکروفون واقعاً صدایی نمی‌دهد (اندروید ضبط را بی‌صدا کرده یا میکروفون دست اپ دیگری است)
+                    if (WakeArm.isDigitalSilence(level)) {
+                        silentFrames++
+                        if (silentFrames == WakeArm.SILENT_FRAMES_LIMIT) {
+                            wlog("wake: mic delivers digital silence for ${silentFrames / 10}s (capture silenced?) → reopening")
+                            main.post { listening = false; main.postDelayed({ resumeListening() }, 1500) }
+                            break
+                        }
+                    } else silentFrames = 0
                     if (!capturing) {
                         utter.addLast(bytes); if (utter.size > 150) { lead.addLast(utter.removeFirst()); if (lead.size > 3) lead.removeFirst() }
                         utterFrames++
@@ -246,6 +267,7 @@ class WakeWordService : Service() {
                         }
                         if (hit) {
                             capturing = true
+                            wlog("wake: hit (${if (final) "final" else "partial"})${if (music) " under playback" else ""}")
                             // روی موزیک فقط چند ثانیه‌ی آخر (اسم)، تا متن آهنگ رونویسی نشود
                             val keep = WakeArm.leadFrames(music)
                             val all = lead.toList() + utter.toList()
@@ -286,9 +308,11 @@ class WakeWordService : Service() {
                         }
                     }
                 }
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
+                wlog("wake: capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""} → retry in 4s")
                 if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
             } finally {
+                if (owning) OwnCapture.end()
                 try { rec?.stop() } catch (_: Throwable) {}
                 try { aec?.release(); ns?.release(); rec?.release() } catch (_: Throwable) {}
             }
@@ -315,18 +339,21 @@ class WakeWordService : Service() {
     private fun norm(s: String) = WakeMatcher.tokens(s).joinToString(" ")
 
     /** نتیجه‌ی نهایی یک جمله از Vosk: آیا کلمه‌ی بیدارباش به‌صورت کلمه(های) کامل در یکی از حدس‌های برتر هست؟ */
+    @Volatile private var playbackNow = false
+
     private fun wakeIn(json: String?): Boolean {
         if (!listening || json == null) return false
         if (prefs.callAwareMic && CallMonitor.inCall()) return false
         val alts = WakeMatcher.parseAlternatives(json)
         if (alts.isEmpty()) return false
-        return WakeMatcher.spot(alts, prefs.wakePhrase, prefs.wakeSensitivity) && System.currentTimeMillis() - lastTrigger > 2500
+        return WakeMatcher.spot(alts, prefs.wakePhrase, WakeArm.sensitivity(prefs.wakeSensitivity, playbackNow)) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
     private fun onWakeStart(music: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
-        // وسط موزیک، آهنگ «آرام» می‌شود تا دستور بعد از اسم شنیده شود (بعد از گفت‌وگو برمی‌گردد)
-        if (music) MediaFocus.duck(this)
+        // وسط پخش (موزیک یا ویدیوی هر اپی)، صدا «آرام» می‌شود تا دستور بعد از اسم شنیده شود (بعد از گفت‌وگو برمی‌گردد)؛
+        // اگر آرام کردن ممکن نشد، پخش موقتاً مکث می‌کند
+        if (music) wlog("wake under playback: focus ${MediaFocus.duckOrPause(this)}")
         SpeechLatency.mark("wake")
         // اتصال صدای Live همین حالا گرم شود تا جواب بی‌معطلی گفته شود
         try { DastyarApp.app.speaker.prewarm() } catch (_: Exception) {}

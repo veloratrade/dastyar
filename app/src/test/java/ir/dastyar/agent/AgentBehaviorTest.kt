@@ -159,7 +159,8 @@ class AgentBehaviorTest {
         assertTrue(ShotPolicy.need(true, false, false, 2, 2, true))
         assertFalse("password", ShotPolicy.need(true, true, false, 2, 1, false))
         assertFalse("off", ShotPolicy.need(false, false, false, 2, 1, false))
-        assertTrue(ShotPolicy.MAX_W in 720..900 && ShotPolicy.QUALITY >= 65)
+        // کوچک و سبک برای شبکه‌ی کند: حداکثر ۶۴۰ پیکسل، کیفیت حدود ۵۵
+        assertTrue(ShotPolicy.MAX_W <= 640 && ShotPolicy.QUALITY in 50..60)
     }
 
     @Test fun settle_waitsLongerAfterTap() {
@@ -303,10 +304,13 @@ class AgentBehaviorTest {
         assertEquals("gemini-2.5-flash-native-audio-latest", Prefs.liveModelFor("gemini-2.5-flash-native-audio-latest"))
         assertFalse(LiveModels.order(null, "gemini-live-1").contains("gemini-live-1"))
         assertEquals("gemini-4-live", LiveModels.order(null, "gemini-live-1").first())
-        assertEquals("gemini-3.1-flash-live-preview", LiveModels.order("gemini-3.1-flash-live-preview", "gemini-4-live").first())
+        // انتخاب کاربر همیشه اول؛ مدلی که قبلاً جایش جواب داده دوم
+        assertEquals(listOf("gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest"), LiveModels.order("gemini-3.1-flash-live-preview", "gemini-4-live"))
+        assertEquals(listOf("gemini-2.5-flash-native-audio-latest", "gemini-3.1-flash-live-preview", "gemini-4-live"), LiveModels.order("gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest"))
         assertTrue(LiveModels.isFatal("1007 Invalid voice name"))
         assertTrue(LiveModels.isSlow("setup timeout"))
-        assertTrue(LiveModels.SETUP_MS <= 2500 && LiveModels.FIRST_AUDIO_MS <= 3000)
+        // سقف‌ها برای پراکسی/شبکه‌ی کند جا دارند ولی گفت‌وگو را معطل نمی‌کنند
+        assertTrue(LiveModels.SETUP_MS in 3500..5000 && LiveModels.FIRST_AUDIO_MS in 4000..5000)
     }
 
     @Test fun speechLatency_wakeToFirstAudio() {

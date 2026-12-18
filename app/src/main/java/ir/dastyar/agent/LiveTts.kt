@@ -91,7 +91,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
      * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
      */
-    suspend fun speak(text: String, budgetMs: Long = 8000): Boolean {
+    suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
         // در وسط گفت‌وگو فقط همان مدل؛ بیرون از آن اول مدلی که قبلاً کار کرده
@@ -103,7 +103,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 kotlinx.coroutines.currentCoroutineContext().let { if (it[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("speak cancelled") }
                 val left = deadline - System.currentTimeMillis()
                 if (left < 1200) { log("live budget used up"); return false }
-                val r = try { speakWith(m, text, deadline) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
+                val r = try { speakWith(m, text, deadline, capture) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
                     val msg = e.message ?: ""
                     log("live $m try$attempt error: ${msg.take(160)}")
                     // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن — ولی نه وسط گفت‌وگویی که همین مدل با languageCode
@@ -188,7 +188,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     /** وقتی دستیار شروع به گوش دادن می‌کند، اتصال صدا را از قبل آماده کن تا جواب بی‌معطلی گفته شود. */
     fun prewarm() {
         if (prefs.apiKey.isBlank()) return
-        val m = sessionModel ?: goodModel ?: prefs.liveModel
+        // همان مدلی که speak اول امتحان می‌کند (LiveModels.order)؛ وگرنه اتصال آماده با مدل دیگری باز می‌شد، speak آن را می‌بست و setup دوباره می‌زد
+        val m = sessionModel ?: LiveModels.order(goodModel, prefs.liveModel).first()
         val s = spare
         if (s != null && s.usable(m, voice(), 80_000)) return
         try { s?.ws?.close(1000, null) } catch (_: Exception) {}
@@ -201,7 +202,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     }
 
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
-    private suspend fun speakWith(model: String, text: String, deadline: Long): Int {
+    private suspend fun speakWith(model: String, text: String, deadline: Long, capture: java.io.ByteArrayOutputStream? = null): Int {
         val t0 = System.currentTimeMillis()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
@@ -268,6 +269,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
                     }
                     OutputLevel.push(c)
+                    if (capture != null && capture.size() + c.size <= AckAudio.MAX_BYTES) capture.write(c)
                     val cur = t ?: break
                     if (!TrackWriter.writeAll(cur, c) { isActive && track === cur }) break
                     played += c.size
@@ -326,15 +328,21 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
 /** ترتیب و خطاهای مدل‌های Live برای گفتار (منطق خالص، با تست). */
 object LiveModels {
-    /** سقف آماده شدن اتصال و رسیدن اولین تکه‌ی صدا؛ بعدش مدل بعدی (مدل کند معطل نمی‌کند) */
-    const val SETUP_MS = 2500L
-    const val FIRST_AUDIO_MS = 3000L
+    /**
+     * سقف آماده شدن اتصال و رسیدن اولین تکه‌ی صدا؛ بعدش مدل بعدی. ۲٫۵/۳ ثانیه برای شبکه‌ی ایران و پراکسی (Worker) کم بود:
+     * gemini-4-live در ~۲ ثانیه آماده می‌شد ولی اولین صدایش گاهی بعد از ۳ ثانیه می‌رسید و بی‌دلیل کنار گذاشته می‌شد.
+     */
+    const val SETUP_MS = 4000L
+    const val FIRST_AUDIO_MS = 4500L
     /** خطای «کند بود» (نه خراب): مدل بعدی، بی‌تلاش دوباره */
     fun isSlow(msg: String): Boolean = msg.contains("setup timeout") || msg.contains("no audio in time")
 
-    /** مدل‌هایی که امتحان می‌شوند، به ترتیب: آن که کار کرده، انتخاب کاربر (مهاجرت‌شده)، بعد بقیه‌ی فهرست مجاز. */
+    /**
+     * مدل‌هایی که امتحان می‌شوند، به ترتیب: انتخاب کاربر (مهاجرت‌شده) همیشه اول، بعد آن که آخرین بار کار کرده، بعد بقیه‌ی فهرست مجاز.
+     * (قبلاً مدلی که یک بار به‌جای اصلی جواب داده بود برای همیشه اول می‌آمد و gemini-4-live دیگر اول امتحان نمی‌شد.)
+     */
     fun order(good: String?, preferred: String): List<String> =
-        (listOfNotNull(good?.takeIf { it in Prefs.LIVE_FALLBACKS }, Prefs.liveModelFor(preferred)) + Prefs.LIVE_FALLBACKS).distinct()
+        (listOfNotNull(Prefs.liveModelFor(preferred), good?.takeIf { it in Prefs.LIVE_FALLBACKS }) + Prefs.LIVE_FALLBACKS).distinct()
 
     /** خطایی که با تلاش دوباره روی همین مدل درست نمی‌شود (مدل نیست، پشتیبانی نمی‌شود، اسم صدا را نمی‌پذیرد) → مدل بعدی. */
     fun isFatal(msg: String): Boolean = msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) ||
@@ -362,4 +370,17 @@ object SpeechLatency {
         at = 0L; label = ""
         return if (ms in 0..120_000) "latency: $l→first audio ${ms}ms" else null
     }
+}
+
+
+/** صدای آماده‌ی «یه لحظه…» (PCM ۲۴ کیلوهرتز) برای پخش فوری محلی؛ یک بار از Live گرفته و برای همان صدا نگه داشته می‌شود. */
+object AckAudio {
+    /** حداکثر ~۶ ثانیه صدا */
+    const val MAX_BYTES = 24000 * 2 * 6
+    const val MIN_BYTES = 24000 * 2 / 4
+
+    fun fileName(voice: String): String = "ack_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
+
+    /** نتیجه‌ی ضبط‌شده قابل نگه‌داشتن است؟ (کامل، نه بریده؛ اندازه‌ی معقول) */
+    fun keep(bytes: Int, capped: Boolean): Boolean = !capped && bytes in MIN_BYTES..MAX_BYTES
 }

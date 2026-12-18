@@ -312,10 +312,12 @@ class AgentService : AccessibilityService() {
                         WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase)?.takeIf { it.isNotBlank() } else null
                     if (voskCmd != null && MediaFocus.musicActive(this@AgentService) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     var sttError: Exception? = null
+                    val tStt = System.currentTimeMillis()
                     val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         sttError = e
                         ""
                     }
+                    speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio)${if (sttError != null) " error" else ""}")
                     if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     if (sttError != null) {
                         // خطای رونویسی: جمله‌ی کوتاه گفته و نوشته می‌شود؛ بعد از سه بار پشت‌سرهم گفت‌وگو بسته می‌شود
@@ -437,6 +439,7 @@ class AgentService : AccessibilityService() {
                     if (endAfterReply) { awaitSpeechEnd(); break }
                     if (mediaStarted) {
                         // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
+                        speaker.log("session: closed quietly after media start; wake word re-arms under playback")
                         awaitSpeechEnd()
                         quietEnd = true
                         break
@@ -455,10 +458,8 @@ class AgentService : AccessibilityService() {
     @Volatile var callPlaced = false
         private set
 
-    fun inPhoneCall(): Boolean = CallMonitor.inCall() || try {
-        val m = getSystemService(android.media.AudioManager::class.java).mode
-        m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION || m == android.media.AudioManager.MODE_RINGTONE
-    } catch (_: Exception) { false }
+    /** تماس تلفنی/اینترنتی واقعی (AudioModePolicy: حالت صدایی که ضبط خود ولورا ساخته تماس نیست). */
+    fun inPhoneCall(): Boolean = CallMonitor.inCall()
 
     // ───── تماس
     private val callListener: (Boolean) -> Unit = { inCall -> runOnMain { onPhoneCallChanged(inCall) } }
@@ -470,6 +471,7 @@ class AgentService : AccessibilityService() {
             yesNoJob?.cancel()
             if (sessionActive) {
                 // میکروفون مال تماس است: گفت‌وگو بی‌صدا بسته شود (بدون صدای پایان روی تماس)
+                speaker.log("session: ended quietly (phone call started)")
                 quietEnd = true
                 endVoiceSession(userStopped = true)
             } else speaker.stop()
@@ -551,6 +553,7 @@ class AgentService : AccessibilityService() {
     /** کلمه‌ی بیدارباش فقط وقتی تماسی در جریان نیست دوباره گوش بدهد. */
     private fun resumeWakeWhenFree() {
         if (!inPhoneCall()) { WakeWordService.resume(this); return }
+        speaker.log("wake: resume deferred (in call)")
         // با آگاهی از تماس، CallMonitor بعد از پایان تماس خودش بیدارباش را برمی‌گرداند
         main.postDelayed({ if (!sessionActive) resumeWakeWhenFree() }, 5000)
     }

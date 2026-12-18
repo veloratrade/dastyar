@@ -98,11 +98,46 @@ object WakeArm {
 
     /** وقتی موزیک پخش می‌شود نتیجه‌ی ناتمام Vosk هم بررسی می‌شود (هر [PARTIAL_EVERY_FRAMES] قاب ۱۰۰ میلی‌ثانیه‌ای). */
     fun checkPartial(musicActive: Boolean, frame: Int): Boolean = musicActive && frame % PARTIAL_EVERY_FRAMES == 0
-    const val PARTIAL_EVERY_FRAMES = 3
+    /** روی پخش، نتیجه‌ی ناتمام هر قاب (۱۰۰ میلی‌ثانیه) بررسی می‌شود؛ اسم کوتاه بین دو بررسیِ ۳۰۰ میلی‌ثانیه‌ای گم می‌شد */
+    const val PARTIAL_EVERY_FRAMES = 1
+
+    /** حساسیت مرحله‌ی ۱ روی پخش (موزیک/ویدیوی هر اپی): یک پله بیشتر، چون حدس‌های Vosk روی صدای پخش امتیاز پایین‌تری دارند. مرحله‌ی ۲ (متن دقیق) همان می‌ماند. */
+    fun sensitivity(base: Int, playback: Boolean): Int = if (playback) (base.coerceIn(0, 100) + PLAYBACK_BOOST).coerceAtMost(100) else base.coerceIn(0, 100)
+    const val PLAYBACK_BOOST = 20
+
+    /** میکروفون فقط سکوت مطلق می‌دهد (اندروید ضبط پس‌زمینه را بی‌صدا کرده یا اپ دیگری میکروفون را گرفته): بعد از این‌همه قاب گزارش و راه‌اندازی دوباره */
+    const val SILENT_FRAMES_LIMIT = 100
+    fun isDigitalSilence(rms: Double): Boolean = rms < 1.0
 
     /** روی موزیک پیوسته، جمله‌ای که بیش از این طول بکشد (بدون نتیجه‌ی نهایی) از نو شروع می‌شود. */
     fun shouldResetUtterance(musicActive: Boolean, utterFrames: Int): Boolean = musicActive && utterFrames >= 80
 
     /** چند قاب از صدای قبل از اسم برای رونویسی نگه داشته شود (روی موزیک کوتاه، تا متن آهنگ رونویسی نشود). */
     fun leadFrames(musicActive: Boolean): Int = if (musicActive) 30 else 150
+}
+
+
+/**
+ * حالت صدای گوشی کِی «تماس» است (منطق خالص، با تست). زنگ/تماس سلولی/غربالگری همیشه؛ تماس اینترنتی (IN_COMMUNICATION)
+ * هم، مگر این‌که درست بعد از شروع ضبط خودِ ولورا (منبع VOICE_COMMUNICATION + AEC) پیش آمده باشد. روی بعضی گوشی‌ها همین
+ * ضبط با پخش هم‌زمان موزیک، حالت صدا را IN_COMMUNICATION می‌کند؛ ولورا آن را تماس می‌دید، گفت‌وگو را بی‌صدا می‌بست و
+ * بیدارباش را تا «پایان تماس» خاموش نگه می‌داشت.
+ */
+object AudioModePolicy {
+    const val RINGTONE = 1
+    const val IN_CALL = 2
+    const val IN_COMMUNICATION = 3
+    const val CALL_SCREENING = 4
+    const val CALL_REDIRECT = 5
+    const val COMMUNICATION_REDIRECT = 6
+    /** پنجره‌ی «همین ضبط ولورا حالت را عوض کرد» */
+    const val OWN_WINDOW_MS = 2500L
+
+    /** @param ownCaptureSince شروع ضبطِ در جریانِ خود ولورا (۰ = ضبطی نیست) */
+    fun isCall(mode: Int, modeChangedAt: Long, ownCaptureSince: Long): Boolean = when (mode) {
+        RINGTONE, IN_CALL, CALL_SCREENING, CALL_REDIRECT -> true
+        IN_COMMUNICATION, COMMUNICATION_REDIRECT ->
+            !(ownCaptureSince > 0 && modeChangedAt >= ownCaptureSince - 300 && modeChangedAt - ownCaptureSince <= OWN_WINDOW_MS)
+        else -> false
+    }
 }

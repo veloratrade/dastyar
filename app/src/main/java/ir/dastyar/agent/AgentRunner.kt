@@ -22,7 +22,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private var pendingHead = 1
     /** کارهای پس‌زمینه‌ی حافظه (استخراج واقعیت‌ها، خلاصه) */
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
-    private val narrator = WorkNarrator()
+    /** «یه لحظه…» در مسیر کار بی‌معطلی (صدای آماده‌ی محلی، Speaker.speakAck)، نه بعد از ۱ ثانیه انتظار مدل */
+    private val narrator = WorkNarrator(ackAfterMs = 200)
 
     /** اگر درخواست فقط «باز کردن یک برنامه» است، اسم برنامه را برمی‌گرداند. */
     private fun openAppTarget(req: String): String? {
@@ -67,8 +68,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         /** سقف قدم‌های کار (هر قدم یک فراخوانی API) */
         const val MAX_TASK_STEPS = 15
         /** پیام‌های آخر تاریخچه‌ی کار و سقف متن مشاهده‌های قدیمی */
-        const val HISTORY_TAIL = 10
-        const val OLD_OBS_CHARS = 400
+        const val HISTORY_TAIL = 6
+        const val OLD_OBS_CHARS = 300
     }
 
     private fun log(tool: String, pkg: String, res: String) {
@@ -146,10 +147,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         // «آره» به سؤال خود مدل درباره‌ی یک اقدام حساس = تأیید همان اقدام (برنامه دوباره نمی‌پرسد)
         if (continuing) pendingCall?.takeIf { it.name == "ask_user" }?.let { q ->
             val risk = QuestionApproval.riskOf(q.args.optString("confirm_risk"), q.args.optString("question"))
-            if (risk != SafetyGuard.Risk.NONE && VoiceText.yesNoVerdict(request) == "yes") service.actions.approveFromQuestion(risk, q.args.optString("confirm_target"))
+            if (risk != SafetyGuard.Risk.NONE && VoiceText.yesNoVerdict(request) == "yes" && QuestionApproval.stillValid(risk, pendingAt, System.currentTimeMillis()))
+                service.actions.approveFromQuestion(risk, q.args.optString("confirm_target"))
         }
         // درخواست تازه: هیچ تأییدی از کار قبلی به این کار منتقل نمی‌شود (جواب سؤال همان کار را ادامه می‌دهد)
-        if (!continuing) { service.actions.newTask(++taskSeq); phoneActions = false; finishRejects = 0; spoken.newTask(); tried = TriedLog() }
+        if (!continuing) { service.actions.newTask(++taskSeq, request); phoneActions = false; finishRejects = 0; spoken.newTask(); tried = TriedLog() }
         narrator.newTask(System.currentTimeMillis())
         var lastShotFp: Int? = null
 
@@ -197,9 +199,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         var mode = if (continuing) RequestRoute.Mode.TASK else RequestRoute.classify(request)
         val aboutScreen = !continuing && RequestRoute.aboutScreen(request)
         var firstTaskLook = true
-        var quickSteps = 0
         val quickSystem by lazy { Tools.quickPrompt(prefs, memory) }
         service.speaker.log("route: ${mode.name.lowercase()}")
+        // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
+        if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
         for (step in 1..maxSteps) {
             service.overlay.setStep(step, maxSteps)
@@ -253,9 +256,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             service.notifyStep("در حال فکر کردن…")
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
-                // اگر تا ~۱ ثانیه جوابی نیامد، یک «یه لحظه، دارم فکر می‌کنم…» با همان صدا (فقط یک بار در هر کار؛ فقط صدا)
-                delay(1000)
-                if (!quick && narrate && !service.speaker.isSpeaking && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speak(WorkNarrator.ACK)
+                // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
+                delay(if (step == 1) 250 else 1000)
+                if (!quick && narrate && !service.speaker.isSpeaking && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
                 while (true) {
                     delay(1000)
                     val sec = (System.currentTimeMillis() - t0) / 1000
@@ -288,7 +291,6 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 ModelHistory.forOtherModel(contents)
                 continue
             }
-            if (quick) quickSteps++
             val singleStep = calls.any { it.name == "finish" || it.name == "ask_user" }
             if (calls.isEmpty()) {
                 narrator.finalStarted()
@@ -423,26 +425,43 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
-            // مسیر سریع یک فراخوانی است: ابزار موفق بود ولی مدل finish نفرستاد → پاسخ محلی، بدون فراخوانی دوم
-            if (quick && results.isNotEmpty() && results.none { it.first.name in quickHandoff } && results.all { quickOk(it.second) }) {
-                narrator.finalStarted()
-                val last = results.last().second
-                val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
-                memEnd(memOn, msg)
-                service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else null)
-                return
-            }
-            if (quick && results.any { it.second == ActionExecutor.REJECTED }) {
-                // کاربر تأیید را رد کرد (پیامش همان‌جا گفته شده)
-                narrator.finalStarted()
-                memEnd(memOn, "انجام نشد.", success = false)
-                service.onReply("انجام نشد.", speak = false, success = false)
-                return
-            }
-            if (quick && (results.any { it.first.name in quickHandoff } || quickSteps >= 3)) {
-                service.speaker.log("route: quick → task (handoff)")
-                mode = RequestRoute.Mode.TASK
-                ModelHistory.forOtherModel(contents)
+            // مسیر سریع دقیقاً یک فراخوانی است: یا جواب محلی و پایان، یا رفتن به مسیر کار (QuickTurn)
+            if (quick) when (QuickTurn.next(results.map { it.first.name to it.second }, quickHandoff)) {
+                QuickTurn.Next.REPLY_LOCAL -> {
+                    narrator.finalStarted()
+                    val last = results.last().second
+                    val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
+                    memEnd(memOn, msg)
+                    service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else null)
+                    return
+                }
+                QuickTurn.Next.REJECTED -> {
+                    // کاربر تأیید را رد کرد (پیامش همان‌جا گفته شده)
+                    narrator.finalStarted()
+                    memEnd(memOn, "انجام نشد.", success = false)
+                    service.onReply("انجام نشد.", speak = false, success = false)
+                    return
+                }
+                QuickTurn.Next.CALL_FALLBACK -> {
+                    narrator.finalStarted()
+                    val (msg, sp) = QuickTurn.fallbackReply(results.first { it.second.startsWith("SMART_CALL_UNAVAILABLE") }.second)
+                    memEnd(memOn, msg, success = false)
+                    service.onReply(msg, sp, success = false)
+                    return
+                }
+                QuickTurn.Next.CALL_BLOCKED -> {
+                    narrator.finalStarted()
+                    val msg = if (results.any { it.second.startsWith(CallGuard.ALREADY_CALLED) }) "تماس همین الان گرفته شده؛ دوباره زنگ نمی‌زنم." else "دستور تماسی نشنیدم؛ زنگ نزدم."
+                    memEnd(memOn, msg, success = false)
+                    service.onReply(msg, success = false)
+                    return
+                }
+                QuickTurn.Next.TASK -> {
+                    val why = results.firstOrNull { it.first.name in quickHandoff }?.first?.name ?: results.lastOrNull()?.second?.substringBefore(':')?.take(40) ?: "?"
+                    service.speaker.log("route: quick → task (follow-up: $why)")
+                    mode = RequestRoute.Mode.TASK
+                    ModelHistory.forOtherModel(contents)
+                }
             }
             // به‌جای تأخیر ثابت: صبر تا رویداد تغییر پنجره/محتوا و آرام شدن رابط (با سقف)
             // صبر تا آرام شدن صفحه (رویداد + سکوت، با سقف ۲٫۵-۳ ثانیه) تا مدل نیمه‌ی صفحه را نبیند (Settle)
@@ -452,11 +471,6 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         memEnd(memOn, StepLabels.maxReached.first, success = false)
         service.onReply(StepLabels.maxReached.first, StepLabels.maxReached.second, success = false)
     }
-
-    /** نتیجه‌ی ابزار بدون خطا/ابهام (نیازی به نوبت دوم مدل ندارد) */
-    private fun quickOk(res: String): Boolean = !(res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") ||
-        res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res.startsWith("NOT_") || res.startsWith("SMART_CALL_UNAVAILABLE") ||
-        res == ActionExecutor.REJECTED || res.startsWith("اجرا نشد"))
 
     /** وضعیت خالی صفحه برای مسیر سریع (صفحه خوانده نمی‌شود) */
     private fun quickState(): ScreenState {
@@ -522,6 +536,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
 /** سؤال مدل (ask_user) اجازه‌ی کدام اقدام حساس را می‌گیرد؟ (منطق خالص، با تست) */
 object QuestionApproval {
+    /** «آره» به سؤالِ تماس فقط تا این مدت بعد از پرسیدن اجازه‌ی تماس است (نه جمله‌ای که دقیقه‌ها بعد با بیدارباش اشتباهی شنیده شد). */
+    const val CALL_APPROVAL_MS = 2 * 60_000L
+
+    fun stillValid(risk: SafetyGuard.Risk, askedAt: Long, now: Long): Boolean =
+        risk != SafetyGuard.Risk.CALL || now - askedAt in 0..CALL_APPROVAL_MS
+
     fun riskOf(confirmRisk: String?, question: String): SafetyGuard.Risk {
         val r = SafetyGuard.parseModelRisk(confirmRisk)
         if (r != SafetyGuard.Risk.NONE) return r

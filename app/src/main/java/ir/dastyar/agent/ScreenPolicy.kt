@@ -44,8 +44,8 @@ object WindowOrder {
 
 /** کِی اسکرین‌شات همراه فهرست المان‌ها فرستاده شود. */
 object ShotPolicy {
-    const val MAX_W = 800
-    const val QUALITY = 70
+    const val MAX_W = 640
+    const val QUALITY = 55
 
     /**
      * هر قدمی که صفحه نسبت به آخرین اسکرین‌شات فرستاده‌شده عوض شده، یا بعد از خطا.

@@ -22,8 +22,11 @@ class ActionExecutor(private val service: AgentService) {
     val comm = CommActions(service)
     val music = MusicActions(service)
 
+    /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
+    val calls = CallGuard()
+
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long) { scope.newTask(id); music.lastVerified = null }
+    fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
 
     /** ریسکی که آخرین اقدام برایش بررسی شد (برای گزارش اقدام‌ها). */
     @Volatile var lastRisk: SafetyGuard.Risk = SafetyGuard.Risk.NONE
@@ -40,7 +43,10 @@ class ActionExecutor(private val service: AgentService) {
         val t = ConfirmScope.questionTarget(target)
         val broadOk = risk == SafetyGuard.Risk.SEND_MESSAGE || risk == SafetyGuard.Risk.CALL || risk == SafetyGuard.Risk.SHARE_FILE
         if (t == ConfirmScope.ANY && !broadOk) return
-        scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, t), uses = 1)
+        // تماس: «آره» به سؤال مدل همان یک تماسِ این کار را تأیید می‌کند، هر هدفی که مدل نوشته باشد
+        // (برچسب «علی» با کلید شماره/هدف تماس جور درنمی‌آمد و برنامه دوباره می‌پرسید).
+        val target = if (risk == SafetyGuard.Risk.CALL) ConfirmScope.ANY else t
+        scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, target), uses = 1)
     }
 
     private fun draftOf(state: ScreenState): String? =
@@ -159,8 +165,10 @@ class ActionExecutor(private val service: AgentService) {
             "find_file" -> files.findFile(a.optString("query"), a.optString("extension"), a.optString("kind"), a.optInt("days", 0), a.optInt("limit", 5))
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
-            "place_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect) }
-            "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect) }
+            "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
+                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls) }
+            "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL
+                calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
@@ -230,7 +238,7 @@ class ActionExecutor(private val service: AgentService) {
             else -> "اَنجامِش بِدَم؟"
         }
         val ok = service.overlay.askConfirmation(text, spoken)
-        if (ok) scope.approve(key, uses = ConfirmScope.MAX_USES - 1) else scope.reject(key)
+        if (ok) ConfirmScope.leftoverUses(risk).let { if (it > 0) scope.approve(key, uses = it) } else scope.reject(key)
         return ok
     }
 

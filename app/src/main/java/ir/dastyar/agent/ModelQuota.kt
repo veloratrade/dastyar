@@ -51,6 +51,41 @@ object ModelQuota {
 
     fun available(chain: List<String>, exhausted: Set<String>): List<String> = chain.filter { it !in exhausted }
 
+    // ───── کنار گذاشتن کوتاه (نه تا نیمه‌شب) برای خطای گذرا
+    // قبلاً یک بی‌پاسخی ۲۰ ثانیه‌ای یا یک 503 مدل اصلی کار (gemini-4-helium) را تا نیمه‌شب PT کنار می‌گذاشت و همه‌ی کارها روی مدل lite می‌رفت.
+    const val K_COOLDOWN = "quota_cooldown"
+    const val COOLDOWN_TIMEOUT_MS = 10 * 60_000L
+    const val COOLDOWN_5XX_MS = 5 * 60_000L
+
+    /** چرا مدل کنار گذاشته می‌شود و تا کی. null یعنی کنار نمی‌رود (مثلاً خطای تنظیمات/درخواست). */
+    enum class Skip { DAY, COOLDOWN }
+    fun skipFor(code: Int, body: String, timeout: Boolean): Pair<Skip, Long>? = when {
+        timeout -> Skip.COOLDOWN to COOLDOWN_TIMEOUT_MS
+        isQuotaError(code, body) && !isPerMinute(body) -> Skip.DAY to 0L
+        code == 404 -> Skip.DAY to 0L
+        code >= 500 -> Skip.COOLDOWN to COOLDOWN_5XX_MS
+        else -> null
+    }
+
+    /** مدل‌هایی که الان در دوره‌ی کنار گذاشتن کوتاه‌اند */
+    fun cooling(json: String?, nowMs: Long): Set<String> = try {
+        val o = JSONObject(json ?: "{}")
+        o.keys().asSequence().filter { o.optLong(it) > nowMs }.toSet()
+    } catch (_: Exception) { emptySet() }
+
+    /** ثبت کنار گذاشتن کوتاه تا [untilMs]؛ موارد منقضی پاک می‌شوند */
+    fun markCooldown(json: String?, model: String, untilMs: Long, nowMs: Long): String {
+        val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val o = JSONObject()
+        old.keys().forEach { k -> if (old.optLong(k) > nowMs) o.put(k, old.optLong(k)) }
+        return o.put(model, untilMs).toString()
+    }
+
+    fun clearCooldown(json: String?, model: String): String {
+        val o = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        o.remove(model); return o.toString()
+    }
+
     /** شمارش فراخوانی‌های امروز به تفکیک مدل */
     fun addUsage(json: String?, today: String, model: String): String {
         val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }

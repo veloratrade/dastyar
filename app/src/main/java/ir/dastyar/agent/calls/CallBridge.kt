@@ -16,7 +16,8 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
         data class Prompt(val text: String) : Action()
         /** صدای در صف تزریق دور ریخته شود (مدل قطع شد). */
         object FlushUp : Action()
-        object HangUp : Action()
+        /** قطع خط به‌دست ولورا؛ [by] برای گزارش (USER / MODEL) */
+        data class HangUp(val by: HangupPolicy.Initiator) : Action()
         /** قطع ولورا از تماس؛ تماس برای کاربر ادامه دارد. */
         object Detach : Action()
         data class Finish(val summary: String, val handedOver: Boolean) : Action()
@@ -37,6 +38,19 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
     private val lines = ArrayList<Line>()
     var summary: String? = null
         private set
+    /** چند بار طرف مقابل حرف زده (رونویسی) */
+    var farLines = 0
+        private set
+    /** دلیل پایان/کنار رفتن ولورا و آغازکننده‌اش، برای گزارش صدا */
+    var endReason: String = ""
+        private set
+
+    /** صدای مدل الان به داخل تماس برود؟ با وضعیت دقیق، پیش از جواب دادن طرف (روی بوق) هیچ صدایی تزریق نمی‌شود. */
+    fun mayInject(): Boolean = when (phase) {
+        Phase.DIALING -> !hasPreciseState && forwarding
+        Phase.ANNOUNCING, Phase.CONVERSING -> true
+        Phase.HANDED_OVER, Phase.ENDED -> false
+    }
 
     fun transcript(): List<Line> = lines.toList()
 
@@ -44,6 +58,17 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
         phase = Phase.ANNOUNCING
         forwarding = true
         return listOf(Action.ForwardAudio, Action.Prompt(answerPrompt()), Action.Status("طرف جواب داد؛ ولورا خودش را معرفی می‌کند…"))
+    }
+
+    /** بعد از وصل دوباره‌ی نشست Live وسط تماس: ادامه بدون معرفی دوباره (اگر قبلاً معرفی شده). */
+    fun resumePrompt(): String? = when (phase) {
+        Phase.DIALING -> null
+        Phase.ANNOUNCING -> if (disclosed) null else answerPrompt()
+        Phase.CONVERSING -> {
+            val recent = lines.takeLast(6).joinToString("\n") { (if (it.fromVelora) "تو: " else "طرف مقابل: ") + it.text.take(200) }
+            "[سیستم] اتصال صدای تو لحظه‌ای قطع شد و دوباره وصل شدی. خودت را دوباره معرفی نکن؛ کوتاه بگو «ببخشید، صدا یه لحظه قطع شد» و گفت‌وگو را از همین‌جا ادامه بده.\nآخرین حرف‌ها:\n$recent"
+        }
+        Phase.HANDED_OVER, Phase.ENDED -> null
     }
 
     fun answerPrompt() = "[سیستم] طرف مقابل گوشی را برداشت. همین الان و قبل از هر حرف دیگری دقیقاً این جمله را بگو: «$disclosure» بعد کار را شروع کن."
@@ -63,6 +88,7 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
     fun onFarText(text: String): List<Action> {
         if (text.isBlank()) return emptyList()
         appendLine(false, text)
+        farLines++
         if (phase == Phase.DIALING && !hasPreciseState) { phase = Phase.ANNOUNCING; return listOf(Action.Status("طرف جواب داد")) }
         return emptyList()
     }
@@ -93,7 +119,7 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
                 correctionSent = true
                 return listOf(Action.Prompt("[سیستم] هنوز نگفتی که دستیار هوش مصنوعی هستی. همین الان بگو: «$disclosure»"))
             }
-            return handOver("ولورا خودش را درست معرفی نکرد؛ برای احتیاط تماس به شما سپرده شد.")
+            return handOver("ولورا خودش را درست معرفی نکرد؛ برای احتیاط تماس به شما سپرده شد.", "no AI disclosure after correction")
         }
         return emptyList()
     }
@@ -104,37 +130,47 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
     fun onTool(name: String, args: Map<String, String>): List<Action> = when (name) {
         "end_call" -> {
             summary = args["summary"]?.takeIf { it.isNotBlank() } ?: summary
-            phase = Phase.ENDED; forwarding = false
-            listOf(Action.HangUp, Action.Finish(summaryText(), false))
+            if (phase == Phase.HANDED_OVER || phase == Phase.ENDED) emptyList()
+            else if (!HangupPolicy.mayHangUp(HangupPolicy.Initiator.MODEL, HangupPolicy.modelMayHangUp(phase, disclosed, farLines))) {
+                // پیش از شروع واقعی گفت‌وگو (بوق، پیغام اپراتور، قبل از معرفی): ولورا قطع نمی‌کند، تماس دست کاربر می‌ماند
+                handOver("ولورا خواست تماس را تمام کند ولی گفت‌وگو هنوز شروع نشده بود؛ تماس قطع نشد.", "model end_call refused (phase=$phase disclosed=$disclosed far=$farLines)")
+            } else {
+                phase = Phase.ENDED; forwarding = false
+                endReason = "hangup by MODEL (end_call after goal)"
+                listOf(Action.HangUp(HangupPolicy.Initiator.MODEL), Action.Finish(summaryText(), false))
+            }
         }
-        "handoff_to_user" -> { summary = args["summary"]?.takeIf { it.isNotBlank() } ?: summary; handOver(args["reason"].orEmpty().ifBlank { "ولورا تماس را به شما سپرد." }) }
+        "handoff_to_user" -> { summary = args["summary"]?.takeIf { it.isNotBlank() } ?: summary; handOver(args["reason"].orEmpty().ifBlank { "ولورا تماس را به شما سپرد." }, "model handoff_to_user") }
         "report" -> { summary = args["summary"]; emptyList() }
         else -> emptyList()
     }
 
-    private fun handOver(why: String): List<Action> {
+    private fun handOver(why: String, reason: String = why): List<Action> {
         if (phase == Phase.HANDED_OVER || phase == Phase.ENDED) return emptyList()
         phase = Phase.HANDED_OVER; forwarding = false
+        endReason = "detached, call kept: $reason"
         return listOf(Action.Detach, Action.Status("$why حالا خودتان ادامه دهید."), Action.Finish(summaryText(), true))
     }
 
-    fun onUserTakeOver(): List<Action> = handOver("شما تماس را در دست گرفتید.")
+    fun onUserTakeOver(): List<Action> = handOver("شما تماس را در دست گرفتید.", "USER takeover")
 
     fun onUserStop(): List<Action> {
         if (phase == Phase.ENDED) return emptyList()
         phase = Phase.ENDED; forwarding = false
-        return listOf(Action.HangUp, Action.Finish(summaryText(), false))
+        endReason = "hangup by USER"
+        return listOf(Action.HangUp(HangupPolicy.Initiator.USER), Action.Finish(summaryText(), false))
     }
 
     /** تماس از طرف شبکه/طرف مقابل تمام شد. */
     fun onCallEnded(): List<Action> {
         if (phase == Phase.ENDED || phase == Phase.HANDED_OVER) { phase = Phase.ENDED; return emptyList() }
         phase = Phase.ENDED; forwarding = false
+        endReason = "call ended by REMOTE/network"
         return listOf(Action.Finish(summaryText(), false))
     }
 
     /** خطا (قطع Gemini، از دست رفتن صدا، Wi-Fi Calling): ولورا کنار می‌رود و تماس برای کاربر می‌ماند. */
-    fun onFailure(why: String): List<Action> = handOver(why)
+    fun onFailure(why: String, reason: String = why): List<Action> = handOver(why, "ERROR: $reason")
 
     fun summaryText(): String {
         summary?.let { return it }
