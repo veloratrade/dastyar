@@ -58,7 +58,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         OutputLevel.end()
         try { ws?.cancel() } catch (_: Exception) {}
         ws = null
-        try { track?.pause(); track?.flush(); track?.release() } catch (_: Exception) {}
+        // 2.16: track فقط به دست کوروتین پخش (صاحبش) آزاد می‌شود؛ آزاد کردن از این ترد وسط write() خطای
+        // «Unable to retrieve AudioTrack pointer for write()» لاگ واقعی 20:58:26 بود.
+        try { track?.pause(); track?.flush() } catch (_: Exception) {}
         track = null
     }
 
@@ -94,6 +96,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             else (listOfNotNull(goodModel, prefs.liveModel) + Prefs.LIVE_FALLBACKS).distinct()
         for (m in models) {
             for (attempt in 0..1) {
+                // 2.16: اگر این جمله قطع شده (جمله‌ی تازه/قطع با صحبت کاربر)، تلاش دوباره نکن؛ قبلاً «try1 error: setup timeout»
+                // یک تلاش بیهوده روی کوروتینِ لغوشده بود
+                kotlinx.coroutines.currentCoroutineContext().let { if (it[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("speak cancelled") }
                 val left = deadline - System.currentTimeMillis()
                 if (left < 1200) { log("live budget used up"); return false }
                 val r = try { speakWith(m, text, deadline) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
@@ -131,7 +136,11 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         @Volatile var error: String? = null
         /** سرور اتصال آماده را بسته (حتی با کد عادی ۱۰۰۰)؛ دیگر قابل استفاده نیست */
         @Volatile var closed = false
-        fun usable(model: String, voice: String, maxAgeMs: Long) = !closed && error == null && this.model == model && this.voice == voice && System.currentTimeMillis() - at < maxAgeMs
+        /** 2.16: آخرین استفاده و تعداد جمله‌هایی که روی همین اتصال گفته شده (یک اتصال برای چند جمله‌ی یک گفت‌وگو) */
+        @Volatile var lastUsed = at
+        @Volatile var uses = 0
+        fun usable(model: String, voice: String, maxAgeMs: Long) = !closed && error == null && this.model == model && this.voice == voice &&
+            System.currentTimeMillis() - lastUsed < maxAgeMs && System.currentTimeMillis() - at < MAX_CONN_AGE_MS && uses < MAX_CONN_USES
     }
     @Volatile private var spare: Conn? = null
 
@@ -147,6 +156,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
         fun msg(t: String) {
             if (!c.ready.isCompleted && t.contains("setupComplete")) { c.ready.complete(true); return }
+            // سرور به‌زودی اتصال را می‌بندد (goAway): برای جمله‌ی بعد دوباره استفاده نشود
+            if (t.contains("goAway")) c.closed = true
             c.onMsg?.invoke(t)
         }
         c.ws = http.newWebSocket(wsRequest(), object : WebSocketListener() {
@@ -179,11 +190,17 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         spare = try { open(m) } catch (_: Exception) { null }
     }
 
+    companion object {
+        const val MAX_CONN_AGE_MS = 4 * 60_000L
+        const val MAX_CONN_USES = 6
+    }
+
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
     private suspend fun speakWith(model: String, text: String, deadline: Long): Int {
         val t0 = System.currentTimeMillis()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
+        var sawTurnComplete = false
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
         val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
         val lastChunkAt = java.util.concurrent.atomic.AtomicLong(0)
@@ -207,13 +224,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
                         if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); lastChunkAt.set(System.currentTimeMillis()); firstAudio.complete(Unit) }
                     }
+                    if (sc.optBoolean("turnComplete")) sawTurnComplete = true
                     if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
                 }
             }
         }
         conn.onEnd = { e -> if (e != null) setupError = setupError ?: e; done.complete(Unit) }
         val setupMs = (deadline - System.currentTimeMillis()).coerceIn(500, 8000)
-        val ok = try { withTimeout(setupMs) { conn.ready.await() } } catch (_: Exception) { false }
+        val ok = try { withTimeout(setupMs) { conn.ready.await() } } catch (_: kotlinx.coroutines.TimeoutCancellationException) { false }
         if (!ok) {
             try { conn.ws.cancel() } catch (_: Exception) {}
             throw Exception(conn.error ?: "setup timeout")
@@ -243,26 +261,30 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
                     }
                     OutputLevel.push(c)
-                    var p = 0
-                    while (p < c.size) { val n = t.write(c, p, c.size - p); if (n <= 0) break; p += n }
+                    val cur = t ?: break
+                    if (!TrackWriter.writeAll(cur, c) { isActive && track === cur }) break
                     played += c.size
                 }
                 // صبر تا آخرین تکه پخش شود — 2.16: ریشه‌ی «دستور دوم شنیده نمی‌شود» (TurnRearm.kt). دنباله‌ی کمتر از «حداقل
                 // داده‌ی شروع» AudioTrack هرگز پخش نمی‌شد و موقعیت پخش به آخر نمی‌رسید ← تا ۳۰ ثانیه «در حال گفتن» و میکروفون بسته.
                 // حالا سکوت به اندازه‌ی بافر پشتش نوشته می‌شود و پایان با PlaybackWait (آخر/ایستادن/مهلتِ طول صدا) سنجیده می‌شود.
                 t?.let { tr ->
-                    val frames = (played / 2).toLong()
-                    if (isActive && tr.playState == AudioTrack.PLAYSTATE_PLAYING) try { tr.write(ByteArray(48000), 0, 48000) } catch (_: Exception) {}
-                    val w = PlaybackWait(frames, 24000, System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)
-                    while (isActive && tr.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
-                    OutputLevel.end()
-                    try { tr.stop(); tr.release() } catch (_: Exception) {}
-                    if (track === tr) track = null
+                    try {
+                        val frames = (played / 2).toLong()
+                        if (isActive && track === tr && tr.playState == AudioTrack.PLAYSTATE_PLAYING) TrackWriter.writeAll(tr, ByteArray(48000), maxWaitMs = 1500) { isActive && track === tr }
+                        val w = PlaybackWait(frames, 24000, System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)
+                        while (isActive && track === tr && tr.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
+                    } finally {
+                        OutputLevel.end()
+                        try { tr.stop() } catch (_: Exception) {}
+                        try { tr.release() } catch (_: Exception) {}
+                        if (track === tr) track = null
+                    }
                 }
             }
             // اولین تکه‌ی صدا باید تا سقف زمانی برسد؛ بعد از آن تا ۲۵ ثانیه برای تمام شدن جمله صبر می‌شود
             val firstMs = (deadline - System.currentTimeMillis()).coerceAtLeast(300)
-            val gotAudio = try { withTimeout(firstMs) { kotlinx.coroutines.selects.select<Unit> { firstAudio.onAwait { }; done.onAwait { } } }; true } catch (_: Exception) { false }
+            val gotAudio = try { withTimeout(firstMs) { kotlinx.coroutines.selects.select<Unit> { firstAudio.onAwait { }; done.onAwait { } } }; true } catch (_: kotlinx.coroutines.TimeoutCancellationException) { false }
             if (!gotAudio) setupError = setupError ?: "no audio in time"
             else {
                 // 2.16: منتظر turnComplete می‌ماند، ولی اگر ۳ ثانیه هیچ تکه‌ی تازه‌ای نیامد (سرور turnComplete را نفرستاد/اتصال نیمه‌جان)
@@ -278,8 +300,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             chunks.close()
             player.join()
         }
-        try { socket.close(1000, null) } catch (_: Exception) {}
         if (ws === socket) ws = null
+        // 2.16: یک اتصال Live برای جمله‌های پشت‌سرهمِ همین گفت‌وگو (کمتر شدن ~۸۰۰ میلی‌ثانیه تأخیر و یکدست‌تر شدن صدا)؛
+        // فقط اگر جمله تمیز تمام شده (turnComplete رسیده، خطایی نبوده و قطع نشده)، وگرنه بسته می‌شود.
+        conn.onMsg = null; conn.onEnd = null
+        val reusable = inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
+            kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.isActive != false
+        if (reusable && spare == null) { conn.uses++; conn.lastUsed = System.currentTimeMillis(); spare = conn }
+        else try { socket.close(1000, null) } catch (_: Exception) {}
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         if (played == 0 && setupError != null) throw Exception(setupError)
         return played

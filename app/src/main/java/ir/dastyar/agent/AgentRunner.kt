@@ -13,6 +13,8 @@ import org.json.JSONObject
 class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     private val gemini = GeminiClient(prefs)
+    /** 2.16: جمله‌ای که در همین کار با say گفته شده، با finish/ask_user دوباره گفته نمی‌شود (SpeechDedupe.kt) */
+    private val spoken = SpeechDedupe()
     private var pending: JSONArray? = null
     private var pendingCall: FunctionCall? = null
     private var pendingAt = 0L
@@ -65,7 +67,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val memory = if (!continuing) DastyarApp.app.chat.contextText() else ""
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
         // درخواست تازه: هیچ تأییدی از کار قبلی به این کار منتقل نمی‌شود (جواب سؤال همان کار را ادامه می‌دهد)
-        if (!continuing) { service.actions.newTask(++taskSeq); phoneActions = false; finishRejects = 0 }
+        if (!continuing) { service.actions.newTask(++taskSeq); phoneActions = false; finishRejects = 0; spoken.newTask() }
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
@@ -197,16 +199,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                             FinishGate.Verdict.ACCEPT -> {}
                         }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
-                        service.onReply(
-                            StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." },
-                            call.args.optString("speech"),
-                            success = claimed
-                        )
+                        val msg = StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." }
+                        val sp = call.args.optString("speech")
+                        // همان جمله‌ای که say همین الان گفت دوباره گفته نشود (فقط نوشته می‌شود)
+                        val repeat = spoken.alreadySaid(sp.ifBlank { msg }) || spoken.alreadySaid(msg)
+                        if (repeat) service.speaker.log("finish: same as say → not spoken twice")
+                        service.onReply(msg, sp, speak = !repeat, success = claimed)
                         return
                     }
                     "ask_user" -> {
                         pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis()
-                        service.onReply(StepLabels.clean(call.args.optString("question")), call.args.optString("speech"))
+                        val q = StepLabels.clean(call.args.optString("question"))
+                        val qs = call.args.optString("speech")
+                        val repeat = spoken.alreadySaid(qs.ifBlank { q }) || spoken.alreadySaid(q)
+                        service.onReply(q, qs, speak = !repeat)
                         return
                     }
                 }
@@ -220,6 +226,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     if (now.packageName != state.packageName || (now.snap.fingerprint() != snapBefore && call.name != "tap" && call.name != "long_press")) {
                         results.add(call to ActionExecutorTexts.STALE); stopBatch = true; continue
                     }
+                }
+                // say تکراری در همین کار (مدل گاهی هر نوبت همان جمله را می‌فرستد) دوباره گفته نمی‌شود
+                if (call.name == "say") {
+                    val st = call.args.optString("text")
+                    if (spoken.alreadySaid(st)) { results.add(call to "گفته شد."); continue }
+                    spoken.noteSaid(st)
                 }
                 val res = try {
                     service.actions.execute(call, state, afterChange = screenTouched)

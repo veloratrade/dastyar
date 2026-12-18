@@ -159,6 +159,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             sessionSystemVoice = null
             warnedNoFa = false
             pinnedInSession = false
+            primarySpoke = false; noticeGiven = false
             live.beginSession(sessionProfile!!.ttsVoice)
         }
     }
@@ -181,10 +182,25 @@ class Speaker(context: Context, private val prefs: Prefs) {
         if (p.engine == "edge") p.edgeVoice != EdgeTts.MALE else Prefs.isFemale(p.ttsVoice)
 
     /** متن را می‌خواند؛ onDone بعد از تمام شدن صدا صدا زده می‌شود. */
+    /** 2.16: لایه‌ی دوم ضد تکرار (SpeechDedupe.kt) */
+    private val dedupe = SpeechDedupe()
+    /** موتور اصلی در این گفت‌وگو دست‌کم یک جمله گفته (برای اعلام کوتاهِ عوض شدن صدا) */
+    @Volatile private var primarySpoke = false
+    @Volatile private var noticeGiven = false
+
     fun speak(text: String, onDone: (() -> Unit)? = null) {
-        halt()
         val t = clean(text)
+        // همان جمله همین الان در حال پخش است یا تازه گفته شد: دوباره گفته نمی‌شود (ریشه‌ی تکرار در SpeechDedupe.kt)
+        if (dedupe.shouldSkip(t, System.currentTimeMillis(), isSpeaking)) {
+            log("speak: duplicate skipped (${t.length} chars)")
+            if (isSpeaking) scope.launch { while (isSpeaking) kotlinx.coroutines.delay(100); onDone?.invoke() } else onDone?.invoke()
+            return
+        }
+        // 2.16: پخش‌ها پشت سر هم (نه هم‌پوشان): جمله‌ی تازه اول صبر می‌کند تا جمله‌ی قطع‌شده AudioTrack/اتصالش را کامل آزاد کند
+        val prev = job
+        halt()
         if (t.isBlank()) { onDone?.invoke(); return }
+        dedupe.started(t)
         // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
         speakDeadline = SpeakWatchdog.deadlineMs(System.currentTimeMillis(), t.length)
         setSpeaking(true)
@@ -192,8 +208,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
         log(if (BuildConfig.DEBUG) "speak: ${t.take(40)}" else "speak: ${t.length} chars")
         ensureVolume()
         job = scope.launch {
+            if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
             var ok = false
             var engine = currentEngine()
+            val startEngine = engine
             if (engine == "live") {
                 ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
                 // شکست Live: همین جمله و بقیه‌ی گفت‌وگو با پشتیبانِ هم‌جنس (نه بی‌صدا، نه جمله‌به‌جمله عوض شدن)
@@ -203,11 +221,17 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 ok = try { speakGemini(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                 if (!ok && isActive) engine = lockFallback("gemini", "gemini tts failed")
             }
+            // موتور اصلی وسط گفت‌وگو کنار رفت: یک بار کوتاه گفته می‌شود که صدا عوض شد (نه بی‌صدا، نه بی‌توضیح)
+            var say = t
+            if (!ok && isActive && engine != startEngine && lock.inSession && primarySpoke && !noticeGiven) {
+                noticeGiven = true
+                say = "صدام یه لحظه قطع شد؛ با این صدا ادامه می‌دم. $t"
+            }
             if (!ok && isActive && engine == "edge") {
                 // یک تلاش دوباره‌ی سریع در همان جمله تا یک قطعی لحظه‌ای کل گفت‌وگو را به صدای گوشی نبرد
                 val t0 = System.currentTimeMillis()
                 for (attempt in 0..1) {
-                    ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
+                    ok = try { speakEdge(say) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
                     if (ok || !isActive || System.currentTimeMillis() - t0 > 6000) break
                 }
                 // 2.16: صدای گوشی همیشه قفل می‌شود (حتی اگر فارسی بلد نباشد)؛ دیگر Edge↔گوشی جمله‌به‌جمله رفت‌وبرگشت نمی‌کند
@@ -223,8 +247,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
                         warnedNoFa = true
                         android.widget.Toast.makeText(appContext, "صدای ولورا پخش نشد (${lastError?.take(80) ?: "اینترنت در دسترس نیست"})؛ گوشی هم صدای فارسی ندارد. جواب‌ها روی صفحه نوشته می‌شوند.", android.widget.Toast.LENGTH_LONG).show()
                     }
-                } else speakSystemAndWait(t)
+                } else speakSystemAndWait(say)
             }
+            if (ok && (startEngine == "live" || startEngine == "gemini") && engine == startEngine && lock.inSession) primarySpoke = true
+            dedupe.finished(t, System.currentTimeMillis())
             setSpeaking(false)
             onDone?.invoke()
         }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
@@ -248,7 +274,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
         try { player?.stop(); player?.release() } catch (_: Exception) {}
         player = null
         try { live.stop() } catch (_: Exception) {}
-        try { track?.stop(); track?.release() } catch (_: Exception) {}
+        // 2.16: AudioTrack فقط به دست صاحبش (کوروتینِ پخش) آزاد می‌شود؛ این‌جا فقط مکث و خالی. آزاد کردن از ترد دیگر وسط write()
+        // همان «Unable to retrieve AudioTrack pointer for write()» لاگ واقعی بود.
+        try { track?.pause(); track?.flush() } catch (_: Exception) {}
         track = null
         if (sysReady) tts.stop()
         setSpeaking(false)
@@ -455,8 +483,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 mp.setAudioAttributes(attrs)
                 mp.setDataSource(f.absolutePath)
                 mp.setOnCompletionListener { log("played ${f.name}"); it.release(); if (player === it) player = null; if (cont.isActive) cont.resume(true) {} }
-                mp.setOnErrorListener { p, w, x -> log("MediaPlayer error $w/$x"); p.release(); if (player === p) player = null; if (cont.isActive) cont.resume(false) {}; true }
-                mp.setOnPreparedListener { it.start() }
+                var startedAt = 0L
+                // 2.16: خطای MediaPlayer بعد از این‌که صدا واقعاً پخش شده «شکست» نیست؛ قبلاً همان جمله دوباره با AudioTrack/Edge/گوشی گفته می‌شد
+                mp.setOnErrorListener { p, w, x ->
+                    val audible = startedAt > 0 && System.currentTimeMillis() - startedAt > 300
+                    log("MediaPlayer error $w/$x${if (audible) " after playback started → not replayed" else ""}")
+                    p.release(); if (player === p) player = null; if (cont.isActive) cont.resume(audible) {}; true }
+                mp.setOnPreparedListener { it.start(); startedAt = System.currentTimeMillis() }
                 cont.invokeOnCancellation { try { mp.stop(); mp.release() } catch (_: Exception) {}; if (player === mp) player = null }
                 mp.prepareAsync()
             }
@@ -482,22 +515,21 @@ class Speaker(context: Context, private val prefs: Prefs) {
         t.play()
         OutputLevel.begin(rate) { t.playbackHeadPosition.toLong() and 0xffffffffL }
         OutputLevel.push(data)
-        var pos = 0
-        while (pos < data.size && isActive) {
-            val n = t.write(data, pos, minOf(8192, data.size - pos))
-            if (n <= 0) break
-            pos += n
+        try {
+            if (!TrackWriter.writeAll(t, data) { isActive }) return@withContext Unit
+            // 2.16: قبلاً بی‌سقف تا رسیدن موقعیت پخش به آخر صبر می‌کرد؛ دنباله‌ی پخش‌نشده یعنی «در حال گفتن» برای همیشه (TurnRearm.kt)
+            val totalFrames = (data.size / 2).toLong()
+            TrackWriter.writeAll(t, ByteArray(maxOf(minBuf, 8192)), maxWaitMs = 1500) { isActive }
+            val w = PlaybackWait(totalFrames, rate, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
+            while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) {
+                kotlinx.coroutines.delay(50)
+            }
+        } finally {
+            OutputLevel.end()
+            try { t.stop() } catch (_: Exception) {}
+            try { t.release() } catch (_: Exception) {}
+            if (track === t) track = null
         }
-        // 2.16: قبلاً بی‌سقف تا رسیدن موقعیت پخش به آخر صبر می‌کرد؛ دنباله‌ی پخش‌نشده یعنی «در حال گفتن» برای همیشه (TurnRearm.kt)
-        val totalFrames = (data.size / 2).toLong()
-        if (isActive) try { t.write(ByteArray(maxOf(minBuf, 8192)), 0, maxOf(minBuf, 8192)) } catch (_: Exception) {}
-        val w = PlaybackWait(totalFrames, rate, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
-        while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) {
-            kotlinx.coroutines.delay(50)
-        }
-        OutputLevel.end()
-        try { t.stop(); t.release() } catch (_: Exception) {}
-        if (track === t) track = null
         Unit
     }
 
