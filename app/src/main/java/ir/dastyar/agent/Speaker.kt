@@ -112,9 +112,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
         job = scope.launch {
             var ok = false
             val engine = prefs.ttsEngine
-            if (engine == "live" && prefs.apiKey.isNotBlank() && System.currentTimeMillis() > liveFailUntil) {
+            if (engine == "live" && prefs.apiKey.isNotBlank()) {
                 ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
-                if (!ok) liveFailUntil = System.currentTimeMillis() + 20_000
+                liveFails = if (ok) 0 else liveFails + 1
+                // صدا را عوض نکن مگر صدای انسانی پشت سر هم قطع باشد (مثلاً اینترنت ضعیف)
+                if (!ok && liveFails < 3) { log("live failed ($liveFails) — staying silent to keep the same voice"); ok = true }
             }
             // صدای Gemini TTS فقط وقتی خود کاربر انتخابش کرده؛ برای پشتیبان استفاده نمی‌شود تا صدا عوض نشود
             if (!ok && isActive && engine == "gemini" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
@@ -278,6 +280,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private var player: android.media.MediaPlayer? = null
     private val live by lazy { LiveTts(prefs) { log(it) } }
     @Volatile private var liveFailUntil = 0L
+    @Volatile private var liveFails = 0
 
     /** صدای رایگان مایکروسافت (MP3) */
     private suspend fun speakEdge(text: String): Boolean {

@@ -35,8 +35,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
     private fun style(): String = if (prefs.language.startsWith("fa"))
         "تو فقط صدای یک آدم واقعی هستی، نه دستیار. هر متنی که کاربر می‌فرستد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
-        "با لحن گرم، خودمونی و طبیعیِ " + (if (Prefs.isFemale(prefs.ttsVoice)) "یک دخترِ جوانِ تهرانی" else "یک پسرِ جوانِ تهرانی") +
-        " که با دوستش حرف می‌زند بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو."
+        "با لحن گرم، خودمونی و طبیعیِ تهرانی، مثل وقتی با دوستت حرف می‌زنی، بلند بخوان. صدا و لحنت همیشه یکی باشد؛ " +
+        "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو."
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
     fun stop() {
@@ -83,6 +83,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             .put("model", "models/$model")
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("temperature", 0.4)
                 .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
         fun msg(t: String) {

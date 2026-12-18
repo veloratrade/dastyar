@@ -89,6 +89,7 @@ class ActionExecutor(private val service: AgentService) {
             "media_control" -> mediaControl(a.optString("action")).also { val act = a.optString("action"); if (act in listOf("play", "next", "previous", "resume")) service.mediaStarted = true }
             "open_url" -> openUrl(a.optString("url"))
             "camera" -> camera(a.optString("mode", "photo"))
+            "read_page" -> readPage()
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "wait" -> { delay(a.optLong("seconds", 2).coerceIn(1, 10) * 1000); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
@@ -305,6 +306,24 @@ class ActionExecutor(private val service: AgentService) {
         val i = Intent(if (mode == "video") android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA else android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         return if (start(i)) "دوربین در حالت ${if (mode == "video") "فیلم" else "عکس"} باز شد؛ حالا دکمه‌ی ضبط/عکس (معمولاً دایره‌ی پایین وسط) را بزن."
         else openApp("camera")
+    }
+
+    /** همه‌ی متن‌های قابل‌دیدن صفحه به ترتیب (بدون فیلدهای رمز). */
+    private fun readPage(): String {
+        val root = service.rootInActiveWindow ?: return "خطا: صفحه خوانده نشد."
+        val sb = StringBuilder()
+        val seen = HashSet<String>()
+        fun walk(n: android.view.accessibility.AccessibilityNodeInfo?, depth: Int) {
+            if (n == null || depth > 60 || sb.length > 8000) return
+            if (!n.isPassword && n.isVisibleToUser) {
+                val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
+                if (t.isNotEmpty() && t.length > 1 && seen.add(t)) sb.append(t).append('\n')
+            }
+            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+        }
+        walk(root, 0)
+        val text = sb.toString().trim()
+        return if (text.isEmpty()) "متنی روی صفحه پیدا نشد." else "متن صفحه:\n" + text.take(8000)
     }
 
     fun openApp(name: String): String {

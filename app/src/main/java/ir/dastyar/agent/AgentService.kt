@@ -148,6 +148,8 @@ class AgentService : AccessibilityService() {
         takeFocus()
         sessionJob = scope.launch {
             var turns = 0
+            var lastActive = System.currentTimeMillis()
+            val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
             try {
                 while (sessionActive) {
                     // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
@@ -156,9 +158,11 @@ class AgentService : AccessibilityService() {
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
                     val pre = if (turns == 0) firstPcm else null
+                    val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
+                    if (pre == null && remaining <= 0) break
                     val heard = if (pre != null) AudioCapture.Result(pre) else try {
                         AudioCapture.record(
-                            waitForSpeechMs = if (turns == 0) 8000 else 9000,
+                            waitForSpeechMs = remaining.coerceIn(3000, idleLimit),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
                         )
@@ -178,6 +182,7 @@ class AgentService : AccessibilityService() {
                         if (text.isBlank()) { turns++; firstHeardOnlyName = true; continue }
                     }
                     if (text.isBlank()) { turns++; continue }
+                    lastActive = System.currentTimeMillis()
                     setVoice("thinking", text)
                     if (isStop(text)) {
                         speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
@@ -186,6 +191,8 @@ class AgentService : AccessibilityService() {
                     }
                     mediaStarted = false
                     runTask(text, inApp())
+                    while (speaker.isSpeaking) delay(100)
+                    lastActive = System.currentTimeMillis()
                     turns++
                     if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
                     if (mediaStarted) {
