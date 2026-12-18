@@ -100,6 +100,13 @@ class AgentService : AccessibilityService() {
         }
     }
 
+    /** درصد باتری و در حال شارژ بودن؛ null اگر خوانده نشد */
+    fun batteryStatus(): Pair<Int, Boolean>? = try {
+        val bm = getSystemService(android.os.BatteryManager::class.java)
+        val p = bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY)
+        if (p in 0..100) p to bm.isCharging else null
+    } catch (_: Exception) { null }
+
     /** اپی که الان جلوی صفحه است (گوی خودمان حساب نمی‌شود). */
     fun foregroundPackage(): String? = try {
         val r = rootInActiveWindow?.packageName?.toString()

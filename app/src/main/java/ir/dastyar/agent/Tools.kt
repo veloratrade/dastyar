@@ -68,6 +68,12 @@ object Tools {
             obj("mode" to str("photo یا video", listOf("photo", "video")), describe, required = listOf("mode", "description"))))
         put(fn("open_url", "یک لینک یا جستجوی گوگل را در مرورگر باز کن.",
             obj("url" to str("آدرس کامل یا عبارت جستجو"), describe, required = listOf("url", "description"))))
+        put(fn("set_alarm", "آلارم یا تایمر را مستقیم با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds.",
+            obj("kind" to str("alarm یا timer", listOf("alarm", "timer")), "hour" to int("ساعت ۰ تا ۲۳ (آلارم). اگر کاربر صبح/شب نگفت، نزدیک‌ترین زمانِ بعد از الان"),
+                "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
+                required = listOf("kind", "description"))))
+        put(fn("flashlight", "چراغ‌قوه‌ی گوشی را روشن یا خاموش کن.",
+            obj("on" to bool("true = روشن، false = خاموش"), describe, required = listOf("on", "description"))))
         put(fn("find_file", "فایل را در حافظه‌ی گوشی پیدا کن (Download، Documents، تلگرام و…) با اسم، پسوند و تازگی؛ مثلاً آخرین PDF. فهرست کوتاه (اسم، تاریخ، حجم، شناسه مثل f1) برمی‌گرداند. اگر اجازه‌ی دسترسی نباشد خودش درخواستش می‌کند.",
             obj("query" to str("بخشی از اسم فایل؛ برای «آخرین PDF» خالی بگذار"), "extension" to str("پسوند بدون نقطه، مثل pdf، docx، jpg"),
                 "kind" to str("اختیاری", listOf("any", "pdf", "image", "video", "audio", "document")), "days" to int("اختیاری: فقط فایل‌های n روز اخیر"),
@@ -116,6 +122,37 @@ object Tools {
                 "pending_task" to str("اختیاری (حافظه): اگر کار کاربر هنوز تمام نشده، کار باقی‌مانده در چند کلمه (مثلاً «تماس با علی برای شام»)؛ اگر کار تمام شد رشته‌ی خالی"),
                 "end_conversation" to bool("اگر کاربر خداحافظی کرد یا گفت تمومه/کافیه/قطع کن/دیگه کاری ندارم، true بگذار تا گفت‌وگوی صوتی خودش بسته شود. ولی اگر کاری روی گوشی در جریان است (مثلاً ضبط صدا یا فیلم)، «کافیه/تموم کن» یعنی آن کار را درست تمام و ذخیره کن؛ فقط بعد از دیدن نتیجه‌ی ذخیره روی صفحه true بگذار"),
                 required = listOf("message", "speech", "success"))))
+    }
+
+    /** ابزار مسیر سریع برای رفتن به حالت کار روی صفحه */
+    private val escalate = fn("escalate", "اگر برای این درخواست باید صفحه‌ی گوشی را ببینی یا داخل یک اپ چند قدم کار کنی (تپ، تایپ، جستجو، خواندن صفحه)، این را بزن تا صفحه و ابزارهای کامل برایت فرستاده شود.",
+        obj("reason" to str("خیلی کوتاه: چرا صفحه لازم است"), required = emptyList()))
+
+    /** ابزارهای مستقیم (یک‌قدمی) که بدون دیدن صفحه کار می‌کنند */
+    val QUICK_TOOLS = setOf("open_app", "play_media", "media_control", "open_url", "camera", "global_action", "place_call", "smart_call",
+        "send_message", "set_alarm", "flashlight", "remember", "forget", "ask_user", "finish")
+
+    val quickDeclarations: JSONArray = JSONArray().apply {
+        for (i in 0 until declarations.length()) declarations.getJSONObject(i).let { if (it.getString("name") in QUICK_TOOLS) put(it) }
+        put(escalate)
+    }
+
+    /** دستورالعمل کوتاه مسیر سریع (بدون فهرست صفحه و قواعد کار روی صفحه) */
+    fun quickPrompt(prefs: Prefs, memory: String): String {
+        val lang = if (prefs.language.startsWith("fa")) "فارسی" else "English"
+        return """
+تو «ولورا» (Velora) هستی، دستیار صوتی گوشی اندروید کاربر. اگر پرسید کی هستی: «من ولورا هستم، ساخته‌ی تیم ولورا.» فقط اگر مستقیم درباره‌ی مدل پرسید بگو از Gemini گوگل استفاده می‌کنی.
+${if (memory.isNotBlank()) "\n===== حافظه =====\n$memory\n===== پایان حافظه =====\n" else ""}
+زبان: $lang. سریع و کوتاه جواب بده (یکی دو جمله)، محاوره‌ای و خودمونی تهرانی، بدون ایموجی؛ در speech اعداد را با حروف بنویس.
+- گپ یا سؤال عمومی: مستقیم finish با جواب.
+- دستور یک‌قدمی: همان ابزار (place_call، smart_call، send_message، play_media، media_control، set_alarm، flashlight، open_app، open_url، camera، global_action) و finish را با هم در یک نوبت بفرست. say نفرست.
+- «به فلانی زنگ بزن» → place_call؛ «زنگ بزن و بپرس/بگو …» → smart_call. «پیامک بده» → send_message (بعدش برنامه صفحه را برایت می‌فرستد).
+- برای ارسال، تماس یا پرداخت خودت اجازه نگیر؛ برنامه خودش یک بار می‌پرسد.
+- اگر کار به دیدن صفحه یا چند قدم داخل یک اپ نیاز دارد (پیام در تلگرام، جستجو در یک اپ، خواندن صفحه، تنظیمات…) فقط escalate بزن؛ چیزی از کاربر نپرس.
+- فقط اگر بخشی از درخواست واقعاً نامفهوم است، با ask_user کوتاه همان را بپرس.
+- اگر خداحافظی کرد: finish با end_conversation=true.
+- اگر چیزی پایدار درباره‌ی خودش گفت، remember (همراه finish).
+""".trim()
     }
 
     fun systemPrompt(prefs: Prefs, memory: String): String {
@@ -176,7 +213,7 @@ ${if (memory.isNotBlank()) "\n===== حافظه (پیش از هر چیز؛ برا
 - اگر کاربر خداحافظی کرد یا خواست گفت‌وگو/تماس قطع شود، یک خداحافظی کوتاه بگو و finish با end_conversation=true.
 
 کارهای رایج:
-- «اسکرین‌شات بگیر» → global_action با screenshot.
+- «اسکرین‌شات بگیر» → global_action با screenshot. «آلارم/تایمر بذار» → set_alarm. «چراغ‌قوه» → flashlight.
 - «فیلم بگیر/ویدیو ضبط کن» → camera با video و بعد دکمه‌ی ضبط را تپ کن. «ضبط صفحه» → quick_settings را باز کن و کاشی «ضبط صفحه/Screen recorder» را بزن.
 - «فلان آهنگو پخش کن» → از هوشت اسم دقیق آهنگ و خواننده را کامل کن و play_media بزن (app را خالی بگذار مگر کاربر اسم اپ را گفته). «قطعش کن/بعدی/صداشو زیاد کن» → media_control.
 - موزیک خود گوشی: «آهنگ‌های گوشی»، «موزیک خود گوشی»، «برنامه موزیک گوشی»، «فایل‌های صوتی» یعنی پخش‌کننده‌ی خود گوشی یا فایل‌های صوتی روی حافظه، نه یوتیوب/یوتیوب موزیک/اسپاتیفای. هرگز سراغ اپ آنلاین نرو مگر کاربر اسمش را آورده یا گفته آنلاین. اگر آهنگ خواسته‌شده روی گوشی نبود، بپرس که از اپ آنلاین پخش کنی یا نه.

@@ -52,10 +52,23 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(UiKit.c(UiKit.TEXT)); background = UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
             setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 12), UiKit.dp(ctx, 14), UiKit.dp(ctx, 12))
             textDirection = View.TEXT_DIRECTION_LTR
-            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS))
+            setAdapter(object : ArrayAdapter<String>(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getView(position, convertView, parent).also { v -> (v as? TextView)?.text = Prefs.modelLabel(getItem(position).orEmpty()) }
+            })
             setOnClickListener { showDropDown() }
         }
         ai.addView(model)
+        ai.addView(UiKit.text(this, "مدل پاسخ سریع (گپ، سؤال، دستور یک‌قدمی)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+        val quickModel = AutoCompleteTextView(this).apply {
+            setText(prefs.quickModel); threshold = 0; textSize = 15f; typeface = UiKit.font(ctx)
+            setTextColor(UiKit.c(UiKit.TEXT)); background = UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
+            setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 12), UiKit.dp(ctx, 14), UiKit.dp(ctx, 12))
+            textDirection = View.TEXT_DIRECTION_LTR
+            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_QUICK_MODELS))
+            setOnClickListener { showDropDown() }
+        }
+        ai.addView(quickModel)
         ai.addView(UiKit.text(this, "سرعت پاسخ", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
         val speedRow = UiKit.row(this)
         val speeds = listOf("off" to "خیلی سریع", "low" to "سریع", "medium" to "متعادل", "high" to "دقیق")
@@ -79,7 +92,7 @@ class SettingsActivity : AppCompatActivity() {
         ai.addView(UiKit.text(this, "پراکسی", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) }); ai.addView(base)
         val result = UiKit.text(this, "", 12f, UiKit.MUTED)
         ai.addView(UiKit.secondaryButton(this, "تست اتصال") {
-            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString(), quickModel.text.toString())
             result.text = "در حال تست…"
             lifecycleScope.launch {
                 result.text = try {
@@ -287,7 +300,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         root.addView(UiKit.primaryButton(this, "ذخیره") {
-            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString(), quickModel.text.toString())
             Toast.makeText(ctx, "ذخیره شد", Toast.LENGTH_SHORT).show(); finish()
         })
         root.addView(UiKit.text(this, "ولورا ${BuildConfig.VERSION_NAME}", 12f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 16), 0, UiKit.dp(ctx, 24)) })
@@ -402,9 +415,9 @@ class SettingsActivity : AppCompatActivity() {
         CallMonitor.refreshTelephony()
     }
 
-    private fun saveAi(key: String, model: String, base: String) {
+    private fun saveAi(key: String, model: String, base: String, quick: String) {
         key.trim().takeIf { it.isNotEmpty() }?.let { prefs.apiKey = it }
-        prefs.model = model; prefs.baseUrl = base
+        prefs.model = model; prefs.quickModel = quick; prefs.baseUrl = base
     }
 
     private fun testVoice() {

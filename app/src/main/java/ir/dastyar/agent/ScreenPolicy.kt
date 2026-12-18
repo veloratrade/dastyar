@@ -55,6 +55,19 @@ object ShotPolicy {
         if (!enabled || passwordField || ownApp) return false
         return lastShotFingerprint == null || fingerprint != lastShotFingerprint || lastWasError
     }
+
+    /**
+     * حالت کار: اسکرین‌شات فقط بعد از اقدامی که صفحه را عوض کرده (و صفحه واقعاً عوض شده) یا بعد از خطا.
+     * اولین نگاه به صفحه فقط وقتی تصویر می‌گیرد که کار درباره‌ی خود صفحه است («این چیه»، «روی صفحه»…).
+     */
+    fun needInTask(enabled: Boolean, passwordField: Boolean, ownApp: Boolean, fingerprint: Int, lastShotFingerprint: Int?,
+                   lastWasError: Boolean, lastActed: Boolean, firstLook: Boolean, aboutScreen: Boolean): Boolean {
+        if (!enabled || passwordField || ownApp) return false
+        // همان صفحه دوباره فرستاده نمی‌شود
+        if (lastShotFingerprint != null && fingerprint == lastShotFingerprint) return false
+        if (firstLook) return aboutScreen || lastWasError
+        return lastWasError || lastActed
+    }
 }
 
 /** صبر بعد از اقدام تا صفحه آرام شود (لیست‌هایی که از شبکه پر می‌شوند، اسپینرها). */

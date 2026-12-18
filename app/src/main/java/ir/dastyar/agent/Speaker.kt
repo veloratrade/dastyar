@@ -45,7 +45,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val am = appContext.getSystemService(android.media.AudioManager::class.java)
         val head = "volume media=${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}, " +
             "engine=${profile().engine} (now ${currentEngine()}, session=${lock.inSession}), liveModel=${prefs.liveModel}, voice=${profile().ttsVoice}, systemVoice=$sessionSystemVoice, systemFa=$languageAvailable, lastError=$lastError\n"
-        return head + synchronized(diag) { diag.joinToString("\n") }
+        val usage = try { ModelQuota.usageLine(prefs.memKV().get(ModelQuota.K_USAGE), ModelQuota.pacificDay(System.currentTimeMillis())) + "\n" } catch (_: Exception) { "" }
+        return head + usage + synchronized(diag) { diag.joinToString("\n") }
     }
 
     /** اگر صدای مدیا صفر است، صدا شنیده نمی‌شود: تا نصف زیادش کن و خبر بده. */

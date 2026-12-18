@@ -19,7 +19,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 /** @param retryable پاسخ خالی/خراب (مثلاً MALFORMED_FUNCTION_CALL) که با یک تلاش دوباره معمولاً درست می‌شود */
-class GeminiException(message: String, val retryable: Boolean = false) : Exception(message)
+class GeminiException(message: String, val retryable: Boolean = false, val quotaToday: Boolean = false) : Exception(message)
 
 data class FunctionCall(val id: String?, val name: String, val args: JSONObject)
 
@@ -38,7 +38,8 @@ data class ModelTurn(
  */
 class GeminiClient(private val prefs: Prefs) {
     companion object {
-        private val noThinkingConfig = mutableSetOf<String>()
+        /** کش حافظه‌ای شماره‌ی thinkingConfig پذیرفته‌شده (کنار Prefs، برای نخواندن مکرر) */
+        private val accepted = java.util.concurrent.ConcurrentHashMap<String, Int>()
         /** «off» در تنظیمات یعنی کمترین سطح فکر، نه «هیچ تنظیمی» (که مدل را به پیش‌فرض نامعلوم خودش می‌سپرد). */
         fun thinkingLevelFor(pref: String): String = if (pref.isBlank() || pref == "off") "minimal" else pref
 
@@ -75,26 +76,115 @@ class GeminiClient(private val prefs: Prefs) {
         return if (b.endsWith("/v1beta") || b.endsWith("/v1")) b else "$b/v1beta"
     }
 
+    private val kv by lazy { prefs.memKV() }
+    private fun today() = ModelQuota.pacificDay(System.currentTimeMillis())
+
+    @Synchronized private fun exhaustedToday(): Set<String> = try { ModelQuota.exhausted(kv.get(ModelQuota.K_EXHAUSTED), today()) } catch (_: Exception) { emptySet() }
+
+    @Synchronized private fun markExhausted(model: String, why: String = "429/day") {
+        try { kv.put(ModelQuota.K_EXHAUSTED, ModelQuota.markExhausted(kv.get(ModelQuota.K_EXHAUSTED), model, today())) } catch (_: Exception) {}
+        logThinking("model: $model unavailable until PT midnight ($why)")
+    }
+
+    @Synchronized private fun countCall(model: String) {
+        try { kv.put(ModelQuota.K_USAGE, ModelQuota.addUsage(kv.get(ModelQuota.K_USAGE), today(), model)) } catch (_: Exception) {}
+    }
+
+    /** اولین مدل در دسترس امروز از زنجیره‌ی [primary] */
+    private fun pick(primary: String): String? = ModelQuota.available(ModelQuota.quickChain(primary), exhaustedToday()).firstOrNull()
+
+    private fun acceptedIndex(model: String, want: ThinkingPolicy.Want): Int {
+        val k = ThinkingPolicy.cacheKey(model, want)
+        return accepted[k] ?: (try { prefs.thinkingAccepted(k) } catch (_: Exception) { 0 }).also { accepted[k] = it }
+    }
+
+    private fun rememberIndex(model: String, want: ThinkingPolicy.Want, index: Int) {
+        val k = ThinkingPolicy.cacheKey(model, want)
+        if (accepted[k] == index) return
+        accepted[k] = index
+        try { prefs.setThinkingAccepted(k, index) } catch (_: Exception) {}
+    }
+
+    /**
+     * thinkingConfig بعدی در زنجیره، یا null وقتی زنجیره تمام شد (آن وقت درخواست بدون تنظیم فرستاده و در گزارش ثبت می‌شود).
+     */
+    private fun thinkingAt(chain: List<JSONObject>, index: Int): JSONObject? = chain.getOrNull(index)?.let { JSONObject(it.toString()) }
+
+    /**
+     * @param model مدل این درخواست (مسیر سریع: مدل سبک)
+     * @param think سطح فکر صریح؛ هرگز بی‌تنظیم نمی‌ماند مگر همه‌ی گزینه‌های زنجیره رد شوند
+     * @param maxOutputTokens سقف خروجی (مسیر سریع ~۵۱۲)
+     */
     suspend fun generate(
         systemInstruction: String,
         contents: JSONArray,
-        tools: JSONArray
-    ): ModelTurn = withContext(Dispatchers.IO) {
-        val key = prefs.apiKey
-        if (key.isBlank()) throw GeminiException("کلید API وارد نشده است. از تنظیمات واردش کنید.")
+        tools: JSONArray,
+        model: String = prefs.model,
+        think: ThinkingPolicy.Want = if (prefs.thinking.isBlank() || prefs.thinking == "off") ThinkingPolicy.Want.MINIMAL else ThinkingPolicy.taskWant(prefs.thinking),
+        maxOutputTokens: Int? = null,
+        quick: Boolean = false
+    ): ModelTurn {
+        if (prefs.apiKey.isBlank()) throw GeminiException("کلید API وارد نشده است. از تنظیمات واردش کنید.")
+        // 429 روزانه، 5xx یا بی‌پاسخی: مدل بعدی زنجیره تا نیمه‌شب PT
+        val chain = if (quick) ModelQuota.quickChain(model) else ModelQuota.taskChain(model)
+        val models = ModelQuota.available(chain, exhaustedToday())
+        var quotaHit = models.size < chain.size
+        for ((i, m) in models.withIndex()) {
+            if (i > 0) logThinking("fallback: using $m")
+            // امضای فکر مدل دیگر برای این مدل معتبر نیست
+            val c = if (i > 0) JSONArray(contents.toString()).also { ModelHistory.forOtherModel(it) } else contents
+            when (val r = generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0)) {
+                is Outcome.Ok -> { lastModel = m; return r.turn }
+                Outcome.Quota -> quotaHit = true
+                Outcome.Unavailable -> {}
+            }
+        }
+        if (quotaHit) throw GeminiException(ModelQuota.TODAY_TEXT, quotaToday = true)
+        throw GeminiException("سرور Gemini شلوغ است. کمی بعد امتحان کنید.")
+    }
 
+    private fun logThinking(msg: String) { try { DastyarApp.app.speaker.log(msg) } catch (_: Throwable) {} }
+
+    private sealed class Outcome {
+        class Ok(val turn: ModelTurn) : Outcome()
+        /** سهمیه‌ی این مدل تمام شد */
+        object Quota : Outcome()
+        /** خطای سرور، بی‌پاسخی یا مدل جایگزینی که وجود ندارد */
+        object Unavailable : Outcome()
+    }
+
+    /** آخرین مدلی که جواب داد (برای گزارش) */
+    @Volatile var lastModel: String = ""
+        private set
+
+    /** کلاینت درخواست‌های مدل با سقف [ModelQuota.TIMEOUT_S] ثانیه */
+    private val modelHttp by lazy {
+        http.newBuilder().readTimeout(ModelQuota.TIMEOUT_S, TimeUnit.SECONDS).callTimeout(ModelQuota.TIMEOUT_S, TimeUnit.SECONDS).build()
+    }
+
+    private suspend fun generateOn(
+        systemInstruction: String, contents: JSONArray, tools: JSONArray, model: String,
+        think: ThinkingPolicy.Want, maxOutputTokens: Int?, fallback: Boolean
+    ): Outcome = withContext(Dispatchers.IO) {
+        val key = prefs.apiKey
+
+        val chain = ThinkingPolicy.chain(model, think)
+        var thinkIdx = acceptedIndex(model, think).coerceIn(0, chain.size)
+        val gen = JSONObject().put("temperature", 0.2)
+        if (maxOutputTokens != null) gen.put("maxOutputTokens", maxOutputTokens)
+        fun applyThinking() {
+            gen.remove("thinkingConfig")
+            thinkingAt(chain, thinkIdx)?.let { gen.put("thinkingConfig", it) }
+        }
+        applyThinking()
         val body = JSONObject()
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemInstruction))))
             .put("contents", contents)
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             .put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "ANY")))
-            .put("generationConfig", JSONObject().put("temperature", 0.2).apply {
-                // «off» هم کمترین سطح صریح را می‌فرستد تا مدل با فکرِ پیش‌فرض خودش کار نکند
-                if (!noThinkingConfig.contains(prefs.model))
-                    put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevelFor(prefs.thinking)))
-            })
+            .put("generationConfig", gen)
 
-        val url = "${base()}/models/${prefs.model}:generateContent"
+        val url = "${base()}/models/$model:generateContent"
         var attempt = 0
         while (true) {
             attempt++
@@ -103,32 +193,43 @@ class GeminiClient(private val prefs: Prefs) {
                 .header("x-goog-api-key", key)
                 .post(body.toString().toRequestBody(json))
                 .build()
+            countCall(model)
             try {
-                http.newCall(req).await().use { resp ->
+                modelHttp.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
-                    if (resp.code == 429 || resp.code == 503) {
-                        if (attempt <= 2) {
-                            delay(2500L * attempt)
-                            return@use null
+                    if (ModelQuota.isQuotaError(resp.code, text)) {
+                        if (ModelQuota.isPerMinute(text)) {
+                            if (attempt <= 1) { delay(2500L); return@use null }
+                            return@withContext Outcome.Quota
                         }
-                        throw GeminiException(
-                            if (resp.code == 429) "سهمیه‌ی رایگان Gemini فعلاً تمام شده. کمی بعد دوباره امتحان کنید."
-                            else "سرور Gemini شلوغ است. کمی بعد امتحان کنید."
-                        )
+                        markExhausted(model, "429/day")
+                        return@withContext Outcome.Quota
                     }
-                    if (resp.code == 400 && text.contains("thinking", ignoreCase = true) && !noThinkingConfig.contains(prefs.model)) {
-                        // این مدل thinkingLevel را نمی‌پذیرد؛ بدون آن دوباره
-                        noThinkingConfig.add(prefs.model)
-                        body.getJSONObject("generationConfig").remove("thinkingConfig")
+                    if (fallback && resp.code == 404) return@withContext Outcome.Unavailable
+                    if (resp.code >= 500) {
+                        markExhausted(model, "http ${resp.code}")
+                        return@withContext Outcome.Unavailable
+                    }
+                    if (ThinkingPolicy.isThinkingError(resp.code, text) && thinkIdx < chain.size) {
+                        // این مدل این شکل thinkingConfig را نمی‌پذیرد: گزینه‌ی بعدی زنجیره (minimal → low → …)
+                        thinkIdx++
+                        if (thinkIdx >= chain.size) logThinking("$model rejected all thinking configs (${think.name}); using model default")
+                        applyThinking()
+                        attempt--
                         return@use null
                     }
                     if (!resp.isSuccessful) throw GeminiException("خطای ${resp.code}: ${errorMessage(text)}")
+                    rememberIndex(model, think, thinkIdx)
                     parse(text)
-                }?.let { return@withContext it }
+                }?.let { return@withContext Outcome.Ok(it) }
             } catch (e: GeminiException) {
                 // پاسخ خالی یا فراخوانی خراب (MALFORMED_FUNCTION_CALL): یک بار دیگر
                 if (e.retryable && attempt <= 2) { delay(400); continue }
                 throw e
+            } catch (e: java.io.InterruptedIOException) {
+                // بی‌پاسخی بیش از سقف: این مدل تا پایان روز کنار می‌رود
+                markExhausted(model, "timeout ${ModelQuota.TIMEOUT_S}s")
+                return@withContext Outcome.Unavailable
             } catch (e: IOException) {
                 if (attempt <= 1) { delay(1000); continue }
                 throw GeminiException("اتصال به Gemini برقرار نشد (${e.message}). اگر در ایران هستید Base URL پراکسی یا VPN را بررسی کنید.")
@@ -188,7 +289,8 @@ class GeminiClient(private val prefs: Prefs) {
                 (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
                     "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else ""))))))
             .put("generationConfig", JSONObject().put("temperature", 0))
-        val model = if (prefs.model.contains("lite")) prefs.model else Prefs.LITE_MODEL
+        val model = pick(prefs.quickModel)
+            ?: throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
         // یک تلاش دوباره برای قطعی لحظه‌ای/شلوغی
         var attempt = 0
         while (true) {
@@ -198,9 +300,11 @@ class GeminiClient(private val prefs: Prefs) {
                 .header("x-goog-api-key", key)
                 .post(body.toString().toRequestBody(json))
                 .build()
+            countCall(model)
             try {
                 http.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
+                    if (ModelQuota.isQuotaError(resp.code, text) && !ModelQuota.isPerMinute(text)) markExhausted(model)
                     if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(800); return@use null }
                     if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
                     val parts = try { JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") } catch (_: Exception) { null }
@@ -232,26 +336,30 @@ class GeminiClient(private val prefs: Prefs) {
 
     /**
      * فراخوانی کوچک و ارزان با مدل lite (بله/نه، استخراج واقعیت‌ها، خلاصه‌ی گفت‌وگو). null یعنی خطا.
-     * کمترین سطح فکر؛ اگر مدل thinkingConfig را نپذیرفت، یک بار بدون آن.
+     * کمترین سطح فکر با زنجیره‌ی ThinkingPolicy (minimal → low → …).
      */
     suspend fun quickText(prompt: String, maxTokens: Int = 256, temperature: Double = 0.0): String? = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) return@withContext null
-        val model = if (prefs.model.contains("lite")) prefs.model else Prefs.LITE_MODEL
-        fun body(thinking: Boolean) = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+        val model = pick(prefs.quickModel) ?: return@withContext null
+        val want = ThinkingPolicy.Want.MINIMAL
+        val chain = ThinkingPolicy.chain(model, want)
+        var idx = acceptedIndex(model, want).coerceIn(0, chain.size)
+        fun body() = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
             .put("generationConfig", JSONObject().put("temperature", temperature).put("maxOutputTokens", maxTokens).apply {
-                if (thinking) put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
+                thinkingAt(chain, idx)?.let { put("thinkingConfig", it) }
             })
-        var thinking = !noThinkingConfig.contains(model)
-        repeat(2) {
+        repeat(chain.size + 1) {
             val req = Request.Builder().url("${base()}/models/$model:generateContent").header("x-goog-api-key", key)
-                .post(body(thinking).toString().toRequestBody(json)).build()
+                .post(body().toString().toRequestBody(json)).build()
+            countCall(model)
             try {
                 http.newCall(req).await().use { resp ->
                     val raw = resp.body?.string().orEmpty()
-                    if (resp.code == 400 && thinking && raw.contains("thinking", ignoreCase = true)) { noThinkingConfig.add(model); thinking = false; null }
+                    if (ModelQuota.isQuotaError(resp.code, raw) && !ModelQuota.isPerMinute(raw)) markExhausted(model)
+                    if (ThinkingPolicy.isThinkingError(resp.code, raw) && idx < chain.size) { idx++; null }
                     else if (!resp.isSuccessful) return@withContext null
-                    else answerText(raw)
+                    else { rememberIndex(model, want, idx); answerText(raw) }
                 }?.let { return@withContext it }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return@withContext null }
         }

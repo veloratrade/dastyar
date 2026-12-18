@@ -52,7 +52,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
     private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
-    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call", "remember", "forget")
+    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call", "remember", "forget", "set_alarm", "flashlight")
+    /** در مسیر سریع، بعد از این ابزارها کار با دیدن صفحه ادامه پیدا می‌کند (دکمه‌ی ارسال، شاتر…) */
+    private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
     fun clearPending() { pending = null; pendingCall = null }
@@ -60,6 +62,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
         const val PENDING_MS = 10 * 60_000L
+        /** سقف خروجی مسیر سریع */
+        const val QUICK_MAX_TOKENS = 512
+        /** سقف قدم‌های کار (هر قدم یک فراخوانی API) */
+        const val MAX_TASK_STEPS = 15
+        /** پیام‌های آخر تاریخچه‌ی کار و سقف متن مشاهده‌های قدیمی */
+        const val HISTORY_TAIL = 10
+        const val OLD_OBS_CHARS = 400
     }
 
     private fun log(tool: String, pkg: String, res: String) {
@@ -119,7 +128,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     private suspend fun runInner(request: String, fromApp: Boolean, hint: String, memOn: Boolean) {
-        val maxSteps = prefs.maxSteps.coerceIn(1, 25)
+        val maxSteps = prefs.maxSteps.coerceIn(1, MAX_TASK_STEPS)
         val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS
         // چند نوبت آخر به‌صورت پیام‌های واقعی user/model ، نه فقط متنی ته دستورالعمل سیستم
         val recent = if (memOn && !continuing) try { mem.recentTurns() } catch (_: Exception) { emptyList() } else emptyList()
@@ -155,6 +164,18 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val narrate = prefs.narrateWork && prefs.speakReplies
 
         if (!fromApp) service.overlay.showRunning(request)
+        val turnStart = System.currentTimeMillis()
+
+        // ساعت، تاریخ، باتری: بدون هیچ فراخوانی مدل
+        if (!continuing) LocalFacts.kind(request)?.let { k ->
+            localAnswer(k)?.let { (text, sp) ->
+                narrator.finalStarted()
+                service.speaker.log("latency: local ${k.name.lowercase()} ${System.currentTimeMillis() - turnStart}ms (no model call)")
+                memEnd(memOn, text)
+                service.onReply(text, sp)
+                return
+            }
+        }
 
         // «فلان برنامه رو باز کن» بدون فکر کردن مستقیم باز می‌شود؛ فقط اگر اپ قطعی پیدا شد و واقعاً جلو آمد
         if (!continuing) openAppTarget(request)?.let { target ->
@@ -172,21 +193,37 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             firstUserText += "\n(نتیجه‌ی تلاش برنامه برای باز کردن «$target»: $r)"
         }
 
+        // سریع: بدون صفحه، مدل سبک، بدون فکر. کار: حلقه‌ی کامل روی صفحه با فکر low.
+        var mode = if (continuing) RequestRoute.Mode.TASK else RequestRoute.classify(request)
+        val aboutScreen = !continuing && RequestRoute.aboutScreen(request)
+        var firstTaskLook = true
+        var quickSteps = 0
+        val quickSystem by lazy { Tools.quickPrompt(prefs, memory) }
+        service.speaker.log("route: ${mode.name.lowercase()}")
+
         for (step in 1..maxSteps) {
             service.overlay.setStep(step, maxSteps)
+            val quick = mode == RequestRoute.Mode.QUICK
+            val stepStart = contents.length()
+            val stepUserText = firstUserText
 
-            var state = service.readScreen()
+            val tRead = System.currentTimeMillis()
+            var state = if (quick) quickState() else service.readScreen()
             // تپ زده شد ولی صفحه هنوز همان است (لیست از شبکه دیر پر می‌شود): یک بار دیگر کمی صبر و دوباره خواندن
-            if (prevSnap != null && lastCalls.any { it.first.name in setOf("tap", "tap_xy", "long_press") } && state.snap.fingerprint() == prevSnap!!.fingerprint()) {
+            if (!quick && prevSnap != null && lastCalls.any { it.first.name in setOf("tap", "tap_xy", "long_press") } && state.snap.fingerprint() == prevSnap!!.fingerprint()) {
                 service.waitForUiIdle(400, 1200, needEvent = true)
                 state = service.readScreen()
             }
-            val inOwnApp = state.packageName == service.packageName
-            // اسکرین‌شات هر بار که صفحه عوض شده (یا بعد از خطا)، ۸۰۰ پیکسل با کیفیت ۷۰
+            val inOwnApp = !quick && state.packageName == service.packageName
+            // اسکرین‌شات فقط بعد از اقدامی که صفحه را عوض کرده یا بعد از خطا؛ قدم اول فقط وقتی کار درباره‌ی خود صفحه است
             val fp = state.snap.fingerprint()
-            val needShot = ShotPolicy.need(prefs.sendScreenshot, state.hasPasswordField, inOwnApp, fp, lastShotFp, lastResult.startsWith("خطا") || lastResult.startsWith("STALE"))
+            val acted = lastCalls.any { it.first.name !in readOnly && it.first.name != "escalate" }
+            val needShot = !quick && ShotPolicy.needInTask(prefs.sendScreenshot, state.hasPasswordField, inOwnApp, fp, lastShotFp,
+                lastResult.startsWith("خطا") || lastResult.startsWith("STALE"), acted, firstTaskLook, aboutScreen)
+            if (!quick) firstTaskLook = false
             val shot = if (needShot) service.captureScreenshotBase64(ShotPolicy.MAX_W, ShotPolicy.QUALITY) else null
             if (shot != null) lastShotFp = fp
+            val readMs = System.currentTimeMillis() - tRead
 
             val parts = JSONArray()
             lastCalls.forEach { (lc, res) ->
@@ -198,10 +235,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (firstUserText.isNotEmpty()) { obs.append(firstUserText).append("\n\n"); firstUserText = "" }
             obs.append(StepLabels.modelHeader(step, maxSteps))
             // خلاصه‌ی تغییر صفحه نسبت به قدم قبل (ScreenDiff)
-            if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
-            prevSnap = state.snap
-            if (inOwnApp) obs.append("کاربر الان داخل اپ ولورا (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
-            else obs.append(state.description)
+            if (quick) {
+                obs.append("(صفحه فرستاده نشده؛ اگر لازم است escalate بزن.)")
+            } else {
+                if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
+                prevSnap = state.snap
+                if (inOwnApp) obs.append("کاربر الان داخل اپ ولورا (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
+                else obs.append(state.description)
+            }
             if (state.hasPasswordField) obs.append("\n(فیلد رمز روی صفحه است؛ اسکرین‌شات فرستاده نشد.)")
             if (step > 1) tried.block().takeIf { it.isNotBlank() }?.let { obs.append("\n\n").append(it) }
             parts.put(JSONObject().put("text", obs.toString()))
@@ -214,7 +255,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
                 // اگر تا ~۱ ثانیه جوابی نیامد، یک «یه لحظه، دارم فکر می‌کنم…» با همان صدا (فقط یک بار در هر کار؛ فقط صدا)
                 delay(1000)
-                if (narrate && !service.speaker.isSpeaking && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speak(WorkNarrator.ACK)
+                if (!quick && narrate && !service.speaker.isSpeaking && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speak(WorkNarrator.ACK)
                 while (true) {
                     delay(1000)
                     val sec = (System.currentTimeMillis() - t0) / 1000
@@ -222,10 +263,32 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     service.overlay.setStatus(msg); service.notifyStep(msg)
                 }
             }
-            val turn = try { gemini.generate(system, trimmed(contents, head), Tools.declarations) } finally { ticker.cancel() }
+            val model = if (quick) prefs.quickModel else prefs.model
+            val turn = try {
+                if (quick) gemini.generate(quickSystem, trimmed(contents, head), Tools.quickDeclarations, model, ThinkingPolicy.Want.MINIMAL, QUICK_MAX_TOKENS, quick = true)
+                else gemini.generate(system, trimmed(contents, head), Tools.declarations, model, ThinkingPolicy.taskWant(prefs.thinking))
+            } catch (e: GeminiException) {
+                if (!e.quotaToday) throw e
+                // همه‌ی مدل‌های زنجیره امروز تمام شده‌اند: یک جمله‌ی کوتاه
+                narrator.finalStarted()
+                memEnd(memOn, ModelQuota.TODAY_TEXT, success = false)
+                service.onReply(ModelQuota.TODAY_TEXT, ModelQuota.TODAY_SPEECH, success = false)
+                return
+            } finally { ticker.cancel() }
+            service.speaker.log("latency: step $step ${mode.name.lowercase()} ${gemini.lastModel.ifBlank { model }} model=${System.currentTimeMillis() - t0}ms screen=${readMs}ms${if (shot != null) " +shot" else ""} total=${System.currentTimeMillis() - turnStart}ms")
             contents.put(turn.rawContent)
 
             val calls = turn.calls
+            // مسیر سریع ولی مدل صفحه می‌خواهد: همین نوبت، بی‌سؤال، با صفحه و ابزارهای کامل ادامه
+            if (quick && calls.any { it.name == "escalate" || it.name !in Tools.QUICK_TOOLS }) {
+                service.speaker.log("route: quick → task (${calls.joinToString(",") { it.name }})")
+                while (contents.length() > stepStart) contents.remove(contents.length() - 1)
+                firstUserText = stepUserText
+                mode = RequestRoute.Mode.TASK
+                ModelHistory.forOtherModel(contents)
+                continue
+            }
+            if (quick) quickSteps++
             val singleStep = calls.any { it.name == "finish" || it.name == "ask_user" }
             if (calls.isEmpty()) {
                 narrator.finalStarted()
@@ -360,6 +423,27 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
+            // مسیر سریع یک فراخوانی است: ابزار موفق بود ولی مدل finish نفرستاد → پاسخ محلی، بدون فراخوانی دوم
+            if (quick && results.isNotEmpty() && results.none { it.first.name in quickHandoff } && results.all { quickOk(it.second) }) {
+                narrator.finalStarted()
+                val last = results.last().second
+                val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
+                memEnd(memOn, msg)
+                service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else null)
+                return
+            }
+            if (quick && results.any { it.second == ActionExecutor.REJECTED }) {
+                // کاربر تأیید را رد کرد (پیامش همان‌جا گفته شده)
+                narrator.finalStarted()
+                memEnd(memOn, "انجام نشد.", success = false)
+                service.onReply("انجام نشد.", speak = false, success = false)
+                return
+            }
+            if (quick && (results.any { it.first.name in quickHandoff } || quickSteps >= 3)) {
+                service.speaker.log("route: quick → task (handoff)")
+                mode = RequestRoute.Mode.TASK
+                ModelHistory.forOtherModel(contents)
+            }
             // به‌جای تأخیر ثابت: صبر تا رویداد تغییر پنجره/محتوا و آرام شدن رابط (با سقف)
             // صبر تا آرام شدن صفحه (رویداد + سکوت، با سقف ۲٫۵-۳ ثانیه) تا مدل نیمه‌ی صفحه را نبیند (Settle)
             if (lastName.isNotEmpty()) Settle.after(lastName).let { (q, cap, ev) -> service.waitForUiIdle(q, cap, needEvent = ev) }
@@ -367,6 +451,27 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         narrator.finalStarted()
         memEnd(memOn, StepLabels.maxReached.first, success = false)
         service.onReply(StepLabels.maxReached.first, StepLabels.maxReached.second, success = false)
+    }
+
+    /** نتیجه‌ی ابزار بدون خطا/ابهام (نیازی به نوبت دوم مدل ندارد) */
+    private fun quickOk(res: String): Boolean = !(res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") ||
+        res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res.startsWith("NOT_") || res.startsWith("SMART_CALL_UNAVAILABLE") ||
+        res == ActionExecutor.REJECTED || res.startsWith("اجرا نشد"))
+
+    /** وضعیت خالی صفحه برای مسیر سریع (صفحه خوانده نمی‌شود) */
+    private fun quickState(): ScreenState {
+        val (w, h) = service.screenSize()
+        return ScreenState(service.foregroundPackage() ?: "", emptyList(), "", false, w, h)
+    }
+
+    /** جواب محلی (متن، صدا) */
+    private fun localAnswer(k: LocalFacts.Kind): Pair<String, String>? {
+        val c = java.util.Calendar.getInstance()
+        return when (k) {
+            LocalFacts.Kind.TIME -> LocalFacts.time(c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE))
+            LocalFacts.Kind.DATE -> LocalFacts.date(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH), c.get(java.util.Calendar.DAY_OF_WEEK))
+            LocalFacts.Kind.BATTERY -> service.batteryStatus()?.let { (p, ch) -> LocalFacts.battery(p, ch) }
+        }
     }
 
     private var phoneActions = false
@@ -383,13 +488,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     /**
-     * [head] پیام اول (تاریخچه‌ی واقعی + درخواست کاربر) هرگز بریده نمی‌شود؛ بعد ۱۴ پیام آخر؛ متن مشاهده‌های قدیمی ۶۰۰ نویسه.
+     * [head] پیام اول (تاریخچه‌ی واقعی + درخواست کاربر) هرگز بریده نمی‌شود؛ بعد [HISTORY_TAIL] پیام آخر؛ متن مشاهده‌های قدیمی [OLD_OBS_CHARS] نویسه.
      */
     private fun trimmed(all: JSONArray, head: Int = 1): JSONArray {
         val list = (0 until all.length()).map { all.getJSONObject(it) }
         val h = head.coerceIn(1, list.size)
-        val keep = if (list.size <= h + 14) list else {
-            var tail = list.takeLast(14)
+        val keep = if (list.size <= h + HISTORY_TAIL) list else {
+            var tail = list.takeLast(HISTORY_TAIL)
             if (tail.first().optString("role") != "model") tail = tail.drop(1)
             list.take(h) + tail
         }
@@ -404,7 +509,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 if (p.has("inlineData")) continue
                 if (p.has("text") && i != protect) {
                     val t = p.getString("text")
-                    np.put(JSONObject().put("text", if (t.length > 600) t.take(600) + "\n…(خلاصه شد)" else t))
+                    np.put(JSONObject().put("text", if (t.length > OLD_OBS_CHARS) t.take(OLD_OBS_CHARS) + "\n…(خلاصه شد)" else t))
                 } else np.put(p)
             }
             out.put(JSONObject().put("role", "user").put("parts", np))

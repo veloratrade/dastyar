@@ -28,13 +28,24 @@ class Prefs(context: Context) {
         get() {
             // مهاجرت قبلی (model_v3) همه را به مدل lite برده بود و ایجنت روی کوچک‌ترین مدل «گیج» می‌زد؛
             // یک بار برعکس می‌شود: کسی که روی lite پیش‌فرض بود به مدل قوی‌تر برمی‌گردد (بعداً از تنظیمات قابل انتخاب است).
-            if (!sp.getBoolean("model_v4", false)) {
-                if (sp.getString("model", null) in setOf(null, OLD_DEFAULT_MODEL)) sp.edit().putString("model", DEFAULT_MODEL).apply()
-                sp.edit().putBoolean("model_v3", true).putBoolean("model_v4", true).apply()
+            // یک بار: مدل‌هایی با سهمیه‌ی رایگان بسیار کم، بی‌پاسخ یا حذف‌شده ← پیش‌فرض (بعداً دستی قابل انتخاب‌اند)
+            if (!sp.getBoolean("model_v6", false)) {
+                val cur = sp.getString("model", null)
+                if (cur == null || migrateModel(cur)) sp.edit().putString("model", DEFAULT_MODEL).apply()
+                sp.edit().putBoolean("model_v3", true).putBoolean("model_v4", true).putBoolean("model_v6", true).apply()
             }
             return sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
         }
         set(v) = sp.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
+
+    /** مدل مسیر سریع (گپ، سؤال، دستور یک‌قدمی) و کارهای کوچک (گفتار به متن، بله/نه) */
+    var quickModel: String
+        get() {
+            val v = sp.getString("quick_model", null)
+            if (v == null || migrateModel(v)) return DEFAULT_QUICK_MODEL
+            return v
+        }
+        set(v) = sp.edit().putString("quick_model", v.trim().ifEmpty { DEFAULT_QUICK_MODEL }).apply()
 
     var baseUrl: String
         get() = sp.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
@@ -84,6 +95,18 @@ class Prefs(context: Context) {
             return sp.getString("thinking", "off") ?: "off"
         }
         set(v) = sp.edit().putString("thinking", v).apply()
+
+    /** شماره‌ی thinkingConfig پذیرفته‌شده در زنجیره‌ی ThinkingPolicy برای هر مدل و سطح (۰ = اولی) */
+    fun thinkingAccepted(key: String): Int = sp.getInt(key, 0)
+    fun setThinkingAccepted(key: String, index: Int) = sp.edit().putInt(key, index).apply()
+
+    /** جای گوی کوچک: لبه (۰ چپ، ۱ راست) و y پنجره (-۱ = پیش‌فرض) */
+    var orbMiniSide: Int
+        get() = sp.getInt("orb_mini_side", 1)
+        set(v) = sp.edit().putInt("orb_mini_side", v).apply()
+    var orbMiniY: Int
+        get() = sp.getInt("orb_mini_y", -1)
+        set(v) = sp.edit().putInt("orb_mini_y", v).apply()
 
     // ───── صدا
     /** gemini یا system */
@@ -221,12 +244,32 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("action_log", v).apply()
 
     companion object {
-        /** مدل قوی‌تر برای ایجنت (فهم بهتر فهرست المان‌ها، سؤال کمتر، حافظه)؛ lite فقط برای گفتار به متن و بله/نه */
-        const val DEFAULT_MODEL = "gemini-3.8-flash"
-        /** پیش‌فرض قبلی (۲.۱۷) */
-        const val OLD_DEFAULT_MODEL = "gemini-3.1-flash-lite"
-        /** مدل سبک برای کارهای کوچک (بله/نه، استخراج واقعیت‌ها، خلاصه) */
-        const val LITE_MODEL = "gemini-3.1-flash-lite"
+        /** مدل پیش‌فرض کار چندمرحله‌ای (فکر low) */
+        const val DEFAULT_MODEL = "gemini-4-helium"
+        /** مدل پیش‌فرض مسیر سریع */
+        const val DEFAULT_QUICK_MODEL = "gemini-3.5-flash-lite"
+        /** مدل سبک کارهای کوچک */
+        const val LITE_MODEL = DEFAULT_QUICK_MODEL
+        /** پیش‌فرض ۲.۱۸.۳ و قبل از آن؛ در طرح رایگان فقط حدود ۲۰ درخواست در روز */
+        const val OLD_DEFAULT_MODEL = "gemini-3.8-flash"
+        /** جایگزین‌ها بعد از مدل انتخابی (429، خطای سرور یا بی‌پاسخی) */
+        val TASK_FALLBACKS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        val QUICK_FALLBACKS = listOf("gemini-3.1-flash-lite", "gemini-flash-lite-latest")
+        /** سهمیه‌ی رایگان روزانه‌ی بسیار کم (فقط با انتخاب دستی) */
+        val LIMITED_MODELS = setOf("gemini-3.8-flash")
+
+        /**
+         * مدل ذخیره‌شده‌ای که به پیش‌فرض منتقل می‌شود: سهمیه‌ی بسیار کم (3.8-flash، 4-neon، 4-carbon)، بی‌پاسخ (3.5-flash، 4-hydrogen)،
+         * خطای سرور (3.7-flash) یا در دسترس نبودن (4-argon، 2.x).
+         */
+        fun migrateModel(stored: String): Boolean {
+            val m = stored.trim().lowercase()
+            return m in setOf("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+                "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon") || m.startsWith("gemini-2.") || m.startsWith("gemini-1.")
+        }
+
+        /** برچسب فهرست مدل‌ها در تنظیمات */
+        fun modelLabel(id: String): String = if (id in LIMITED_MODELS) "$id — محدود (≈۲۰ درخواست در روز)" else id
         /**
          * صدای ولورا فقط Live. اصلی gemini-4-live (در طرح رایگان بدون سقف RPM/RPD)، بعد دو مدل صدای بومی 2.8.
          * gemini-live-1 (فقط ۲۰ بار در روز در طرح رایگان) و gemini-3.8-live دیگر استفاده نمی‌شوند.
@@ -247,12 +290,12 @@ class Prefs(context: Context) {
         fun isFemale(v: String) = VOICES_FEMALE.any { it.first == v }
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         val SUGGESTED_MODELS = listOf(
-            "gemini-3.8-flash",
+            "gemini-4-helium",
+            "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemini-flash-lite-latest",
-            "gemini-3.5-flash-lite",
-            "gemini-4-hydrogen",
-            "gemini-3.6-flash"
+            "gemini-3.8-flash"
         )
+        val SUGGESTED_QUICK_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")
     }
 }

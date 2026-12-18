@@ -165,6 +165,8 @@ class ActionExecutor(private val service: AgentService) {
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
+            "set_alarm" -> setAlarm(a)
+            "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"))
             "forget" -> MemoryTools.forget(a.optString("fact"))
@@ -381,6 +383,35 @@ class ActionExecutor(private val service: AgentService) {
     private fun start(i: Intent): Boolean = try {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true
     } catch (_: Exception) { false }
+
+    /** آلارم/تایمر با Intent برنامه‌ی ساعت (EXTRA_SKIP_UI: بدون باز ماندن صفحه‌ی ساعت) */
+    private fun setAlarm(a: org.json.JSONObject): String {
+        val label = a.optString("label")
+        if (a.optString("kind") == "timer") {
+            val sec = a.optInt("seconds", 0)
+            if (sec <= 0) return "خطا: مدت تایمر مشخص نیست."
+            val i = Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, sec)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+            if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+            return if (start(i)) "${FinishGate.VERIFIED} تایمر $sec ثانیه‌ای گذاشته شد." else "خطا: برنامه‌ی ساعت تایمر را نپذیرفت."
+        }
+        val h = a.optInt("hour", -1); val m = a.optInt("minute", 0)
+        if (h !in 0..23 || m !in 0..59) return "خطا: ساعت آلارم مشخص نیست."
+        val i = Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, h)
+            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, m)
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
+    }
+
+    private fun flashlight(on: Boolean): String = try {
+        val cm = service.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+        if (id == null) "خطا: این گوشی چراغ‌قوه ندارد."
+        else { cm.setTorchMode(id, on); "${FinishGate.VERIFIED} چراغ‌قوه ${if (on) "روشن" else "خاموش"} شد." }
+    } catch (e: Exception) { "خطا: چراغ‌قوه در دسترس نیست (${e.message})." }
 
     private fun openUrl(url: String): String {
         val u = if (url.startsWith("http")) url else "https://www.google.com/search?q=" + java.net.URLEncoder.encode(url, "UTF-8")

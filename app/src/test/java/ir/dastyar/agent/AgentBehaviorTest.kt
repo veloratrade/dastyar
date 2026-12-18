@@ -272,7 +272,8 @@ class AgentBehaviorTest {
     }
 
     @Test fun autoFacts_cuesAndParsing() {
-        assertTrue(FactCues.shouldExtract("مامانم اسمش مریمه"))
+        assertFalse(FactCues.shouldExtract("مامانم اسمش مریمه"))
+        assertTrue(FactCues.shouldExtract("به خاطر بسپار مامانم اسمش مریمه"))
         assertTrue(FactCues.shouldExtract("یادت باشه من قهوه بدون شکر می‌خورم"))
         assertFalse(FactCues.shouldExtract("آهنگ بعدی"))
         assertEquals(listOf("مامانِ کاربر اسمش مریمه"), FactCues.parse("```json\n[\"مامانِ کاربر اسمش مریمه\"]\n```"))
@@ -343,7 +344,12 @@ class AgentBehaviorTest {
     }
 
     @Test fun model_defaultIsStronger() {
-        assertEquals("gemini-3.8-flash", Prefs.DEFAULT_MODEL)
+        assertEquals("gemini-4-helium", Prefs.DEFAULT_MODEL)
+        listOf("gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3.5-flash", "gemini-3.6-flash", "gemini-3.7-flash",
+            "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon").forEach { assertTrue(it, Prefs.migrateModel(it)) }
+        listOf("gemini-4-helium", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest").forEach { assertFalse(it, Prefs.migrateModel(it)) }
+        assertTrue(Prefs.modelLabel("gemini-3.8-flash").contains("محدود"))
+        assertEquals("gemini-3.1-flash-lite", Prefs.modelLabel("gemini-3.1-flash-lite"))
         assertTrue(Prefs.SUGGESTED_MODELS.first() == Prefs.DEFAULT_MODEL)
         assertTrue(Prefs.SUGGESTED_MODELS.contains(Prefs.OLD_DEFAULT_MODEL))
     }

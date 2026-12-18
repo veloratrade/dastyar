@@ -44,6 +44,7 @@ object TurnFallback {
         return when {
             m.contains("کلید api") || m.contains("api key") || m.contains("api_key") ->
                 "کلید API تنظیم نشده؛ از تنظیمات واردش کن." to "کِلیدِ اِی‌پی‌آی تَنظیم نَشُده؛ اَز تَنظیمات واردِش کُن."
+            m.contains("سهمیه‌ی رایگان امروز") -> ModelQuota.TODAY_TEXT to ModelQuota.TODAY_SPEECH
             m.contains("سهمیه") || m.contains("429") || m.contains("quota") || m.contains("resource_exhausted") ->
                 "سهمیه‌ی Gemini فعلاً تموم شده؛ کمی بعد دوباره بگو." to "سَهمیه‌یِ جِمینای فِعلاً تَموم شُده؛ کَمی بَعد دوبارِه بِگو."
             m.contains("اتصال") || m.contains("timeout") || m.contains("timed out") || m.contains("unable to resolve") ||
