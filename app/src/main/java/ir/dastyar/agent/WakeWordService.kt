@@ -193,10 +193,42 @@ class WakeWordService : Service(), RecognitionListener {
                 if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
                 rec.startRecording()
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
+                // «سارا، آهنگ فلان رو پخش کن» در یک نفس: صدای قبل و بعد از اسم نگه داشته می‌شود و یک‌جا فرستاده می‌شود
+                val ring = ArrayDeque<ByteArray>()
+                val rms = ArrayDeque<Double>()
+                var capturing = false
+                val cap = java.io.ByteArrayOutputStream()
+                var silence = 0; var voiced = 0; var capMs = 0; var thr = 350.0
                 while (loopRun) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) { Thread.sleep(20); continue }
-                    if (r.acceptWaveForm(buf, n)) check(r.result, "text") else check(r.partialResult, "partial")
+                    val bytes = ByteArray(n * 2)
+                    var sum = 0.0
+                    for (i in 0 until n) { val v = buf[i].toInt(); sum += v.toDouble() * v; bytes[2 * i] = (v and 0xff).toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
+                    val level = kotlin.math.sqrt(sum / n)
+                    if (!capturing) {
+                        ring.addLast(bytes); if (ring.size > 30) ring.removeFirst()
+                        rms.addLast(level); if (rms.size > 30) rms.removeFirst()
+                        val hit = if (r.acceptWaveForm(buf, n)) wakeIn(r.result, "text") else wakeIn(r.partialResult, "partial")
+                        if (hit) {
+                            capturing = true
+                            ring.forEach { cap.write(it) }; ring.clear()
+                            val noise = rms.sorted().let { it[it.size / 4] }
+                            thr = maxOf(noise * 2.5, 300.0)
+                            silence = 0; voiced = 0; capMs = 0
+                            main.post { onWakeStart() }
+                        }
+                    } else {
+                        cap.write(bytes); capMs += 100
+                        if (level > thr) { voiced += 100; silence = 0 } else silence += 100
+                        // بعد از اسم اگر حرفی نزد (۱٫۲ ثانیه سکوت) یا حرفش تمام شد، تمام
+                        if ((silence >= 1200 && capMs >= 1200) || capMs >= 15000) {
+                            val pcm = cap.toByteArray()
+                            loopRun = false
+                            main.post { onWakeDone(pcm) }
+                            break
+                        }
+                    }
                 }
             } catch (_: Throwable) {
                 if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
@@ -258,6 +290,32 @@ class WakeWordService : Service(), RecognitionListener {
             }
         }
         return false
+    }
+
+    private fun wakeIn(json: String?, key: String): Boolean {
+        if (!listening || json == null) return false
+        val text = try { JSONObject(json).optString(key) } catch (_: Exception) { "" }
+        if (text.isBlank()) return false
+        return matches(text) && System.currentTimeMillis() - lastTrigger > 2500
+    }
+
+    private fun onWakeStart() {
+        lastTrigger = System.currentTimeMillis()
+        beep()
+        AgentService.instance?.overlay?.showListening("")
+    }
+
+    private fun onWakeDone(pcm: ByteArray) {
+        listening = false
+        loopThread = null
+        val agent = AgentService.instance
+        if (agent == null) {
+            notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
+            main.postDelayed({ resumeListening() }, 5000)
+            return
+        }
+        agent.startVoiceSession(fromWake = true, firstPcm = pcm)
+        main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
     }
 
     private fun check(json: String?, key: String) {

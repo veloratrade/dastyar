@@ -132,7 +132,7 @@ class AgentService : AccessibilityService() {
     /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
     fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
 
-    fun startVoiceSession(fromWake: Boolean = false) {
+    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null) {
         if (sessionActive) return
         sessionActive = true
         endAfterReply = false
@@ -152,7 +152,8 @@ class AgentService : AccessibilityService() {
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
-                    val heard = try {
+                    val pre = if (turns == 0) firstPcm else null
+                    val heard = if (pre != null) AudioCapture.Result(pre) else try {
                         AudioCapture.record(
                             waitForSpeechMs = if (turns == 0) 8000 else 9000,
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
@@ -164,8 +165,14 @@ class AgentService : AccessibilityService() {
                     }
                     if (heard == null) break // سکوت: پایان گفت‌وگو
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
-                    val text = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500); ""
+                    }
+                    var text = rawText
+                    if (pre != null) {
+                        // اسم دستیار را از اول جمله بردار؛ اگر چیزی نماند، فقط صدا زده بود
+                        text = stripWake(text)
+                        if (text.isBlank()) { turns++; firstHeardOnlyName = true; continue }
                     }
                     if (text.isBlank()) { turns++; continue }
                     setVoice("thinking", text)
@@ -241,6 +248,27 @@ class AgentService : AccessibilityService() {
         } finally {
             if (!answered) onAnswer(null)
         }
+    }
+
+    @Volatile private var firstHeardOnlyName = false
+
+    /** «سارا، آهنگ فلان رو پخش کن» → «آهنگ فلان رو پخش کن» */
+    private fun stripWake(t: String): String {
+        val phrase = prefs.wakePhrase.trim()
+        if (phrase.isEmpty()) return t
+        fun n(x: String) = x.replace('ي', 'ی').replace('ك', 'ک').replace("آ", "ا").replace(Regex("[\\u064B-\\u065F\\u200c\\p{Punct}،؟!.]"), "").lowercase()
+        val pw = phrase.split(Regex("\\s+")).map { n(it) }.filter { it.isNotEmpty() }
+        val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
+        val fillers = setOf("سلام", "هی", "اهای", "ای", "خب", "hey", "hi", "ok", "okay")
+        while (words.isNotEmpty() && n(words[0]) in fillers) words.removeAt(0)
+        // اولین جایی (در ۴ کلمه‌ی اول) که اسم آمده
+        for (start in 0 until minOf(4, words.size)) {
+            val cand = words.drop(start).take(pw.size).map { n(it) }
+            if (cand.size == pw.size && cand.zip(pw).all { (a, b) -> a == b || (a.length >= 3 && (a.startsWith(b.take(3)) || b.startsWith(a.take(3)))) }) {
+                return words.drop(start + pw.size).joinToString(" ").trim().trimStart('،', ',', '.', '!')
+            }
+        }
+        return t
     }
 
     private fun isStop(t: String): Boolean {
