@@ -1,221 +1,191 @@
 package ir.dastyar.agent
 
-import android.annotation.SuppressLint
-import android.content.Intent
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
-import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
-import android.widget.Button
+import android.view.animation.DecelerateInterpolator
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.abs
 
 /**
- * حباب شناور روی صفحه (پنجره‌ی Accessibility Overlay): هر قدم را نشان می‌دهد و دکمه‌ی توقف همیشه هست.
- * در حالت بیکار یک دکمه‌ی کوچک میکروفون است.
+ * گوی شناور: در حالت بیکار هیچ چیز روی صفحه نیست.
+ * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک کارت کوچک با گوی از پایین بالا می‌آید.
  */
 class Overlay(private val service: AgentService) {
     private val wm = service.getSystemService(WindowManager::class.java)
-    private var root: LinearLayout? = null
-    private lateinit var params: WindowManager.LayoutParams
+    private var root: FrameLayout? = null
+    private lateinit var card: LinearLayout
+    private lateinit var orb: OrbView
     private lateinit var title: TextView
     private lateinit var status: TextView
-    private lateinit var stepText: TextView
-    private lateinit var btnRow: LinearLayout
+    private lateinit var stopBtn: TextView
     private lateinit var confirmRow: LinearLayout
-    private lateinit var btnStop: Button
-    private lateinit var btnMic: Button
-    private lateinit var btnKeyboard: Button
-    private lateinit var btnClose: Button
+    private lateinit var params: WindowManager.LayoutParams
     private var confirmDeferred: CompletableDeferred<Boolean>? = null
-    private var expanded = false
-
-    private fun ui(block: () -> Unit) = service.runOnMain { if (root != null) block() }
+    private var shown = false
+    private val hideRunnable = Runnable { hideNow() }
 
     private fun dp(v: Int) = (v * service.resources.displayMetrics.density).toInt()
+    private val font by lazy { ResourcesCompat.getFont(service, R.font.vazirmatn) }
 
-    private fun pill(text: String, color: Int, onClick: () -> Unit) = Button(service).apply {
-        this.text = text
-        setTextColor(Color.WHITE)
-        textSize = 14f
-        isAllCaps = false
-        minHeight = 0; minimumHeight = 0; minWidth = 0; minimumWidth = 0
-        setPadding(dp(12), dp(6), dp(12), dp(6))
-        background = GradientDrawable().apply { setColor(color); cornerRadius = dp(14).toFloat() }
+    private fun ui(block: () -> Unit) = service.runOnMain { ensure(); block() }
+
+    private fun chip(text: String, bg: String, fg: String = "#FFFFFF", onClick: () -> Unit) = TextView(service).apply {
+        this.text = text; textSize = 14f; typeface = font; setTextColor(Color.parseColor(fg)); gravity = Gravity.CENTER
+        setPadding(dp(18), dp(9), dp(18), dp(9))
+        background = GradientDrawable().apply { setColor(Color.parseColor(bg)); cornerRadius = dp(20).toFloat() }
         setOnClickListener { onClick() }
-        layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply {
-            marginStart = dp(4); marginEnd = dp(4)
-        }
+        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(4); marginEnd = dp(4) }
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    fun attach() = service.runOnMain {
-        if (root != null) return@runOnMain
-        val r = LinearLayout(service).apply {
+    private fun ensure() {
+        if (root != null) return
+        val r = FrameLayout(service)
+        card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(12), dp(10), dp(12), dp(10))
-            setBackgroundResource(R.drawable.bubble_bg)
-            elevation = dp(8).toFloat()
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#F20B1120")); cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#3314B8A6"))
+            }
+            elevation = dp(12).toFloat()
         }
-        title = TextView(service).apply {
-            setTextColor(Color.WHITE); textSize = 15f; typeface = Typeface.DEFAULT_BOLD
-            text = "🎙 دستیار"
+        val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        orb = OrbView(service).apply { layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)) }
+        val texts = LinearLayout(service).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(10), 0, dp(10), 0)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        stepText = TextView(service).apply { setTextColor(Color.parseColor("#FBBF24")); textSize = 12f; visibility = View.GONE }
-        status = TextView(service).apply {
-            setTextColor(Color.parseColor("#E5E7EB")); textSize = 14f; maxLines = 6
-            visibility = View.GONE
+        title = TextView(service).apply { textSize = 15f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#E2E8F0")); maxLines = 1 }
+        status = TextView(service).apply { textSize = 13f; typeface = font; setTextColor(Color.parseColor("#94A3B8")); maxLines = 3 }
+        texts.addView(title); texts.addView(status)
+        stopBtn = TextView(service).apply {
+            text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
+            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow() }
         }
-        btnRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0); visibility = View.GONE }
-        btnStop = pill("⏹ توقف", Color.parseColor("#DC2626")) { service.stopAgent("متوقف شد.") }
-        btnMic = pill("🎙", Color.parseColor("#0F766E")) { service.startVoiceCommand() }
-        btnKeyboard = pill("⌨", Color.parseColor("#334155")) { openApp() }
-        btnClose = pill("✕", Color.parseColor("#475569")) { collapse() }
-        btnRow.addView(btnStop); btnRow.addView(btnMic); btnRow.addView(btnKeyboard); btnRow.addView(btnClose)
-
-        confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(8), 0, 0); visibility = View.GONE }
-        confirmRow.addView(pill("✅ انجام بده", Color.parseColor("#16A34A")) { confirmDeferred?.complete(true) })
-        confirmRow.addView(pill("❌ نه", Color.parseColor("#DC2626")) { confirmDeferred?.complete(false) })
-
-        r.addView(title); r.addView(stepText); r.addView(status); r.addView(confirmRow); r.addView(btnRow)
+        row.addView(orb); row.addView(texts); row.addView(stopBtn)
+        confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
+        confirmRow.addView(chip("انجام بده", "#14B8A6", "#04201D") { confirmDeferred?.complete(true) })
+        confirmRow.addView(chip("نه", "#1E293B") { confirmDeferred?.complete(false) })
+        card.addView(row); card.addView(confirmRow)
+        r.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        r.visibility = View.GONE
 
         params = WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
                 WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT
         ).apply {
-            gravity = Gravity.TOP or Gravity.START
-            x = dp(12); y = dp(90)
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = dp(28)
+            horizontalMargin = 0f
         }
-
-        // کشیدن حباب + تپ روی عنوان
-        var downX = 0f; var downY = 0f; var startX = 0; var startY = 0; var moved = false
-        title.setOnTouchListener { _, ev ->
-            when (ev.action) {
-                MotionEvent.ACTION_DOWN -> { downX = ev.rawX; downY = ev.rawY; startX = params.x; startY = params.y; moved = false; true }
-                MotionEvent.ACTION_MOVE -> {
-                    val dx = ev.rawX - downX; val dy = ev.rawY - downY
-                    if (abs(dx) > dp(6) || abs(dy) > dp(6)) moved = true
-                    if (moved) { params.x = (startX + dx).toInt(); params.y = (startY + dy).toInt(); try { wm.updateViewLayout(root, params) } catch (_: Exception) {} }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    if (!moved) { if (expanded || service.isRunning) expand() else service.startVoiceCommand() }
-                    true
-                }
-                else -> false
-            }
-        }
-        title.setOnLongClickListener { openApp(); true }
-
+        r.setPadding(dp(16), 0, dp(16), 0)
         root = r
         try { wm.addView(r, params) } catch (_: Exception) { root = null }
     }
 
+    fun attach() { /* تنبل: اولین بار که لازم شود ساخته می‌شود */ }
+
     fun detach() = service.runOnMain {
         root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
-        root = null
+        root = null; shown = false
     }
 
-    private fun openApp() {
-        service.startActivity(Intent(service, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
-    }
-
-    private fun expand() {
-        expanded = true
-        status.visibility = View.VISIBLE
-        btnRow.visibility = View.VISIBLE
-        btnStop.visibility = if (service.isRunning) View.VISIBLE else View.GONE
-    }
-
-    fun collapse() = ui {
-        if (service.isRunning) return@ui
-        expanded = false
-        title.text = "🎙 دستیار"
-        status.visibility = View.GONE; stepText.visibility = View.GONE
-        btnRow.visibility = View.GONE; confirmRow.visibility = View.GONE
-        service.speaker.stop()
-    }
-
-    fun showRunning(request: String) {
-        attach()
-        ui {
-        expand()
-        title.text = "🤖 ${request.take(60)}"
-        stepText.visibility = View.VISIBLE
-        status.text = "شروع…"
-        btnStop.visibility = View.VISIBLE
-        btnMic.visibility = View.GONE
+    private fun showCard() {
+        val r = root ?: return
+        r.removeCallbacks(hideRunnable)
+        if (!shown) {
+            shown = true
+            r.visibility = View.VISIBLE
+            card.translationY = dp(140).toFloat(); card.alpha = 0f
+            card.animate().translationY(0f).alpha(1f).setDuration(320).setInterpolator(DecelerateInterpolator(2f)).start()
         }
     }
 
-    fun setStep(step: Int, max: Int) = ui { stepText.text = "قدم $step از $max" }
-    fun setStatus(text: String) = ui { status.visibility = View.VISIBLE; status.text = text }
+    private fun hideNow() {
+        val r = root ?: return
+        if (!shown) return
+        if (service.isRunning || confirmDeferred != null) return
+        card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
+            r.visibility = View.GONE; shown = false
+        }.start()
+    }
 
-    fun showListening(text: String) {
-        attach()
-        ui {
-        expand()
-        title.text = "🎙 در حال شنیدن"
+    fun hideAfter(ms: Long) = ui { root?.removeCallbacks(hideRunnable); root?.postDelayed(hideRunnable, ms) }
+
+    fun showListening(text: String) = ui {
+        showCard(); orb.mode = OrbView.Mode.LISTENING
+        title.text = "گوش می‌دهم…"; status.text = text
+        stopBtn.visibility = View.VISIBLE
+    }
+
+    fun setLevel(level: Float) = service.runOnMain { if (root != null) orb.level = level }
+
+    fun showRunning(request: String) = ui {
+        showCard(); orb.mode = OrbView.Mode.THINKING
+        title.text = request.take(60); status.text = "در حال فکر کردن…"
+        stopBtn.visibility = View.VISIBLE
+    }
+
+    fun setStep(step: Int, max: Int) = ui { title.text = "قدم $step" }
+
+    fun setStatus(text: String) = ui {
         status.text = text
-        btnStop.visibility = View.GONE
-        }
+        if (service.isRunning) orb.mode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+    }
+
+    fun showSpeaking(text: String) = ui {
+        showCard(); orb.mode = OrbView.Mode.SPEAKING
+        title.text = "دستیار"; status.text = text
     }
 
     fun showDone(message: String, success: Boolean) = ui {
-        expand()
-        title.text = if (success) "✅ تمام شد" else "⚠️ تمام شد"
-        stepText.visibility = View.GONE
+        showCard()
+        orb.mode = if (success) OrbView.Mode.SPEAKING else OrbView.Mode.ERROR
+        title.text = if (success) "انجام شد" else "نشد"
         status.text = message
-        btnStop.visibility = View.GONE
-        btnMic.visibility = View.VISIBLE
         confirmRow.visibility = View.GONE
+        root?.postDelayed(hideRunnable, 6000)
     }
 
     fun showQuestion(q: String) = ui {
-        expand()
-        title.text = "❓ سؤال"
-        stepText.visibility = View.GONE
-        status.text = "$q\n(با 🎙 یا ⌨ جواب بدهید)"
-        btnStop.visibility = View.GONE
-        btnMic.visibility = View.VISIBLE
+        showCard(); orb.mode = OrbView.Mode.SPEAKING
+        title.text = "یک سؤال"; status.text = q
     }
 
-    fun showError(msg: String) {
-        attach()
-        ui {
-        expand()
-        title.text = "⚠️ خطا"
-        stepText.visibility = View.GONE
-        status.text = msg
-        btnStop.visibility = View.GONE
-        btnMic.visibility = View.VISIBLE
+    fun showError(msg: String) = ui {
+        showCard(); orb.mode = OrbView.Mode.ERROR
+        title.text = "خطا"; status.text = msg
         confirmRow.visibility = View.GONE
-        }
+        root?.postDelayed(hideRunnable, 5000)
     }
 
-    /** تأیید کاربر برای اقدام حساس؛ بعد از ۹۰ ثانیه بی‌پاسخ = رد. */
+    /** تأیید کاربر برای اقدام حساس؛ ۹۰ ثانیه بی‌پاسخ = رد. */
     suspend fun askConfirmation(text: String): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
         ui {
-            expand()
-            status.text = text
+            showCard(); orb.mode = OrbView.Mode.THINKING
+            title.text = "تأیید لازم است"; status.text = text
             confirmRow.visibility = View.VISIBLE
         }
         setTouchable(true)
-        service.speaker.speak(if (service.prefs.language.startsWith("fa")) "تَأییدْ می‌کُنید؟" else "Do you confirm?")
+        DastyarApp.app.speaker.speak(if (service.prefs.language.startsWith("fa")) "تَأییدْ می‌کُنید؟" else "Do you confirm?")
         val result = withTimeoutOrNull(90_000) { d.await() } ?: false
         confirmDeferred = null
         ui { confirmRow.visibility = View.GONE }
@@ -224,14 +194,12 @@ class Overlay(private val service: AgentService) {
 
     fun cancelConfirmation() { confirmDeferred?.complete(false) }
 
-    /** هنگام اجرای حرکت‌ها، حباب لمس‌ها را رد می‌کند تا جلوی تپ را نگیرد. */
-    fun setTouchable(touchable: Boolean) = ui {
-        val r = root ?: return@ui
+    fun setTouchable(touchable: Boolean) = service.runOnMain {
+        val r = root ?: return@runOnMain
         params.flags = if (touchable) params.flags and WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
         else params.flags or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         try { wm.updateViewLayout(r, params) } catch (_: Exception) {}
     }
 
-    /** برای اسکرین‌شات تمیز، حباب لحظه‌ای مخفی می‌شود. */
-    fun setVisible(visible: Boolean) = ui { root?.visibility = if (visible) View.VISIBLE else View.INVISIBLE }
+    fun setVisible(visible: Boolean) = service.runOnMain { root?.alpha = if (visible) 1f else 0f }
 }

@@ -1,177 +1,244 @@
 package ir.dastyar.agent
 
 import android.content.Intent
-import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
-import android.text.InputType
+import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
-import android.widget.EditText
-import android.widget.RadioButton
-import android.widget.RadioGroup
+import android.widget.LinearLayout
+import android.widget.ProgressBar
 import android.widget.ScrollView
 import android.widget.SeekBar
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
+import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
 
-@Suppress("UseSwitchCompatOrMaterialCode")
 class SettingsActivity : AppCompatActivity() {
-
-    private lateinit var prefs: Prefs
-    private lateinit var keyInput: EditText
-    private lateinit var modelInput: AutoCompleteTextView
-    private lateinit var baseInput: EditText
-    private lateinit var langGroup: RadioGroup
-    private lateinit var swSpeak: Switch
-    private lateinit var swDiacritics: Switch
-    private lateinit var swSteps: Switch
-    private lateinit var swShot: Switch
-    private lateinit var stepsBar: SeekBar
-    private lateinit var stepsLabel: TextView
-    private lateinit var rateBar: SeekBar
-    private lateinit var resultText: TextView
-    private var speaker: Speaker? = null
+    private val prefs get() = DastyarApp.app.prefs
+    private lateinit var permsBox: LinearLayout
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = Prefs(this)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val c = this
-        val root = UiKit.column(c, 18).apply { setBackgroundColor(Color.parseColor("#F8FAFC")) }
-        root.addView(UiKit.title(c, "⚙ تنظیمات", 22f))
+        val ctx = this
+        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
 
-        // Gemini
-        val g = UiKit.card(c)
-        g.addView(UiKit.title(c, "مغز: Gemini", 16f))
-        g.addView(UiKit.body(c, "کلید API فقط روی همین گوشی و رمزگذاری‌شده ذخیره می‌شود."))
-        keyInput = EditText(c).apply {
-            hint = if (prefs.apiKey.isNotBlank()) "•••• ذخیره شده (برای تغییر، کلید جدید بنویسید)" else "کلید API (AIza…)"
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        val top = UiKit.row(this).apply { setPadding(0, UiKit.dp(ctx, 6), 0, UiKit.dp(ctx, 6)) }
+        top.addView(UiKit.text(this, "→", 22f).apply { setPadding(UiKit.dp(ctx, 6), 0, UiKit.dp(ctx, 14), 0); setOnClickListener { finish() } })
+        top.addView(UiKit.text(this, "تنظیمات", 22f, isBold = true))
+        root.addView(top)
+
+        // ───── مجوزها (صفحه‌ی فعال‌سازی این‌جا منتقل شده)
+        root.addView(UiKit.section(this, "مجوزها"))
+        permsBox = UiKit.card(this)
+        root.addView(permsBox)
+
+        // ───── هوش مصنوعی
+        root.addView(UiKit.section(this, "هوش مصنوعی (Gemini)"))
+        val ai = UiKit.card(this)
+        val key = UiKit.input(this, if (prefs.apiKey.isNotBlank()) "•••• کلید ذخیره شده" else "کلید API", ltr = true, password = true)
+        ai.addView(UiKit.text(this, "کلید API", 13f, UiKit.MUTED)); ai.addView(key)
+        ai.addView(UiKit.text(this, "مدل", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+        val model = AutoCompleteTextView(this).apply {
+            setText(prefs.model); threshold = 0; textSize = 15f; typeface = UiKit.font(ctx)
+            setTextColor(UiKit.c(UiKit.TEXT)); background = UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
+            setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 12), UiKit.dp(ctx, 14), UiKit.dp(ctx, 12))
             textDirection = View.TEXT_DIRECTION_LTR
-        }
-        g.addView(keyInput)
-        g.addView(UiKit.button(c, "گرفتن کلید رایگان از Google AI Studio", "#64748B") {
-            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
-        })
-        g.addView(UiKit.body(c, "مدل (پیش‌فرض: ${Prefs.DEFAULT_MODEL})").apply { setPadding(0, UiKit.dp(c, 10), 0, 0) })
-        modelInput = AutoCompleteTextView(c).apply {
-            setText(prefs.model)
-            threshold = 0
-            textDirection = View.TEXT_DIRECTION_LTR
-            setAdapter(ArrayAdapter(c, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS))
+            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS))
             setOnClickListener { showDropDown() }
         }
-        g.addView(modelInput)
-        g.addView(UiKit.body(c, "Base URL (برای پراکسی؛ خالی = آدرس اصلی گوگل)").apply { setPadding(0, UiKit.dp(c, 10), 0, 0) })
-        baseInput = EditText(c).apply {
-            setText(if (prefs.baseUrl == Prefs.DEFAULT_BASE_URL) "" else prefs.baseUrl)
-            hint = Prefs.DEFAULT_BASE_URL
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
-            textDirection = View.TEXT_DIRECTION_LTR
+        ai.addView(model)
+        ai.addView(UiKit.text(this, "سرعت پاسخ", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+        val speedRow = UiKit.row(this)
+        val speeds = listOf("low" to "سریع", "medium" to "متعادل", "high" to "دقیق")
+        val speedViews = mutableListOf<TextView>()
+        fun paintSpeeds() = speedViews.forEachIndexed { i, v ->
+            val sel = speeds[i].first == prefs.thinking
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
         }
-        g.addView(baseInput)
-        g.addView(UiKit.button(c, "تست اتصال و دریافت فهرست مدل‌ها", "#0EA5E9") { testConnection() })
-        resultText = UiKit.body(c, "").apply { textSize = 12f; setTextIsSelectable(true) }
-        g.addView(resultText)
-        root.addView(g)
+        speeds.forEach { (k, label) ->
+            val v = UiKit.text(this, label, 14f, isBold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 10), 0, UiKit.dp(ctx, 10))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), 0) }
+                setOnClickListener { prefs.thinking = k; paintSpeeds() }
+            }
+            speedViews.add(v); speedRow.addView(v)
+        }
+        paintSpeeds()
+        ai.addView(speedRow)
+        val base = UiKit.input(this, "Base URL پراکسی (خالی = گوگل)", if (prefs.baseUrl == Prefs.DEFAULT_BASE_URL) "" else prefs.baseUrl, ltr = true)
+        ai.addView(UiKit.text(this, "پراکسی", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) }); ai.addView(base)
+        val result = UiKit.text(this, "", 12f, UiKit.MUTED)
+        ai.addView(UiKit.secondaryButton(this, "تست اتصال") {
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            result.text = "در حال تست…"
+            lifecycleScope.launch {
+                result.text = try {
+                    val ms = GeminiClient(prefs).listModels()
+                    model.setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, ms.filter { !it.contains("tts") }))
+                    "✓ اتصال برقرار است (${ms.size} مدل)" + if (!ms.contains(prefs.model)) "\n⚠️ مدل «${prefs.model}» در فهرست نیست" else ""
+                } catch (e: Exception) { "❌ ${e.message}" }
+            }
+        })
+        ai.addView(result)
+        root.addView(ai)
 
-        // زبان و صدا
-        val v = UiKit.card(c)
-        v.addView(UiKit.title(c, "زبان و صدا", 16f))
-        langGroup = RadioGroup(c).apply { orientation = RadioGroup.HORIZONTAL }
-        val rFa = RadioButton(c).apply { text = "فارسی (fa-IR)"; id = View.generateViewId() }
-        val rEn = RadioButton(c).apply { text = "English (en-US)"; id = View.generateViewId() }
-        langGroup.addView(rFa); langGroup.addView(rEn)
-        langGroup.check(if (prefs.language.startsWith("fa")) rFa.id else rEn.id)
-        langGroup.tag = rFa.id
-        v.addView(langGroup)
-        swSpeak = Switch(c).apply { text = "خواندن پاسخ با صدا"; isChecked = prefs.speakReplies }
-        swDiacritics = Switch(c).apply { text = "اعراب‌گذاری کامل برای تلفظ درست"; isChecked = prefs.diacritics }
-        swSteps = Switch(c).apply { text = "خواندن هر قدم با صدا"; isChecked = prefs.speakSteps }
-        v.addView(swSpeak); v.addView(swDiacritics); v.addView(swSteps)
-        v.addView(UiKit.body(c, "سرعت گفتار").apply { setPadding(0, UiKit.dp(c, 8), 0, 0) })
-        rateBar = SeekBar(c).apply { max = 100; progress = ((prefs.speechRate - 0.5f) * 100).toInt().coerceIn(0, 100) }
-        v.addView(rateBar)
-        v.addView(UiKit.button(c, "🔊 تست صدا", "#F59E0B") { testVoice() })
-        v.addView(UiKit.body(c, "اگر صدای فارسی نیامد: تنظیمات گوشی ← دسترس‌پذیری ← خروجی تبدیل متن به گفتار، موتور Google را انتخاب و زبان فارسی را دانلود کنید.").apply { textSize = 12f })
-        root.addView(v)
+        // ───── صدا
+        root.addView(UiKit.section(this, "صدا"))
+        val vc = UiKit.card(this)
+        val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
+        vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
+        val swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "system" } }
+        vc.addView(UiKit.divider(this))
+        vc.addView(UiKit.settingRow(this, "صدای طبیعی Gemini", "فارسی روان؛ خاموش = موتور گوشی", swGem))
+        val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
+        vc.addView(UiKit.divider(this))
+        vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
+        vc.addView(UiKit.divider(this))
+        vc.addView(UiKit.text(this, "صدای گوینده", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        val voiceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        val voiceScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(voiceRow) }
+        val voiceViews = mutableListOf<TextView>()
+        fun paintVoices() = voiceViews.forEach { v ->
+            val sel = v.text == prefs.ttsVoice
+            v.background = if (sel) UiKit.gradient(ctx, 14, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
+            v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
+        }
+        Prefs.VOICES.forEach { name ->
+            val v = UiKit.text(this, name, 13f, isBold = true).apply {
+                setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 8), UiKit.dp(ctx, 14), UiKit.dp(ctx, 8))
+                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), 0) }
+                setOnClickListener { prefs.ttsVoice = name; paintVoices(); testVoice() }
+            }
+            voiceViews.add(v); voiceRow.addView(v)
+        }
+        paintVoices()
+        vc.addView(voiceScroll)
+        vc.addView(UiKit.secondaryButton(this, "🔊 تست صدا") { testVoice() })
+        root.addView(vc)
 
-        // ایجنت
-        val a = UiKit.card(c)
-        a.addView(UiKit.title(c, "ایجنت", 16f))
-        swShot = Switch(c).apply { text = "فرستادن اسکرین‌شات به مدل (دقیق‌تر، مصرف بیشتر)"; isChecked = prefs.sendScreenshot }
-        a.addView(swShot)
-        stepsLabel = UiKit.body(c, "حداکثر قدم: ${prefs.maxSteps}")
-        a.addView(stepsLabel)
-        stepsBar = SeekBar(c).apply {
-            max = 24; progress = prefs.maxSteps - 1
+        // ───── بیدارباش
+        root.addView(UiKit.section(this, "کلمه‌ی بیدارباش"))
+        val wk = UiKit.card(this)
+        val phrase = UiKit.input(this, "مثلاً: سلام دستیار", prefs.wakePhrase)
+        val dlBar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100; visibility = View.GONE
+            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY))
+        }
+        val wstatus = UiKit.text(this, "", 12f, UiKit.MUTED)
+        val swWake = MaterialSwitch(this).apply { isChecked = prefs.wakeEnabled }
+        swWake.setOnCheckedChangeListener { _, b ->
+            if (!b) { prefs.wakeEnabled = false; WakeWordService.stop(ctx); wstatus.text = "خاموش"; return@setOnCheckedChangeListener }
+            prefs.wakePhrase = phrase.text.toString()
+            if (!Perms.mic(ctx)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4); swWake.isChecked = false; return@setOnCheckedChangeListener }
+            enableWake(dlBar, wstatus) { ok -> if (!ok) swWake.isChecked = false }
+        }
+        wk.addView(UiKit.settingRow(this, "گوش دادن به کلمه‌ی بیدارباش", "آفلاین، بدون آیکون روی صفحه", swWake))
+        wk.addView(phrase)
+        wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
+            prefs.wakePhrase = phrase.text.toString()
+            if (prefs.wakeEnabled) enableWake(dlBar, wstatus) {} else wstatus.text = "ذخیره شد"
+        })
+        wk.addView(UiKit.text(this, "حساسیت", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+        wk.addView(SeekBar(this).apply {
+            max = 100; progress = prefs.wakeSensitivity
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { stepsLabel.text = "حداکثر قدم: ${p + 1}" }
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.wakeSensitivity = p }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
-        }
-        a.addView(stepsBar)
-        root.addView(a)
+        })
+        wk.addView(dlBar); wk.addView(wstatus)
+        wstatus.text = if (prefs.wakeEnabled) (if (WakeWordService.isRunning) "✓ در حال گوش دادن" else "روشن") else "خاموش"
+        root.addView(wk)
 
-        root.addView(UiKit.button(c, "💾 ذخیره") { save(); Toast.makeText(c, "ذخیره شد", Toast.LENGTH_SHORT).show(); finish() })
+        // ───── ایجنت
+        root.addView(UiKit.section(this, "ایجنت"))
+        val ag = UiKit.card(this)
+        val swShot = MaterialSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
+        ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "فقط وقتی لازم است فرستاده می‌شود", swShot))
+        ag.addView(UiKit.divider(this))
+        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.speakSteps; setOnCheckedChangeListener { _, b -> prefs.speakSteps = b } }
+        ag.addView(UiKit.settingRow(this, "گفتن هر قدم", null, swSteps))
+        ag.addView(UiKit.divider(this))
+        val stepsLabel = UiKit.text(this, "حداکثر قدم: ${prefs.maxSteps}", 14f)
+        ag.addView(stepsLabel.apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        ag.addView(SeekBar(this).apply {
+            max = 24; progress = prefs.maxSteps - 1
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.maxSteps = p + 1; stepsLabel.text = "حداکثر قدم: ${p + 1}" }
+                override fun onStartTrackingTouch(s: SeekBar?) {}
+                override fun onStopTrackingTouch(s: SeekBar?) {}
+            })
+        })
+        root.addView(ag)
 
-        setContentView(ScrollView(c).apply { addView(root) })
+        root.addView(UiKit.primaryButton(this, "ذخیره") {
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            Toast.makeText(ctx, "ذخیره شد", Toast.LENGTH_SHORT).show(); finish()
+        })
+        root.addView(UiKit.text(this, "دستیار ${BuildConfig.VERSION_NAME}", 12f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 16), 0, UiKit.dp(ctx, 24)) })
+
+        setContentView(ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG)); addView(root) })
     }
 
-    private fun save() {
-        keyInput.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.apiKey = it }
-        prefs.model = modelInput.text.toString()
-        prefs.baseUrl = baseInput.text.toString()
-        prefs.language = if (langGroup.checkedRadioButtonId == langGroup.tag as Int) "fa-IR" else "en-US"
-        prefs.speakReplies = swSpeak.isChecked
-        prefs.diacritics = swDiacritics.isChecked
-        prefs.speakSteps = swSteps.isChecked
-        prefs.sendScreenshot = swShot.isChecked
-        prefs.maxSteps = stepsBar.progress + 1
-        prefs.speechRate = 0.5f + rateBar.progress / 100f
-        AgentService.instance?.speaker?.applyLanguage()
+    override fun onResume() { super.onResume(); renderPerms() }
+
+    private fun renderPerms() {
+        val ctx = this
+        permsBox.removeAllViews()
+        fun item(title: String, ok: Boolean, action: () -> Unit) {
+            permsBox.addView(UiKit.settingRow(this, title, null, UiKit.pill(ctx, if (ok) "✓ فعال" else "فعال‌سازی", ok)) { if (!ok) action() })
+        }
+        item("کنترل صفحه (دسترس‌پذیری)", Perms.a11y(this)) { Perms.openA11y(this) }
+        permsBox.addView(UiKit.divider(this))
+        item("میکروفون و اعلان", Perms.mic(this) && Perms.notif(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4) }
+        permsBox.addView(UiKit.divider(this))
+        permsBox.addView(UiKit.settingRow(this, "رفع «تنظیم محدودشده»", "اطلاعات برنامه ← ⋮ ← اجازه دادن", null) { Perms.openAppInfo(this) })
     }
 
-    private fun testConnection() {
-        save()
-        resultText.text = "در حال تست…"
-        lifecycleScope.launch {
-            try {
-                val models = GeminiClient(prefs).listModels()
-                val flash = models.filter { it.contains("flash") }
-                resultText.text = "✅ اتصال برقرار است. ${models.size} مدل در دسترس.\n" +
-                    (if (models.contains(prefs.model)) "مدل انتخابی موجود است." else "⚠️ مدل «${prefs.model}» در فهرست نیست.") +
-                    "\nمدل‌های Flash: " + flash.joinToString("، ")
-                modelInput.setAdapter(ArrayAdapter(this@SettingsActivity, android.R.layout.simple_dropdown_item_1line,
-                    (flash + models).distinct()))
-            } catch (e: Exception) {
-                resultText.text = "❌ ${e.message}"
-            }
-        }
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults); renderPerms()
+    }
+
+    private fun saveAi(key: String, model: String, base: String) {
+        key.trim().takeIf { it.isNotEmpty() }?.let { prefs.apiKey = it }
+        prefs.model = model; prefs.baseUrl = base
     }
 
     private fun testVoice() {
-        save()
-        val sample = if (prefs.language.startsWith("fa"))
-            "سَلام! مَن دَستیارِ شُما هَستَم. هَر کاری داشتید، بِگویید تا اَنجامَش بِدَهَم."
-        else "Hi! I'm your assistant. Tell me what you need."
-        val s = speaker ?: Speaker(this, prefs).also { speaker = it }
-        s.applyLanguageSafe()
-        s.speak(sample)
-        if (!s.languageAvailable) Toast.makeText(this, "صدای این زبان روی گوشی نصب نیست", Toast.LENGTH_LONG).show()
+        val s = if (prefs.language.startsWith("fa")) "سَلام! مَن دَستیارِ شُما هَستَم. هَر کاری داشتید، بِگویید." else "Hi! I'm your assistant."
+        DastyarApp.app.speaker.speak(s)
     }
 
-    private fun Speaker.applyLanguageSafe() = try { applyLanguage() } catch (_: Exception) {}
-
-    override fun onDestroy() {
-        speaker?.shutdown()
-        super.onDestroy()
+    private fun enableWake(progress: ProgressBar, status: TextView, done: (Boolean) -> Unit) {
+        val p = prefs.wakePhrase
+        if (WakeModel.isReady(this, p)) {
+            prefs.wakeEnabled = true; WakeWordService.restart(this); status.text = "✓ در حال گوش دادن به «$p»"; done(true); return
+        }
+        progress.visibility = View.VISIBLE
+        status.text = "دانلود مدل تشخیص (حدود ${WakeModel.sizeMb(p)} مگابایت، یک بار)…"
+        lifecycleScope.launch {
+            try {
+                WakeModel.download(this@SettingsActivity, p) { v -> runOnUiThread { progress.progress = v } }
+                prefs.wakeEnabled = true
+                WakeWordService.restart(this@SettingsActivity)
+                progress.visibility = View.GONE
+                status.text = "✓ در حال گوش دادن به «$p»"
+                done(true)
+            } catch (e: Exception) {
+                progress.visibility = View.GONE
+                status.text = "❌ ${e.message}"
+                done(false)
+            }
+        }
     }
 }

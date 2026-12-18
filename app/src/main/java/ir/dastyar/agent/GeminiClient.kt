@@ -28,6 +28,7 @@ data class ModelTurn(
  *   {baseUrl}/v1beta/models/{model}:generateContent
  */
 class GeminiClient(private val prefs: Prefs) {
+    companion object { private val noThinkingConfig = mutableSetOf<String>() }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
@@ -56,7 +57,10 @@ class GeminiClient(private val prefs: Prefs) {
             .put("contents", contents)
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             .put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "ANY")))
-            .put("generationConfig", JSONObject().put("temperature", 0.2))
+            .put("generationConfig", JSONObject().put("temperature", 0.2).apply {
+                if (!noThinkingConfig.contains(prefs.model))
+                    put("thinkingConfig", JSONObject().put("thinkingLevel", prefs.thinking))
+            })
 
         val url = "${base()}/models/${prefs.model}:generateContent"
         var attempt = 0
@@ -79,6 +83,12 @@ class GeminiClient(private val prefs: Prefs) {
                             if (resp.code == 429) "سهمیه‌ی رایگان Gemini فعلاً تمام شده. کمی بعد دوباره امتحان کنید."
                             else "سرور Gemini شلوغ است. کمی بعد امتحان کنید."
                         )
+                    }
+                    if (resp.code == 400 && text.contains("thinking", ignoreCase = true) && !noThinkingConfig.contains(prefs.model)) {
+                        // این مدل thinkingLevel را نمی‌پذیرد؛ بدون آن دوباره
+                        noThinkingConfig.add(prefs.model)
+                        body.getJSONObject("generationConfig").remove("thinkingConfig")
+                        return@use null
                     }
                     if (!resp.isSuccessful) throw GeminiException("خطای ${resp.code}: ${errorMessage(text)}")
                     parse(text)

@@ -1,14 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="primary">#0F766E</color>
-    <color name="primary_dark">#115E59</color>
+    <color name="bg">#0B1120</color>
+    <color name="surface">#131C2E</color>
+    <color name="surface2">#1B2740</color>
+    <color name="stroke">#26344F</color>
+    <color name="primary">#14B8A6</color>
+    <color name="primary2">#06B6D4</color>
     <color name="accent">#F59E0B</color>
-    <color name="bg">#F8FAFC</color>
-    <color name="danger">#DC2626</color>
-    <style name="Theme.Dastyar" parent="Theme.MaterialComponents.Light.NoActionBar">
+    <color name="text">#E2E8F0</color>
+    <color name="muted">#94A3B8</color>
+    <color name="danger">#EF4444</color>
+    <color name="success">#22C55E</color>
+
+    <style name="Theme.Dastyar" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
-        <item name="colorPrimaryVariant">@color/primary_dark</item>
+        <item name="colorOnPrimary">#04201D</item>
         <item name="colorSecondary">@color/accent</item>
-        <item name="android:statusBarColor">@color/primary_dark</item>
+        <item name="colorSurface">@color/surface</item>
+        <item name="colorOnSurface">@color/text</item>
+        <item name="android:colorBackground">@color/bg</item>
+        <item name="android:windowBackground">@color/bg</item>
+        <item name="android:statusBarColor">@color/bg</item>
+        <item name="android:navigationBarColor">@color/bg</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:fontFamily">@font/vazirmatn</item>
+        <item name="fontFamily">@font/vazirmatn</item>
+        <item name="android:textColor">@color/text</item>
+        <item name="android:textColorHint">@color/muted</item>
     </style>
 </resources>

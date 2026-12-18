@@ -62,12 +62,56 @@ class Prefs(context: Context) {
         get() = sp.getFloat("speech_rate", 0.95f)
         set(v) = sp.edit().putFloat("speech_rate", v).apply()
 
+    // ───── سرعت
+    /** low = سریع (پیش‌فرض)، medium، high */
+    var thinking: String
+        get() = sp.getString("thinking", "low") ?: "low"
+        set(v) = sp.edit().putString("thinking", v).apply()
+
+    // ───── صدا
+    /** gemini یا system */
+    var ttsEngine: String
+        get() = sp.getString("tts_engine", "gemini") ?: "gemini"
+        set(v) = sp.edit().putString("tts_engine", v).apply()
+
+    var ttsModel: String
+        get() = sp.getString("tts_model", DEFAULT_TTS_MODEL) ?: DEFAULT_TTS_MODEL
+        set(v) = sp.edit().putString("tts_model", v.trim().ifEmpty { DEFAULT_TTS_MODEL }).apply()
+
+    var ttsVoice: String
+        get() = sp.getString("tts_voice", "Kore") ?: "Kore"
+        set(v) = sp.edit().putString("tts_voice", v).apply()
+
+    // ───── کلمه‌ی بیدارباش
+    var wakeEnabled: Boolean
+        get() = sp.getBoolean("wake_enabled", false)
+        set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
+
+    var wakePhrase: String
+        get() = sp.getString("wake_phrase", "سلام دستیار") ?: "سلام دستیار"
+        set(v) = sp.edit().putString("wake_phrase", v.trim().ifEmpty { "سلام دستیار" }).apply()
+
+    /** ۰ تا ۱۰۰؛ بیشتر = حساس‌تر */
+    var wakeSensitivity: Int
+        get() = sp.getInt("wake_sens", 60)
+        set(v) = sp.edit().putInt("wake_sens", v.coerceIn(0, 100)).apply()
+
+    var onboardingDone: Boolean
+        get() = sp.getBoolean("onboarding_done", false)
+        set(v) = sp.edit().putBoolean("onboarding_done", v).apply()
+
+    var chatJson: String
+        get() = sp.getString("chat_json", "[]") ?: "[]"
+        set(v) = sp.edit().putString("chat_json", v).apply()
+
     var lastReply: String
         get() = sp.getString("last_reply", "") ?: ""
         set(v) = sp.edit().putString("last_reply", v).apply()
 
     companion object {
         const val DEFAULT_MODEL = "gemini-3.8-flash"
+        const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+        val VOICES = listOf("Kore", "Charon", "Aoede", "Puck", "Leda", "Orus", "Achird", "Sulafat", "Vindemiatrix", "Zephyr", "Iapetus", "Gacrux")
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         val SUGGESTED_MODELS = listOf(
             "gemini-3.8-flash",

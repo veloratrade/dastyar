@@ -1,0 +1,186 @@
+package ir.dastyar.agent
+
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.view.Gravity
+import android.view.View
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.appcompat.app.AppCompatActivity
+import androidx.core.app.ActivityCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+
+/** صفحه‌ی فعال‌سازی: فقط بار اول. بعد از تکمیل، همین موارد در تنظیمات هستند. */
+class OnboardingActivity : AppCompatActivity() {
+    private val prefs get() = DastyarApp.app.prefs
+    private lateinit var body: LinearLayout
+    private lateinit var dots: LinearLayout
+    private var step = 0
+    private val total = 6
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        val root = UiKit.column(this, 22).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
+        dots = UiKit.row(this).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 18), 0, UiKit.dp(context, 8)) }
+        root.addView(dots)
+        body = UiKit.column(this)
+        root.addView(ScrollView(this).apply {
+            isFillViewport = true
+            addView(body)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f)
+        })
+        setContentView(root)
+        render()
+    }
+
+    override fun onResume() { super.onResume(); if (step in 2..3) render() }
+
+    private fun renderDots() {
+        dots.removeAllViews()
+        for (i in 0 until total) {
+            dots.addView(View(this).apply {
+                background = UiKit.rounded(if (i <= step) UiKit.PRIMARY else UiKit.SURFACE2, 4, context)
+                layoutParams = LinearLayout.LayoutParams(UiKit.dp(context, if (i == step) 26 else 8), UiKit.dp(context, 8)).apply {
+                    marginStart = UiKit.dp(context, 3); marginEnd = UiKit.dp(context, 3)
+                }
+            })
+        }
+    }
+
+    private fun header(emoji: String?, title: String, desc: String, orb: OrbView.Mode? = null) {
+        if (orb != null) {
+            body.addView(FrameLayout(this).apply {
+                addView(OrbView(context).apply { mode = orb }, FrameLayout.LayoutParams(UiKit.dp(context, 170), UiKit.dp(context, 170), Gravity.CENTER))
+                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 210))
+            })
+        } else if (emoji != null) {
+            body.addView(UiKit.text(this, emoji, 46f).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 30), 0, UiKit.dp(context, 8)) })
+        }
+        body.addView(UiKit.text(this, title, 24f, isBold = true).apply { gravity = Gravity.CENTER })
+        body.addView(UiKit.text(this, desc, 15f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 8), 0, UiKit.dp(context, 18)) })
+    }
+
+    private fun spacer() = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, UiKit.dp(context, 12)) }
+
+    private fun go(next: Int) { step = next; render() }
+
+    private fun render() {
+        renderDots()
+        body.removeAllViews()
+        when (step) {
+            0 -> {
+                header(null, "سلام! من دستیارم", "با صدا یا متن بگو چه کار کنم؛ خودم صفحه را می‌بینم، تپ و تایپ می‌کنم و با صدای فارسی جواب می‌دهم.", OrbView.Mode.SPEAKING)
+                body.addView(UiKit.primaryButton(this, "شروع") { go(1) })
+            }
+            1 -> {
+                header("🔑", "کلید Gemini", "مغز دستیار Gemini گوگل است و سهمیه‌ی رایگان دارد. کلید فقط روی همین گوشی و رمزگذاری‌شده ذخیره می‌شود.")
+                val key = UiKit.input(this, if (prefs.apiKey.isNotBlank()) "•••• ذخیره شده" else "کلید API (AIza…)", ltr = true, password = true)
+                body.addView(key)
+                body.addView(UiKit.secondaryButton(this, "گرفتن کلید رایگان از AI Studio") {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://aistudio.google.com/apikey")))
+                })
+                val base = UiKit.input(this, "Base URL پراکسی (اختیاری)", if (prefs.baseUrl == Prefs.DEFAULT_BASE_URL) "" else prefs.baseUrl, ltr = true)
+                body.addView(base)
+                val result = UiKit.text(this, "", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(context, 8), 0, 0) }
+                body.addView(result)
+                val next = UiKit.primaryButton(this, "بررسی و ادامه") {}
+                next.setOnClickListener {
+                    key.text.toString().trim().takeIf { it.isNotEmpty() }?.let { prefs.apiKey = it }
+                    prefs.baseUrl = base.text.toString()
+                    if (prefs.apiKey.isBlank()) { result.text = "اول کلید را وارد کنید."; return@setOnClickListener }
+                    result.text = "در حال بررسی…"
+                    lifecycleScope.launch {
+                        try {
+                            val models = GeminiClient(prefs).listModels()
+                            if (!models.contains(prefs.model)) models.firstOrNull { it.contains("flash") && !it.contains("tts") && !it.contains("live") }?.let { prefs.model = it }
+                            go(2)
+                        } catch (e: Exception) {
+                            result.text = "❌ ${e.message}\nاگر در ایران هستید VPN یا Base URL پراکسی بگذارید."
+                        }
+                    }
+                }
+                body.addView(next)
+                body.addView(UiKit.secondaryButton(this, "بعداً") { go(2) })
+            }
+            2 -> {
+                val ok = Perms.a11y(this)
+                header("🖐", "اجازه‌ی کنترل صفحه", "دستیار با «دسترس‌پذیری» صفحه را می‌بیند و تپ می‌کند. رمزها هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما می‌پرسد.")
+                body.addView(UiKit.pill(this, if (ok) "✓ فعال است" else "هنوز فعال نشده", ok).apply { gravity = Gravity.CENTER })
+                if (!ok) {
+                    body.addView(UiKit.primaryButton(this, "باز کردن دسترس‌پذیری") { Perms.openA11y(this) })
+                    val help = UiKit.card(this)
+                    help.addView(UiKit.text(this, "اگر «دستیار» خاکستری بود:", 14f, isBold = true))
+                    help.addView(UiKit.text(this, "۱. یک بار رویش بزنید و پیغام را ببندید.\n۲. دکمه‌ی پایین ← منوی ⋮ بالا ← «اجازه دادن به تنظیمات محدودشده».\n۳. برگردید و روشنش کنید.", 13f, UiKit.MUTED))
+                    help.addView(UiKit.secondaryButton(this, "اطلاعات برنامه") { Perms.openAppInfo(this) })
+                    body.addView(help)
+                    body.addView(UiKit.secondaryButton(this, "بعداً") { go(3) })
+                } else body.addView(UiKit.primaryButton(this, "ادامه") { go(3) })
+            }
+            3 -> {
+                val ok = Perms.mic(this) && Perms.notif(this)
+                header("🎙", "میکروفون", "برای شنیدن فرمان‌ها و کلمه‌ی بیدارباش.")
+                body.addView(UiKit.pill(this, if (ok) "✓ اجازه داده شد" else "هنوز اجازه نداده‌اید", ok).apply { gravity = Gravity.CENTER })
+                if (!ok) body.addView(UiKit.primaryButton(this, "اجازه دادن") { ActivityCompat.requestPermissions(this, Perms.runtime, 5) })
+                body.addView(if (ok) UiKit.primaryButton(this, "ادامه") { go(4) } else UiKit.secondaryButton(this, "بعداً") { go(4) })
+            }
+            4 -> {
+                header("✨", "کلمه‌ی بیدارباش", "هر وقت این کلمه را بگویید، دستیار خودش بیدار می‌شود؛ بدون آیکون روی صفحه. تشخیص آفلاین روی خود گوشی است.")
+                val phrase = UiKit.input(this, "مثلاً: سلام دستیار", prefs.wakePhrase)
+                body.addView(phrase)
+                val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                    max = 100; visibility = View.GONE
+                    progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY))
+                }
+                val status = UiKit.text(this, "", 13f, UiKit.MUTED)
+                body.addView(spacer()); body.addView(progress); body.addView(status)
+                body.addView(UiKit.primaryButton(this, "فعال کن") {
+                    prefs.wakePhrase = phrase.text.toString()
+                    if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 5); return@primaryButton }
+                    enableWake(progress, status) { go(5) }
+                })
+                body.addView(UiKit.secondaryButton(this, "فعلاً نه") { go(5) })
+            }
+            else -> {
+                header(null, "همه‌چیز آماده است", "از این به بعد این موارد را در «تنظیمات» پیدا می‌کنید.", OrbView.Mode.LISTENING)
+                body.addView(UiKit.primaryButton(this, "بزن بریم") {
+                    prefs.onboardingDone = true
+                    startActivity(Intent(this, MainActivity::class.java))
+                    finish()
+                })
+            }
+        }
+    }
+
+    private fun enableWake(progress: ProgressBar, status: TextView, done: () -> Unit) {
+        val p = prefs.wakePhrase
+        if (WakeModel.isReady(this, p)) {
+            prefs.wakeEnabled = true; WakeWordService.restart(this); done(); return
+        }
+        progress.visibility = View.VISIBLE
+        status.text = "دانلود مدل تشخیص (حدود ${WakeModel.sizeMb(p)} مگابایت، فقط یک بار)…"
+        lifecycleScope.launch {
+            try {
+                WakeModel.download(this@OnboardingActivity, p) { v -> runOnUiThread { progress.progress = v } }
+                prefs.wakeEnabled = true
+                WakeWordService.restart(this@OnboardingActivity)
+                done()
+            } catch (e: Exception) {
+                status.text = "❌ ${e.message}"
+            }
+        }
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (step == 3) render()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (step > 0) go(step - 1) else super.onBackPressed() }
+}

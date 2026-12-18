@@ -1,187 +1,376 @@
 package ir.dastyar.agent
 
-import android.Manifest
-import android.content.ComponentName
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Color
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
-import androidx.core.content.ContextCompat
 
+/** صفحه‌ی گفت‌وگو، شبیه ChatGPT. */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
 
-    private lateinit var prefs: Prefs
+    private val app get() = DastyarApp.app
+    private val prefs get() = app.prefs
     private lateinit var voice: VoiceInput
+    private lateinit var list: LinearLayout
+    private lateinit var scroll: ScrollView
     private lateinit var input: EditText
-    private lateinit var a11yStatus: TextView
-    private lateinit var overlayStatus: TextView
-    private lateinit var micStatus: TextView
-    private lateinit var keyStatus: TextView
-    private lateinit var replyText: TextView
+    private lateinit var actionBtn: TextView
+    private lateinit var statusDot: View
+    private lateinit var statusText: TextView
+    private lateinit var a11yBanner: View
+    private var liveRow: LinearLayout? = null
+    private var liveText: TextView? = null
+
+    // حالت صوتی
+    private lateinit var voiceLayer: FrameLayout
+    private lateinit var bigOrb: OrbView
+    private lateinit var voiceStatus: TextView
+    private var voiceMode = false
+
+    private val chatListener: () -> Unit = { runOnUiThread { renderMessages() } }
+    private val speakListener: (Boolean) -> Unit = { s ->
+        runOnUiThread {
+            if (voiceMode) {
+                bigOrb.mode = if (s) OrbView.Mode.SPEAKING else OrbView.Mode.IDLE
+                if (!s && AgentService.instance?.isRunning != true) voiceStatus.text = "برای ادامه روی گوی بزنید"
+            }
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        prefs = Prefs(this)
+        if (!prefs.onboardingDone) {
+            startActivity(Intent(this, OnboardingActivity::class.java)); finish(); return
+        }
         voice = VoiceInput(this, prefs)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
+        val ctx = this
+        val dp = { v: Int -> UiKit.dp(ctx, v) }
 
-        val c = this
-        val root = UiKit.column(c, 18).apply { setBackgroundColor(Color.parseColor("#F8FAFC")) }
+        val frame = FrameLayout(this).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
+        val root = UiKit.column(this)
+        frame.addView(root)
 
-        // سرتیتر
-        val header = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        header.addView(UiKit.title(c, "🤖 دستیار", 24f).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        header.addView(UiKit.button(c, "⚙ تنظیمات", "#334155") {
-            startActivity(Intent(c, SettingsActivity::class.java))
-        }.apply { layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT) })
-        root.addView(header)
-        root.addView(UiKit.body(c, "گوشی‌ات را با صدا یا متن کنترل کن. دستیار صفحه را می‌بیند و خودش تپ و تایپ می‌کند."))
-
-        // دستور
-        val cmd = UiKit.card(c)
-        cmd.addView(UiKit.title(c, "چه کاری انجام بدهم؟", 16f))
-        input = EditText(c).apply {
-            hint = "مثلاً: تلگرام را باز کن و به علی بنویس «دیر می‌رسم»"
-            minLines = 2; maxLines = 5
-            textDirection = View.TEXT_DIRECTION_RTL
-            gravity = Gravity.TOP or Gravity.START
-            imeOptions = EditorInfo.IME_ACTION_GO
+        // ───── نوار بالا
+        val top = UiKit.row(this).apply { setPadding(dp(14), dp(14), dp(14), dp(8)) }
+        top.addView(iconButton("⚙") { startActivity(Intent(ctx, SettingsActivity::class.java)) })
+        val titleCol = UiKit.column(this).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
         }
-        cmd.addView(input)
-        val row = LinearLayout(c).apply { orientation = LinearLayout.HORIZONTAL }
-        row.addView(UiKit.button(c, "▶ اجرا") { runCommand(input.text.toString()) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = UiKit.dp(c, 6) }
-        })
-        row.addView(UiKit.button(c, "🎙 بگو", "#F59E0B") { listen() }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-        })
-        cmd.addView(row)
-        cmd.addView(UiKit.button(c, "⏹ توقف", "#DC2626") { AgentService.instance?.stopAgent("متوقف شد.") })
-        root.addView(cmd)
+        titleCol.addView(UiKit.text(this, "دستیار", 18f, isBold = true).apply { gravity = Gravity.CENTER })
+        val st = UiKit.row(this).apply { gravity = Gravity.CENTER }
+        statusDot = View(this).apply {
+            background = UiKit.rounded(UiKit.SUCCESS, 4, ctx)
+            layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) }
+        }
+        statusText = UiKit.text(this, "آماده", 11f, UiKit.MUTED)
+        st.addView(statusDot); st.addView(statusText)
+        titleCol.addView(st)
+        top.addView(titleCol)
+        top.addView(iconButton("✎") { confirmNewChat() })
+        root.addView(top)
 
-        // پاسخ
-        val replyCard = UiKit.card(c)
-        replyCard.addView(UiKit.title(c, "آخرین پاسخ", 16f))
-        replyText = UiKit.body(c, prefs.lastReply.ifBlank { "—" }).apply { setTextIsSelectable(true) }
-        replyCard.addView(replyText)
-        root.addView(replyCard)
+        a11yBanner = UiKit.secondaryButton(this, "⚠️ کنترل صفحه خاموش است — برای فعال‌سازی بزنید") { Perms.openA11y(this) }.apply {
+            (layoutParams as LinearLayout.LayoutParams).apply { marginStart = dp(14); marginEnd = dp(14) }
+        }
+        root.addView(a11yBanner)
 
-        // راه‌اندازی
-        val setup = UiKit.card(c)
-        setup.addView(UiKit.title(c, "راه‌اندازی", 16f))
-        a11yStatus = UiKit.body(c, "")
-        setup.addView(a11yStatus)
-        setup.addView(UiKit.button(c, "۱) فعال‌کردن دسترس‌پذیری") {
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            Toast.makeText(c, "«دستیار» را پیدا و روشن کنید", Toast.LENGTH_LONG).show()
-        })
-        setup.addView(UiKit.body(c, "اگر کلید روشن‌کردن خاکستری بود («تنظیم محدودشده»)، دکمه‌ی زیر را بزنید، از منوی ⋮ بالای صفحه «اجازه‌دادن به تنظیمات محدودشده» را انتخاب کنید و دوباره امتحان کنید.").apply { textSize = 12f })
-        setup.addView(UiKit.button(c, "اطلاعات برنامه (رفع محدودیت)", "#64748B") {
-            startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
-        })
-        overlayStatus = UiKit.body(c, "")
-        setup.addView(overlayStatus)
-        setup.addView(UiKit.button(c, "۲) مجوز نمایش روی برنامه‌ها") {
-            startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName")))
-        })
-        micStatus = UiKit.body(c, "")
-        setup.addView(micStatus)
-        setup.addView(UiKit.button(c, "۳) اجازه‌ی میکروفون") { askMic() })
-        keyStatus = UiKit.body(c, "")
-        setup.addView(keyStatus)
-        setup.addView(UiKit.button(c, "۴) وارد کردن کلید Gemini") { startActivity(Intent(c, SettingsActivity::class.java)) })
-        root.addView(setup)
+        // ───── پیام‌ها
+        list = UiKit.column(this).apply { setPadding(dp(16), dp(8), dp(16), dp(16)) }
+        scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(list)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
+        }
+        root.addView(scroll)
 
-        root.addView(UiKit.body(c, "امنیت: قبل از پرداخت، فرستادن پیام، حذف یا نصب از شما تأیید گرفته می‌شود و فیلدهای رمز هرگز خوانده نمی‌شوند.").apply {
-            textSize = 12f; setPadding(0, UiKit.dp(c, 12), 0, 0)
-        })
+        // ───── نوار نوشتن
+        val composer = UiKit.row(this).apply {
+            background = UiKit.rounded(UiKit.SURFACE2, 28, ctx, UiKit.STROKE)
+            setPadding(dp(8), dp(6), dp(14), dp(6))
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                setMargins(dp(12), dp(4), dp(12), dp(14))
+            }
+        }
+        input = EditText(this).apply {
+            hint = "از دستیار بپرسید…"; textSize = 15f; typeface = UiKit.font(ctx)
+            setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(UiKit.c(UiKit.MUTED))
+            background = null; maxLines = 5; minHeight = dp(44)
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { updateAction() }
+            })
+            setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
+        }
+        composer.addView(input)
+        composer.addView(iconButton("🎙", small = true) { dictate() })
+        actionBtn = TextView(this).apply {
+            gravity = Gravity.CENTER; textSize = 18f; typeface = UiKit.bold(ctx)
+            layoutParams = LinearLayout.LayoutParams(dp(42), dp(42)).apply { marginStart = dp(4) }
+            setOnClickListener { if (input.text.isNullOrBlank()) openVoiceMode() else send() }
+        }
+        composer.addView(actionBtn)
+        root.addView(composer)
+        updateAction()
 
-        setContentView(ScrollView(c).apply { addView(root); isFillViewport = true })
+        // ───── لایه‌ی حالت صوتی
+        voiceLayer = FrameLayout(this).apply { setBackgroundColor(UiKit.c("#F5060A14")); visibility = View.GONE; isClickable = true }
+        bigOrb = OrbView(this).apply { setOnClickListener { voiceListen() } }
+        voiceLayer.addView(bigOrb, FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER))
+        voiceStatus = UiKit.text(this, "", 16f, UiKit.TEXT).apply { gravity = Gravity.CENTER; setPadding(dp(30), 0, dp(30), 0) }
+        voiceLayer.addView(voiceStatus, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = dp(210) })
+        val close = iconButton("✕") { closeVoiceMode() }
+        voiceLayer.addView(close, FrameLayout.LayoutParams(dp(54), dp(54), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(48) })
+        frame.addView(voiceLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        setContentView(frame)
+        renderMessages()
+        if (!Perms.mic(this)) ActivityCompat.requestPermissions(this, Perms.runtime, 3)
+        if (intent?.getBooleanExtra("voice", false) == true) openVoiceMode()
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent?.getBooleanExtra("voice", false) == true) openVoiceMode()
     }
 
     override fun onResume() {
         super.onResume()
+        if (!::list.isInitialized) return
         AgentService.listeners.add(this)
-        refreshStatus()
-        replyText.text = prefs.lastReply.ifBlank { "—" }
+        app.chat.addListener(chatListener)
+        app.speaker.speakingListeners.add(speakListener)
+        a11yBanner.visibility = if (Perms.a11y(this)) View.GONE else View.VISIBLE
+        setRunning(AgentService.instance?.isRunning == true)
+        if (prefs.wakeEnabled) WakeWordService.start(this)
+        renderMessages()
     }
 
     override fun onPause() {
         super.onPause()
+        if (!::list.isInitialized) return
         AgentService.listeners.remove(this)
+        app.chat.removeListener(chatListener)
+        app.speaker.speakingListeners.remove(speakListener)
         voice.cancel()
     }
 
-    private fun isA11yEnabled(): Boolean {
-        if (AgentService.instance != null) return true
-        val enabled = Settings.Secure.getString(contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(this, AgentService::class.java).flattenToString()
-        return enabled.split(':').any { it.equals(me, ignoreCase = true) }
+    // ───── اجزا
+
+    private fun iconButton(icon: String, small: Boolean = false, onClick: () -> Unit) = TextView(this).apply {
+        text = icon; textSize = if (small) 18f else 20f; gravity = Gravity.CENTER
+        setTextColor(UiKit.c(UiKit.TEXT))
+        background = UiKit.ripple(android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(if (small) Color.TRANSPARENT else UiKit.c(UiKit.SURFACE))
+        })
+        val s = UiKit.dp(context, if (small) 40 else 44)
+        layoutParams = LinearLayout.LayoutParams(s, s)
+        setOnClickListener { onClick() }
     }
 
-    private fun hasMic() = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-
-    private fun refreshStatus() {
-        a11yStatus.text = if (isA11yEnabled()) "✅ دسترس‌پذیری روشن است" else "❌ دسترس‌پذیری خاموش است"
-        overlayStatus.text = if (Settings.canDrawOverlays(this)) "✅ نمایش روی برنامه‌ها مجاز است" else "⚪ نمایش روی برنامه‌ها (اختیاری؛ حباب با دسترس‌پذیری هم کار می‌کند)"
-        micStatus.text = if (hasMic()) "✅ میکروفون مجاز است" else "❌ میکروفون مجاز نیست"
-        keyStatus.text = if (prefs.apiKey.isNotBlank()) "✅ کلید API ذخیره شده — مدل: ${prefs.model}" else "❌ کلید API وارد نشده"
+    private fun updateAction() {
+        val empty = input.text.isNullOrBlank()
+        actionBtn.text = if (empty) "〰" else "↑"
+        actionBtn.setTextColor(UiKit.c(if (empty) "#04201D" else "#0B1120"))
+        actionBtn.background = if (empty) UiKit.gradient(this, 21, UiKit.PRIMARY, UiKit.PRIMARY2)
+        else android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.WHITE) }
     }
 
-    private fun askMic() {
-        if (!hasMic()) ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 7)
-        else Toast.makeText(this, "میکروفون از قبل مجاز است", Toast.LENGTH_SHORT).show()
+    private fun renderMessages() {
+        if (!::list.isInitialized) return
+        list.removeAllViews(); liveRow = null
+        val msgs = app.chat.messages
+        if (msgs.isEmpty()) { renderEmpty(); return }
+        msgs.forEach { addBubble(it) }
+        if (AgentService.instance?.isRunning == true) showLive("در حال کار…")
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        refreshStatus()
-    }
-
-    private fun listen() {
-        if (!hasMic()) { askMic(); return }
-        input.setText("")
-        input.hint = "بگویید…"
-        voice.listen(
-            onPartial = { input.hint = it; if (it != "بگویید…" && it != "در حال تشخیص…") input.setText(it) },
-            onResult = { text -> input.setText(text); runCommand(text) },
-            onError = { input.hint = it; Toast.makeText(this, it, Toast.LENGTH_SHORT).show() }
+    private fun renderEmpty() {
+        val ctx = this
+        val box = UiKit.column(this).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 50), 0, 0) }
+        box.addView(OrbView(this).apply { mode = OrbView.Mode.IDLE }, LinearLayout.LayoutParams(UiKit.dp(ctx, 96), UiKit.dp(ctx, 96)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(UiKit.text(this, "چه کمکی از دستم برمی‌آید؟", 22f, isBold = true).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 18), 0, UiKit.dp(ctx, 22)) })
+        val ideas = listOf(
+            "⏰" to "فردا ساعت هفت صبح زنگ بذار",
+            "💬" to "آخرین پیام تلگرامم رو بخون",
+            "🎵" to "تو یوتیوب یه آهنگ آرام پخش کن",
+            "📶" to "وای‌فای رو خاموش کن"
         )
+        ideas.chunked(2).forEach { pair ->
+            val r = UiKit.row(this)
+            pair.forEach { (e, t) ->
+                r.addView(UiKit.column(this, 14).apply {
+                    background = UiKit.ripple(UiKit.rounded(UiKit.SURFACE, 18, ctx, UiKit.STROKE))
+                    addView(UiKit.text(ctx, e, 18f))
+                    addView(UiKit.text(ctx, t, 13f, UiKit.MUTED))
+                    layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 4), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4)) }
+                    setOnClickListener { input.setText(t); send() }
+                })
+            }
+            box.addView(r)
+        }
+        list.addView(box)
     }
 
-    private fun runCommand(text: String) {
-        val t = text.trim()
-        if (t.isEmpty()) { Toast.makeText(this, "اول بنویسید یا بگویید چه کنم", Toast.LENGTH_SHORT).show(); return }
+    private fun addBubble(m: ChatMessage) {
+        val ctx = this
+        if (m.role == "user") {
+            val tv = UiKit.text(this, m.text, 15f).apply {
+                background = UiKit.rounded(UiKit.SURFACE2, 20, ctx)
+                setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 10), UiKit.dp(ctx, 14), UiKit.dp(ctx, 10))
+                maxWidth = (resources.displayMetrics.widthPixels * 0.78).toInt()
+            }
+            list.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+                gravity = Gravity.END; topMargin = UiKit.dp(ctx, 14)
+            })
+        } else {
+            val r = UiKit.row(this).apply { gravity = Gravity.TOP; setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
+            r.addView(OrbView(this).apply { mode = OrbView.Mode.IDLE }, LinearLayout.LayoutParams(UiKit.dp(ctx, 28), UiKit.dp(ctx, 28)).apply { marginEnd = UiKit.dp(ctx, 10) })
+            val col = UiKit.column(this).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
+            col.addView(UiKit.text(this, m.text, 15f).apply {
+                setTextIsSelectable(true)
+            })
+            val tools = UiKit.row(this).apply { setPadding(0, UiKit.dp(ctx, 4), 0, 0) }
+            tools.addView(UiKit.text(this, "🔊", 14f, UiKit.MUTED).apply {
+                setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 4), UiKit.dp(ctx, 10), UiKit.dp(ctx, 4))
+                setOnClickListener { app.speaker.speak(m.text) }
+            })
+            tools.addView(UiKit.text(this, "⧉", 14f, UiKit.MUTED).apply {
+                setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4))
+                setOnClickListener {
+                    getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("dastyar", m.text))
+                    Toast.makeText(ctx, "کپی شد", Toast.LENGTH_SHORT).show()
+                }
+            })
+            col.addView(tools)
+            r.addView(col)
+            list.addView(r)
+        }
+    }
+
+    private fun showLive(text: String) {
+        if (liveRow == null) {
+            val ctx = this
+            liveRow = UiKit.row(this).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
+            liveRow!!.addView(OrbView(this).apply { mode = OrbView.Mode.THINKING }, LinearLayout.LayoutParams(UiKit.dp(ctx, 28), UiKit.dp(ctx, 28)).apply { marginEnd = UiKit.dp(ctx, 10) })
+            liveText = UiKit.text(this, text, 14f, UiKit.MUTED)
+            liveRow!!.addView(liveText)
+            list.addView(liveRow)
+        }
+        liveText?.text = text
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun setRunning(r: Boolean) {
+        statusDot.background = UiKit.rounded(if (r) "#F59E0B" else UiKit.SUCCESS, 4, this)
+        statusText.text = if (r) "در حال کار" else "آماده"
+        if (!r) { liveRow?.let { list.removeView(it) }; liveRow = null }
+    }
+
+    // ───── اقدام‌ها
+
+    private fun send() {
+        val t = input.text.toString().trim()
+        if (t.isEmpty()) return
+        input.setText("")
+        runTask(t)
+    }
+
+    private fun runTask(t: String) {
         if (prefs.apiKey.isBlank()) {
             Toast.makeText(this, "اول کلید Gemini را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show()
             startActivity(Intent(this, SettingsActivity::class.java)); return
         }
         val svc = AgentService.instance
         if (svc == null) {
-            Toast.makeText(this, "اول دسترس‌پذیری «دستیار» را روشن کنید", Toast.LENGTH_LONG).show()
-            startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); return
+            Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
+            Perms.openA11y(this); return
         }
-        svc.startTask(t)
-        input.setText("")
-        // اپ کنار می‌رود تا دستیار صفحه‌ی قبلی را ببیند
-        moveTaskToBack(true)
+        svc.startTask(t, fromApp = true)
+        showLive("در حال فکر کردن…")
     }
 
-    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { refreshStatus() } }
-    override fun onReply(text: String) { runOnUiThread { replyText.text = text } }
+    private fun dictate() {
+        if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
+        WakeWordService.pause()
+        input.hint = "گوش می‌دهم…"
+        voice.listen(
+            onPartial = { p -> if (p != "بگویید…" && p != "در حال تشخیص…") input.setText(p) },
+            onResult = { r -> input.setText(r); input.hint = "از دستیار بپرسید…"; WakeWordService.resume(this) },
+            onError = { e -> input.hint = "از دستیار بپرسید…"; Toast.makeText(this, e, Toast.LENGTH_SHORT).show(); WakeWordService.resume(this) }
+        )
+    }
+
+    private fun openVoiceMode() {
+        if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
+        voiceMode = true
+        voiceLayer.visibility = View.VISIBLE
+        voiceLayer.alpha = 0f; voiceLayer.animate().alpha(1f).setDuration(220).start()
+        voiceListen()
+    }
+
+    private fun voiceListen() {
+        if (AgentService.instance?.isRunning == true) return
+        app.speaker.stop()
+        WakeWordService.pause()
+        bigOrb.mode = OrbView.Mode.LISTENING
+        voiceStatus.text = "گوش می‌دهم…"
+        voice.listen(
+            onPartial = { voiceStatus.text = it },
+            onResult = { r ->
+                voiceStatus.text = r
+                bigOrb.mode = OrbView.Mode.THINKING
+                runTask(r)
+            },
+            onError = { e -> bigOrb.mode = OrbView.Mode.IDLE; voiceStatus.text = "$e\nبرای دوباره گفتن روی گوی بزنید"; WakeWordService.resume(this) },
+            onLevel = { bigOrb.level = it }
+        )
+    }
+
+    private fun closeVoiceMode() {
+        voiceMode = false
+        voice.cancel()
+        app.speaker.stop()
+        voiceLayer.animate().alpha(0f).setDuration(180).withEndAction { voiceLayer.visibility = View.GONE }.start()
+        WakeWordService.resume(this)
+    }
+
+    private fun confirmNewChat() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("گفت‌وگوی جدید")
+            .setMessage("تاریخچه پاک شود؟")
+            .setPositiveButton("پاک کن") { _, _ -> app.chat.clear() }
+            .setNegativeButton("نه", null)
+            .show()
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() { if (voiceMode) closeVoiceMode() else super.onBackPressed() }
+
+    // ───── رویدادهای سرویس
+    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { a11yBanner.visibility = if (connected) View.GONE else View.VISIBLE } }
+    override fun onStep(text: String) { runOnUiThread { showLive(text); if (voiceMode) { voiceStatus.text = text; bigOrb.mode = OrbView.Mode.THINKING } } }
+    override fun onRunning(running: Boolean) { runOnUiThread { setRunning(running) } }
+    override fun onReply(text: String) { runOnUiThread { if (voiceMode) voiceStatus.text = text } }
 }

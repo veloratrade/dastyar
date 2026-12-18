@@ -13,7 +13,7 @@ class VoiceInput(private val context: Context, private val prefs: Prefs) {
 
     fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(context)
 
-    fun listen(onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit) {
+    fun listen(onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit, onLevel: ((Float) -> Unit)? = null) {
         cancel()
         if (!isAvailable()) { onError("تشخیص گفتار روی این گوشی در دسترس نیست (اپ Google را نصب/به‌روز کنید)."); return }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
@@ -21,7 +21,7 @@ class VoiceInput(private val context: Context, private val prefs: Prefs) {
         r.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) { onPartial("بگویید…") }
             override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
+            override fun onRmsChanged(rmsdB: Float) { onLevel?.invoke(((rmsdB + 2f) / 12f).coerceIn(0f, 1f)) }
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { onPartial("در حال تشخیص…") }
             override fun onError(error: Int) {
@@ -54,6 +54,8 @@ class VoiceInput(private val context: Context, private val prefs: Prefs) {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, lang)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
         }
         r.startListening(intent)
     }
