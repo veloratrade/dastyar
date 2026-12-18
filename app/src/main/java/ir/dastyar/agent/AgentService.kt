@@ -84,7 +84,12 @@ class AgentService : AccessibilityService() {
         job = scope.launch { runTask(request, fromApp) }
     }
 
-    private suspend fun runTask(request: String, fromApp: Boolean) {
+    /** کار فعلی از داخل اپ (تایپ) شروع شده؟ برای نشان دادن دکمه‌های تأیید. */
+    @Volatile var currentFromApp = false
+        private set
+
+    private suspend fun runTask(request: String, fromApp: Boolean, hint: String = "") {
+        currentFromApp = fromApp
         DastyarApp.app.chat.add("user", request)
         // تا آخر کار میکروفون در دسترس بماند (برای تأیید صوتی وقتی دستیار داخل اپ دیگری است)
         val holdMic = !sessionActive && !WakeWordService.isRunning
@@ -92,7 +97,7 @@ class AgentService : AccessibilityService() {
         taskRunning = true
         notifyRunning(true)
         try {
-            runner.run(request, fromApp)
+            runner.run(request, fromApp, hint)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -140,8 +145,10 @@ class AgentService : AccessibilityService() {
         endAfterReply = false
         voiceSessionActive = true
         speaker.stop()
+        speaker.beginSession()
         WakeWordService.pause()
-        if (!fromWake) Sounds.wake(this)
+        // طول صدای بیدار شدن: ضبط بعد از تمام شدنش شروع می‌شود تا کالیبراسیون نویز خراب نشود
+        val wakeMs = if (!fromWake) Sounds.wake(this) else 0
         if (!WakeWordService.isRunning) MicHoldService.start(this)
         mediaStarted = false
         runner.clearPending()
@@ -160,9 +167,12 @@ class AgentService : AccessibilityService() {
                     val pre = if (turns == 0) firstPcm else null
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
                     if (pre == null && remaining <= 0) break
+                    if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
+                    if (!sessionActive) break
                     val heard = if (pre != null) AudioCapture.Result(pre) else try {
                         AudioCapture.record(
-                            waitForSpeechMs = remaining.coerceIn(3000, idleLimit),
+                            // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛ idleLimit فقط سقف کل گفت‌وگوست
+                            waitForSpeechMs = minOf(9000L, remaining).coerceAtLeast(3000L),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
                         )
@@ -184,13 +194,22 @@ class AgentService : AccessibilityService() {
                     if (text.isBlank()) { turns++; continue }
                     lastActive = System.currentTimeMillis()
                     setVoice("thinking", text)
+                    var hint = ""
                     if (isStop(text)) {
-                        speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
-                        while (speaker.isSpeaking) delay(100)
-                        break
+                        // «کافیه/تموم کن» وقتی همین الان کاری روی گوشی در جریان است (مثلاً ضبط صدا) دستورِ همان کار است،
+                        // نه پایان گفت‌وگو؛ وگرنه ضبط بدون ذخیره رها می‌شد. فقط خداحافظی صریح فوراً می‌بندد.
+                        val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
+                        if (!taskInProgress || isGoodbye(text)) {
+                            speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
+                            while (speaker.isSpeaking) delay(100)
+                            break
+                        }
+                        hint = "(یادداشت برنامه: کاربر این را درباره‌ی کاری که روی گوشی در جریان است گفته. اگر کاری مثل ضبط صدا/فیلم در جریان است، " +
+                            "آن را درست متوقف کن و حتماً ذخیره کن (Save/Done/✓/ذخیره، هرگز Cancel/Discard/Back)، نتیجه را روی صفحه ببین و بعد finish با end_conversation=true. " +
+                            "اگر کاری در جریان نیست، فقط یک خداحافظی کوتاه و finish با end_conversation=true.)"
                     }
                     mediaStarted = false
-                    runTask(text, inApp())
+                    runTask(text, inApp(), hint)
                     while (speaker.isSpeaking) delay(100)
                     lastActive = System.currentTimeMillis()
                     turns++
@@ -240,15 +259,7 @@ class AgentService : AccessibilityService() {
                 val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
                 if (t.isBlank()) { if (attempt < 2) speaker.speak("نَشنیدَم، دوبارِه بِگو."); return@repeat }
                 runOnMain { setVoice("thinking", t) }
-                val n = t.replace(Regex("[\\p{Punct}،؟!.]"), " ").lowercase()
-                val words = n.split(Regex("\\s+")).filter { it.isNotBlank() }
-                val no = listOf("نه", "نخیر", "نکن", "نفرست", "نزن", "ولش", "بیخیال", "کنسل", "صبر", "no", "cancel", "stop")
-                val yes = listOf("آره", "اره", "آرره", "بله", "آری", "باشه", "بفرست", "همینه", "همین", "درسته", "اوکی", "حتما", "اوهوم", "آهان", "برو", "بزن", "انجام", "yes", "ok", "okay", "sure", "yeah", "yep")
-                val verdict = when {
-                    words.any { it in no } -> "no"
-                    words.any { it in yes } -> "yes"
-                    else -> gemini.classifyYesNo(question, t)
-                }
+                val verdict = yesNoVerdict(t) ?: gemini.classifyYesNo(question, t)
                 when (verdict) {
                     "yes" -> { answered = true; onAnswer(true); return@launch }
                     "no" -> { answered = true; onAnswer(false); return@launch }
@@ -259,6 +270,29 @@ class AgentService : AccessibilityService() {
             if (!answered) onAnswer(null)
         }
     }
+
+    /**
+     * جواب بله/نه از روی کلمه‌ها؛ null یعنی مبهم (به مدل سپرده می‌شود).
+     * «نه» و هر فعل منفی (نده، نکن، نفرست، نمی‌خوام…) همیشه اول بررسی می‌شود، پس «انجام نده» هرگز «بله» نیست.
+     */
+    internal fun yesNoVerdict(heard: String): String? {
+        val n = normFa(heard)
+        val words = n.split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return null
+        val no = setOf("نه", "نخیر", "نچ", "اصلا", "هرگز", "ولش", "بیخیال", "کنسل", "صبر", "وایسا", "دست نگه دار", "no", "nope", "cancel", "stop", "dont", "don't", "not")
+        val negVerb = Regex("^(نکن|نده|نفرست|نزن|نخر|نپرداز|نریز|نکنید|ندید|نفرستید|نفرستش|نکنش|ندش|نزنش|نمی.*|نمیخوا.*|نمیخوام|نخواستم|نخوام|نمیشه|نباشه|نذار|نگذار|نرو)$")
+        if (words.any { it in no || negVerb.matches(it) } || n.contains("دست نگه دار")) return "no"
+        val yes = setOf("آره", "اره", "آرره", "بله", "آری", "باشه", "بفرست", "بفرستش", "همینه", "درسته", "اوکی", "حتما", "اوهوم", "بزن", "بکن", "بده", "انجامش بده", "yes", "ok", "okay", "sure", "yeah", "yep")
+        if (words.any { it in yes } || n.contains("انجام بده") || n.contains("انجامش بده")) return "yes"
+        return null
+    }
+
+    /** یکسان‌سازی: ي/ك عربی، اعراب، نیم‌فاصله و آپوستروف حذف یا یکی می‌شوند. */
+    private fun normFa(t: String) = t.replace('ي', 'ی').replace('ك', 'ک').replace("أ", "ا").replace("إ", "ا")
+        .replace(Regex("[\\u064B-\\u065F\\u0670'’`]"), "")
+        .replace("\u200c", "")
+        .replace(Regex("[\\p{Punct}،؟!.«»]"), " ")
+        .replace(Regex("\\s+"), " ").trim().lowercase()
 
     @Volatile private var firstHeardOnlyName = false
 
@@ -281,11 +315,17 @@ class AgentService : AccessibilityService() {
         return t
     }
 
+    private fun isGoodbye(t: String): Boolean {
+        val n = normFa(t)
+        return listOf("خداحافظ", "خدافظ", "خدانگهدار", "bye", "goodbye").any { n == it || n.startsWith("$it ") || n.endsWith(" $it") }
+    }
+
     private fun isStop(t: String): Boolean {
-        val n = t.replace(Regex("[\\p{Punct}،؟!.]"), "").trim().lowercase()
-        val exactOnly = setOf("برو", "مرسی", "ممنون", "خاموش", "ساکت", "کنسل", "فعلا", "نمی‌خوام", "نمیخوام", "cancel", "stop")
+        // اعراب (فعلاً ← فعلا)، آپوستروف (that's ← thats) و نیم‌فاصله از هر دو طرف حذف می‌شوند
+        val n = normFa(t)
+        val exactOnly = setOf("برو", "مرسی", "ممنون", "خاموش", "ساکت", "کنسل", "فعلا", "نمیخوام", "cancel", "stop").map { normFa(it) }.toSet()
         if (n.length > 25) return false
-        return stopWords.any { w ->
+        return stopWords.map { normFa(it) }.distinct().any { w ->
             n == w || n == "$w دیگه" || n == "دیگه $w" ||
                 (w !in exactOnly && (n.startsWith("$w ") || n.endsWith(" $w")))
         }
@@ -302,9 +342,15 @@ class AgentService : AccessibilityService() {
 
     @Volatile private var quietEnd = false
     private fun finishSession() {
-        if ((sessionActive || voiceSessionActive) && !quietEnd) Sounds.end(this)
+        val chimed = (sessionActive || voiceSessionActive) && !quietEnd
+        if (chimed) Sounds.end(this)
         quietEnd = false
-        releaseFocus()
+        // صدا تا آخر همین گفت‌وگو ثابت بود؛ اتصال آماده‌ی Live هم بسته شود تا در پس‌زمینه باز نماند
+        speaker.endSession()
+        // بگذار صدای پایان تمام شود، بعد موزیک برگردد
+        if (chimed) android.os.Handler(mainLooper).postDelayed({
+            if (!sessionActive && !voiceSessionActive) releaseFocus()
+        }, 750) else releaseFocus()
         sessionActive = false
         voiceSessionActive = false
         sessionJob = null

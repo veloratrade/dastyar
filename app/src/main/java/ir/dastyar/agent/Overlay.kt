@@ -76,15 +76,17 @@ class Overlay(private val service: AgentService) {
             setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
             visibility = View.GONE
         }
-        // ✕ فقط وقتی روی گوی بزنی ظاهر می‌شود (چند ثانیه)؛ برای بستن کافی است بگویی «بسه» یا «قطع شو»
-        val hideStop = Runnable { stopBtn.visibility = View.GONE }
+        // ✕ وقتی دستیار فکر می‌کند یا کار می‌کند همیشه دیده می‌شود؛ در بقیه‌ی حالت‌ها با تپ روی گوی (چند ثانیه)
+        val hideStop = Runnable { if (!busyMode()) stopBtn.visibility = View.GONE }
         orb.setOnClickListener {
             stopBtn.visibility = View.VISIBLE
             stopBtn.removeCallbacks(hideStop); stopBtn.postDelayed(hideStop, 4000)
         }
         row.addView(orb); row.addView(texts); row.addView(stopBtn)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
-        // تأیید فقط با صداست؛ دکمه‌ای وجود ندارد
+        // تأیید با صداست؛ اگر صدایی شنیده نشد یا کار از داخل اپ (تایپ) بود، این دو دکمه هم ظاهر می‌شوند
+        confirmRow.addView(chip("✅ انجام بده", "#0F766E") { confirmDeferred?.complete(true) })
+        confirmRow.addView(chip("❌ نه", "#334155") { confirmDeferred?.complete(false) })
         card.addView(row); card.addView(confirmRow)
         r.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         r.visibility = View.GONE
@@ -138,6 +140,11 @@ class Overlay(private val service: AgentService) {
 
     fun hideAfter(ms: Long) = ui { root?.removeCallbacks(hideRunnable); root?.postDelayed(hideRunnable, ms) }
 
+    private fun busyMode() = ::orb.isInitialized && (orb.mode == OrbView.Mode.THINKING || orb.mode == OrbView.Mode.WORKING)
+
+    /** ✕ در حالت فکر کردن/کار کردن همیشه دیده شود (مخصوصاً وقتی تشخیص گفتار کار نمی‌کند). */
+    private fun syncStop() { if (busyMode()) stopBtn.visibility = View.VISIBLE }
+
     fun showListening(text: String) = ui {
         showCard(); orb.mode = OrbView.Mode.LISTENING
         title.text = "گوش می‌دهم…"; status.text = text
@@ -148,6 +155,7 @@ class Overlay(private val service: AgentService) {
     fun showRunning(request: String) = ui {
         showCard(); orb.mode = OrbView.Mode.THINKING
         title.text = request.take(60); status.text = "در حال فکر کردن…"
+        syncStop()
     }
 
     fun setStep(step: Int, max: Int) = ui { title.text = "قدم $step" }
@@ -155,6 +163,7 @@ class Overlay(private val service: AgentService) {
     fun setStatus(text: String) = ui {
         status.text = text
         if (service.isRunning) orb.mode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+        syncStop()
     }
 
     fun showSpeaking(text: String) = ui {
@@ -189,23 +198,36 @@ class Overlay(private val service: AgentService) {
         confirmDeferred = d
         val fa = service.prefs.language.startsWith("fa")
         val question = spoken ?: if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?"
-        // فقط گوی و صدا؛ بدون کادر و متن. دکمه‌ها فقط وقتی صدایی شنیده نشد ظاهر می‌شوند.
+        val fromApp = service.currentFromApp
+        // گوی و صدا؛ اگر کار از داخل اپ (تایپ) بود، دکمه‌ها از همان اول هم هستند
         ui {
             showCard(); orb.mode = OrbView.Mode.LISTENING
-            title.text = ""; status.text = ""
-            confirmRow.visibility = View.GONE
+            title.text = if (fromApp) "تأیید لازم است" else ""
+            status.text = if (fromApp) text else ""
+            confirmRow.visibility = if (fromApp) View.VISIBLE else View.GONE
         }
+        if (fromApp) setTouchable(true)
         DastyarApp.app.speaker.speak(question)
-        var heardNothing = false
         val voiceJob = service.listenYesNo(question) { ans ->
-            if (ans == null) heardNothing = true
-            d.complete(ans ?: false)
+            if (d.isCompleted) return@listenYesNo
+            if (ans != null) d.complete(ans)
+            else {
+                // صدایی نشنیدم (جای شلوغ، وسط تماس، میکروفون در دسترس نیست): دکمه‌ها را نشان بده و منتظر بمان
+                ui {
+                    title.text = "تأیید لازم است"; status.text = text
+                    confirmRow.visibility = View.VISIBLE
+                }
+                setTouchable(true)
+                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ اَگه می‌خوای، دُکمه رو بِزَن.")
+            }
         }
-        val result = withTimeoutOrNull(60_000) { d.await() } ?: false
+        val got = withTimeoutOrNull(90_000) { d.await() }
+        val result = got ?: false
+        d.complete(false)   // اگر هنوز باز است، ببند تا پاسخ دیرِ گوش دادن کاری نکند
         voiceJob.cancel()
         confirmDeferred = null
         ui { confirmRow.visibility = View.GONE; title.text = ""; status.text = "" }
-        if (!result && fa) DastyarApp.app.speaker.speak(if (heardNothing) "جَوابی نَشنیدَم، فِعلاً اَنجامِش نَدادَم. هَر وَقت خواستی بِگو." else "باشه، اَنجامِش نِمی‌دَم.")
+        if (!result && fa) DastyarApp.app.speaker.speak(if (got == null) "جَوابی نَگِرِفتَم، فِعلاً اَنجامِش نَدادَم. هَر وَقت خواستی بِگو." else "باشه، اَنجامِش نِمی‌دَم.")
         return result
     }
 

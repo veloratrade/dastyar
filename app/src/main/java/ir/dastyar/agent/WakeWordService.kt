@@ -28,8 +28,6 @@ import org.vosk.LibVosk
 import org.vosk.LogLevel
 import org.vosk.Model
 import org.vosk.Recognizer
-import org.vosk.android.RecognitionListener
-import org.vosk.android.SpeechService
 import kotlin.concurrent.thread
 
 /**
@@ -38,11 +36,10 @@ import kotlin.concurrent.thread
  * - به‌طور پیش‌فرض وقتی صفحه خاموش است گوش نمی‌دهد تا باتری مصرف نشود.
  * - یک Recognizer برای همیشه ساخته و دوباره استفاده می‌شود (بدون نشت حافظه).
  */
-class WakeWordService : Service(), RecognitionListener {
+class WakeWordService : Service() {
 
     private var model: Model? = null
     private var rec: Recognizer? = null
-    private var speech: SpeechService? = null
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
     private var phraseNorm = ""
@@ -248,8 +245,6 @@ class WakeWordService : Service(), RecognitionListener {
     private fun pauseListening() {
         listening = false
         stopLoop()
-        val s = speech; speech = null
-        try { s?.stop(); s?.shutdown() } catch (_: Throwable) {}
     }
 
     private fun notifyText(t: String) {
@@ -318,37 +313,7 @@ class WakeWordService : Service(), RecognitionListener {
         main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
     }
 
-    private fun check(json: String?, key: String) {
-        if (!listening || json == null) return
-        val text = try { JSONObject(json).optString(key) } catch (_: Exception) { "" }
-        if (text.isBlank()) return
-        if (matches(text) && System.currentTimeMillis() - lastTrigger > 2500) {
-            lastTrigger = System.currentTimeMillis()
-            main.post { trigger() }
-        }
-    }
-
     private fun beep() = Sounds.wake(this)
-
-    private fun trigger() {
-        pauseListening()
-        beep()
-        val agent = AgentService.instance
-        if (agent == null) {
-            notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
-            main.postDelayed({ resumeListening() }, 5000)
-        } else {
-            main.postDelayed({ agent.startVoiceCommand(fromWake = true) }, 650)
-            // اگر به هر دلیلی جلسه‌ی صوتی شروع نشد، بعد از مدتی دوباره گوش بده
-            main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
-        }
-    }
-
-    override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
-    override fun onResult(hypothesis: String?) = check(hypothesis, "text")
-    override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
-    override fun onError(exception: Exception?) { main.post { pauseListening(); main.postDelayed({ resumeListening() }, 3000) } }
-    override fun onTimeout() { main.post { pauseListening(); resumeListening() } }
 
     override fun onDestroy() {
         running = null

@@ -46,22 +46,54 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         track = null
     }
 
-    suspend fun speak(text: String): Boolean {
-        // همیشه همان مدل و همان صدا؛ فقط وقتی مدل واقعاً در دسترس نیست سراغ مدل بعدی برو
-        val models = listOfNotNull(goodModel, prefs.liveModel, "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest").distinct()
+    /** اتصال پیش‌گرم‌شده را ببند (پایان گفت‌وگو، توقف کاربر)، تا در پس‌زمینه باز نماند. */
+    fun closeSpare() {
+        val s = spare; spare = null
+        try { s?.ws?.close(1000, null) } catch (_: Exception) {}
+    }
+
+    /** مدلی که در این گفت‌وگو حرف زده؛ تا پایان گفت‌وگو به مدل دیگری نمی‌رود (هر مدل رنگ صدای خودش را دارد). */
+    @Volatile private var sessionModel: String? = null
+    @Volatile private var inSession = false
+
+    fun beginSession() { inSession = true; sessionModel = null }
+    fun endSession() { inSession = false; sessionModel = null; closeSpare() }
+
+    /** بعد از عوض شدن صدا/مدل در تنظیمات */
+    fun reset() { goodModel = null; sessionModel = null; closeSpare() }
+
+    /**
+     * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
+     * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
+     */
+    suspend fun speak(text: String, budgetMs: Long = 7500): Boolean {
+        val deadline = System.currentTimeMillis() + budgetMs
+        val pinned = sessionModel
+        // در وسط گفت‌وگو فقط همان مدل؛ بیرون از آن اول مدلی که قبلاً کار کرده
+        val models = if (pinned != null) listOf(pinned)
+            else listOfNotNull(goodModel, prefs.liveModel, "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest").distinct()
         for (m in models) {
             for (attempt in 0..1) {
-                val r = try { speakWith(m, text) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
+                val left = deadline - System.currentTimeMillis()
+                if (left < 1200) { log("live budget used up"); return false }
+                val r = try { speakWith(m, text, deadline) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
                     val msg = e.message ?: ""
                     log("live $m try$attempt error: ${msg.take(160)}")
                     if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
                 }
-                if (r > 0) { goodModel = m; return true }
+                if (r > 0) { goodModel = m; if (inSession) sessionModel = m; return true }
                 if (r == 0) return false
-                if (r == -2) break          // این مدل قابل استفاده نیست → مدل بعدی
+                if (r == -2) {
+                    // این مدل دیگر قابل استفاده نیست (مثلاً بازنشسته شده) → فراموشش کن
+                    if (goodModel == m) goodModel = null
+                    if (sessionModel == m) sessionModel = null
+                    break
+                }
                 // خطای گذرا (اتصال/زمان): یک بار دیگر با همین مدل
             }
-            if (goodModel == m) return false   // مدلی که قبلاً کار می‌کرد موقتاً جواب نداد؛ صدا را عوض نکن
+            // وسط گفت‌وگو مدل را عوض نکن؛ و مدلی که قبلاً کار می‌کرد و الان گذرا جواب نداد هم عوض نشود
+            if (pinned != null) return false
+            if (goodModel == m) return false
         }
         return false
     }
@@ -109,7 +141,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     /** وقتی دستیار شروع به گوش دادن می‌کند، اتصال صدا را از قبل آماده کن تا جواب بی‌معطلی گفته شود. */
     fun prewarm() {
         if (prefs.apiKey.isBlank()) return
-        val m = goodModel ?: prefs.liveModel
+        val m = sessionModel ?: goodModel ?: prefs.liveModel
         val s = spare
         if (s != null && s.model == m && s.voice == prefs.ttsVoice && System.currentTimeMillis() - s.at < 80_000 && s.error == null) return
         try { s?.ws?.close(1000, null) } catch (_: Exception) {}
@@ -117,11 +149,12 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     }
 
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
-    private suspend fun speakWith(model: String, text: String): Int {
+    private suspend fun speakWith(model: String, text: String, deadline: Long): Int {
         val t0 = System.currentTimeMillis()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
 
         val turn = JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
@@ -139,14 +172,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
                     if (parts != null) for (i in 0 until parts.length()) {
                         val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
-                        if (d.optString("mimeType").startsWith("audio")) chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT))
+                        if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); firstAudio.complete(Unit) }
                     }
                     if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
                 }
             }
         }
         conn.onEnd = { e -> if (e != null) setupError = setupError ?: e; done.complete(Unit) }
-        val ok = try { withTimeout(8000) { conn.ready.await() } } catch (_: Exception) { false }
+        val setupMs = (deadline - System.currentTimeMillis()).coerceIn(500, 8000)
+        val ok = try { withTimeout(setupMs) { conn.ready.await() } } catch (_: Exception) { false }
         if (!ok) {
             try { conn.ws.cancel() } catch (_: Exception) {}
             throw Exception(conn.error ?: "setup timeout")
@@ -184,7 +218,11 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     if (track === tr) track = null
                 }
             }
-            try { withTimeout(25_000) { done.await() } } catch (_: Exception) { setupError = setupError ?: "timeout" }
+            // اولین تکه‌ی صدا باید تا سقف زمانی برسد؛ بعد از آن تا ۲۵ ثانیه برای تمام شدن جمله صبر می‌شود
+            val firstMs = (deadline - System.currentTimeMillis()).coerceAtLeast(300)
+            val gotAudio = try { withTimeout(firstMs) { kotlinx.coroutines.selects.select<Unit> { firstAudio.onAwait { }; done.onAwait { } } }; true } catch (_: Exception) { false }
+            if (!gotAudio) setupError = setupError ?: "no audio in time"
+            else try { withTimeout(25_000) { done.await() } } catch (_: Exception) { setupError = setupError ?: "timeout" }
             chunks.close()
             player.join()
         }

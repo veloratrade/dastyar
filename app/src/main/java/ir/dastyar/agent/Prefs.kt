@@ -122,7 +122,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("wake_screen_off", v).apply()
 
     var wakeSound: String
-        get() = sp.getString("wake_sound", "chime") ?: "chime"
+        get() = sp.getString("wake_sound", "pro") ?: "pro"
         set(v) = sp.edit().putString("wake_sound", v).apply()
 
     var wakeVibrate: Boolean

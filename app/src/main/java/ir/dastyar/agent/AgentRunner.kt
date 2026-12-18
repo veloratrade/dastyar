@@ -33,20 +33,27 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         return null
     }
 
+    /** آخرین باری که ایجنت روی گوشی کاری کرد (تپ، تایپ، باز کردن اپ…). برای فهمیدن این‌که «کافیه/تموم کن» به یک کار در جریان مربوط است. */
+    @Volatile var lastPhoneActionAt = 0L
+        private set
+
+    /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
+    private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
+
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
     fun clearPending() { pending = null; pendingCall = null }
 
-    suspend fun run(request: String, fromApp: Boolean) {
+    suspend fun run(request: String, fromApp: Boolean, hint: String = "") {
         val maxSteps = prefs.maxSteps.coerceIn(1, 25)
         val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 2 * 60_000
-        val memory = if (!continuing) DastyarApp.app.chat.contextText(6) else ""
+        val memory = if (!continuing) DastyarApp.app.chat.contextText() else ""
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
-            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)") else emptyList()
+            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)" + (if (hint.isNotBlank()) "\n$hint" else "")) else emptyList()
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
-        var firstUserText = if (continuing) "" else "درخواست کاربر: $request"
+        var firstUserText = if (continuing) "" else "درخواست کاربر: $request" + (if (hint.isNotBlank()) "\n$hint" else "")
         pending = null; pendingCall = null
 
         if (!fromApp) service.overlay.showRunning(request)
@@ -109,12 +116,19 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val results = mutableListOf<Pair<FunctionCall, String>>()
             var stopBatch = false
             var lastName = ""
+            var changedScreen = false
             for ((i, call) in calls.withIndex()) {
                 if (i >= 3) stopBatch = true
                 // بعد از یک اقدام یک‌قدمیِ موفق (پخش آهنگ، باز کردن لینک، دوربین…) اجازه‌ی finish در همان نوبت
                 val quickFinish = stopBatch && call.name == "finish" && lastName in setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app") &&
                     results.lastOrNull()?.second?.let { !it.startsWith("خطا") && !it.startsWith("رد") && it != ActionExecutor.REJECTED && !it.contains("پیدا نشد") } == true
                 if (stopBatch && !quickFinish) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
+                // ادعای «انجام شد/ذخیره شد» بدون دیدن نتیجه پذیرفته نمی‌شود: بعد از تپ/تایپ/کشیدن اول صفحه‌ی تازه خوانده شود
+                if (call.name == "finish" && changedScreen) {
+                    results.add(call to "finish پذیرفته نشد: همین الان روی صفحه کاری کردی و نتیجه‌اش را ندیده‌ای. صفحه‌ی تازه را ببین؛ فقط اگر نشانه‌ی انجام شدن (فایل ذخیره‌شده، پیام «ذخیره شد/Saved»، پیام فرستاده‌شده…) روی صفحه هست finish کن، وگرنه ادامه بده (مثلاً دکمه‌ی ذخیره/Save/Done را بزن) یا بپرس.")
+                    stopBatch = true
+                    continue
+                }
                 if (call.name == "finish" || call.name == "ask_user") {
                     // اگر هنوز جمله‌ی say در حال پخش است، تمام شود
                     var w = 0
@@ -149,6 +163,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 results.add(call to res)
                 if (call.name == "say") continue
+                if (call.name != "read_page" && call.name != "wait") lastPhoneActionAt = System.currentTimeMillis()
+                if (call.name in screenChanging || (call.name == "global_action" && call.args.optString("action") == "back")) changedScreen = true
                 lastName = call.name
                 if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera")) stopBatch = true
                 else if (calls.size > 1) delay(350)

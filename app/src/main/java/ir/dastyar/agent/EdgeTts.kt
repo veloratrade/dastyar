@@ -23,7 +23,9 @@ import kotlin.coroutines.resumeWithException
  * صداها: fa-IR-DilaraNeural (زن)، fa-IR-FaridNeural (مرد). خروجی MP3.
  */
 object EdgeTts {
-    val VOICES = listOf("fa-IR-DilaraNeural" to "دلارا (زن)", "fa-IR-FaridNeural" to "فرید (مرد)")
+    const val FEMALE = "fa-IR-DilaraNeural"
+    const val MALE = "fa-IR-FaridNeural"
+    val VOICES = listOf(FEMALE to "دلارا (زن)", MALE to "فرید (مرد)")
     private const val TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
     private const val CHROMIUM = "143.0.3650.75"
     private val http = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS).readTimeout(15, TimeUnit.SECONDS).build()
