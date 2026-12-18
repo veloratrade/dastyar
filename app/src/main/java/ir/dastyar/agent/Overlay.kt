@@ -183,21 +183,30 @@ class Overlay(private val service: AgentService) {
     suspend fun askConfirmation(text: String, spoken: String? = null): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
-        ui {
-            showCard(); orb.mode = OrbView.Mode.THINKING
-            title.text = "بگو «آره» یا «نه»"; status.text = text
-            confirmRow.visibility = View.VISIBLE
-        }
-        setTouchable(true)
         val fa = service.prefs.language.startsWith("fa")
-        val sp = DastyarApp.app.speaker
-        sp.speak(if (fa) (spoken ?: "اینو اَنجام بِدَم؟") + " بگو آره یا نه." else "Should I go ahead? Say yes or no.")
-        // جواب را با صدا هم می‌پذیرد («آره»، «بفرست»، «نه»)؛ دکمه‌ها هم کار می‌کنند
-        val voiceJob = service.listenYesNo { d.complete(it) }
+        val question = spoken ?: if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?"
+        // فقط گوی و صدا؛ بدون کادر و متن. دکمه‌ها فقط وقتی صدایی شنیده نشد ظاهر می‌شوند.
+        ui {
+            showCard(); orb.mode = OrbView.Mode.LISTENING
+            title.text = ""; status.text = ""
+            confirmRow.visibility = View.GONE
+        }
+        DastyarApp.app.speaker.speak(question)
+        val voiceJob = service.listenYesNo(question) { ans ->
+            if (ans != null) d.complete(ans)
+            else ui {
+                // صدا جواب نداد: راه دستی، فقط به‌عنوان آخرین راه
+                title.text = if (fa) "جوابت رو نشنیدم" else "I didn't hear you"
+                status.text = text
+                confirmRow.visibility = View.VISIBLE
+                setTouchable(true)
+            }
+        }
         val result = withTimeoutOrNull(90_000) { d.await() } ?: false
-        voiceJob?.cancel()
+        voiceJob.cancel()
         confirmDeferred = null
-        ui { confirmRow.visibility = View.GONE }
+        ui { confirmRow.visibility = View.GONE; title.text = ""; status.text = "" }
+        if (!result && fa) DastyarApp.app.speaker.speak("باشه، اَنجامِش نِمی‌دَم.")
         return result
     }
 

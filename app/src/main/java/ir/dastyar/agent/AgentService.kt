@@ -204,22 +204,42 @@ class AgentService : AccessibilityService() {
     /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
     fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
 
-    /** گوش دادن به «آره/نه» برای تأیید صوتی */
-    fun listenYesNo(onAnswer: (Boolean) -> Unit): Job = scope.launch {
+    /** گوش دادن به جواب تأیید، مثل یک گفت‌وگوی معمولی. null یعنی جوابی شنیده نشد. */
+    fun listenYesNo(question: String, onAnswer: (Boolean?) -> Unit): Job = scope.launch {
         WakeWordService.pause()
         coroutineContext[Job]?.invokeOnCompletion { if (!sessionActive) WakeWordService.resume(this@AgentService) }
-        while (speaker.isSpeaking) delay(100)
-        repeat(3) {
-            val r = try { AudioCapture.record(waitForSpeechMs = 12000, endSilenceMs = 900, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } }) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
-            val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
-            val n = t.replace(Regex("[\\p{Punct}،؟!.]"), " ").lowercase()
-            val no = listOf("نه", "نخیر", "نکن", "نفرست", "ولش کن", "بیخیال", "کنسل", "no", "cancel", "don't")
-            val yes = listOf("آره", "اره", "بله", "آری", "باشه", "بفرست", "انجام بده", "اوکی", "حتما", "همینه", "درسته", "برو", "yes", "ok", "okay", "sure", "yeah")
-            val words = n.split(Regex("\\s+"))
-            when {
-                no.any { n.contains(it) && (it.contains(" ") || it in words) } -> { onAnswer(false); return@launch }
-                yes.any { n.contains(it) && (it.contains(" ") || it in words) } -> { onAnswer(true); return@launch }
+        var answered = false
+        try {
+            repeat(3) { attempt ->
+                while (speaker.isSpeaking) delay(100)
+                delay(250)
+                val r = try {
+                    AudioCapture.record(waitForSpeechMs = 9000, endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
+                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                if (r == null) {
+                    if (attempt < 2) speaker.speak(if (attempt == 0) "مُنتَظِرِ جَوابِتَم." else "نَشنیدَم، دوبارِه بِگو.")
+                    return@repeat
+                }
+                val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
+                if (t.isBlank()) { if (attempt < 2) speaker.speak("نَشنیدَم، دوبارِه بِگو."); return@repeat }
+                runOnMain { setVoice("thinking", t) }
+                val n = t.replace(Regex("[\\p{Punct}،؟!.]"), " ").lowercase()
+                val words = n.split(Regex("\\s+")).filter { it.isNotBlank() }
+                val no = listOf("نه", "نخیر", "نکن", "نفرست", "نزن", "ولش", "بیخیال", "کنسل", "صبر", "no", "cancel", "stop")
+                val yes = listOf("آره", "اره", "آرره", "بله", "آری", "باشه", "بفرست", "همینه", "همین", "درسته", "اوکی", "حتما", "اوهوم", "آهان", "برو", "بزن", "انجام", "yes", "ok", "okay", "sure", "yeah", "yep")
+                val verdict = when {
+                    words.any { it in no } -> "no"
+                    words.any { it in yes } -> "yes"
+                    else -> gemini.classifyYesNo(question, t)
+                }
+                when (verdict) {
+                    "yes" -> { answered = true; onAnswer(true); return@launch }
+                    "no" -> { answered = true; onAnswer(false); return@launch }
+                    else -> if (attempt < 2) speaker.speak("مُتِوَجِّه نَشُدَم. $question")
+                }
             }
+        } finally {
+            if (!answered) onAnswer(null)
         }
     }
 

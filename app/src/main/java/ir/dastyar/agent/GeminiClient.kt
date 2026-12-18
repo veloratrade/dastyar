@@ -165,6 +165,25 @@ class GeminiClient(private val prefs: Prefs) {
         }
     }
 
+    /** پاسخ کاربر به یک سؤال تأیید: yes / no / unclear (برای جواب‌های طبیعی مثل «همینه»، «اوهوم»، «بفرست بره»). */
+    suspend fun classifyYesNo(question: String, answer: String): String = withContext(Dispatchers.IO) {
+        val key = prefs.apiKey
+        if (key.isBlank()) return@withContext "unclear"
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text",
+            "Assistant asked (Persian): \"$question\"\nUser replied: \"$answer\"\n" +
+            "Does the user agree/confirm? Answer with exactly one word: yes, no, or unclear.")))))
+            .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 5))
+        val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
+        val req = Request.Builder().url("${base()}/models/$model:generateContent").header("x-goog-api-key", key)
+            .post(body.toString().toRequestBody(json)).build()
+        try {
+            http.newCall(req).execute().use { resp ->
+                val t = resp.body?.string().orEmpty().lowercase()
+                when { !resp.isSuccessful -> "unclear"; t.contains("\"yes") -> "yes"; t.contains("\"no") -> "no"; else -> "unclear" }
+            }
+        } catch (_: Exception) { "unclear" }
+    }
+
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */
     suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
