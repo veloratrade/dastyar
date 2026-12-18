@@ -8,13 +8,16 @@ package ir.dastyar.agent
  */
 object OutputLevel {
     private val levels = ArrayList<Float>()
+    /** 2.17: RMS خطی هر قاب (مرجع پخش برای رد صدای خود ولورا در barge-in) */
+    private val rmsList = ArrayList<Double>()
+    @Volatile private var rate = 24000
     @Volatile private var frameSamples = 480
     @Volatile private var head: (() -> Long)? = null   // موقعیت پخش به «نمونه»
     @Volatile private var active = false
 
     /** شروع یک پخش تازه با نرخ نمونه‌ی rate؛ headSamples موقعیت پخش فعلی را به نمونه برمی‌گرداند. */
     @Synchronized fun begin(rate: Int, headSamples: () -> Long) {
-        levels.clear(); frameSamples = (rate / 50).coerceAtLeast(1); head = headSamples; active = true
+        levels.clear(); rmsList.clear(); this.rate = rate.coerceAtLeast(1); frameSamples = (rate / 50).coerceAtLeast(1); head = headSamples; active = true
     }
 
     /** PCM شانزده‌بیتی (little-endian) که همین الان در صف پخش گذاشته شد. */
@@ -29,11 +32,33 @@ object OutputLevel {
                 val v = ((pcm[i + 1].toInt() shl 8) or (pcm[i].toInt() and 0xff)).toShort().toDouble()
                 sum += v * v; n++; i += 2
             }
-            if (n > 0) levels.add(level(kotlin.math.sqrt(sum / n)))
+            if (n > 0) { val r = kotlin.math.sqrt(sum / n); levels.add(level(r)); rmsList.add(r) }
         }
     }
 
-    @Synchronized fun end() { active = false; head = null; levels.clear() }
+    @Synchronized fun end() { active = false; head = null; levels.clear(); rmsList.clear() }
+
+    private fun pos(): Long? = try { head?.invoke() } catch (_: Exception) { null }
+
+    /**
+     * 2.17: RMS پخشِ «همین حالا» برای مقایسه با میکروفون؛ بیشینه‌ی چند قاب اخیر (تأخیر خروجی/اتاق ~۱۰۰ تا ۲۰۰ میلی‌ثانیه). ‎-1 یعنی نامعلوم.
+     */
+    fun refRms(backFrames: Int = 10, aheadFrames: Int = 2): Double {
+        val p = pos() ?: return -1.0
+        synchronized(this) {
+            if (!active || rmsList.isEmpty()) return -1.0
+            val idx = (p / frameSamples).toInt()
+            var m = 0.0
+            for (i in (idx - backFrames)..(idx + aheadFrames)) if (i in rmsList.indices) m = maxOf(m, rmsList[i])
+            return m
+        }
+    }
+
+    /** میلی‌ثانیه‌ی پخش‌شده از جمله‌ی فعلی، یا ‎-1 */
+    fun playedMs(): Long { val p = pos() ?: return -1; return if (active) p * 1000 / rate else -1 }
+
+    /** میلی‌ثانیه‌ی صدایی که تا الان برای پخش رسیده (کل جمله، وقتی همه رسیده باشد) */
+    @Synchronized fun pushedMs(): Long = if (active) rmsList.size * 20L else -1
 
     /** سطح ۰ تا ۱ در همین لحظه‌ی پخش، یا ‎-1 اگر نامعلوم. */
     fun current(): Float {

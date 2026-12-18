@@ -54,6 +54,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو."
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
+    /** 2.17: آرام کردن صدای در حال پخش (barge-in) */
+    fun duck(on: Boolean) { try { track?.setVolume(if (on) 0.25f else 1f) } catch (_: Exception) {} }
+
     fun stop() {
         OutputLevel.end()
         try { ws?.cancel() } catch (_: Exception) {}

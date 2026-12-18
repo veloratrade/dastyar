@@ -116,6 +116,30 @@ object WakeMatcher {
         return false
     }
 
+    /** 2.17: متن «نتیجه‌ی ناتمام» Vosk: {"partial":"..."} */
+    fun parsePartial(json: String?): String = try { org.json.JSONObject(json ?: "").optString("partial") } catch (_: Exception) { "" }
+
+    /**
+     * 2.17: کلمه‌های بعد از اسم در یک متن («سارا برو بعدی» → «برو بعدی»)؛ null یعنی اسم در متن نیست.
+     * برای اجرای آفلاینِ فرمان‌های پخش وقتی رونویسی آنلاین در دسترس نیست.
+     */
+    fun textAfterWake(text: String, phrase: String): String? {
+        val targets = spotTargets(phrase)
+        if (targets.isEmpty()) return null
+        val t = tokens(text)
+        val maxLen = targets.maxOf { it.length }
+        var found: Int? = null
+        for (i in t.indices) {
+            val sb = StringBuilder()
+            for (j in i until minOf(t.size, i + 4)) {
+                sb.append(t[j])
+                if (sb.length > maxLen) break
+                if (sb.toString() in targets) found = j
+            }
+        }
+        return found?.let { t.drop(it + 1).joinToString(" ") }
+    }
+
     /** اسم‌هایی که از اول جمله برداشته می‌شوند («ولورا، آهنگ بذار» / «Velora, …»). */
     fun aliases(phrase: String): List<String> =
         if (isDefault(phrase)) listOf(phrase.trim(), DEFAULT_PHRASE, "Velora").distinct() else listOf(phrase.trim())

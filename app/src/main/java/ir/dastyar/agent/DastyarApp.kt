@@ -7,6 +7,8 @@ class DastyarApp : Application() {
     val prefs by lazy { Prefs(this) }
     val speaker by lazy { Speaker(this, prefs) }
     val chat by lazy { ChatStore(prefs) }
+    /** 2.17: حافظه‌ی گفت‌وگو، زمینه و واقعیت‌های بلندمدت (Memory.kt) */
+    val memory by lazy { MemoryStore(prefs.memKV()) }
 
     override fun onCreate() {
         super.onCreate()

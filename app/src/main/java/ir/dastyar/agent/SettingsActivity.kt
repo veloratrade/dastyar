@@ -234,7 +234,7 @@ class SettingsActivity : AppCompatActivity() {
             v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
         }
-        listOf("off" to "خاموش", "auto" to "فقط با هدفون", "on" to "همیشه (آزمایشی)").forEach { (k, label) ->
+        listOf("on" to "همیشه", "auto" to "فقط هدفون", "off" to "خاموش").forEach { (k, label) ->
             val v = UiKit.text(this, label, 13f, isBold = true).apply {
                 gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
@@ -244,7 +244,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         paintBi()
         cl.addView(biRow)
-        cl.addView(UiKit.text(this, "وقتی ولورا حرف می‌زند و شما شروع به صحبت کنید، صدایش فوراً قطع می‌شود و حرف شما شنیده می‌شود. روی بلندگو ممکن است صدای خود ولورا را حرف شما بگیرد؛ برای همین پیش‌فرض فقط با هدفون است.", 12f, UiKit.MUTED))
+        cl.addView(UiKit.text(this, "وقتی ولورا حرف می‌زند و شما شروع به صحبت کنید، صدایش فوراً آرام و بعد قطع می‌شود و حرف شما شنیده می‌شود. روی بلندگو هم کار می‌کند: صدای خود ولورا با حذف پژواک و مقایسه با صدای در حال پخش کنار گذاشته می‌شود. اگر روی گوشی شما بی‌جا قطع می‌شد، «فقط هدفون» را بزنید.", 12f, UiKit.MUTED))
         cl.addView(UiKit.divider(this))
         cl.addView(UiKit.settingRow(this, "تماس هوشمند (ولورا با مخاطب حرف می‌زند)", "جفت کردن یک‌باره با اشکال‌زدایی بی‌سیم و «روشن کردن» بعد از هر ری‌استارت", null) {
             startActivity(Intent(this, ir.dastyar.agent.calls.CallSetupActivity::class.java))
@@ -274,6 +274,25 @@ class SettingsActivity : AppCompatActivity() {
         // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
         ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
         root.addView(ag)
+
+        // ───── 2.17: حافظه ولورا
+        root.addView(UiKit.section(this, "حافظه ولورا"))
+        val mm = UiKit.card(this)
+        val swMem = MaterialSwitch(this).apply { isChecked = prefs.memoryEnabled; setOnCheckedChangeListener { _, b -> prefs.memoryEnabled = b } }
+        mm.addView(UiKit.settingRow(this, "به خاطر سپردن گفت‌وگوها", "فقط متن، رمزگذاری‌شده روی همین گوشی؛ هیچ صدایی ذخیره نمی‌شود", swMem))
+        mm.addView(UiKit.divider(this))
+        memSummary = UiKit.text(this, "", 13f, UiKit.MUTED)
+        mm.addView(UiKit.settingRow(this, "دیدن و ویرایش حافظه", null, null) { showMemory() })
+        mm.addView(memSummary.apply { setPadding(0, UiKit.dp(ctx, 4), 0, UiKit.dp(ctx, 4)) })
+        mm.addView(UiKit.secondaryButton(this, "پاک کردن همه‌ی حافظه") {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("پاک کردن همه‌ی حافظه؟")
+                .setMessage("همه‌ی گفت‌وگوهای به‌یادمانده، زمینه (آخرین شخص، آهنگ، کار نیمه‌کاره) و چیزهایی که ولورا درباره‌ی شما ذخیره کرده پاک می‌شود. برگشت‌پذیر نیست.")
+                .setPositiveButton("پاک کن") { _, _ -> DastyarApp.app.memory.clearAll(); renderMemSummary(); Toast.makeText(this, "حافظه پاک شد", Toast.LENGTH_SHORT).show() }
+                .setNegativeButton("نه", null).show()
+        })
+        root.addView(mm)
+        renderMemSummary()
 
         // ───── عیب‌یابی
         DastyarApp.app.lastCrash()?.let { crash ->
@@ -305,6 +324,48 @@ class SettingsActivity : AppCompatActivity() {
     override fun finish() {
         super.finish()
         @Suppress("DEPRECATION") overridePendingTransition(R.anim.screen_hold, R.anim.screen_exit)
+    }
+
+    private lateinit var memSummary: TextView
+
+    private fun renderMemSummary() {
+        val m = DastyarApp.app.memory
+        memSummary.text = "${m.facts.items.size} مورد ذخیره‌شده · ${m.history.turns.size + m.history.summary.size} نوبت گفت‌وگو به یاد مانده"
+    }
+
+    /** فهرست چیزهایی که ولورا درباره‌ی کاربر به یاد دارد: حذف تکی، افزودن دستی، و دیدن زمینه‌ی فعلی. */
+    private fun showMemory() {
+        val m = DastyarApp.app.memory
+        val facts = m.facts.items.toList()
+        val items = (facts.map { "• " + it.text } + listOf("＋ افزودن چیز تازه", "زمینه‌ی فعلی و آخرین گفت‌وگوها…")).toTypedArray()
+        android.app.AlertDialog.Builder(this)
+            .setTitle(if (facts.isEmpty()) "حافظه ولورا (هنوز چیزی ذخیره نشده)" else "حافظه ولورا — برای حذف روی هر مورد بزنید")
+            .setItems(items) { _, i ->
+                when {
+                    i < facts.size -> android.app.AlertDialog.Builder(this).setMessage("«${facts[i].text}» فراموش شود؟")
+                        .setPositiveButton("فراموش کن") { _, _ -> m.removeFactAt(i); renderMemSummary(); showMemory() }
+                        .setNegativeButton("نه") { _, _ -> showMemory() }.show()
+                    i == facts.size -> {
+                        val input = UiKit.input(this, "مثلاً: خواهرم اسمش ساراست")
+                        android.app.AlertDialog.Builder(this).setTitle("افزودن به حافظه").setView(input)
+                            .setPositiveButton("ذخیره") { _, _ ->
+                                val r = m.addFact(input.text.toString())
+                                Toast.makeText(this, if (r == UserFacts.AddResult.REJECTED_SENSITIVE) "رمز، کد و شماره‌ی کارت ذخیره نمی‌شود" else "ذخیره شد", Toast.LENGTH_SHORT).show()
+                                renderMemSummary(); showMemory()
+                            }.setNegativeButton("لغو", null).show()
+                    }
+                    else -> {
+                        val txt = m.systemBlock().ifBlank { "هنوز چیزی به یاد نمانده." }
+                        val tv = TextView(this).apply { text = txt; textSize = 12f; setTextIsSelectable(true); setPadding(UiKit.dp(context, 16), UiKit.dp(context, 8), UiKit.dp(context, 16), UiKit.dp(context, 8)) }
+                        android.app.AlertDialog.Builder(this).setTitle("آنچه ولورا الان به یاد دارد")
+                            .setView(ScrollView(this).apply { addView(tv) })
+                            .setPositiveButton("بستن", null)
+                            .setNegativeButton("فراموش کردن گفت‌وگوها") { _, _ -> m.clearConversation(); renderMemSummary() }.show()
+                    }
+                }
+            }
+            .setPositiveButton("بستن", null)
+            .show()
     }
 
     private fun showActionLog() {

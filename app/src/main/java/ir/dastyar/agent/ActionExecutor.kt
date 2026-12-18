@@ -153,6 +153,8 @@ class ActionExecutor(private val service: AgentService) {
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
+            "remember" -> MemoryTools.remember(a.optString("fact"))
+            "forget" -> MemoryTools.forget(a.optString("fact"))
             "wait" -> { val s = a.optLong("seconds", 2).coerceIn(1, 10) * 1000; service.waitForUiIdle(600, s, needEvent = true); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
         }

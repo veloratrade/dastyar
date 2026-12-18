@@ -199,11 +199,12 @@ class AgentService : AccessibilityService() {
     /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
     fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
 
-    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null) {
+    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "") {
         if (sessionActive) return
         // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس)
         if (prefs.callAwareMic && CallMonitor.inCall()) {
             if (!fromWake) runOnMain { overlay.showError("وسط تماس، میکروفون ولورا خاموش است؛ بعد از تماس دوباره صدام کن.") }
+            MediaFocus.release(this)
             return
         }
         sessionActive = true
@@ -223,6 +224,16 @@ class AgentService : AccessibilityService() {
         takeFocus()
         sessionJob = scope.launch {
             var turns = 0
+            // 2.17: پیشنهاد ادامه‌ی کار نیمه‌کاره (فقط یک بار برای هر کار)
+            var offerOpen = false
+            suspend fun offerPending(): Boolean {
+                if (!prefs.memoryEnabled || runner.hasPendingQuestion) return false
+                val o = Continuity.offer(DastyarApp.app.memory.context.pending, System.currentTimeMillis()) ?: return false
+                DastyarApp.app.memory.markOffered()
+                offerOpen = true
+                sayFallback(o.first, o.second, TurnFallback.Drop.NAME_ONLY)
+                return true
+            }
             var lastActive = System.currentTimeMillis()
             var reprompts = 0
             var micRetries = 0
@@ -241,6 +252,7 @@ class AgentService : AccessibilityService() {
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
                     if (pre == null && remaining <= 0 && !pendingQ) break
                     if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
+                    if (turns == 0 && pre == null && !fromWake && offerPending()) { /* پرسیده شد؛ حالا گوش می‌دهد */ }
                     if (!sessionActive) break
                     var micFailed = false
                     val heard = if (pre != null) pre else try {
@@ -281,11 +293,16 @@ class AgentService : AccessibilityService() {
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
                     // نوبت اولِ بیدارباش: تأیید دوم با متن دقیق (اسم باید واقعاً به‌صورت کلمه‌ی کامل گفته شده باشد)
                     val verifyWake = fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && prefs.wakeVerify
+                    // 2.17: فرمان پخش در همان نفسِ اسم («سارا برو بعدی») وسط موزیک: با متن آفلاین Vosk، بدون Gemini و فوری
+                    val voskCmd = if (turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank())
+                        WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase)?.takeIf { it.isNotBlank() } else null
+                    if (voskCmd != null && MediaFocus.musicActive(this@AgentService) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     var sttError: Exception? = null
                     val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         sttError = e
                         ""
                     }
+                    if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     if (sttError != null) {
                         // 2.16: قبلاً فقط یک خطای نوشتاری ۱٫۵ ثانیه‌ای (و در نوبت بیدارباش هیچ) و بعد بی‌صدا ادامه/بسته شدن
                         misses++
@@ -307,6 +324,8 @@ class AgentService : AccessibilityService() {
                     val text0 = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) } else rawText
                     if (rawText.isNotBlank() && text0.isBlank()) {
                         // فقط اسم: با «بله؟» معلوم شود که شنیده و حالا منتظر دستور است (قبلاً بی‌صدا دوباره گوش می‌داد)
+                        // 2.17: اگر کاری نیمه‌کاره مانده بود (گفت‌وگوی قبلی وسط کار قطع شد)، به‌جای بوق ادامه‌اش پیشنهاد می‌شود
+                        if (turns == 0 && offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
                         if (prefs.wakeSound != "none") {
                             // صدای «گوش می‌دم» (کوتاه‌تر از جمله و بدون خطر این‌که مدل صدا به «بله؟» جواب بدهد)
                             TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
@@ -328,6 +347,22 @@ class AgentService : AccessibilityService() {
                     }
                     misses = 0
                     lastActive = System.currentTimeMillis()
+                    // 2.17: «بعدی/قبلی/قطع کن/پخش کن/صدا رو زیاد کن» وسط موزیک: محلی و فوری، بدون Gemini؛ گفت‌وگو بی‌صدا بسته می‌شود
+                    if (tryLocalMedia(text)) { quietEnd = true; break }
+                    // 2.17: جواب به «ادامه‌ی …؟»
+                    if (offerOpen) {
+                        offerOpen = false
+                        when (Continuity.answer(text)) {
+                            Continuity.Answer.CONTINUE -> text = "ادامه بده"
+                            Continuity.Answer.DROP -> {
+                                DastyarApp.app.memory.dropPending()
+                                DastyarApp.app.chat.add("user", text)
+                                onReply("باشه، ولش کردم. چی کار کنم؟", "باشه، وِلِش کَردَم. چی کار کُنَم؟")
+                                awaitSpeechEnd(); turns++; continue
+                            }
+                            Continuity.Answer.OTHER -> {}
+                        }
+                    }
                     setVoice("thinking", text)
                     var hint = ""
                     val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
@@ -355,6 +390,14 @@ class AgentService : AccessibilityService() {
                         VoiceText.Turn.RUN -> {}
                     }
                     mediaStarted = false
+                    // 2.17: کاربر وسط جواب قبلی حرف زد: آن‌چه واقعاً شنیده در حافظه می‌ماند و همراه حرف تازه به مدل می‌رسد
+                    lastInterruption?.let { (spoken, unspoken) ->
+                        lastInterruption = null
+                        if (unspoken.isNotBlank()) {
+                            if (prefs.memoryEnabled) try { DastyarApp.app.memory.markLastInterrupted(Interruption.historyText(spoken, unspoken)) } catch (_: Exception) {}
+                            hint = (if (hint.isBlank()) "" else "$hint\n") + Interruption.hint(spoken, unspoken)
+                        }
+                    }
                     runTask(text, inApp(), hint)
                     // barge-in: اگر کاربر وسط جواب حرف زد، صدای دستیار فوراً قطع و حرف کاربر همان‌جا ضبط می‌شود
                     bargePcm = if (canBargeIn()) awaitReplyOrBargeIn() else null
@@ -433,6 +476,10 @@ class AgentService : AccessibilityService() {
         am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in types }
     } catch (_: Exception) { false }
 
+    /** 2.17: متن آخرین جواب (برای بریدن در موقعیت پخش وقتی کاربر وسطش حرف زد) */
+    @Volatile private var lastReplyText = ""
+    @Volatile private var lastInterruption: Pair<String, String>? = null
+
     private fun canBargeIn(): Boolean {
         if (!sessionActive || callPlaced || mediaStarted || endAfterReply || !speaker.isSpeaking) return false
         if (CallMonitor.inCall()) return false
@@ -443,13 +490,20 @@ class AgentService : AccessibilityService() {
         delay(200)
         if (!speaker.isSpeaking) return null
         val onSpeaker = !headphonesOut()
+        val replyText = lastReplyText
         val r = try {
             AudioCapture.bargeIn(
                 stillSpeaking = { speaker.isSpeaking && sessionActive && !speaker.overdue() },
                 onBargeIn = {
+                    // 2.17: قبل از قطع، معلوم شود چه مقدار از جواب واقعاً پخش شد (برای ادامه‌ی منسجم حرف)
+                    val frac = try { speaker.spokenFraction() } catch (_: Exception) { 1.0 }
+                    lastInterruption = Interruption.split(replyText, frac)
                     runOnMain { speaker.stop(); setVoice("listening", "دارم گوش می‌دم…") }
-                    speaker.log("barge-in: user speech confirmed, voice stopped")
+                    speaker.log("barge-in: user speech confirmed, voice stopped at ${(frac * 100).toInt()}%")
                 },
+                onOnset = { runOnMain { speaker.duck(true) } },
+                onCancel = { runOnMain { speaker.duck(false) } },
+                playbackRef = { OutputLevel.refRms() },
                 needAec = onSpeaker,
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
             )
@@ -499,8 +553,44 @@ class AgentService : AccessibilityService() {
     private val focusAttrs by lazy { android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build() }
     private val focusReq by lazy { android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(focusAttrs).setOnAudioFocusChangeListener { }.build() }
     private var hasFocus = false
-    private fun takeFocus() { try { if (!hasFocus) hasFocus = getSystemService(android.media.AudioManager::class.java).requestAudioFocus(focusReq) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) {} }
-    private fun releaseFocus() { try { if (hasFocus) getSystemService(android.media.AudioManager::class.java).abandonAudioFocusRequest(focusReq) } catch (_: Exception) {}; hasFocus = false }
+    private fun takeFocus() {
+        // 2.17: اگر موزیک پخش می‌شود (یا از لحظه‌ی بیدار شدن آرام شده)، فقط «آرام» بماند (duck)، نه مکث؛
+        // تا «بعدی/قطع کن» روی همان پخش کار کند و بعد از گفت‌وگو آهنگ خودبه‌خود با صدای کامل ادامه پیدا کند
+        if (MediaFocus.held || MediaFocus.musicActive(this)) { MediaFocus.duck(this); return }
+        try { if (!hasFocus) hasFocus = getSystemService(android.media.AudioManager::class.java).requestAudioFocus(focusReq) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) {}
+    }
+    private fun releaseFocus() {
+        MediaFocus.release(this)
+        try { if (hasFocus) getSystemService(android.media.AudioManager::class.java).abandonAudioFocusRequest(focusReq) } catch (_: Exception) {}; hasFocus = false
+    }
+
+    /**
+     * 2.17: فرمان پخش محلی (MediaCommands): بدون Gemini، با پخش‌کننده‌ی داخلی یا کلید رسانه (dispatchMediaKeyEvent به نشست فعال).
+     * true یعنی اجرا شد.
+     */
+    private suspend fun tryLocalMedia(text: String): Boolean {
+        val cmd = MediaCommands.parse(text) ?: return false
+        val music = MediaFocus.musicActive(this) || LocalPlayer.isPlaying()
+        val since = if (MediaFocus.lastMediaSeenAt == 0L) -1L else System.currentTimeMillis() - MediaFocus.lastMediaSeenAt
+        if (!MediaCommands.shouldHandleLocally(cmd, music, since, runner.hasPendingQuestion)) return false
+        // پخش/بعدی/قبلی: اول فوکوس آزاد شود تا پخش‌کننده با صدای کامل ادامه دهد
+        if (cmd != MediaCommands.Cmd.VOLUME_UP && cmd != MediaCommands.Cmd.VOLUME_DOWN) releaseFocus()
+        val res = try { actions.music.control(cmd.action) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+        val ok = !res.startsWith("خطا") && !res.startsWith("NOT_PLAYING")
+        val label = if (ok) cmd.label else "نشد: ${cmd.label.substringBefore(' ')}"
+        speaker.log("local media: ${cmd.action} → ${res.take(60)}")
+        DastyarApp.app.chat.add("user", text)
+        DastyarApp.app.chat.add("assistant", label)
+        if (prefs.memoryEnabled) try {
+            val m = DastyarApp.app.memory
+            m.beginTurn(text); m.onTool("media_control", org.json.JSONObject().put("action", cmd.action), res); m.endTurn(label, success = ok)
+        } catch (_: Exception) {}
+        runOnMain {
+            listeners.toList().forEach { it.onReply(label) }
+            if (!inApp()) overlay.showDone(label, ok) else overlay.hideAfter(0)
+        }
+        return true
+    }
     /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
     fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
 
@@ -630,6 +720,8 @@ class AgentService : AccessibilityService() {
     fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true) {
         // وسط تماس تلفنی چیزی با صدا خوانده نمی‌شود (روی صدای تماس نیفتد)
         val doSpeak = speak && !(callPlaced && inPhoneCall())
+        lastReplyText = text
+        lastInterruption = null
         DastyarApp.app.chat.add("assistant", text)
         runOnMain { listeners.toList().forEach { it.onReply(text) } }
         val inApp = inApp()

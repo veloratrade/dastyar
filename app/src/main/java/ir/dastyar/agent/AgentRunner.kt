@@ -45,9 +45,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
     private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
-    private val readOnly = setOf("read_page", "say", "wait", "find_file")
+    private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
-    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call")
+    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call", "remember", "forget")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
     fun clearPending() { pending = null; pendingCall = null }
@@ -61,19 +61,44 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     private var taskSeq = 0L
 
+    /** 2.17: حافظه‌ی پایدار (Memory.kt) */
+    private val mem get() = DastyarApp.app.memory
+
     suspend fun run(request: String, fromApp: Boolean, hint: String = "") {
+        val memOn = prefs.memoryEnabled
+        if (memOn) mem.beginTurn(request)
+        try {
+            runInner(request, fromApp, hint, memOn)
+        } finally {
+            // کار وسطش قطع شد (گفت‌وگو بسته شد، خطای شبکه، اپ بسته شد…): به‌عنوان کار نیمه‌کاره ثبت می‌شود تا دفعه‌ی بعد ادامه‌اش پیشنهاد شود
+            if (memOn && mem.turnOpen) try { mem.endTurn("(کار وسطش قطع شد)", interrupted = true) } catch (_: Exception) {}
+        }
+    }
+
+    /** ثبت ابزار در حافظه */
+    private fun memTool(memOn: Boolean, call: FunctionCall, res: String) { if (memOn) try { mem.onTool(call.name, call.args, res) } catch (_: Exception) {} }
+    private fun memEnd(memOn: Boolean, text: String, success: Boolean = true, asked: Boolean = false, args: JSONObject? = null) {
+        if (!memOn) return
+        try { args?.let { mem.onModelContext(it) }; mem.endTurn(text, success = success, askedQuestion = asked) } catch (_: Exception) {}
+    }
+
+    private suspend fun runInner(request: String, fromApp: Boolean, hint: String, memOn: Boolean) {
         val maxSteps = prefs.maxSteps.coerceIn(1, 25)
         val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 2 * 60_000
-        val memory = if (!continuing) DastyarApp.app.chat.contextText() else ""
+        // 2.17: به‌جای ۴ پیام بریده‌شده‌ی ۳ دقیقه‌ی اخیر: تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)
+        val memory = if (memOn) mem.systemBlock() else ""
+        val coref = if (memOn) mem.resolve(request) else null
+        val corefNote = coref?.let { "\n(${it.hint})" } ?: ""
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
         // درخواست تازه: هیچ تأییدی از کار قبلی به این کار منتقل نمی‌شود (جواب سؤال همان کار را ادامه می‌دهد)
         if (!continuing) { service.actions.newTask(++taskSeq); phoneActions = false; finishRejects = 0; spoken.newTask() }
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
-            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)" + (if (hint.isNotBlank()) "\n$hint" else "")) else emptyList()
+            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)" + (if (hint.isNotBlank()) "\n$hint" else "") + corefNote) else emptyList()
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
-        var firstUserText = if (continuing) "" else "درخواست کاربر: $request" + (if (hint.isNotBlank()) "\n$hint" else "")
+        // متن کامل درخواست (بدون بریدن) همیشه اول همین نوبت به مدل می‌رسد
+        var firstUserText = if (continuing) "" else "درخواست کاربر: $request" + (if (hint.isNotBlank()) "\n$hint" else "") + corefNote
         pending = null; pendingCall = null
         var prevSnap: ScreenSnap? = null
 
@@ -83,8 +108,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!continuing) openAppTarget(request)?.let { target ->
             val r = service.actions.openApp(target, "")
             log("open_app", service.foregroundPackage() ?: "", r)
+            memTool(memOn, FunctionCall(null, "open_app", JSONObject().put("name", target)), r)
             if (r.startsWith(FinishGate.VERIFIED)) {
                 val name = r.substringAfter("«").substringBefore("»")
+                memEnd(memOn, "$name رو باز کردم.")
                 service.onReply("$name رو باز کردم.", "$name رو باز کَردَم.")
                 return
             }
@@ -137,8 +164,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val calls = turn.calls
             if (calls.isEmpty()) {
                 // 2.16: پاسخ بی‌ابزار و بی‌متن قبلاً «پاسخی دریافت نشد.» بود؛ حالا روشن می‌گوید چه کند
-                if (turn.text.isBlank()) { TurnFallback.log(TurnFallback.Drop.MODEL_EMPTY); service.onReply(TurnFallback.MODEL_EMPTY, TurnFallback.MODEL_EMPTY_SPOKEN, success = false) }
-                else service.onReply(turn.text)
+                if (turn.text.isBlank()) { TurnFallback.log(TurnFallback.Drop.MODEL_EMPTY); memEnd(memOn, TurnFallback.MODEL_EMPTY, success = false); service.onReply(TurnFallback.MODEL_EMPTY, TurnFallback.MODEL_EMPTY_SPOKEN, success = false) }
+                else { memEnd(memOn, turn.text); service.onReply(turn.text) }
                 return
             }
 
@@ -181,6 +208,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                                 results.add(call to "finish پذیرفته نشد: موزیک الان واقعاً پخش نمی‌شود (AudioManager.isMusicActive=false). دکمه‌ی پخش یا اولین آهنگ را بزن و media_control(status) بزن؛ اگر نشد صادقانه با success=false بگو نتونستی پخش کنی.")
                                 stopBatch = true; continue
                             }
+                            memEnd(memOn, "نتونستم پخش رو شروع کنم.", success = false, args = call.args)
                             service.onReply("نتونستم پخش رو شروع کنم؛ اپ باز شد ولی آهنگی پخش نمی‌شه.", "نَتونِستَم پَخش رو شُروع کُنَم؛ اَپ باز شُد وَلی آهَنگی پَخش نِمی‌شه.", success = false)
                             return
                         }
@@ -192,6 +220,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                             }
                             FinishGate.Verdict.DOWNGRADE -> {
                                 if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
+                                memEnd(memOn, "مطمئن نیستم کامل انجام شده باشه.", success = false, args = call.args)
                                 service.onReply("مطمئن نیستم کامل انجام شده باشه؛ نشونه‌ش رو روی صفحه ندیدم. یه نگاه بنداز.",
                                     "مُطمَئِن نیستَم کامِل اَنجام شُدِه باشه؛ نِشونه‌ش رو رویِ صَفحه نَدیدَم. یه نِگاه بِنداز.", success = false)
                                 return
@@ -204,6 +233,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         // همان جمله‌ای که say همین الان گفت دوباره گفته نشود (فقط نوشته می‌شود)
                         val repeat = spoken.alreadySaid(sp.ifBlank { msg }) || spoken.alreadySaid(msg)
                         if (repeat) service.speaker.log("finish: same as say → not spoken twice")
+                        memEnd(memOn, msg, success = claimed, args = call.args)
                         service.onReply(msg, sp, speak = !repeat, success = claimed)
                         return
                     }
@@ -212,6 +242,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         val q = StepLabels.clean(call.args.optString("question"))
                         val qs = call.args.optString("speech")
                         val repeat = spoken.alreadySaid(qs.ifBlank { q }) || spoken.alreadySaid(q)
+                        memEnd(memOn, q, asked = true, args = call.args)
                         service.onReply(q, qs, speak = !repeat)
                         return
                     }
@@ -242,6 +273,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 results.add(call to res)
                 log(call.name, state.packageName, res)
+                memTool(memOn, call, res)
                 if (call.name == "say") continue
                 if (call.name !in readOnly) { lastPhoneActionAt = System.currentTimeMillis(); phoneActions = true }
                 if (call.name in screenChanging || (call.name == "global_action" && call.args.optString("action") == "back")) { changedScreen = true; screenTouched = true }
@@ -257,6 +289,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (lastName in setOf("open_app", "play_media", "open_url", "camera", "share_file", "send_message")) service.waitForUiIdle(450, 2500, needEvent = true)
             else if (lastName.isNotEmpty()) service.waitForUiIdle(250, 1200, needEvent = lastName in screenChanging)
         }
+        memEnd(memOn, StepLabels.maxReached.first, success = false)
         service.onReply(StepLabels.maxReached.first, StepLabels.maxReached.second, success = false)
     }
 

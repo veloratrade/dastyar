@@ -30,8 +30,10 @@ object LocalPlayer {
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setOnAudioFocusChangeListener { c ->
             when (c) {
                 AudioManager.AUDIOFOCUS_LOSS -> pause()
-                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> pause()
-                AudioManager.AUDIOFOCUS_GAIN -> resume()
+                // 2.17: فقط پخشی که به‌خاطر فوکوس مکث کرده بود بعداً ادامه پیدا می‌کند؛ «قطع کن»ِ کاربر با برگشتن فوکوس لغو نمی‌شود
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying()) { pause(); pausedByFocus = true }
+                AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> try { mp?.setVolume(0.25f, 0.25f) } catch (_: Exception) {}
+                AudioManager.AUDIOFOCUS_GAIN -> { try { mp?.setVolume(1f, 1f) } catch (_: Exception) {}; if (pausedByFocus) resume() }
             }
         }.build()
         am.requestAudioFocus(focus!!)
@@ -54,8 +56,9 @@ object LocalPlayer {
         } catch (_: Exception) { if (i + 1 < queue.size && i + 1 != pos) startAt(ctx, i + 1) else false }
     }
 
-    fun pause() { try { mp?.takeIf { it.isPlaying }?.pause() } catch (_: Exception) {} }
-    fun resume() { try { mp?.takeIf { !it.isPlaying }?.start() } catch (_: Exception) {} }
+    @Volatile private var pausedByFocus = false
+    fun pause() { pausedByFocus = false; try { mp?.takeIf { it.isPlaying }?.pause() } catch (_: Exception) {} }
+    fun resume() { pausedByFocus = false; try { mp?.takeIf { !it.isPlaying }?.start() } catch (_: Exception) {} }
     fun next(ctx: Context) { if (queue.isNotEmpty()) startAt(ctx, (pos + 1) % queue.size) }
     fun previous(ctx: Context) { if (queue.isNotEmpty()) startAt(ctx, if (pos == 0) queue.lastIndex else pos - 1) }
     fun isPlaying() = try { mp?.isPlaying == true } catch (_: Exception) { false }

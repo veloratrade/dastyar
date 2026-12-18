@@ -201,6 +201,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         halt()
         if (t.isBlank()) { onDone?.invoke(); return }
         dedupe.started(t)
+        currentText = t; speakStartedAt = System.currentTimeMillis()
         // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
         speakDeadline = SpeakWatchdog.deadlineMs(System.currentTimeMillis(), t.length)
         setSpeaking(true)
@@ -265,6 +266,26 @@ class Speaker(context: Context, private val prefs: Prefs) {
         // تغییر صدا از تنظیمات وسط گفت‌وگو: عکس تازه (تغییر خواسته‌ی خود کاربر است)
         if (lock.inSession) sessionProfile = snapshot()
         try { live.reset(sessionProfile?.ttsVoice) } catch (_: Exception) {}
+    }
+
+    // ───── 2.17: نوبت‌گیری (barge-in روی بلندگو)
+    @Volatile var currentText = ""
+        private set
+    @Volatile private var speakStartedAt = 0L
+
+    /** چه کسری از جمله‌ی فعلی واقعاً پخش شده (موقعیت پخش؛ برای موتور گوشی تخمین از زمان). قبل از stop() صدا زده شود. */
+    fun spokenFraction(): Double {
+        val played = OutputLevel.playedMs()
+        return if (played >= 0) Interruption.fraction(played, OutputLevel.pushedMs(), currentText)
+        else Interruption.fraction(System.currentTimeMillis() - speakStartedAt, -1, currentText)
+    }
+
+    /** آرام کردن فوری صدای ولورا وقتی کاربر شروع به حرف زدن کرد (قبل از تأیید کامل). */
+    fun duck(on: Boolean) {
+        val v = if (on) 0.25f else 1f
+        try { track?.setVolume(v) } catch (_: Exception) {}
+        try { player?.setVolume(v, v) } catch (_: Exception) {}
+        try { live.duck(on) } catch (_: Exception) {}
     }
 
     /** قطع صدای فعلی (اتصال آماده‌ی Live برای جمله‌ی بعد حفظ می‌شود). */

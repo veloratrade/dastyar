@@ -140,7 +140,8 @@ class Prefs(context: Context) {
      * on (همیشه، با حذف پژواک؛ آزمایشی چون روی بلندگو ممکن است صدای خود دستیار را حرف کاربر بگیرد).
      */
     var bargeIn: String
-        get() = sp.getString("barge_in", "auto") ?: "auto"
+        // 2.17: پیش‌فرض «همیشه» (روی بلندگو هم، با رد صدای خود ولورا: AEC + مرجع پخش، OwnVoiceGate)
+        get() = sp.getString("barge_in", "on") ?: "on"
         set(v) = sp.edit().putString("barge_in", v).apply()
 
     /** ۰ تا ۱۰۰؛ بیشتر = حساس‌تر */
@@ -183,6 +184,20 @@ class Prefs(context: Context) {
     var chatJson: String
         get() = sp.getString("chat_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("chat_json", v).apply()
+
+    /** 2.17: حافظه‌ی ولورا روشن است؟ (تنظیمات › حافظه ولورا) */
+    var memoryEnabled: Boolean
+        get() = sp.getBoolean("memory_enabled", true)
+        set(v) = sp.edit().putBoolean("memory_enabled", v).apply()
+
+    /**
+     * 2.17: ذخیره‌ی حافظه داخل همین فایل رمزگذاری‌شده (EncryptedSharedPreferences: کلید و مقدار با AES-256، کلید اصلی در Android Keystore).
+     * commit (نه apply) تا اگر اپ همان لحظه بسته/کشته شد، نوبت آخر از دست نرود.
+     */
+    fun memKV(): MemKV = object : MemKV {
+        override fun get(key: String): String? = sp.getString(key, null)
+        override fun put(key: String, value: String) { sp.edit().putString(key, value).commit() }
+    }
 
     var lastReply: String
         get() = sp.getString("last_reply", "") ?: ""

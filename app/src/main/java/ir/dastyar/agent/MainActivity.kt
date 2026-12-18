@@ -448,8 +448,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun confirmNewChat() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("گفت‌وگوی جدید")
-            .setMessage("تاریخچه پاک شود؟")
-            .setPositiveButton("پاک کن") { _, _ -> app.chat.clear() }
+            .setMessage("تاریخچه‌ی گفت‌وگو پاک شود؟ ولورا هم این گفت‌وگو را فراموش می‌کند؛ چیزهایی که در «حافظه ولورا» ذخیره شده (تنظیمات) می‌مانند.")
+            .setPositiveButton("پاک کن") { _, _ -> app.chat.clear(); app.memory.clearConversation() }
             .setNegativeButton("نه", null)
             .show()
     }

@@ -41,7 +41,8 @@ object AudioCapture {
     @SuppressLint("MissingPermission")
     suspend fun record(
         waitForSpeechMs: Long = 7000,
-        endSilenceMs: Long = 1500,
+        /** ‎-1 = پایان تطبیقی (EndOfSpeech، ۷۰۰ تا ۹۰۰ میلی‌ثانیه و بیشتر برای کسی که وسط جمله مکث می‌کند) */
+        endSilenceMs: Long = -1,
         maxMs: Long = 30000,
         onLevel: (Float) -> Unit = {},
         onSpeechStart: () -> Unit = {}
@@ -73,6 +74,7 @@ object AudioCapture {
         var speaking = false
         var speechMs = 0L; var silenceMs = 0L; var elapsed = 0L; var voicedMs = 0L
         val onset = SpeechOnset()
+        val eos = if (endSilenceMs < 0) EndOfSpeech(prior = EndOfSpeech.learnedPause) else null
         var readErrors = 0
         try {
             rec.startRecording()
@@ -102,14 +104,17 @@ object AudioCapture {
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
                     // 2.16: پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
-                    if (onset.feed(loud)) { speaking = true; speechMs = 100; voicedMs = 100; onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
+                    if (onset.feed(loud)) { speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
                     if (elapsed > waitForSpeechMs) return@withContext null
                 } else {
                     out.write(bytes)
                     if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20 } else silenceMs += 20
-                    // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ برای جمله‌های بلندتر صبر بیشتری می‌کند
-                    val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
-                    if (silenceMs >= needed) break
+                    // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ 2.17: پایان تطبیقی (EndOfSpeech)
+                    if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); break } }
+                    else {
+                        val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
+                        if (silenceMs >= needed) break
+                    }
                     if (elapsed > maxMs) break
                 }
             }
@@ -138,18 +143,26 @@ object AudioCapture {
         needAec: Boolean,
         endSilenceMs: Long = 1300,
         maxMs: Long = 30000,
-        onLevel: (Float) -> Unit = {}
+        onLevel: (Float) -> Unit = {},
+        /** 2.17: شروع احتمالی حرف کاربر (صدای ولورا فوراً آرام شود) / لغو آن (صدا برگردد) */
+        onOnset: () -> Unit = {},
+        onCancel: () -> Unit = {},
+        /** 2.17: RMS پخشِ همین لحظه‌ی ولورا (مرجع رد صدای خودش)، ‎-1 نامعلوم */
+        playbackRef: () -> Double = { -1.0 }
     ): Result? = withContext(Dispatchers.IO) {
-        if (needAec && !AcousticEchoCanceler.isAvailable()) return@withContext null
+        // 2.17: روی بلندگو بدون AEC فقط وقتی مرجع پخش (PCM) در دست است گوش می‌دهیم
+        if (needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null }
         val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
-        if (needAec && aec == null) { rec.release(); return@withContext null }
+        if (needAec && aec == null && playbackRef() < 0) { rec.release(); return@withContext null }
         val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
-        val det = BargeInDetector()
+        // 2.17: رد صدای خود ولورا با مرجع پخش (OwnVoiceGate)؛ روی بلندگو حاشیه‌ی بیشتر
+        val det = OwnVoiceGate(echoMargin = if (needAec) (if (aec != null) 2.2 else 3.0) else 1.5, strictWhenNoRef = needAec)
+        val eos = EndOfSpeech(prior = EndOfSpeech.learnedPause)
         val pre = ArrayDeque<ByteArray>()   // ۴۰۰ میلی‌ثانیه‌ی قبل از تأیید (شروع حرف کاربر)
         val out = ByteArrayOutputStream()
         val buf = ShortArray(frame)
@@ -170,16 +183,22 @@ object AudioCapture {
                 for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
                 if (!triggered) {
                     pre.addLast(bytes); if (pre.size > 20) pre.removeFirst()
-                    if (det.feed(rms)) {
-                        triggered = true
-                        onBargeIn()
-                        pre.forEach { out.write(it) }; pre.clear()
+                    when (det.feed(rms, playbackRef())) {
+                        OwnVoiceGate.Event.ONSET -> onOnset()
+                        OwnVoiceGate.Event.CANCEL -> onCancel()
+                        OwnVoiceGate.Event.CONFIRMED -> {
+                            triggered = true
+                            onBargeIn()
+                            pre.forEach { out.write(it) }; pre.clear()
+                            eos.feed(true, det.runMs)
+                        }
+                        OwnVoiceGate.Event.NONE -> {}
                     }
                 } else {
                     out.write(bytes); afterMs += 20
                     onLevel(((rms / (endThr * 3)).toFloat()).coerceIn(0f, 1f))
                     if (rms > endThr) silenceMs = 0 else silenceMs += 20
-                    if (silenceMs >= endSilenceMs && afterMs >= 600) break
+                    if (eos.feed(rms > endThr, 20) && afterMs >= 600) { EndOfSpeech.learn(eos.longestResumedPause); break }
                     if (afterMs > maxMs) break
                 }
             }

@@ -165,13 +165,18 @@ class WakeWordService : Service() {
 
     private fun resumeListening() {
         val r = rec ?: return
-        if (running == null || listening) return
-        if (!prefs.wakeScreenOff && !screenOn()) return
-        // وسط تماس تلفنی/اینترنتی میکروفون باز نمی‌شود؛ بعد از پایان تماس CallMonitor دوباره صدا می‌زند
-        if (prefs.callAwareMic && CallMonitor.inCall()) return
         val agent = AgentService.instance
-        if (agent != null && (agent.voiceSessionActive || agent.isRunning)) return
-        if (DastyarApp.app.speaker.isSpeaking) { main.postDelayed({ resumeListening() }, 800); return }
+        // 2.17: تصمیم در WakeArm (با تست): پخش موزیک هرگز مانع گوش دادن نیست
+        val d = WakeArm.decide(WakeArm.State(
+            serviceRunning = running != null, alreadyListening = listening, screenOn = screenOn(), listenScreenOff = prefs.wakeScreenOff,
+            inCall = CallMonitor.inCall(), callAware = prefs.callAwareMic,
+            sessionOrTask = agent != null && (agent.voiceSessionActive || agent.isRunning),
+            assistantSpeaking = DastyarApp.app.speaker.isSpeaking, musicActive = MediaFocus.musicActive(this)))
+        when (d) {
+            WakeArm.Decision.SKIP -> return
+            WakeArm.Decision.RETRY_SOON -> { main.postDelayed({ resumeListening() }, 800); return }
+            WakeArm.Decision.LISTEN -> {}
+        }
         try {
             r.reset()
             startLoop(r)
@@ -212,6 +217,10 @@ class WakeWordService : Service() {
                 var capturing = false
                 val cap = java.io.ByteArrayOutputStream()
                 var wc: WakeCapture? = null
+                var frame = 0
+                var music = false
+                var utterFrames = 0
+                var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 while (loopRun) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) { Thread.sleep(20); continue }
@@ -219,32 +228,56 @@ class WakeWordService : Service() {
                     var sum = 0.0
                     for (i in 0 until n) { val v = buf[i].toInt(); sum += v.toDouble() * v; bytes[2 * i] = (v and 0xff).toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
                     val level = kotlin.math.sqrt(sum / n)
+                    frame++
+                    // 2.17: هر ثانیه بررسی پخش موزیک (روی موزیک پیوسته Vosk نتیجه‌ی نهایی نمی‌دهد؛ WakeArm)
+                    if (frame % 10 == 1) music = MediaFocus.musicActive(this@WakeWordService)
                     if (!capturing) {
                         utter.addLast(bytes); if (utter.size > 150) { lead.addLast(utter.removeFirst()); if (lead.size > 3) lead.removeFirst() }
+                        utterFrames++
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
-                        if (r.acceptWaveForm(buf, n)) {
-                            val json = r.result
-                            val hit = wakeIn(json)
-                            if (hit) {
-                                capturing = true
-                                lead.forEach { cap.write(it) }; utter.forEach { cap.write(it) }
-                                val noise = rms.sorted().let { it[it.size / 4] }
-                                // 2.16: اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
-                                val inline = WakeMatcher.hasWordsAfterWake(WakeMatcher.parseAlternatives(json), prefs.wakePhrase)
-                                wc = WakeCapture(maxOf(noise * 2.5, 300.0), commandInline = inline)
-                                main.post { onWakeStart() }
-                            } else {
-                                // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
-                                lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
-                            }
+                        val final = r.acceptWaveForm(buf, n)
+                        var json: String? = null
+                        var hit = false
+                        if (final) { json = r.result; hit = wakeIn(json) }
+                        else if (WakeArm.checkPartial(music, frame)) {
+                            val p = WakeMatcher.parsePartial(r.partialResult)
+                            if (p.isNotBlank()) { json = org.json.JSONObject().put("text", p).toString(); hit = wakeIn(json) }
+                        }
+                        if (hit) {
+                            capturing = true
+                            // روی موزیک فقط چند ثانیه‌ی آخر (اسم)، تا متن آهنگ رونویسی نشود
+                            val keep = WakeArm.leadFrames(music)
+                            val all = lead.toList() + utter.toList()
+                            all.takeLast(keep + 3).forEach { cap.write(it) }
+                            val noise = rms.sorted().let { it[it.size / 4] }
+                            val alts = WakeMatcher.parseAlternatives(json)
+                            wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
+                            // 2.16: اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
+                            val inline = WakeMatcher.hasWordsAfterWake(alts, prefs.wakePhrase)
+                            wc = WakeCapture(maxOf(noise * 2.5, 300.0), commandInline = inline)
+                            // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
+                            if (!final) try { r.reset() } catch (_: Throwable) {}
+                            main.post { onWakeStart(music) }
+                        } else if (final) {
+                            // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
+                            lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
+                            utterFrames = 0
+                        } else if (WakeArm.shouldResetUtterance(music, utterFrames)) {
+                            // روی موزیک پیوسته جمله هیچ‌وقت تمام نمی‌شود: از نو (با نگه داشتن ۳۰۰ میلی‌ثانیه‌ی آخر)
+                            try { r.reset() } catch (_: Throwable) {}
+                            lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
+                            utterFrames = 0
                         }
                     } else {
                         cap.write(bytes)
+                        try { r.acceptWaveForm(buf, n) } catch (_: Throwable) {}
                         // بعد از اسم: اگر دستور در همان نفس بود یا بعد از بوق شروع شد، با ۱٫۲ ثانیه سکوت تمام؛ اگر حرفی نزد، بعد از مهلت
                         if (wc?.feed(level, (n * 1000 / 16000).coerceAtLeast(1)) != false) {
                             val pcm = cap.toByteArray()
+                            val after = try { WakeMatcher.parseAlternatives(r.finalResult).firstOrNull()?.first.orEmpty() } catch (_: Throwable) { "" }
+                            val voskText = (wakeText + " " + after).trim()
                             loopRun = false
-                            main.post { onWakeDone(pcm) }
+                            main.post { onWakeDone(pcm, voskText) }
                             break
                         }
                     }
@@ -286,22 +319,25 @@ class WakeWordService : Service() {
         return WakeMatcher.spot(alts, prefs.wakePhrase, prefs.wakeSensitivity) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
-    private fun onWakeStart() {
+    private fun onWakeStart(music: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
+        // 2.17: وسط موزیک، آهنگ «آرام» می‌شود تا دستور بعد از اسم شنیده شود (بعد از گفت‌وگو برمی‌گردد)
+        if (music) MediaFocus.duck(this)
         beep()
         AgentService.instance?.overlay?.showListening("")
     }
 
-    private fun onWakeDone(pcm: ByteArray) {
+    private fun onWakeDone(pcm: ByteArray, voskText: String = "") {
         listening = false
         loopThread = null
         val agent = AgentService.instance
         if (agent == null) {
+            MediaFocus.release(this)
             notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
             main.postDelayed({ resumeListening() }, 5000)
             return
         }
-        agent.startVoiceSession(fromWake = true, firstPcm = pcm)
+        agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText)
         main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
     }
 
