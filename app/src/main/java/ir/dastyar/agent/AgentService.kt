@@ -49,6 +49,14 @@ class AgentService : AccessibilityService() {
         voice = VoiceInput(this, prefs)
         instance = this
         listeners.toList().forEach { it.onServiceStateChanged(true) }
+        // میان‌بر دسترس‌پذیری (مثلاً نگه داشتن هم‌زمان دو دکمه‌ی صدا): بدون میکروفون همیشه‌روشن صدا زده می‌شود
+        if (android.os.Build.VERSION.SDK_INT >= 26) try {
+            accessibilityButtonController.registerAccessibilityButtonCallback(object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
+                override fun onClicked(controller: android.accessibilityservice.AccessibilityButtonController) {
+                    if (sessionActive) endVoiceSession(userStopped = true) else startVoiceSession(fromWake = false)
+                }
+            })
+        } catch (_: Exception) {}
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}

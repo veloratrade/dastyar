@@ -97,11 +97,14 @@ class SettingsActivity : AppCompatActivity() {
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "گوینده‌ی فارسی (رایگان و نامحدود)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        val swLive = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "live" }
+        vc.addView(UiKit.settingRow(this, "صدای انسانی (Gemini Live)", "طبیعی و خودمونی، رایگان و بدون سقف روزانه", swLive))
+        vc.addView(UiKit.divider(this))
+        vc.addView(UiKit.text(this, "گوینده‌ی ساده‌ی مایکروسافت (اگر صدای انسانی وصل نشد)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val edgeRow = UiKit.row(this)
         val edgeViews = mutableListOf<Pair<String, TextView>>()
         fun paintEdge() = edgeViews.forEach { (k, v) ->
-            val sel = k == prefs.edgeVoice && prefs.ttsEngine != "gemini"
+            val sel = k == prefs.edgeVoice && prefs.ttsEngine == "edge"
             v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
         }
@@ -110,20 +113,21 @@ class SettingsActivity : AppCompatActivity() {
             val v = UiKit.text(this, label, 13f, isBold = true).apply {
                 gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
-                setOnClickListener { prefs.edgeVoice = k; prefs.ttsEngine = "edge"; swGem.isChecked = false; paintEdge(); testVoice() }
+                setOnClickListener { prefs.edgeVoice = k; prefs.ttsEngine = "edge"; swGem.isChecked = false; swLive.isChecked = false; paintEdge(); testVoice() }
             }
             edgeViews.add(k to v); edgeRow.addView(v)
         }
         vc.addView(edgeRow)
-        swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() } }
+        swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "gemini"; swLive.isChecked = false } else if (prefs.ttsEngine == "gemini") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() } }
+        swLive.setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "live"; swGem.isChecked = false } else if (prefs.ttsEngine == "live") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() }
         paintEdge()
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.settingRow(this, "صدای Gemini به‌جایش", "طبیعی‌تر، ولی در طرح رایگان فقط ۱۰ بار در روز", swGem))
+        vc.addView(UiKit.settingRow(this, "صدای Gemini TTS", "در طرح رایگان فقط ۱۰ بار در روز", swGem))
         val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "گوینده‌ی Gemini", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        vc.addView(UiKit.text(this, "صدای گوینده‌ی Gemini (برای صدای انسانی هم)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val voiceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val voiceScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(voiceRow) }
         val voiceViews = mutableListOf<TextView>()

@@ -59,6 +59,29 @@
             </intent-filter>
         </activity>
 
+        <!-- صدا زدن دستیار بدون میکروفونِ همیشه روشن: دستیار پیش‌فرض گوشی / دکمه‌ی کناری / میان‌بر -->
+        <activity
+            android:name=".VoiceLaunchActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:taskAffinity=""
+            android:label="صحبت با دستیار"
+            android:theme="@style/Theme.Dastyar.Transparent">
+            <intent-filter>
+                <action android:name="android.intent.action.ASSIST" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VOICE_COMMAND" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+
         <activity
             android:name=".OnboardingActivity"
             android:exported="false" />

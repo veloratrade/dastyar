@@ -112,9 +112,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
         job = scope.launch {
             var ok = false
             val engine = prefs.ttsEngine
-            if (engine == "gemini" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
+            if (engine == "live" && prefs.apiKey.isNotBlank() && System.currentTimeMillis() > liveFailUntil) {
+                ok = try { live.speak(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                if (!ok) liveFailUntil = System.currentTimeMillis() + 3 * 60_000
+            }
+            if (!ok && isActive && (engine == "gemini" || engine == "live") && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
             if (!ok && isActive && engine != "system") ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
-            if (!ok && isActive && engine == "edge" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
+
             if (!ok && isActive) {
                 log("gemini tts failed (${lastError?.take(120)}); system tts fa=$languageAvailable")
                 if (!languageAvailable && prefs.language.startsWith("fa"))
@@ -127,12 +131,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     /** بعد از تغییر تنظیمات صدا دوباره امتحان شود */
-    fun resetEngine() { good = null; failUntil = 0L }
+    fun resetEngine() { good = null; failUntil = 0L; liveFailUntil = 0L }
 
     fun stop() {
         job?.cancel(); job = null
         try { player?.stop(); player?.release() } catch (_: Exception) {}
         player = null
+        try { live.stop() } catch (_: Exception) {}
         try { track?.stop(); track?.release() } catch (_: Exception) {}
         track = null
         if (sysReady) tts.stop()
@@ -268,6 +273,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     private var player: android.media.MediaPlayer? = null
+    private val live by lazy { LiveTts(prefs) { log(it) } }
+    @Volatile private var liveFailUntil = 0L
 
     /** صدای رایگان مایکروسافت (MP3) */
     private suspend fun speakEdge(text: String): Boolean {
