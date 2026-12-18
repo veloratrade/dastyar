@@ -2,6 +2,7 @@ package ir.dastyar.agent
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -23,7 +24,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
 
         val system = Tools.systemPrompt(prefs, memory)
-        var lastCall: FunctionCall? = if (continuing) pendingCall else null
+        var lastCalls: List<Pair<FunctionCall, String>> =
+            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request") else emptyList()
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
         var firstUserText = if (continuing) "" else "درخواست کاربر: $request"
         pending = null; pendingCall = null
@@ -40,8 +42,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val shot = if (needShot) service.captureScreenshotBase64() else null
 
             val parts = JSONArray()
-            lastCall?.let { lc ->
-                val fr = JSONObject().put("name", lc.name).put("response", JSONObject().put("result", lastResult))
+            lastCalls.forEach { (lc, res) ->
+                val fr = JSONObject().put("name", lc.name).put("response", JSONObject().put("result", res))
                 lc.id?.let { fr.put("id", it) }
                 parts.put(JSONObject().put("functionResponse", fr))
             }
@@ -57,46 +59,65 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
             service.overlay.setStatus("در حال فکر کردن…")
             service.notifyStep("در حال فکر کردن…")
-            val turn = gemini.generate(system, trimmed(contents), Tools.declarations)
+            val t0 = System.currentTimeMillis()
+            val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
+                while (true) {
+                    delay(1000)
+                    val sec = (System.currentTimeMillis() - t0) / 1000
+                    val msg = if (sec < 15) "در حال فکر کردن… $sec ثانیه" else "اینترنت کند است… $sec ثانیه"
+                    service.overlay.setStatus(msg); service.notifyStep(msg)
+                }
+            }
+            val turn = try { gemini.generate(system, trimmed(contents), Tools.declarations) } finally { ticker.cancel() }
             contents.put(turn.rawContent)
 
-            val call = turn.call
-            if (call == null) {
-                val msg = turn.text.ifBlank { "پاسخی دریافت نشد." }
-                service.onReply(msg)
+            val calls = turn.calls
+            if (calls.isEmpty()) {
+                service.onReply(turn.text.ifBlank { "پاسخی دریافت نشد." })
                 return
             }
 
-            val desc = call.args.optString("description").ifBlank { call.name }
-            when (call.name) {
-                "finish" -> {
-                    service.onReply(
-                        call.args.optString("message").ifBlank { "انجام شد." },
-                        call.args.optString("speech"),
-                        success = call.args.optBoolean("success", true)
-                    )
-                    return
+            val results = mutableListOf<Pair<FunctionCall, String>>()
+            var stopBatch = false
+            var lastName = ""
+            for ((i, call) in calls.withIndex()) {
+                if (i >= 3) stopBatch = true
+                if (stopBatch) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
+                when (call.name) {
+                    "finish" -> {
+                        service.onReply(
+                            call.args.optString("message").ifBlank { "انجام شد." },
+                            call.args.optString("speech"),
+                            success = call.args.optBoolean("success", true)
+                        )
+                        return
+                    }
+                    "ask_user" -> {
+                        pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis()
+                        service.onReply(call.args.optString("question"), call.args.optString("speech"))
+                        return
+                    }
                 }
-                "ask_user" -> {
-                    pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis()
-                    service.onReply(call.args.optString("question"), call.args.optString("speech"))
-                    return
+                val desc = call.args.optString("description").ifBlank { call.name }
+                service.overlay.setStatus(desc)
+                service.notifyStep(desc)
+                if (prefs.speakSteps) service.speaker.speak(desc)
+                val res = try {
+                    service.actions.execute(call, state)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    "خطا: ${e.message}"
                 }
+                results.add(call to res)
+                lastName = call.name
+                if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait")) stopBatch = true
+                else if (calls.size > 1) delay(350)
             }
-
-            service.overlay.setStatus(desc)
-            service.notifyStep(desc)
-            if (prefs.speakSteps) service.speaker.speak(desc)
-
-            lastResult = try {
-                service.actions.execute(call, state)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                "خطا: ${e.message}"
-            }
-            lastCall = call
-            delay(if (call.name == "open_app") 1300 else 450)
+            // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
+            lastCalls = results
+            lastResult = results.lastOrNull()?.second ?: ""
+            delay(if (lastName == "open_app") 1200 else 400)
         }
         service.onReply("به سقف $maxSteps قدم رسیدم و کار کامل نشد.", "بِه سَقفِ قَدَم‌ها رِسیدَم و کار کامِل نَشُد.", success = false)
     }

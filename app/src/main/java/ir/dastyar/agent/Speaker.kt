@@ -127,7 +127,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private suspend fun speakGemini(text: String): Boolean {
         if (System.currentTimeMillis() < failUntil) return false
         val models = listOf(prefs.ttsModel, "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview").distinct()
-        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "generate", m to "interactions") }).distinct()
+        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "interactions", m to "generate") }).distinct()
         val audio = withContext(Dispatchers.IO) {
             val errors = mutableListOf<String>()
             for ((m, style) in combos) {
@@ -167,11 +167,17 @@ class Speaker(context: Context, private val prefs: Prefs) {
         return findAudio(post("${base()}/models/$model:generateContent", body))
     }
 
+    /** لحن: محاوره‌ای و طبیعی، مثل یک آدم واقعی */
+    private fun style() = if (prefs.language.startsWith("fa"))
+        "casual, warm and natural conversational Tehrani Persian, relaxed pace, like chatting with a friend, not reading a book"
+    else "casual, warm, natural and conversational, like chatting with a friend"
+
     private fun ttsInteractions(model: String, text: String): Pair<ByteArray, Int>? {
         val body = JSONObject()
             .put("model", model)
             .put("input", JSONArray().put(JSONObject().put("type", "user_input")
-                .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))))
+                .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)
+                    .put("annotations", JSONArray().put(JSONObject().put("type", "speech_metadata").put("style", style())))))))
             .put("response_format", JSONObject().put("type", "audio").put("mime_type", "audio/l16").put("sample_rate", 24000))
             .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", prefs.ttsVoice))))
         return findAudio(post("${base()}/interactions", body))

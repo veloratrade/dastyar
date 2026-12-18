@@ -20,7 +20,9 @@ data class ModelTurn(
     /** محتوای خام مدل (برای برگرداندن thoughtSignature ها دست‌نخورده) */
     val rawContent: JSONObject,
     val call: FunctionCall?,
-    val text: String
+    val text: String,
+    /** همه‌ی فراخوانی‌های این نوبت (مدل می‌تواند چند اقدام پشت‌سرهم بفرستد) */
+    val calls: List<FunctionCall> = listOfNotNull(call)
 )
 
 /**
@@ -31,9 +33,10 @@ class GeminiClient(private val prefs: Prefs) {
     companion object { private val noThinkingConfig = mutableSetOf<String>() }
 
     private val http = OkHttpClient.Builder()
-        .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(120, TimeUnit.SECONDS)
-        .writeTimeout(60, TimeUnit.SECONDS)
+        .connectTimeout(12, TimeUnit.SECONDS)
+        .readTimeout(45, TimeUnit.SECONDS)
+        .writeTimeout(30, TimeUnit.SECONDS)
+        .callTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private val json = "application/json; charset=utf-8".toMediaType()
@@ -75,8 +78,8 @@ class GeminiClient(private val prefs: Prefs) {
                 http.newCall(req).execute().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (resp.code == 429 || resp.code == 503) {
-                        if (attempt <= 3) {
-                            delay(4000L * attempt)
+                        if (attempt <= 2) {
+                            delay(2500L * attempt)
                             return@use null
                         }
                         throw GeminiException(
@@ -94,7 +97,7 @@ class GeminiClient(private val prefs: Prefs) {
                     parse(text)
                 }?.let { return@withContext it }
             } catch (e: IOException) {
-                if (attempt <= 2) { delay(2000); continue }
+                if (attempt <= 1) { delay(1000); continue }
                 throw GeminiException("اتصال به Gemini برقرار نشد (${e.message}). اگر در ایران هستید Base URL پراکسی یا VPN را بررسی کنید.")
             }
         }
@@ -117,20 +120,20 @@ class GeminiClient(private val prefs: Prefs) {
             ?: throw GeminiException("پاسخ مدل خالی بود (${cands.getJSONObject(0).optString("finishReason")}).")
         if (!content.has("role")) content.put("role", "model")
         val parts = content.optJSONArray("parts") ?: JSONArray()
-        var call: FunctionCall? = null
+        val calls = mutableListOf<FunctionCall>()
         val sb = StringBuilder()
         for (i in 0 until parts.length()) {
             val p = parts.getJSONObject(i)
             p.optJSONObject("functionCall")?.let { fc ->
-                if (call == null) call = FunctionCall(
+                calls.add(FunctionCall(
                     fc.optString("id").ifEmpty { null },
                     fc.getString("name"),
                     fc.optJSONObject("args") ?: JSONObject()
-                )
+                ))
             }
             if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
         }
-        return ModelTurn(content, call, sb.toString().trim())
+        return ModelTurn(content, calls.firstOrNull(), sb.toString().trim(), calls)
     }
 
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */

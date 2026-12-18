@@ -25,7 +25,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("api_key", v.trim()).apply()
 
     var model: String
-        get() = sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        get() {
+            // مهاجرت: مدل پیش‌فرض قبلی کند بود (حدود ۶ ثانیه در هر قدم)
+            if (!sp.getBoolean("model_v3", false)) {
+                if (sp.getString("model", null) in setOf(null, "gemini-3.8-flash")) sp.edit().putString("model", DEFAULT_MODEL).apply()
+                sp.edit().putBoolean("model_v3", true).apply()
+            }
+            return sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
+        }
         set(v) = sp.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
 
     var baseUrl: String
@@ -114,16 +121,18 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("last_reply", v).apply()
 
     companion object {
-        const val DEFAULT_MODEL = "gemini-3.8-flash"
+        /** سریع‌ترین مدل با function calling (زیر یک ثانیه در تست) */
+        const val DEFAULT_MODEL = "gemini-3.1-flash-lite"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
         val VOICES = listOf("Kore", "Charon", "Aoede", "Puck", "Leda", "Orus", "Achird", "Sulafat", "Vindemiatrix", "Zephyr", "Iapetus", "Gacrux")
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         val SUGGESTED_MODELS = listOf(
+            "gemini-3.1-flash-lite",
+            "gemini-flash-lite-latest",
             "gemini-3.8-flash",
             "gemini-3.5-flash-lite",
             "gemini-4-hydrogen",
-            "gemini-3.6-flash",
-            "gemini-3.1-flash-lite"
+            "gemini-3.6-flash"
         )
     }
 }
