@@ -30,7 +30,12 @@ class ActionExecutor(private val service: AgentService) {
                 val isRow = e.label.length > 30
                 val text = if (isRow) "" else e.label + " " + (e.node.viewIdResourceName ?: "")
                 val mRisk = if (isRow && modelRisk == SafetyGuard.Risk.SEND_MESSAGE) SafetyGuard.Risk.NONE else modelRisk
-                if (!confirmIfRisky(mRisk, SafetyGuard.detect(text, state.packageName), desc, e.label)) return REJECTED
+                val autoRisk = SafetyGuard.detect(text, state.packageName)
+                // برای دکمه‌ی ارسال، متن پیامِ داخل فیلد را بخوان تا در تأیید گفته شود
+                val draft = if (mRisk == SafetyGuard.Risk.SEND_MESSAGE || autoRisk == SafetyGuard.Risk.SEND_MESSAGE)
+                    state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
+                else null
+                if (!confirmIfRisky(mRisk, autoRisk, desc, draft ?: e.label)) return REJECTED
                 if (call.name == "tap") tap(e) else longPress(e)
             }
             "tap_xy" -> {
@@ -45,7 +50,7 @@ class ActionExecutor(private val service: AgentService) {
                 val submit = a.optBoolean("submit", false)
                 val auto = if (submit) SafetyGuard.detect("", state.packageName, SafetyGuard.isMessagingApp(state.packageName)) else SafetyGuard.Risk.NONE
                 if (!confirmIfRisky(modelRisk, auto, desc, a.optString("text"))) return REJECTED
-                typeText(e, a.optString("text"), submit)
+                typeText(e, a.optString("text"), submit, a.optString("mode") == "append")
             }
             "scroll" -> scroll(a.optString("direction", "down"), state.elements.getOrNull(a.optInt("index", -1)), state)
             "swipe" -> {
@@ -64,26 +69,55 @@ class ActionExecutor(private val service: AgentService) {
                     "recents" -> AccessibilityService.GLOBAL_ACTION_RECENTS
                     "notifications" -> AccessibilityService.GLOBAL_ACTION_NOTIFICATIONS
                     "quick_settings" -> AccessibilityService.GLOBAL_ACTION_QUICK_SETTINGS
+                    "screenshot" -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_TAKE_SCREENSHOT else return "خطا: این اندروید اسکرین‌شات خودکار ندارد."
+                    "lock_screen" -> if (Build.VERSION.SDK_INT >= 28) AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN else return "خطا: پشتیبانی نمی‌شود."
+                    "power_dialog" -> AccessibilityService.GLOBAL_ACTION_POWER_DIALOG
+                    "split_screen" -> AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN
                     else -> return "خطا: action نامعتبر."
+                }
+                if (a.optString("action") == "screenshot") {
+                    // گوی روی اسکرین‌شات نیفتد
+                    service.overlay.setVisible(false); delay(350)
+                    val ok = service.performGlobalAction(act)
+                    delay(900); service.overlay.setVisible(true)
+                    return if (ok) "اسکرین‌شات گرفته شد و در گالری ذخیره شد." else "خطا: اسکرین‌شات گرفته نشد."
                 }
                 if (service.performGlobalAction(act)) "انجام شد." else "خطا: انجام نشد."
             }
             "open_app" -> openApp(a.optString("name"))
+            "play_media" -> playMedia(a.optString("query"), a.optString("app"), a.optString("kind", "music"))
+            "media_control" -> mediaControl(a.optString("action"))
+            "open_url" -> openUrl(a.optString("url"))
+            "camera" -> camera(a.optString("mode", "photo"))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "wait" -> { delay(a.optLong("seconds", 2).coerceIn(1, 10) * 1000); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
         }
     }
 
+    private var approvedRisk: SafetyGuard.Risk? = null
+    private var approvedAt = 0L
+
     private suspend fun confirmIfRisky(model: SafetyGuard.Risk, auto: SafetyGuard.Risk, desc: String, detail: String): Boolean {
         val risk = if (model != SafetyGuard.Risk.NONE) model else auto
         if (risk == SafetyGuard.Risk.NONE) return true
+        // همین الان برای همین کار تأیید داده‌ای (مثلاً «بفرست» بعد از نوشتن پیام): دوباره نپرس
+        if (risk == approvedRisk && System.currentTimeMillis() - approvedAt < 45_000) { approvedRisk = null; return true }
         val text = buildString {
             append("تأیید لازم است (").append(risk.fa).append(")\n")
             append(desc.ifBlank { "اقدام حساس" })
             if (detail.isNotBlank()) append("\n«").append(detail.take(120)).append("»")
         }
-        return service.overlay.askConfirmation(text)
+        val spoken = when (risk) {
+            SafetyGuard.Risk.SEND_MESSAGE -> if (detail.isNotBlank()) "پیامِ «${detail.take(80)}» رو بِفرِستَم؟" else "بِفرِستَمِش؟"
+            SafetyGuard.Risk.PAYMENT -> "پَرداخت رو اَنجام بِدَم؟"
+            SafetyGuard.Risk.DELETE -> "پاکِش کُنَم؟"
+            SafetyGuard.Risk.INSTALL -> "نَصبِش کُنَم؟"
+            else -> "اَنجامِش بِدَم؟"
+        }
+        val ok = service.overlay.askConfirmation(text, spoken)
+        if (ok) { approvedRisk = risk; approvedAt = System.currentTimeMillis() }
+        return ok
     }
 
     private fun clickableAncestor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -114,32 +148,57 @@ class ActionExecutor(private val service: AgentService) {
         return if (gesture(x, y, x, y, 800)) "لمس طولانی انجام شد." else "خطا: لمس طولانی انجام نشد."
     }
 
-    private suspend fun typeText(e: UiElement, text: String, submit: Boolean): String {
-        val n = e.node
+    private suspend fun typeText(e: UiElement, text: String, submit: Boolean, append: Boolean = false): String {
+        var n = e.node
         if (!n.isFocused) n.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
         n.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-        val args = Bundle().apply {
-            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
-        }
+        delay(120)
+        // اگر المان خودش فیلد نبود، فیلدی که فوکوس گرفته را پیدا کن
+        if (!n.isEditable) service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.let { if (it.isEditable) n = it }
+        if (n.isPassword) return "رد شد: نوشتن در فیلد رمز مجاز نیست."
+        val existing = n.text?.toString()?.takeUnless { n.isShowingHintText } .orEmpty()
+        val finalText = if (append && existing.isNotBlank()) existing.trimEnd() + " " + text else text
+        val args = Bundle().apply { putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, finalText) }
         var ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
         if (!ok) {
             // بعضی اپ‌ها SET_TEXT را قبول نمی‌کنند: از طریق کلیپ‌بورد جای‌گذاری کن
             try {
                 val cm = service.getSystemService(android.content.ClipboardManager::class.java)
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("dastyar", text))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("dastyar", if (append) " $text" else finalText))
                 delay(150)
+                if (!append) {
+                    val sel = Bundle().apply {
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, 0)
+                        putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, existing.length)
+                    }
+                    n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, sel)
+                }
                 ok = n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
             } catch (_: Exception) {}
         }
         if (!ok) return "خطا: نوشتن در [${e.index}] ممکن نشد."
+        // کنترل: متن واقعاً نوشته شد؟ (برای گزارش دقیق به مدل)
+        delay(150)
+        n.refresh()
+        val now = n.text?.toString().orEmpty()
+        val verified = now.contains(text.take(20))
+        // مکان‌نما آخر متن
+        try {
+            val end = Bundle().apply {
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_START_INT, now.length)
+                putInt(AccessibilityNodeInfo.ACTION_ARGUMENT_SELECTION_END_INT, now.length)
+            }
+            n.performAction(AccessibilityNodeInfo.ACTION_SET_SELECTION, end)
+        } catch (_: Exception) {}
         if (submit) {
-            delay(300)
+            delay(250)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val imeEnter = AccessibilityNodeInfo.AccessibilityAction.ACTION_IME_ENTER.id
                 if (!n.performAction(imeEnter)) return "متن نوشته شد ولی Enter کار نکرد؛ دکمه‌ی جستجو/ارسال را تپ کن."
             } else return "متن نوشته شد؛ برای ثبت، دکمه‌ی جستجو/ارسال را تپ کن."
         }
-        return "متن در [${e.index}] نوشته شد${if (submit) " و Enter زده شد" else ""}."
+        return if (verified) "متن «${now.take(120)}» در فیلد نوشته شد${if (submit) " و Enter زده شد" else ""}."
+        else "متن فرستاده شد ولی فیلد الان این را نشان می‌دهد: «${now.take(120)}». بررسی کن."
     }
 
     private suspend fun scroll(dir: String, e: UiElement?, state: ScreenState): String {
@@ -176,6 +235,77 @@ class ActionExecutor(private val service: AgentService) {
     }
 
     private fun norm(s: String) = s.lowercase().replace('ي', 'ی').replace('ك', 'ک').replace("\u200c", "").replace(" ", "")
+
+    private fun start(i: Intent): Boolean = try {
+        i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true
+    } catch (_: Exception) { false }
+
+    private fun pkgOf(app: String): String? {
+        val a = norm(app)
+        return when {
+            a.isBlank() -> null
+            a.contains("spotify") || a.contains("اسپاتیفای") -> "com.spotify.music"
+            a.contains("youtube music") || a.contains("یوتیوب موزیک") || a.contains("یوتیوب موزیک") -> "com.google.android.apps.youtube.music"
+            a.contains("youtube") || a.contains("یوتیوب") -> "com.google.android.youtube"
+            a.contains("samsung") || a.contains("سامسونگ") -> "com.sec.android.app.music"
+            else -> null
+        }
+    }
+
+    /** پخش آهنگ/ویدیو با جستجو؛ اگر اپ موزیک مستقیم پخش نکرد، یوتیوب را با نتایج جستجو باز می‌کند. */
+    private fun playMedia(query: String, app: String, kind: String): String {
+        if (query.isBlank()) return "خطا: اسم آهنگ/ویدیو مشخص نیست."
+        val pkg = pkgOf(app)
+        val pm = service.packageManager
+        val installed = { p: String -> try { pm.getPackageInfo(p, 0); true } catch (_: Exception) { false } }
+        if (kind != "video" && (pkg == null || pkg != "com.google.android.youtube")) {
+            val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
+                .putExtra(android.app.SearchManager.QUERY, query)
+                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
+            if (pkg != null && installed(pkg)) i.setPackage(pkg)
+            if (i.resolveActivity(pm) != null && start(i))
+                return "درخواست پخش «$query» به اپ موزیک فرستاده شد. صفحه را ببین؛ اگر خودش پخش نکرد، اولین نتیجه را تپ کن."
+        }
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val ytMusic = "com.google.android.apps.youtube.music"
+        val url = if (kind != "video" && installed(ytMusic)) "https://music.youtube.com/search?q=$enc" else "https://www.youtube.com/results?search_query=$enc"
+        val v = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
+        if (url.contains("music.youtube")) v.setPackage(ytMusic) else if (installed("com.google.android.youtube")) v.setPackage("com.google.android.youtube")
+        return if (start(v)) "نتایج جستجوی «$query» باز شد؛ حالا مناسب‌ترین نتیجه (معمولاً اولی) را تپ کن تا پخش شود."
+        else "خطا: اپی برای پخش پیدا نشد."
+    }
+
+    private fun mediaControl(action: String): String {
+        val code = when (action) {
+            "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
+            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
+            "toggle" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
+            "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
+            "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
+            else -> null
+        }
+        val am = service.getSystemService(android.media.AudioManager::class.java)
+        if (code != null) {
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
+            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
+            return "انجام شد ($action)."
+        }
+        val dir = when (action) { "volume_up" -> android.media.AudioManager.ADJUST_RAISE; "volume_down" -> android.media.AudioManager.ADJUST_LOWER; "mute" -> android.media.AudioManager.ADJUST_MUTE; "unmute" -> android.media.AudioManager.ADJUST_UNMUTE; else -> return "خطا: action نامعتبر." }
+        repeat(if (action.startsWith("volume")) 2 else 1) { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, android.media.AudioManager.FLAG_SHOW_UI) }
+        return "صدا تنظیم شد."
+    }
+
+    private fun openUrl(url: String): String {
+        val u = if (url.startsWith("http")) url else "https://www.google.com/search?q=" + java.net.URLEncoder.encode(url, "UTF-8")
+        return if (start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)))) "صفحه باز شد." else "خطا: مرورگری پیدا نشد."
+    }
+
+    private fun camera(mode: String): String {
+        val i = Intent(if (mode == "video") android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA else android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
+        return if (start(i)) "دوربین در حالت ${if (mode == "video") "فیلم" else "عکس"} باز شد؛ حالا دکمه‌ی ضبط/عکس (معمولاً دایره‌ی پایین وسط) را بزن."
+        else openApp("camera")
+    }
 
     private fun openApp(name: String): String {
         val pm = service.packageManager

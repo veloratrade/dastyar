@@ -77,8 +77,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
         stop()
         val t = clean(text)
         if (t.isBlank()) { onDone?.invoke(); return }
+        // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
+        setSpeaking(true)
         job = scope.launch {
-            setSpeaking(true)
             var ok = false
             if (prefs.ttsEngine == "gemini" && prefs.apiKey.isNotBlank()) {
                 ok = try { speakGemini(t) } catch (_: Exception) { false }
@@ -86,7 +87,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (!ok && isActive) speakSystemAndWait(t)
             setSpeaking(false)
             onDone?.invoke()
-        }
+        }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
     }
 
     /** بعد از تغییر تنظیمات صدا دوباره امتحان شود */

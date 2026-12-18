@@ -37,17 +37,17 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'dastyar123' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'dastyar123' }}
-          VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew
-          export VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))
+          VER=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts)
+          echo "VER=$VER" >> $GITHUB_ENV
           ./gradlew assembleRelease --no-daemon
-          mv app/build/outputs/apk/release/app-release.apk Dastyar-1.0.${{ github.run_number }}.apk
+          mv app/build/outputs/apk/release/app-release.apk Dastyar-$VER.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.${{ github.run_number }}
-          name: دستیار 1.0.${{ github.run_number }}
-          files: Dastyar-1.0.${{ github.run_number }}.apk
+          tag_name: v${{ env.VER }}
+          name: دستیار ${{ env.VER }}
+          files: Dastyar-${{ env.VER }}.apk
           make_latest: true

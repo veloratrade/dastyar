@@ -176,20 +176,20 @@ class Overlay(private val service: AgentService) {
     }
 
     /** تأیید کاربر برای اقدام حساس؛ ۹۰ ثانیه بی‌پاسخ = رد. */
-    suspend fun askConfirmation(text: String): Boolean {
+    suspend fun askConfirmation(text: String, spoken: String? = null): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
         ui {
             showCard(); orb.mode = OrbView.Mode.THINKING
-            title.text = "تأیید لازم است"; status.text = text
+            title.text = "بگو «آره» یا «نه»"; status.text = text
             confirmRow.visibility = View.VISIBLE
         }
         setTouchable(true)
         val fa = service.prefs.language.startsWith("fa")
         val sp = DastyarApp.app.speaker
-        sp.speak(if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?")
-        // در گفت‌وگوی صوتی، جواب را با صدا هم می‌پذیرد («آره»، «بفرست»، «نه»)
-        val voiceJob = if (service.sessionActive) service.listenYesNo { d.complete(it) } else null
+        sp.speak(if (fa) (spoken ?: "اینو اَنجام بِدَم؟") + " بگو آره یا نه." else "Should I go ahead? Say yes or no.")
+        // جواب را با صدا هم می‌پذیرد («آره»، «بفرست»، «نه»)؛ دکمه‌ها هم کار می‌کنند
+        val voiceJob = service.listenYesNo { d.complete(it) }
         val result = withTimeoutOrNull(90_000) { d.await() } ?: false
         voiceJob?.cancel()
         confirmDeferred = null

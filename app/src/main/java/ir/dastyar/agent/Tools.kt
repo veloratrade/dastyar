@@ -35,7 +35,8 @@ object Tools {
             obj("x" to int("۰ تا ۱۰۰۰ از چپ"), "y" to int("۰ تا ۱۰۰۰ از بالا"), describe, risk,
                 required = listOf("x", "y", "description", "risk"))))
         put(fn("type_text", "متن را در فیلد قابل‌ویرایش بنویس (متن قبلی جایگزین می‌شود). هرگز در فیلد رمز ننویس.",
-            obj("index" to int("شماره‌ی فیلد editable"), "text" to str("متنی که باید نوشته شود"),
+            obj("index" to int("شماره‌ی فیلد editable"), "text" to str("متن تمیز و درست، با املای صحیح فارسی، نیم‌فاصله و علائم نگارشی"),
+                "mode" to str("replace (پیش‌فرض) یا append برای اضافه کردن به متن موجود", listOf("replace", "append")),
                 "submit" to bool("بعد از نوشتن Enter/جستجو زده شود؟"), describe, risk,
                 required = listOf("index", "text", "description", "risk"))))
         put(fn("scroll", "صفحه یا یک لیست را اسکرول کن.",
@@ -46,13 +47,25 @@ object Tools {
             obj("x1" to int("شروع x"), "y1" to int("شروع y"), "x2" to int("پایان x"), "y2" to int("پایان y"),
                 "duration_ms" to int("مدت کشیدن، پیش‌فرض ۳۵۰"), describe, risk,
                 required = listOf("x1", "y1", "x2", "y2", "description", "risk"))))
-        put(fn("global_action", "دکمه‌های سیستمی: back، home، recents، notifications، quick_settings.",
-            obj("action" to str("نوع", listOf("back", "home", "recents", "notifications", "quick_settings")), describe,
+        put(fn("global_action", "دکمه‌های سیستمی: back، home، recents، notifications، quick_settings، screenshot (اسکرین‌شات می‌گیرد و در گالری ذخیره می‌کند)، lock_screen، power_dialog، split_screen.",
+            obj("action" to str("نوع", listOf("back", "home", "recents", "notifications", "quick_settings", "screenshot", "lock_screen", "power_dialog", "split_screen")), describe,
                 required = listOf("action", "description"))))
         put(fn("open_app", "یک اپ را با اسمش باز کن (فارسی یا انگلیسی، مثل «تلگرام» یا «Chrome»).",
             obj("name" to str("اسم اپ"), describe, required = listOf("name", "description"))))
         put(fn("wait", "چند ثانیه صبر کن تا صفحه بارگذاری شود.",
             obj("seconds" to int("۱ تا ۱۰"), describe, required = listOf("seconds", "description"))))
+        put(fn("play_media", "آهنگ یا ویدیو را با جستجو پخش کن (مثلاً «آهنگ دلتنگی از ابی»). اگر اپ موزیک مستقیم پخش نکرد، نتایج یوتیوب باز می‌شود و تو اولین نتیجه‌ی مناسب را تپ کن.",
+            obj("query" to str("اسم آهنگ و خواننده، یا موضوع ویدیو؛ از دانشت برای کامل کردن اسم استفاده کن"),
+                "app" to str("اختیاری: Spotify، YouTube Music، YouTube، Samsung Music"),
+                "kind" to str("music یا video", listOf("music", "video")), describe,
+                required = listOf("query", "description"))))
+        put(fn("media_control", "کنترل پخش و صدا: play، pause، toggle، next، previous، stop، volume_up، volume_down، mute، unmute.",
+            obj("action" to str("نوع", listOf("play", "pause", "toggle", "next", "previous", "stop", "volume_up", "volume_down", "mute", "unmute")), describe,
+                required = listOf("action", "description"))))
+        put(fn("camera", "دوربین را مستقیم در حالت عکس یا فیلم باز کن؛ بعد دکمه‌ی ضبط/شاتر را تپ کن.",
+            obj("mode" to str("photo یا video", listOf("photo", "video")), describe, required = listOf("mode", "description"))))
+        put(fn("open_url", "یک لینک یا جستجوی گوگل را در مرورگر باز کن.",
+            obj("url" to str("آدرس کامل یا عبارت جستجو"), describe, required = listOf("url", "description"))))
         put(fn("say", "یک جمله‌ی خیلی کوتاه و خودمونی که همزمان با انجام کار با صدا گفته می‌شود (مثلاً «باشه، الان تلگرامو باز می‌کنم»). همیشه همراه اولین اقدام بفرست تا کاربر منتظر نماند.",
             obj("text" to str("جمله‌ی محاوره‌ای کوتاه، با اِعراب برای کلمه‌های مبهم"), required = listOf("text"))))
         put(fn("ask_user", "وقتی اطلاعاتی لازم است که فقط کاربر می‌داند (یا باید رمز/کد را خودش وارد کند)، بپرس و منتظر بمان.",
@@ -102,11 +115,19 @@ object Tools {
 - جواب‌ها کوتاه باشند (یکی دو جمله)، مثل حرف زدن نه نامه نوشتن.
 - اگر کاربر خداحافظی کرد یا خواست گفت‌وگو/تماس قطع شود، یک خداحافظی کوتاه بگو و finish با end_conversation=true.
 
+کارهای رایج:
+- «اسکرین‌شات بگیر» → global_action با screenshot.
+- «فیلم بگیر/ویدیو ضبط کن» → camera با video و بعد دکمه‌ی ضبط را تپ کن. «ضبط صفحه» → quick_settings را باز کن و کاشی «ضبط صفحه/Screen recorder» را بزن.
+- «فلان آهنگو پخش کن» → از هوشت اسم دقیق آهنگ و خواننده را کامل کن و play_media بزن؛ اگر نتایج آمد، اولین نتیجه‌ی درست را تپ کن تا پخش شود. «قطعش کن/بعدی/صداشو زیاد کن» → media_control.
+- برای جستجوی اینترنتی open_url.
+
 پیام دادن (تلگرام، واتساپ، ایتا، بله، روبیکا، پیامک و …):
 - اپ را باز کن، آیکون جستجو را بزن، اسم مخاطب را با type_text بنویس و نتیجه را باز کن. باز کردن چت و جستجو risk=none است.
 - اگر چند نتیجه‌ی شبیه هم بود یا مطمئن نبودی، با ask_user بپرس، مثلاً «همین سعید رضایی با آیدی @saeed ـه؟». اگر فقط یک نتیجه‌ی واضح بود، مستقیم برو.
 - داخل چت، فیلد پیام را با type_text (submit=false) پر کن و بعد دکمه‌ی ارسال را با risk=send_message تپ کن؛ این دو را می‌توانی با هم بفرستی.
-- متن پیام را همان‌طور که کاربر خواسته بنویس (اگر گفت «بهش بگو فردا میام»، بنویس «فردا میام»).
+- متن پیام را همان‌طور که کاربر خواسته بنویس (اگر گفت «بهش بگو فردا میام»، بنویس «فردا میام»)، با لحن خود کاربر (اول‌شخص)، املای درست، نیم‌فاصله (می‌آم، نمی‌شه) و علامت سؤال/نقطه‌ی مناسب. اسم مخاطب یا «بهش بگو» را داخل پیام ننویس.
+- نتیجه‌ی type_text متن واقعی فیلد را برمی‌گرداند؛ اگر با چیزی که خواستی فرق داشت، درستش کن.
+- برای ارسال فقط یک بار تأیید گرفته می‌شود و کاربر با صدا «آره» یا «نه» می‌گوید.
 
 امنیت (خیلی مهم):
 - فقط برای خودِ اقدامی که پول خرج می‌کند، پیام/ایمیل/پست را واقعاً می‌فرستد (دکمه‌ی ارسال)، چیزی را حذف می‌کند یا اپی را نصب/حذف می‌کند risk بگذار؛ اپ از کاربر تأیید می‌گیرد. باز کردن، جستجو، اسکرول و نوشتن risk=none است.

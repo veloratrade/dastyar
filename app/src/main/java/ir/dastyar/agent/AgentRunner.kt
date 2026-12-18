@@ -118,13 +118,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 results.add(call to res)
                 if (call.name == "say") continue
                 lastName = call.name
-                if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait")) stopBatch = true
+                if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera")) stopBatch = true
                 else if (calls.size > 1) delay(350)
             }
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
-            delay(if (lastName == "open_app") 1200 else 400)
+            delay(if (lastName in setOf("open_app", "play_media", "open_url", "camera")) 1300 else 400)
         }
         service.onReply("به سقف $maxSteps قدم رسیدم و کار کامل نشد.", "بِه سَقفِ قَدَم‌ها رِسیدَم و کار کامِل نَشُد.", success = false)
     }

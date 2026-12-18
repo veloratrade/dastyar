@@ -133,8 +133,8 @@ class AgentService : AccessibilityService() {
             var turns = 0
             try {
                 while (sessionActive) {
-                    // صبر تا حرف دستیار تمام شود
-                    while (speaker.isSpeaking) delay(100)
+                    // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
+                    if (speaker.isSpeaking) { while (speaker.isSpeaking) delay(100); delay(350) }
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     val heard = try {
@@ -175,6 +175,8 @@ class AgentService : AccessibilityService() {
 
     /** گوش دادن به «آره/نه» برای تأیید صوتی */
     fun listenYesNo(onAnswer: (Boolean) -> Unit): Job = scope.launch {
+        WakeWordService.pause()
+        coroutineContext[Job]?.invokeOnCompletion { if (!sessionActive) WakeWordService.resume(this@AgentService) }
         while (speaker.isSpeaking) delay(100)
         repeat(3) {
             val r = try { AudioCapture.record(waitForSpeechMs = 12000, endSilenceMs = 900, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } }) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
