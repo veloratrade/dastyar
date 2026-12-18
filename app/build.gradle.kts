@@ -20,8 +20,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "20").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.13.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "21").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.14.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -50,6 +50,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    // تست‌های واحد JVM (منطق خالص: SafetyGuard، بله/نه، کلمه‌های توقف، دامنه‌ی تأیید، تطبیق اپ، تشخیص موزیک محلی…)
+    testOptions { unitTests.isReturnDefaultValues = true }
 }
 
 dependencies {
@@ -63,4 +65,6 @@ dependencies {
     // تشخیص آفلاین کلمه‌ی بیدارباش
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+
+    testImplementation("junit:junit:4.13.2")
 }

@@ -149,6 +149,24 @@ class Prefs(context: Context) {
         get() = sp.getString("last_reply", "") ?: ""
         set(v) = sp.edit().putString("last_reply", v).apply()
 
+    /** پخش‌کننده‌ی موزیکی که کاربر یک بار انتخاب کرده (پکیج). */
+    var musicApp: String
+        get() = sp.getString("music_app", "") ?: ""
+        set(v) = sp.edit().putString("music_app", v).apply()
+
+    /** انتخاب‌های کاربر برای اسم اپ‌ها: اسم یکسان‌سازی‌شده ← پکیج. */
+    var appAliases: Map<String, String>
+        get() = try {
+            val o = org.json.JSONObject(sp.getString("app_aliases", "{}") ?: "{}")
+            o.keys().asSequence().associateWith { o.getString(it) }
+        } catch (_: Exception) { emptyMap() }
+        set(v) = sp.edit().putString("app_aliases", org.json.JSONObject(v.toMap()).toString()).apply()
+
+    /** گزارش اقدام‌ها (بدون محتوا؛ داخل همین فایل رمزگذاری‌شده). */
+    var actionLog: String
+        get() = sp.getString("action_log", "") ?: ""
+        set(v) = sp.edit().putString("action_log", v).apply()
+
     companion object {
         /** سریع‌ترین مدل با function calling (زیر یک ثانیه در تست) */
         const val DEFAULT_MODEL = "gemini-3.1-flash-lite"

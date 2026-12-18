@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- فقط برای اشتراک فایلی که کاربر خواسته (find_file/share_file)، با اجازه‌ی خواندن موقت برای اپ مقصد -->
+<paths>
+    <external-path name="ext" path="." />
+    <cache-path name="cache" path="." />
+</paths>

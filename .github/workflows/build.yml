@@ -32,6 +32,11 @@ jobs:
           fi
           echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
 
+      - name: Unit tests (must pass before the APK is built)
+        run: |
+          chmod +x gradlew
+          ./gradlew testReleaseUnitTest --no-daemon
+
       - name: Build
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'dastyar123' }}

@@ -1,0 +1,198 @@
+package ir.dastyar.agent
+
+import android.Manifest
+import android.app.SearchManager
+import android.content.ContentUris
+import android.content.Intent
+import android.media.AudioManager
+import android.net.Uri
+import android.os.Build
+import android.provider.MediaStore
+import android.view.KeyEvent
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+
+/**
+ * پخش موزیک با تأیید واقعی:
+ * ۱) راه مستقیم (پخش فایل محلی، یا MEDIA_PLAY_FROM_SEARCH به اپ درست)،
+ * ۲) بررسی AudioManager.isMusicActive (فقط وقتی صدای خود دستیار پخش نمی‌شود)،
+ * ۳) اگر پخش نشد: کلید KEYCODE_MEDIA_PLAY، بعد زدن دکمه‌ی Play روی صفحه، و دوباره بررسی،
+ * ۴) در آخر اگر هنوز پخش نشد، صادقانه NOT_PLAYING — هیچ‌وقت «در حال پخش» بدون isMusicActive()==true گفته نمی‌شود.
+ * موزیک «خود گوشی» هرگز به یوتیوب/یوتیوب موزیک نمی‌رود مگر کاربر اسمش را بیاورد یا آنلاین بخواهد.
+ */
+class MusicActions(private val service: AgentService) {
+    private val am get() = service.getSystemService(AudioManager::class.java)
+
+    /** آخرین نتیجه‌ی بررسی پخش در همین کار (برای دروازه‌ی finish). */
+    @Volatile var lastVerified: Boolean? = null
+
+    private fun start(i: Intent): Boolean = try { i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true } catch (_: Exception) { false }
+
+    /** تا timeoutMs منتظر می‌ماند تا موزیک واقعاً پخش شود. صدای خود دستیار (TTS) حساب نمی‌شود. */
+    suspend fun waitPlaying(timeoutMs: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        var hits = 0
+        while (System.currentTimeMillis() - t0 < timeoutMs) {
+            delay(250)
+            if (service.speaker.isSpeaking) { hits = 0; continue }
+            if (LocalPlayer.isPlaying() || am.isMusicActive) { if (++hits >= 2) return true } else hits = 0
+        }
+        return false
+    }
+
+    private fun key(code: Int) {
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    /** دکمه‌ی Play/پخش/Shuffle روی صفحه (نه Pause، نه Playlist). */
+    private suspend fun tapVisiblePlay(): Boolean {
+        val st = service.readScreen()
+        val words = listOf("play", "پخش", "shuffle", "پخش تصادفی", "پخش همه", "play all", "shuffle play", "resume", "ادامه پخش")
+        val bad = listOf("pause", "توقف", "playlist", "لیست پخش", "playlists", "player", "play store", "plays", "مکث", "replay")
+        val cand = st.elements.filter { e ->
+            val l = (e.label + " " + (e.node.viewIdResourceName?.substringAfter(":id/") ?: "")).lowercase()
+            (e.clickable || e.role == "Button" || e.role == "Image") && words.any { l.contains(it) } && bad.none { l.contains(it) }
+        }.sortedBy { e -> if (e.label.lowercase().let { it == "play" || it == "پخش" || it.contains("shuffle") || it.contains("تصادفی") }) 0 else 1 }
+        val e = cand.firstOrNull() ?: return false
+        return service.actions.tapNode(e)
+    }
+
+    /** بعد از راه مستقیم: بررسی ← کلید Play ← دکمه‌ی Play روی صفحه ← بررسی. */
+    private suspend fun ensurePlaying(firstWaitMs: Long = 4500): Boolean {
+        if (waitPlaying(firstWaitMs)) return true
+        key(KeyEvent.KEYCODE_MEDIA_PLAY)
+        if (waitPlaying(2500)) return true
+        service.waitForUiIdle(300, 1500, needEvent = false)
+        if (tapVisiblePlay() && waitPlaying(3500)) return true
+        return false
+    }
+
+    private fun ok(msg: String): String { lastVerified = true; service.mediaStarted = true; return "${FinishGate.VERIFIED} $msg (پخش با AudioManager تأیید شد)" }
+    private fun notPlaying(msg: String): String { lastVerified = false; return "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». صفحه را ببین و اگر آهنگ/دکمه‌ی پخش دیده می‌شود تپش کن و بعد media_control با status بزن؛ وگرنه صادقانه بگو نتونستم پخش رو شروع کنم (success=false)." }
+
+    data class Track(val uri: Uri, val title: String)
+
+    @Suppress("DEPRECATION")
+    private suspend fun localTracks(query: String): List<Track> = withContext(Dispatchers.IO) {
+        val perm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        if (!HelperActivity.has(service, perm)) return@withContext emptyList()
+        val words = query.split(Regex("\\s+")).filter { it.length >= 2 && it !in setOf("آهنگ", "اهنگ", "موزیک", "از", "رو", "را", "پخش", "کن", "بذار", "گوشی", "خود", "های", "song", "music", "play") }
+        val sel = StringBuilder("${MediaStore.Audio.Media.IS_MUSIC} != 0"); val args = ArrayList<String>()
+        for (w in words) { sel.append(" AND (${MediaStore.Audio.Media.TITLE} LIKE ? OR ${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"); repeat(3) { args.add("%$w%") } }
+        val out = ArrayList<Track>()
+        try {
+            service.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST),
+                sel.toString(), args.toTypedArray(), "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { c ->
+                while (c.moveToNext() && out.size < 200) out.add(Track(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), listOfNotNull(c.getString(1), c.getString(2)).joinToString(" – ")))
+            }
+        } catch (_: Exception) {}
+        out
+    }
+
+    /** play_media */
+    suspend fun play(query: String, app: String, kind: String, request: String): String {
+        lastVerified = null
+        if (kind == "video") return playVideo(query)
+        val named = app.isNotBlank()
+        val source = MusicIntent.classify(request + " " + query, app)
+        val namedPkg = if (named) (service.apps.match(app) as? AppMatcher.Result.Found)?.pkg else null
+        if (namedPkg != null && !MusicIntent.isStreaming(namedPkg)) service.prefs.musicApp = namedPkg   // انتخاب کاربر یادش بماند
+        if (source == MusicIntent.Source.ONLINE || (namedPkg != null && MusicIntent.isStreaming(namedPkg))) return playOnline(query, namedPkg)
+        return playLocal(query, namedPkg, source)
+    }
+
+    private suspend fun playLocal(query: String, namedPkg: String?, source: MusicIntent.Source): String {
+        val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
+        HelperActivity.ensure(service, "دستیار برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
+        val player = namedPkg ?: service.apps.localMusicPlayer()
+        val generic = MusicIntent.isLocalPlayerName(query) || query.isBlank() || source == MusicIntent.Source.LOCAL && localTracks(query).isEmpty() && query.split(" ").size <= 3
+        val tracks = if (generic) emptyList() else localTracks(query)
+        if (!generic && tracks.isEmpty() && source == MusicIntent.Source.AUTO)
+            return "NOT_FOUND: آهنگ «$query» روی خود گوشی پیدا نشد. یوتیوب/اسپاتیفای را خودسرانه باز نکن؛ با ask_user بپرس «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک (یا اپ آنلاین دیگری) پخشش کنم؟» و فقط اگر گفت آره، play_media را با app همان اپ بزن."
+        val list = if (tracks.isNotEmpty()) tracks else localTracks("")
+        // ۱. پخش‌کننده‌ی خود گوشی
+        if (player != null) {
+            val label = service.apps.label(player)
+            if (list.isNotEmpty() && !generic) {
+                val v = Intent(Intent.ACTION_VIEW).setDataAndType(list[0].uri, "audio/*").setPackage(player).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                if (v.resolveActivity(service.packageManager) != null && start(v) && ensurePlaying()) return ok("«${list[0].title}» در $label پخش شد.")
+            } else {
+                val s = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, "").setPackage(player)
+                val launched = (s.resolveActivity(service.packageManager) != null && start(s)) || service.apps.launchIntent(player)?.let { start(it) } == true
+                if (launched) {
+                    service.waitForUiIdle(400, 3000, needEvent = true)
+                    if (ensurePlaying()) return ok("آهنگ‌های گوشی در $label پخش شد.")
+                }
+            }
+        }
+        // ۲. پخش‌کننده‌ی داخلی دستیار (بدون رفتن سراغ یوتیوب)
+        if (list.isNotEmpty()) {
+            val q = if (generic) list.shuffled() else list
+            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && waitPlaying(3000))
+                return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی دستیار پخش شد${if (player == null) " (پخش‌کننده‌ی موزیکی روی گوشی پیدا نشد)" else ""}.")
+        }
+        if (list.isEmpty() && !HelperActivity.has(service, audioPerm)) return notPlaying("اجازه‌ی «موسیقی و صدا» داده نشد، پس آهنگ‌های گوشی خوانده نشد.")
+        if (list.isEmpty()) return notPlaying("هیچ فایل آهنگی روی گوشی پیدا نشد.")
+        return notPlaying("پخش‌کننده‌ی گوشی باز شد ولی پخش شروع نشد.")
+    }
+
+    private suspend fun playOnline(query: String, pkg: String?): String {
+        val target = pkg ?: service.prefs.musicApp.takeIf { it.isNotBlank() && MusicIntent.isStreaming(it) && service.apps.installed(it) }
+            ?: listOf("com.google.android.apps.youtube.music", "com.spotify.music").firstOrNull { service.apps.installed(it) }
+        if (target != null && query.isNotBlank()) {
+            val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query)
+                .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").setPackage(target)
+            if (i.resolveActivity(service.packageManager) != null && start(i)) {
+                service.waitForUiIdle(400, 3500, needEvent = true)
+                if (ensurePlaying()) return ok("«$query» در ${service.apps.label(target)} پخش شد.")
+                return notPlaying("${service.apps.label(target)} باز شد ولی خودش پخش نکرد.")
+            }
+        }
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val ytm = "com.google.android.apps.youtube.music"
+        val v = if (service.apps.installed(ytm) && (target == null || target == ytm)) Intent(Intent.ACTION_VIEW, Uri.parse("https://music.youtube.com/search?q=$enc")).setPackage(ytm)
+            else Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$enc"))
+        if (!start(v)) return "خطا: اپی برای پخش آنلاین پیدا نشد."
+        return notPlaying("نتایج جستجوی «$query» باز شد؛ اولین نتیجه‌ی درست را تپ کن، بعد media_control(status).")
+    }
+
+    private fun playVideo(query: String): String {
+        val enc = java.net.URLEncoder.encode(query, "UTF-8")
+        val v = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/results?search_query=$enc"))
+        if (service.apps.installed("com.google.android.youtube")) v.setPackage("com.google.android.youtube")
+        return if (start(v)) "نتایج جستجوی ویدیوی «$query» باز شد؛ مناسب‌ترین نتیجه را تپ کن، بعد media_control(status) تا پخش تأیید شود." else "خطا: اپی برای ویدیو پیدا نشد."
+    }
+
+    /** media_control: پخش/توقف/بعدی… و status. برای play/next/previous پخش واقعی بررسی می‌شود. */
+    suspend fun control(action: String): String {
+        if (action == "status") {
+            val p = waitPlaying(2500)
+            lastVerified = p
+            if (p) service.mediaStarted = true
+            return if (p) "${FinishGate.VERIFIED} موزیک الان واقعاً در حال پخش است." else "NOT_PLAYING: الان هیچ موزیکی پخش نمی‌شود."
+        }
+        if (LocalPlayer.active) when (action) {
+            "pause", "stop" -> { if (action == "stop") LocalPlayer.stop(service) else LocalPlayer.pause(); return "انجام شد ($action)." }
+            "play", "toggle" -> { if (LocalPlayer.isPlaying() && action == "toggle") LocalPlayer.pause() else LocalPlayer.resume() }
+            "next" -> LocalPlayer.next(service)
+            "previous" -> LocalPlayer.previous(service)
+        }
+        val code = when (action) {
+            "play" -> KeyEvent.KEYCODE_MEDIA_PLAY; "pause" -> KeyEvent.KEYCODE_MEDIA_PAUSE; "toggle" -> KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            "next" -> KeyEvent.KEYCODE_MEDIA_NEXT; "previous" -> KeyEvent.KEYCODE_MEDIA_PREVIOUS; "stop" -> KeyEvent.KEYCODE_MEDIA_STOP
+            else -> null
+        }
+        if (code != null) {
+            if (!LocalPlayer.active) key(code)
+            if (action in setOf("play", "next", "previous")) {
+                return if (waitPlaying(3000)) ok("انجام شد ($action).") else notPlaying("کلید $action فرستاده شد ولی")
+            }
+            return "انجام شد ($action)."
+        }
+        val dir = when (action) { "volume_up" -> AudioManager.ADJUST_RAISE; "volume_down" -> AudioManager.ADJUST_LOWER; "mute" -> AudioManager.ADJUST_MUTE; "unmute" -> AudioManager.ADJUST_UNMUTE; else -> return "خطا: action نامعتبر." }
+        repeat(if (action.startsWith("volume")) 2 else 1) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI) }
+        return "${FinishGate.VERIFIED} صدا تنظیم شد."
+    }
+}

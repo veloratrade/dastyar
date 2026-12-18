@@ -1,6 +1,7 @@
 package ir.dastyar.agent
 
 import android.graphics.Rect
+import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
 
@@ -22,14 +23,19 @@ data class ScreenState(
     val description: String,
     val hasPasswordField: Boolean,
     val screenW: Int,
-    val screenH: Int
+    val screenH: Int,
+    /** خلاصه‌ی سبک برای مقایسه‌ی قبل/بعد (ScreenDiff) و بررسی مدرک finish */
+    val snap: ScreenSnap = ScreenSnap(packageName, emptyList())
 )
 
 /** درخت المان‌های صفحه را می‌خواند و یک فهرست شماره‌دار و فشرده برای مدل می‌سازد. */
 object ScreenReader {
     private const val MAX_ELEMENTS = 160
     private const val MAX_LABEL = 80
+    /** سقف گره‌هایی که در هر خواندن پیمایش می‌شوند (هر getChild یک IPC است) */
+    private const val MAX_VISITED = 2500
 
+    /** روی ترد پس‌زمینه صدا زده می‌شود (AgentService.readScreen)، نه ترد اصلی. */
     fun read(service: AgentService, screenW: Int, screenH: Int): ScreenState {
         val roots = mutableListOf<AccessibilityNodeInfo>()
         try {
@@ -53,14 +59,23 @@ object ScreenReader {
         val out = mutableListOf<UiElement>()
         var hasPassword = false
         val screen = Rect(0, 0, screenW, screenH)
+        var visited = 0
+        val kept = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<AccessibilityNodeInfo, Boolean>())
+
+        fun child(n: AccessibilityNodeInfo, i: Int): AccessibilityNodeInfo? = try { n.getChild(i) } catch (_: Exception) { null }
+        fun release(n: AccessibilityNodeInfo) {
+            // در API کمتر از 33 گره‌هایی که نگه نمی‌داریم باید recycle شوند تا حافظه/IPC نشت نکند
+            if (Build.VERSION.SDK_INT < 33 && n !in kept) try { @Suppress("DEPRECATION") n.recycle() } catch (_: Exception) {}
+        }
 
         fun walk(n: AccessibilityNodeInfo?, depth: Int) {
-            if (n == null || depth > 40 || out.size >= MAX_ELEMENTS) return
+            if (n == null) return
+            if (depth > 40 || out.size >= MAX_ELEMENTS || ++visited > MAX_VISITED) return
             if (!n.isVisibleToUser) return
             val b = Rect(); n.getBoundsInScreen(b)
             if (!Rect.intersects(b, screen) || b.width() <= 1 || b.height() <= 1) {
                 // ممکن است بچه‌ها دیده شوند
-                for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+                for (i in 0 until n.childCount) { val c = child(n, i) ?: continue; walk(c, depth + 1); release(c) }
                 return
             }
             val pwd = n.isPassword
@@ -75,6 +90,7 @@ object ScreenReader {
                 // متن‌های تکراری بچه را حذف کن تا فهرست کوتاه بماند
                 val dup = out.lastOrNull()?.let { it.label == label && it.bounds.contains(b) && !clickable && !editable } ?: false
                 if (!dup) {
+                    kept.add(n)
                     out.add(
                         UiElement(
                             out.size, n, b, label.take(MAX_LABEL),
@@ -83,7 +99,7 @@ object ScreenReader {
                     )
                 }
             }
-            for (i in 0 until n.childCount) walk(n.getChild(i), depth + 1)
+            for (i in 0 until n.childCount) { val c = child(n, i) ?: continue; walk(c, depth + 1); release(c) }
         }
         roots.forEach { walk(it, 0) }
 
@@ -108,7 +124,11 @@ object ScreenReader {
             sb.append(" @(").append(cx).append(',').append(cy).append(")\n")
         }
         if (out.isEmpty()) sb.append("(هیچ المانی خوانده نشد؛ از اسکرین‌شات و tap_xy استفاده کن)\n")
-        return ScreenState(activePkg, out, sb.toString(), hasPassword, screenW, screenH)
+        val snap = ScreenSnap(activePkg, out.map { e ->
+            ScreenSnap.Item(e.role, e.label, e.node.isChecked, e.editable,
+                if (e.editable && !e.isPassword && !e.node.isShowingHintText) e.node.text?.toString().orEmpty() else "")
+        })
+        return ScreenState(activePkg, out, sb.toString(), hasPassword, screenW, screenH, snap)
     }
 
     private fun buildLabel(n: AccessibilityNodeInfo): String {

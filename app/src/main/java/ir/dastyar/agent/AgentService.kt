@@ -28,6 +28,10 @@ class AgentService : AccessibilityService() {
     lateinit var prefs: Prefs
     lateinit var overlay: Overlay
     lateinit var actions: ActionExecutor
+    /** فهرست اپ‌ها و نقش‌های سیستمی برای open_app (انتخاب قطعی پکیج) */
+    val apps by lazy { AppResolver(this, prefs) }
+    /** متن درخواست فعلی کاربر (برای تشخیص «موزیک خود گوشی» در برابر آنلاین) */
+    @Volatile var currentRequest: String = ""
     private lateinit var runner: AgentRunner
     private lateinit var voice: VoiceInput
     val speaker get() = DastyarApp.app.speaker
@@ -59,7 +63,54 @@ class AgentService : AccessibilityService() {
         } catch (_: Exception) {}
     }
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
+    // ───── UiIdleWaiter: به‌جای تأخیرهای ثابت، منتظر رویدادهای دسترس‌پذیری (تغییر پنجره/محتوا) می‌مانیم
+    @Volatile private var lastEventAt = 0L
+    private val eventCount = java.util.concurrent.atomic.AtomicLong()
+    @Volatile private var lastWindowPkg: String? = null
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        val e = event ?: return
+        val pkg = e.packageName?.toString() ?: return
+        if (pkg == packageName) return   // تغییرات گوی خودمان حساب نشود
+        lastEventAt = android.os.SystemClock.uptimeMillis()
+        eventCount.incrementAndGet()
+        if (e.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) lastWindowPkg = pkg
+    }
+
+    /**
+     * صبر تا رابط آرام شود: quietMs بدون رویداد تازه. اگر needEvent، اول باید دست‌کم یک رویداد بیاید (یعنی اقدام اثری گذاشته).
+     * سقف timeoutMs. true یعنی صفحه آرام شد.
+     */
+    suspend fun waitForUiIdle(quietMs: Long, timeoutMs: Long, needEvent: Boolean): Boolean {
+        val t0 = android.os.SystemClock.uptimeMillis()
+        val c0 = eventCount.get()
+        while (true) {
+            val now = android.os.SystemClock.uptimeMillis()
+            if (now - t0 >= timeoutMs) return false
+            val gotEvent = eventCount.get() > c0
+            val ref = if (gotEvent) lastEventAt else t0
+            if ((!needEvent || gotEvent) && now - ref >= quietMs) return true
+            delay(40)
+        }
+    }
+
+    /** اپی که الان جلوی صفحه است (گوی خودمان حساب نمی‌شود). */
+    fun foregroundPackage(): String? = try {
+        val r = rootInActiveWindow?.packageName?.toString()
+        if (r != null && r != packageName) r
+        else windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
+            .sortedByDescending { it.layer }
+            .firstNotNullOfOrNull { w -> w.root?.packageName?.toString()?.takeIf { it != packageName } } ?: lastWindowPkg
+    } catch (_: Exception) { lastWindowPkg }
+
+    suspend fun waitForForeground(pkg: String, timeoutMs: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < timeoutMs) {
+            if (foregroundPackage() == pkg || lastWindowPkg == pkg) { waitForUiIdle(250, 1200, needEvent = false); return true }
+            delay(150)
+        }
+        return foregroundPackage() == pkg
+    }
     override fun onInterrupt() {}
 
     override fun onDestroy() {
@@ -93,7 +144,8 @@ class AgentService : AccessibilityService() {
         DastyarApp.app.chat.add("user", request)
         // تا آخر کار میکروفون در دسترس بماند (برای تأیید صوتی وقتی دستیار داخل اپ دیگری است)
         val holdMic = !sessionActive && !WakeWordService.isRunning
-        if (holdMic) MicHoldService.start(this)
+        if (holdMic) startMicHold()
+        currentRequest = request
         taskRunning = true
         notifyRunning(true)
         try {
@@ -108,7 +160,7 @@ class AgentService : AccessibilityService() {
             if (holdMic && !sessionActive) MicHoldService.stop(this)
             taskRunning = false
             notifyRunning(false)
-            if (!sessionActive && !speaker.isSpeaking) WakeWordService.resume(this)
+            if (!sessionActive && !speaker.isSpeaking) resumeWakeWhenFree()
         }
     }
 
@@ -132,10 +184,6 @@ class AgentService : AccessibilityService() {
         private set
     private var sessionJob: Job? = null
     private val gemini by lazy { GeminiClient(prefs) }
-    private val stopWords = listOf("بسه", "کافیه", "تمومه", "تموم شد", "تموم کن", "تمومش کن", "خداحافظ", "خدافظ", "خدانگهدار", "ممنون کافیه", "مرسی کافیه", "مرسی", "ممنون", "فعلا",
-        "قطع کن", "قطعش کن", "قطع شو", "برو", "برو دیگه", "برو بیرون", "خاموش شو", "خاموش", "ساکت شو", "ساکت", "ولش کن", "بیخیال", "کنسل", "دیگه کاری ندارم", "کاری ندارم", "نمی‌خوام", "نمیخوام",
-        "stop", "bye", "goodbye", "that's all", "cancel")
-
     /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
     fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
 
@@ -149,13 +197,17 @@ class AgentService : AccessibilityService() {
         WakeWordService.pause()
         // طول صدای بیدار شدن: ضبط بعد از تمام شدنش شروع می‌شود تا کالیبراسیون نویز خراب نشود
         val wakeMs = if (!fromWake) Sounds.wake(this) else 0
-        if (!WakeWordService.isRunning) MicHoldService.start(this)
+        if (!WakeWordService.isRunning) startMicHold()
         mediaStarted = false
-        runner.clearPending()
+        callPlaced = false
+        // سؤالی که در گفت‌وگوی قبل بی‌جواب ماند (کاربر دیر جواب داد) نگه داشته می‌شود؛ بقیه‌ی کارهای نیمه‌کاره فراموش می‌شوند
+        if (!keepPendingOnce) runner.clearPending()
+        keepPendingOnce = false
         takeFocus()
         sessionJob = scope.launch {
             var turns = 0
             var lastActive = System.currentTimeMillis()
+            var reprompts = 0
             val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
             try {
                 while (sessionActive) {
@@ -165,22 +217,32 @@ class AgentService : AccessibilityService() {
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
                     val pre = if (turns == 0) firstPcm else null
+                    val pendingQ = runner.hasPendingQuestion
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
-                    if (pre == null && remaining <= 0) break
+                    if (pre == null && remaining <= 0 && !pendingQ) break
                     if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
                     if (!sessionActive) break
                     val heard = if (pre != null) AudioCapture.Result(pre) else try {
                         AudioCapture.record(
-                            // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛ idleLimit فقط سقف کل گفت‌وگوست
-                            waitForSpeechMs = minOf(9000L, remaining).coerceAtLeast(3000L),
+                            // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
+                            // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
+                            waitForSpeechMs = if (pendingQ) 20_000L else minOf(9000L, remaining).coerceAtLeast(3000L),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
                         )
                     } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        setVoice("error", "میکروفون در دسترس نیست: ${e.message}")
-                        delay(1500); null
+                        // میکروفون را تماس تلفنی گرفته: گفت‌وگو بی‌سروصدا تمام شود (این خطا نیست)
+                        if (inPhoneCall()) { quietEnd = true; null }
+                        else { setVoice("error", "میکروفون در دسترس نیست: ${e.message}"); delay(1500); null }
                     }
-                    if (heard == null) break // سکوت: پایان گفت‌وگو
+                    if (heard == null) {
+                        if (inPhoneCall()) { quietEnd = true; break }
+                        // سؤال بی‌جواب مانده: یک بار دیگر یادآوری کن، بعد بی‌آن‌که سؤال فراموش شود ببند
+                        if (pendingQ && reprompts < 1) { reprompts++; speaker.speak("مُنتَظِرِ جَوابِتَم."); continue }
+                        if (pendingQ) { keepPendingOnce = true; speaker.speak("باشه، هَر وَقت خواستی صِدام کُن؛ اَدامه‌ش می‌دیم."); while (speaker.isSpeaking) delay(100) }
+                        break // سکوت: پایان گفت‌وگو
+                    }
+                    reprompts = 0
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
                     val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500); ""
@@ -188,34 +250,50 @@ class AgentService : AccessibilityService() {
                     var text = rawText
                     if (pre != null) {
                         // اسم دستیار را از اول جمله بردار؛ اگر چیزی نماند، فقط صدا زده بود
-                        text = stripWake(text)
+                        text = VoiceText.stripWake(text, prefs.wakePhrase)
                         if (text.isBlank()) { turns++; firstHeardOnlyName = true; continue }
                     }
                     if (text.isBlank()) { turns++; continue }
                     lastActive = System.currentTimeMillis()
                     setVoice("thinking", text)
                     var hint = ""
-                    if (isStop(text)) {
-                        // «کافیه/تموم کن» وقتی همین الان کاری روی گوشی در جریان است (مثلاً ضبط صدا) دستورِ همان کار است،
-                        // نه پایان گفت‌وگو؛ وگرنه ضبط بدون ذخیره رها می‌شد. فقط خداحافظی صریح فوراً می‌بندد.
-                        val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
-                        if (!taskInProgress || isGoodbye(text)) {
+                    val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
+                    // «برو»، «بزن»، «آره برو دیگه» در جواب سؤال دستیار یعنی «انجامش بده»، نه «خاموش شو» (ریشه‌ی باگ قطع شدن قبل از تماس/ارسال)
+                    when (VoiceText.classifyTurn(text, runner.hasPendingQuestion, taskInProgress)) {
+                        VoiceText.Turn.END_SESSION -> {
                             speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
                             while (speaker.isSpeaking) delay(100)
                             break
                         }
-                        hint = "(یادداشت برنامه: کاربر این را درباره‌ی کاری که روی گوشی در جریان است گفته. اگر کاری مثل ضبط صدا/فیلم در جریان است، " +
-                            "آن را درست متوقف کن و حتماً ذخیره کن (Save/Done/✓/ذخیره، هرگز Cancel/Discard/Back)، نتیجه را روی صفحه ببین و بعد finish با end_conversation=true. " +
-                            "اگر کاری در جریان نیست، فقط یک خداحافظی کوتاه و finish با end_conversation=true.)"
+                        VoiceText.Turn.CANCEL_PENDING -> {
+                            runner.clearPending()
+                            DastyarApp.app.chat.add("user", text)
+                            onReply("باشه، بیخیالش شدم.", "باشه، بیخیالِش شُدَم.")
+                            while (speaker.isSpeaking) delay(100)
+                            turns++; continue
+                        }
+                        VoiceText.Turn.RUN_WITH_STOP_HINT -> {
+                            // «کافیه/تموم کن» وقتی همین الان کاری روی گوشی در جریان است (مثلاً ضبط صدا) دستورِ همان کار است،
+                            // نه پایان گفت‌وگو؛ وگرنه ضبط بدون ذخیره رها می‌شد.
+                            hint = "(یادداشت برنامه: کاربر این را درباره‌ی کاری که روی گوشی در جریان است گفته. اگر کاری مثل ضبط صدا/فیلم در جریان است، " +
+                                "آن را درست متوقف کن و حتماً ذخیره کن (Save/Done/✓/ذخیره، هرگز Cancel/Discard/Back)، نتیجه را روی صفحه ببین و بعد finish با end_conversation=true. " +
+                                "اگر کاری در جریان نیست، فقط یک خداحافظی کوتاه و finish با end_conversation=true.)"
+                        }
+                        VoiceText.Turn.RUN -> {}
                     }
                     mediaStarted = false
                     runTask(text, inApp(), hint)
                     while (speaker.isSpeaking) delay(100)
                     lastActive = System.currentTimeMillis()
                     turns++
+                    if (callPlaced) {
+                        // تماس شروع شد: میکروفون مال تماس است؛ گفت‌وگو بی‌صدا بسته شود (خاموش شدنِ ناگهانی نیست)
+                        quietEnd = true
+                        break
+                    }
                     if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
                     if (mediaStarted) {
-                        // موزیک شروع شد: گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
+                        // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
                         while (speaker.isSpeaking) delay(100)
                         quietEnd = true
                         break
@@ -228,8 +306,53 @@ class AgentService : AccessibilityService() {
     }
 
     @Volatile private var endAfterReply = false
-    /** در این نوبت آهنگ/ویدیو پخش شد: گفت‌وگو بی‌صدا بسته می‌شود تا موزیک قطع نشود و میکروفون موزیک را دستور حساب نکند. */
+    /** در این نوبت آهنگ/ویدیو واقعاً پخش شد (فقط وقتی isMusicActive تأیید کند): گفت‌وگو بی‌صدا بسته می‌شود. */
     @Volatile var mediaStarted = false
+    /** تماس تلفنی شروع شد: میکروفون آزاد شده و گفت‌وگو بی‌صدا بسته می‌شود؛ پاسخ با صدا خوانده نمی‌شود. */
+    @Volatile var callPlaced = false
+        private set
+
+    fun inPhoneCall(): Boolean = try {
+        val m = getSystemService(android.media.AudioManager::class.java).mode
+        m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION || m == android.media.AudioManager.MODE_RINGTONE
+    } catch (_: Exception) { false }
+
+    /** قبل از شروع تماس: صبر تا حرف دستیار تمام شود، بعد میکروفون، فوکوس صدا و کلمه‌ی بیدارباش آزاد شوند. */
+    suspend fun prepareForCall() {
+        callPlaced = true
+        var w = 0
+        while (speaker.isSpeaking && w < 40) { delay(100); w++ }
+        speaker.stop()
+        MicHoldService.stop(this)
+        releaseFocus()
+        WakeWordService.pause()
+    }
+
+    fun callFailed() { callPlaced = false }
+
+    /** کلمه‌ی بیدارباش فقط وقتی تماسی در جریان نیست دوباره گوش بدهد. */
+    private fun resumeWakeWhenFree() {
+        if (!inPhoneCall()) { WakeWordService.resume(this); return }
+        main.postDelayed({ if (!sessionActive) resumeWakeWhenFree() }, 5000)
+    }
+
+    /**
+     * نگه داشتن میکروفون در طول گفت‌وگو. اندروید ۱۴ شروع سرویس پیش‌زمینه‌ی میکروفون از پس‌زمینه را رد می‌کند
+     * («can not have microphone access»)؛ در این صورت یک اکتیویتی شفاف لحظه‌ای سرویس را از پیش‌زمینه شروع می‌کند،
+     * و اگر آن هم نشد، گفت‌وگو ادامه پیدا می‌کند و دکمه‌های تأیید جای صدا را می‌گیرند.
+     */
+    private fun startMicHold() {
+        MicHoldService.start(this)
+        if (Build.VERSION.SDK_INT < 34) return
+        scope.launch {
+            delay(700)
+            if (MicHoldService.held || !(sessionActive || taskRunning)) return@launch
+            HelperActivity.holdMicFromForeground(this@AgentService)
+            delay(1200)
+            if (!MicHoldService.held && (sessionActive || taskRunning))
+                runOnMain { overlay.setStatus("میکروفون در پس‌زمینه محدود است؛ اگر صدایت را نشنیدم از دکمه‌ها استفاده کن.") }
+        }
+    }
 
     // ───── فوکوس صدا: وقتی صدایت می‌کنم، موزیکِ در حال پخش موقتاً می‌ایستد و بعد ادامه پیدا می‌کند (مثل دستیار گوگل)
     private val focusAttrs by lazy { android.media.AudioAttributes.Builder().setUsage(android.media.AudioAttributes.USAGE_ASSISTANT).setContentType(android.media.AudioAttributes.CONTENT_TYPE_SPEECH).build() }
@@ -259,7 +382,7 @@ class AgentService : AccessibilityService() {
                 val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
                 if (t.isBlank()) { if (attempt < 2) speaker.speak("نَشنیدَم، دوبارِه بِگو."); return@repeat }
                 runOnMain { setVoice("thinking", t) }
-                val verdict = yesNoVerdict(t) ?: gemini.classifyYesNo(question, t)
+                val verdict = VoiceText.yesNoVerdict(t) ?: gemini.classifyYesNo(question, t)
                 when (verdict) {
                     "yes" -> { answered = true; onAnswer(true); return@launch }
                     "no" -> { answered = true; onAnswer(false); return@launch }
@@ -271,65 +394,8 @@ class AgentService : AccessibilityService() {
         }
     }
 
-    /**
-     * جواب بله/نه از روی کلمه‌ها؛ null یعنی مبهم (به مدل سپرده می‌شود).
-     * «نه» و هر فعل منفی (نده، نکن، نفرست، نمی‌خوام…) همیشه اول بررسی می‌شود، پس «انجام نده» هرگز «بله» نیست.
-     */
-    internal fun yesNoVerdict(heard: String): String? {
-        val n = normFa(heard)
-        val words = n.split(Regex("\\s+")).filter { it.isNotBlank() }
-        if (words.isEmpty()) return null
-        val no = setOf("نه", "نخیر", "نچ", "اصلا", "هرگز", "ولش", "بیخیال", "کنسل", "صبر", "وایسا", "دست نگه دار", "no", "nope", "cancel", "stop", "dont", "don't", "not")
-        val negVerb = Regex("^(نکن|نده|نفرست|نزن|نخر|نپرداز|نریز|نکنید|ندید|نفرستید|نفرستش|نکنش|ندش|نزنش|نمی.*|نمیخوا.*|نمیخوام|نخواستم|نخوام|نمیشه|نباشه|نذار|نگذار|نرو)$")
-        if (words.any { it in no || negVerb.matches(it) } || n.contains("دست نگه دار")) return "no"
-        val yes = setOf("آره", "اره", "آرره", "بله", "آری", "باشه", "بفرست", "بفرستش", "همینه", "درسته", "اوکی", "حتما", "اوهوم", "بزن", "بکن", "بده", "انجامش بده", "yes", "ok", "okay", "sure", "yeah", "yep")
-        if (words.any { it in yes } || n.contains("انجام بده") || n.contains("انجامش بده")) return "yes"
-        return null
-    }
-
-    /** یکسان‌سازی: ي/ك عربی، اعراب، نیم‌فاصله و آپوستروف حذف یا یکی می‌شوند. */
-    private fun normFa(t: String) = t.replace('ي', 'ی').replace('ك', 'ک').replace("أ", "ا").replace("إ", "ا")
-        .replace(Regex("[\\u064B-\\u065F\\u0670'’`]"), "")
-        .replace("\u200c", "")
-        .replace(Regex("[\\p{Punct}،؟!.«»]"), " ")
-        .replace(Regex("\\s+"), " ").trim().lowercase()
-
     @Volatile private var firstHeardOnlyName = false
-
-    /** «سارا، آهنگ فلان رو پخش کن» → «آهنگ فلان رو پخش کن» */
-    private fun stripWake(t: String): String {
-        val phrase = prefs.wakePhrase.trim()
-        if (phrase.isEmpty()) return t
-        fun n(x: String) = x.replace('ي', 'ی').replace('ك', 'ک').replace("آ", "ا").replace(Regex("[\\u064B-\\u065F\\u200c\\p{Punct}،؟!.]"), "").lowercase()
-        val pw = phrase.split(Regex("\\s+")).map { n(it) }.filter { it.isNotEmpty() }
-        val words = t.split(Regex("\\s+")).filter { it.isNotBlank() }.toMutableList()
-        val fillers = setOf("سلام", "هی", "اهای", "ای", "خب", "hey", "hi", "ok", "okay")
-        while (words.isNotEmpty() && n(words[0]) in fillers) words.removeAt(0)
-        // اولین جایی (در ۴ کلمه‌ی اول) که اسم آمده
-        for (start in 0 until minOf(4, words.size)) {
-            val cand = words.drop(start).take(pw.size).map { n(it) }
-            if (cand.size == pw.size && cand.zip(pw).all { (a, b) -> a == b || (a.length >= 3 && (a.startsWith(b.take(3)) || b.startsWith(a.take(3)))) }) {
-                return words.drop(start + pw.size).joinToString(" ").trim().trimStart('،', ',', '.', '!')
-            }
-        }
-        return t
-    }
-
-    private fun isGoodbye(t: String): Boolean {
-        val n = normFa(t)
-        return listOf("خداحافظ", "خدافظ", "خدانگهدار", "bye", "goodbye").any { n == it || n.startsWith("$it ") || n.endsWith(" $it") }
-    }
-
-    private fun isStop(t: String): Boolean {
-        // اعراب (فعلاً ← فعلا)، آپوستروف (that's ← thats) و نیم‌فاصله از هر دو طرف حذف می‌شوند
-        val n = normFa(t)
-        val exactOnly = setOf("برو", "مرسی", "ممنون", "خاموش", "ساکت", "کنسل", "فعلا", "نمیخوام", "cancel", "stop").map { normFa(it) }.toSet()
-        if (n.length > 25) return false
-        return stopWords.map { normFa(it) }.distinct().any { w ->
-            n == w || n == "$w دیگه" || n == "دیگه $w" ||
-                (w !in exactOnly && (n.startsWith("$w ") || n.endsWith(" $w")))
-        }
-    }
+    @Volatile private var keepPendingOnce = false
 
     private fun setVoice(state: String, text: String) = runOnMain {
         if (!inApp()) when (state) {
@@ -357,7 +423,7 @@ class AgentService : AccessibilityService() {
         MicHoldService.stop(this)
         overlay.hideAfter(800)
         listeners.toList().forEach { it.onVoiceState("idle", "") }
-        WakeWordService.resume(this)
+        resumeWakeWhenFree()
     }
 
     /** پایان گفت‌وگو (✕، «پایان گفت‌وگو» در اعلان یا بستن حالت صوتی). */
@@ -374,10 +440,12 @@ class AgentService : AccessibilityService() {
 
     /** پاسخ نهایی: در گفت‌وگو ذخیره، روی گوی نمایش و با صدا خوانده می‌شود. */
     fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true) {
+        // وسط تماس تلفنی چیزی با صدا خوانده نمی‌شود (روی صدای تماس نیفتد)
+        val doSpeak = speak && !(callPlaced && inPhoneCall())
         DastyarApp.app.chat.add("assistant", text)
         runOnMain { listeners.toList().forEach { it.onReply(text) } }
         val inApp = inApp()
-        if (speak && prefs.speakReplies) {
+        if (doSpeak && prefs.speakReplies) {
             if (!inApp) overlay.showSpeaking(text)
             listeners.toList().forEach { it.onVoiceState("speaking", text) }
             speaker.speak(speech?.ifBlank { text } ?: text) {
@@ -404,9 +472,10 @@ class AgentService : AccessibilityService() {
         }
     }
 
-    fun readScreen(): ScreenState {
+    /** خواندن صفحه روی ترد پس‌زمینه (هر getChild یک IPC است؛ روی ترد اصلی گوی و رابط گیر می‌کردند). */
+    suspend fun readScreen(): ScreenState = withContext(Dispatchers.Default) {
         val (w, h) = screenSize()
-        return ScreenReader.read(this, w, h)
+        ScreenReader.read(this@AgentService, w, h)
     }
 
     /** اسکرین‌شات (اندروید ۱۱+)، کوچک‌شده برای سرعت. */

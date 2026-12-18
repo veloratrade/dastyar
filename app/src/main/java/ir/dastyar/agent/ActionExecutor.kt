@@ -3,8 +3,8 @@ package ir.dastyar.agent
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.graphics.Path
+import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
@@ -17,54 +17,101 @@ import kotlin.coroutines.resume
 /** اجرای اقدام‌هایی که مدل انتخاب کرده، با بررسی امنیتی قبل از اقدام‌های حساس. */
 class ActionExecutor(private val service: AgentService) {
 
-    suspend fun execute(call: FunctionCall, state: ScreenState): String {
+    private val scope = ConfirmScope()
+    val files = FileActions(service)
+    val comm = CommActions(service)
+    val music = MusicActions(service)
+
+    /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
+    fun newTask(id: Long) { scope.newTask(id); music.lastVerified = null }
+
+    /** ریسکی که آخرین اقدام برایش بررسی شد (برای گزارش اقدام‌ها). */
+    @Volatile var lastRisk: SafetyGuard.Risk = SafetyGuard.Risk.NONE
+        private set
+
+    private fun elTarget(e: UiElement) = ConfirmScope.elementTarget(e.label, e.node.viewIdResourceName, e.bounds.left, e.bounds.top, e.bounds.right, e.bounds.bottom)
+
+    private fun draftOf(state: ScreenState): String? =
+        state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
+
+    /** آیا گره هنوز همان المانی است که مدل دید؟ (نوبت چندتابعی بعد از اقدامی که صفحه را عوض کرد) */
+    private suspend fun stillValid(e: UiElement, state: ScreenState): Boolean = withContext(Dispatchers.Default) {
+        try {
+            if (!e.node.refresh() || !e.node.isVisibleToUser) return@withContext false
+            val b = Rect(); e.node.getBoundsInScreen(b)
+            if (b != e.bounds) return@withContext false
+            val fg = service.foregroundPackage()
+            if (fg != null && fg != state.packageName) return@withContext false
+            val label = listOfNotNull(e.node.text?.toString()?.trim(), e.node.contentDescription?.toString()?.trim()).filter { it.isNotEmpty() }.joinToString(" | ")
+            e.isPassword || e.editable || label.isEmpty() || e.label.startsWith(label.take(20)) || label.startsWith(e.label.take(20)) || e.label.startsWith("#") || e.label.startsWith("راهنما")
+        } catch (_: Exception) { false }
+    }
+
+    suspend fun execute(call: FunctionCall, state: ScreenState, afterChange: Boolean = false): String {
         val a = call.args
         val desc = a.optString("description")
         val modelRisk = SafetyGuard.parseModelRisk(a.optString("risk"))
+        lastRisk = SafetyGuard.Risk.NONE
 
         fun element(): UiElement? = state.elements.getOrNull(a.optInt("index", -1))
 
         return when (call.name) {
             "tap", "long_press" -> {
                 val e = element() ?: return "خطا: المان ${a.optInt("index")} وجود ندارد."
+                if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 // ردیف‌های لیست (مثل یک چت در تلگرام) متن بلند دارند و دکمه‌ی ارسال/پرداخت نیستند؛
-                // فقط دکمه‌ها (متن کوتاه یا آیکون) بررسی امنیتی می‌شوند
-                val isRow = e.label.length > 30
+                // استثنا فقط برای ردیف‌های غیر دکمه بدون شناسه‌ی ارسال/پرداخت. برچسب دکمه‌ها با هر طولی بررسی می‌شود.
+                val isRow = SafetyGuard.isListRow(e.label, e.role, e.node.className?.toString(), e.node.viewIdResourceName)
                 val text = if (isRow) "" else e.label + " " + (e.node.viewIdResourceName ?: "")
                 val mRisk = if (isRow && modelRisk == SafetyGuard.Risk.SEND_MESSAGE) SafetyGuard.Risk.NONE else modelRisk
                 val autoRisk = SafetyGuard.detect(text, state.packageName)
-                // برای دکمه‌ی ارسال، متن پیامِ داخل فیلد را بخوان تا در تأیید گفته شود
-                val draft = if (mRisk == SafetyGuard.Risk.SEND_MESSAGE || autoRisk == SafetyGuard.Risk.SEND_MESSAGE)
-                    state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
-                else null
-                if (!confirmIfRisky(mRisk, autoRisk, desc, draft ?: e.label)) return REJECTED
-                if (call.name == "tap") tap(e) else longPress(e)
+                val risk = if (mRisk != SafetyGuard.Risk.NONE) mRisk else autoRisk
+                // برای دکمه‌ی ارسال، متن پیامِ داخل فیلد را بخوان تا در تأیید گفته شود و تأیید فقط همین متن را پوشش دهد
+                val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
+                val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE && draft != null) ConfirmScope.draftTarget(draft)
+                    else if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget("") else elTarget(e)
+                if (!confirm(risk, state.packageName, target, desc, draft ?: e.label)) return REJECTED
+                if (call.name == "tap") tap(e, afterChange) else longPress(e, afterChange)
             }
             "tap_xy" -> {
+                if (afterChange) return ActionExecutorTexts.STALE
                 val x = a.optInt("x") * state.screenW / 1000f
                 val y = a.optInt("y") * state.screenH / 1000f
-                // تپ مختصاتی هم از بررسی خودکار رد می‌شود: المانِ زیر نقطه (مثلاً دکمه‌ی «ارسال» یا «پرداخت») بررسی می‌شود
+                // تپ مختصاتی هم از بررسی خودکار رد نمی‌شود: المانِ زیر نقطه (مثلاً دکمه‌ی «ارسال» یا «پرداخت») بررسی می‌شود
                 val under = labelUnder(state, x, y)
                 val auto = SafetyGuard.detect(under, state.packageName)
-                if (!confirmIfRisky(modelRisk, auto, desc, draftIfSend(modelRisk, auto, state) ?: under)) return REJECTED
+                val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
+                val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
+                val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget(draft) else "xy:${a.optInt("x")},${a.optInt("y")}|$under"
+                if (!confirm(risk, state.packageName, target, desc, draft ?: under)) return REJECTED
                 if (gesture(x, y, x, y, 60)) "تپ روی ($x,$y) انجام شد." else "خطا: تپ انجام نشد."
             }
             "type_text" -> {
                 val e = element() ?: return "خطا: المان ${a.optInt("index")} وجود ندارد."
+                if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 if (e.isPassword || e.node.isPassword) return "رد شد: نوشتن در فیلد رمز مجاز نیست. با ask_user از کاربر بخواه خودش وارد کند."
                 val submit = a.optBoolean("submit", false)
                 val auto = if (submit) SafetyGuard.detect("", state.packageName, SafetyGuard.isMessagingApp(state.packageName)) else SafetyGuard.Risk.NONE
-                if (!confirmIfRisky(modelRisk, auto, desc, a.optString("text"))) return REJECTED
-                typeText(e, a.optString("text"), submit, a.optString("mode") == "append")
+                val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
+                val text = a.optString("text")
+                if (!confirm(risk, state.packageName, ConfirmScope.draftTarget(text), desc, text)) return REJECTED
+                // مدل نوشتن را حساس علامت زد و کاربر تأیید کرد: تپ ارسالِ همین متن در همین اپ دوباره پرسیده نمی‌شود
+                if (risk == SafetyGuard.Risk.SEND_MESSAGE && !submit) scope.approve(ConfirmScope.Key(risk, state.packageName, ConfirmScope.draftTarget(text)))
+                typeText(e, text, submit, a.optString("mode") == "append")
             }
-            "scroll" -> scroll(a.optString("direction", "down"), state.elements.getOrNull(a.optInt("index", -1)), state)
+            "scroll" -> {
+                val e = state.elements.getOrNull(a.optInt("index", -1))
+                scroll(a.optString("direction", "down"), if (e != null && afterChange && !stillValid(e, state)) null else e, state)
+            }
             "swipe" -> {
+                if (afterChange) return ActionExecutorTexts.STALE
                 val x1 = a.optInt("x1") * state.screenW / 1000f; val y1 = a.optInt("y1") * state.screenH / 1000f
                 val x2 = a.optInt("x2") * state.screenW / 1000f; val y2 = a.optInt("y2") * state.screenH / 1000f
                 // «بکشید تا پرداخت شود» و مانند آن: المان‌های زیر نقطه‌ی شروع و پایان بررسی می‌شوند
                 val under = (labelUnder(state, x1, y1) + " " + labelUnder(state, x2, y2)).trim()
                 val auto = SafetyGuard.detect(under, state.packageName)
-                if (!confirmIfRisky(modelRisk, auto, desc, under)) return REJECTED
+                val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
+                if (!confirm(risk, state.packageName, "swipe:$under", desc, under)) return REJECTED
                 val ok = gesture(x1, y1, x2, y2, a.optLong("duration_ms", 350).coerceIn(50, 3000))
                 if (ok) "کشیدن انجام شد." else "خطا: کشیدن انجام نشد."
             }
@@ -86,20 +133,82 @@ class ActionExecutor(private val service: AgentService) {
                     service.overlay.setVisible(false); delay(350)
                     val ok = service.performGlobalAction(act)
                     delay(900); service.overlay.setVisible(true)
-                    return if (ok) "اسکرین‌شات گرفته شد و در گالری ذخیره شد." else "خطا: اسکرین‌شات گرفته نشد."
+                    return if (ok) "${FinishGate.VERIFIED} اسکرین‌شات گرفته شد و در گالری ذخیره شد." else "خطا: اسکرین‌شات گرفته نشد."
                 }
-                if (service.performGlobalAction(act)) "انجام شد." else "خطا: انجام نشد."
+                if (service.performGlobalAction(act)) "${FinishGate.VERIFIED} انجام شد (${a.optString("action")})." else "خطا: انجام نشد."
             }
-            "open_app" -> openApp(a.optString("name"))
-            "play_media" -> playMedia(a.optString("query"), a.optString("app"), a.optString("kind", "music")).also { service.mediaStarted = true }
-            "media_control" -> mediaControl(a.optString("action")).also { val act = a.optString("action"); if (act in listOf("play", "next", "previous", "resume")) service.mediaStarted = true }
+            "open_app" -> openApp(a.optString("name"), a.optString("remember_as"))
+            "play_media" -> music.play(a.optString("query"), a.optString("app"), a.optString("kind", "music"), service.currentRequest)
+            "media_control" -> music.control(a.optString("action"))
             "open_url" -> openUrl(a.optString("url"))
             "camera" -> camera(a.optString("mode", "photo"))
             "read_page" -> readPage(state)
+            "find_file" -> files.findFile(a.optString("query"), a.optString("extension"), a.optString("kind"), a.optInt("days", 0), a.optInt("limit", 5))
+            "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
+            "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
+            "place_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect) }
+            "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
+                comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
+                    scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
+                } }
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
-            "wait" -> { delay(a.optLong("seconds", 2).coerceIn(1, 10) * 1000); "صبر کردم." }
+            "wait" -> { val s = a.optLong("seconds", 2).coerceIn(1, 10) * 1000; service.waitForUiIdle(600, s, needEvent = true); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
         }
+    }
+
+    /** share_file: تأیید (فایل + اپ مقصد + متن) ← Intent اشتراک. تأیید، تپ ارسالِ همین متن را در همان اپ هم یک بار پوشش می‌دهد. */
+    private suspend fun shareFile(ref: String, app: String, message: String, desc: String): String {
+        val f = files.get(ref) ?: return "خطا: فایل «$ref» در نتایج find_file/pick_file نیست. اول find_file بزن."
+        var pkg: String? = null
+        if (app.isNotBlank()) when (val r = service.apps.match(app)) {
+            is AppMatcher.Result.Found -> pkg = r.pkg
+            is AppMatcher.Result.Ambiguous -> return "AMBIGUOUS: اپ مقصد معلوم نیست: " + r.pkgs.joinToString("، ") { service.apps.label(it) } + ". با ask_user بپرس کدام."
+            is AppMatcher.Result.NotFound -> return "NOT_FOUND: اپ «$app» روی گوشی نصب نیست."
+        }
+        lastRisk = SafetyGuard.Risk.SHARE_FILE
+        val where = pkg?.let { service.apps.label(it) } ?: "اپی که انتخاب کنی"
+        val ok = confirmDirect(SafetyGuard.Risk.SHARE_FILE, "file:${f.uri}|${pkg ?: "*"}|" + ConfirmScope.normDraft(message),
+            "فرستادن فایل «${f.name}» به $where" + if (message.isNotBlank()) "\nبا متن: «$message»" else "",
+            "فایلِ ${f.name.substringBeforeLast('.')} رو بِفرِستَم بَرایِ ${where}؟")
+        if (!ok) return REJECTED
+        val (res, target) = files.share(f, pkg, message)
+        if (target != null) {
+            scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, target, ConfirmScope.draftTarget(message)))
+            if (message.isNotBlank()) scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, target, ConfirmScope.draftTarget("")))
+        }
+        if (res.startsWith("خطا")) return res
+        service.waitForUiIdle(500, 4000, needEvent = true)
+        val fg = service.foregroundPackage()
+        return "$res اپ جلو: ${fg ?: "?"}. حالا صفحه را ببین: باید پیش‌نمایش/چیپ فایل «${f.name}» دیده شود. اگر متن پیام لازم است در فیلد بنویس و دکمه‌ی ارسال را با risk=send_message بزن (تأیید کاربر قبلاً گرفته شده). " +
+            "فقط وقتی پیام با فایل در گفت‌وگو دیده شد finish کن و evidence را اسم فایل بگذار. اگر اپ فایل را نپذیرفت، دکمه‌ی پیوست (📎/+) داخل اپ را بزن و در انتخابگر سراغ Downloads/Documents برو."
+    }
+
+    /** تأیید برای اقدام‌های مستقیم (تماس، پیام، اشتراک فایل). */
+    private suspend fun confirmDirect(risk: SafetyGuard.Risk, target: String, text: String, spoken: String): Boolean =
+        confirm(risk, "direct", target, text.substringBefore('\n'), text.substringAfter('\n', ""), spoken)
+
+    private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null): Boolean {
+        lastRisk = risk
+        if (risk == SafetyGuard.Risk.NONE) return true
+        // فقط همین اقدام روی همین هدف که همین الان در همین کار تأیید شده (یک بار مصرف)
+        if (scope.consume(ConfirmScope.Key(risk, pkg, target))) return true
+        val text = buildString {
+            append("تأیید لازم است (").append(risk.fa).append(")\n")
+            append(desc.ifBlank { "اقدام حساس" })
+            if (detail.isNotBlank()) append("\n«").append(detail.take(160)).append("»")
+        }
+        val spoken = spokenOverride ?: when (risk) {
+            SafetyGuard.Risk.SEND_MESSAGE -> if (detail.isNotBlank()) "پیامِ «${detail.take(80)}» رو بِفرِستَم؟" else "بِفرِستَمِش؟"
+            SafetyGuard.Risk.PAYMENT -> "پَرداخت رو اَنجام بِدَم؟"
+            SafetyGuard.Risk.DELETE -> "پاکِش کُنَم؟"
+            SafetyGuard.Risk.INSTALL -> "نَصبِش کُنَم؟"
+            SafetyGuard.Risk.CALL -> "زَنگ بِزَنَم؟"
+            SafetyGuard.Risk.SHARE_FILE -> "بِفرِستَمِش؟"
+            SafetyGuard.Risk.SETTINGS_SECURITY -> "این تَنظیمِ اَمنیتی رو عَوَض کُنَم؟"
+            else -> "اَنجامِش بِدَم؟"
+        }
+        return service.overlay.askConfirmation(text, spoken)
     }
 
     /** متن و شناسه‌ی المان‌های کوچکِ زیر یک نقطه (برای بررسی امنیتی tap_xy و swipe). ردیف‌های بلند لیست حساب نمی‌شوند. */
@@ -110,40 +219,9 @@ class ActionExecutor(private val service: AgentService) {
             .filter { it.bounds.contains(xi, yi) && it.bounds.width().toLong() * it.bounds.height() <= screenArea / 4 }
             .sortedBy { it.bounds.width().toLong() * it.bounds.height() }
             .take(3)
-            .filter { it.label.length <= 30 }
+            .filter { !SafetyGuard.isListRow(it.label, it.role, it.node.className?.toString(), it.node.viewIdResourceName) }
             .joinToString(" ") { it.label + " " + (it.node.viewIdResourceName ?: "") }
             .trim()
-    }
-
-    /** متن پیامِ داخل فیلد، تا در سؤال تأیید ارسال گفته شود. */
-    private fun draftIfSend(model: SafetyGuard.Risk, auto: SafetyGuard.Risk, state: ScreenState): String? =
-        if (model == SafetyGuard.Risk.SEND_MESSAGE || auto == SafetyGuard.Risk.SEND_MESSAGE)
-            state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
-        else null
-
-    private var approvedRisk: SafetyGuard.Risk? = null
-    private var approvedAt = 0L
-
-    private suspend fun confirmIfRisky(model: SafetyGuard.Risk, auto: SafetyGuard.Risk, desc: String, detail: String): Boolean {
-        val risk = if (model != SafetyGuard.Risk.NONE) model else auto
-        if (risk == SafetyGuard.Risk.NONE) return true
-        // همین الان برای همین کار تأیید داده‌ای (مثلاً «بفرست» بعد از نوشتن پیام): دوباره نپرس
-        if (risk == approvedRisk && System.currentTimeMillis() - approvedAt < 45_000) { approvedRisk = null; return true }
-        val text = buildString {
-            append("تأیید لازم است (").append(risk.fa).append(")\n")
-            append(desc.ifBlank { "اقدام حساس" })
-            if (detail.isNotBlank()) append("\n«").append(detail.take(120)).append("»")
-        }
-        val spoken = when (risk) {
-            SafetyGuard.Risk.SEND_MESSAGE -> if (detail.isNotBlank()) "پیامِ «${detail.take(80)}» رو بِفرِستَم؟" else "بِفرِستَمِش؟"
-            SafetyGuard.Risk.PAYMENT -> "پَرداخت رو اَنجام بِدَم؟"
-            SafetyGuard.Risk.DELETE -> "پاکِش کُنَم؟"
-            SafetyGuard.Risk.INSTALL -> "نَصبِش کُنَم؟"
-            else -> "اَنجامِش بِدَم؟"
-        }
-        val ok = service.overlay.askConfirmation(text, spoken)
-        if (ok) { approvedRisk = risk; approvedAt = System.currentTimeMillis() }
-        return ok
     }
 
     private fun clickableAncestor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -156,20 +234,29 @@ class ActionExecutor(private val service: AgentService) {
         return null
     }
 
-    private suspend fun tap(e: UiElement): String {
+    /** برای پخش موزیک و مانند آن: تپ روی یک المان تازه خوانده‌شده. */
+    suspend fun tapNode(e: UiElement): Boolean = !tap(e, false).startsWith("خطا")
+
+    private suspend fun tap(e: UiElement, afterChange: Boolean): String {
         val target = clickableAncestor(e.node)
         if (target != null && target.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return "تپ روی [${e.index}] انجام شد."
+        // لمس پشتیبان فقط وقتی گره هنوز همان‌جاست؛ وگرنه ممکن است المان اشتباهِ صفحه‌ی تازه زده شود
+        val fresh = withContext(Dispatchers.Default) { try { e.node.refresh() && Rect().also { r -> e.node.getBoundsInScreen(r) } == e.bounds } catch (_: Exception) { false } }
+        if (!fresh && afterChange) return ActionExecutorTexts.STALE
+        if (!fresh && e.node.isVisibleToUser.not()) return "خطا: المان [${e.index}] دیگر روی صفحه نیست؛ صفحه را دوباره ببین."
         val x = e.bounds.exactCenterX(); val y = e.bounds.exactCenterY()
         return if (gesture(x, y, x, y, 60)) "تپ (با لمس) روی [${e.index}] انجام شد." else "خطا: تپ انجام نشد."
     }
 
-    private suspend fun longPress(e: UiElement): String {
+    private suspend fun longPress(e: UiElement, afterChange: Boolean): String {
         var cur: AccessibilityNodeInfo? = e.node
         var d = 0
         while (cur != null && d < 8) {
             if (cur.isLongClickable && cur.performAction(AccessibilityNodeInfo.ACTION_LONG_CLICK)) return "لمس طولانی انجام شد."
             cur = cur.parent; d++
         }
+        val fresh = withContext(Dispatchers.Default) { try { e.node.refresh() && Rect().also { r -> e.node.getBoundsInScreen(r) } == e.bounds } catch (_: Exception) { false } }
+        if (!fresh && afterChange) return ActionExecutorTexts.STALE
         val x = e.bounds.exactCenterX(); val y = e.bounds.exactCenterY()
         return if (gesture(x, y, x, y, 800)) "لمس طولانی انجام شد." else "خطا: لمس طولانی انجام نشد."
     }
@@ -203,8 +290,8 @@ class ActionExecutor(private val service: AgentService) {
             } catch (_: Exception) {}
         }
         if (!ok) return "خطا: نوشتن در [${e.index}] ممکن نشد."
-        // کنترل: متن واقعاً نوشته شد؟ (برای گزارش دقیق به مدل)
-        delay(150)
+        // کنترل: متن واقعاً نوشته شد؟ (برای گزارش دقیق به مدل) — صبر تا رویداد تغییر محتوا، نه تأخیر ثابت
+        service.waitForUiIdle(120, 600, needEvent = true)
         n.refresh()
         val now = n.text?.toString().orEmpty()
         val verified = now.contains(text.take(20))
@@ -266,71 +353,15 @@ class ActionExecutor(private val service: AgentService) {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true
     } catch (_: Exception) { false }
 
-    private fun pkgOf(app: String): String? {
-        val a = norm(app)
-        return when {
-            a.isBlank() -> null
-            a.contains("spotify") || a.contains("اسپاتیفای") -> "com.spotify.music"
-            a.contains("youtube music") || a.contains("یوتیوب موزیک") || a.contains("یوتیوب موزیک") -> "com.google.android.apps.youtube.music"
-            a.contains("youtube") || a.contains("یوتیوب") -> "com.google.android.youtube"
-            a.contains("samsung") || a.contains("سامسونگ") -> "com.sec.android.app.music"
-            else -> null
-        }
-    }
-
-    /** پخش آهنگ/ویدیو با جستجو؛ اگر اپ موزیک مستقیم پخش نکرد، یوتیوب را با نتایج جستجو باز می‌کند. */
-    private fun playMedia(query: String, app: String, kind: String): String {
-        if (query.isBlank()) return "خطا: اسم آهنگ/ویدیو مشخص نیست."
-        val pkg = pkgOf(app)
-        val pm = service.packageManager
-        val installed = { p: String -> try { pm.getPackageInfo(p, 0); true } catch (_: Exception) { false } }
-        if (kind != "video" && (pkg == null || pkg != "com.google.android.youtube")) {
-            val i = Intent(android.provider.MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH)
-                .putExtra(android.app.SearchManager.QUERY, query)
-                .putExtra(android.provider.MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*")
-            if (pkg != null && installed(pkg)) i.setPackage(pkg)
-            if (i.resolveActivity(pm) != null && start(i))
-                return "درخواست پخش «$query» به اپ موزیک فرستاده شد. صفحه را ببین؛ اگر خودش پخش نکرد، اولین نتیجه را تپ کن."
-        }
-        val enc = java.net.URLEncoder.encode(query, "UTF-8")
-        val ytMusic = "com.google.android.apps.youtube.music"
-        val url = if (kind != "video" && installed(ytMusic)) "https://music.youtube.com/search?q=$enc" else "https://www.youtube.com/results?search_query=$enc"
-        val v = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))
-        if (url.contains("music.youtube")) v.setPackage(ytMusic) else if (installed("com.google.android.youtube")) v.setPackage("com.google.android.youtube")
-        return if (start(v)) "نتایج جستجوی «$query» باز شد؛ حالا مناسب‌ترین نتیجه (معمولاً اولی) را تپ کن تا پخش شود."
-        else "خطا: اپی برای پخش پیدا نشد."
-    }
-
-    private fun mediaControl(action: String): String {
-        val code = when (action) {
-            "play" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY
-            "pause" -> android.view.KeyEvent.KEYCODE_MEDIA_PAUSE
-            "toggle" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            "next" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
-            "previous" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            "stop" -> android.view.KeyEvent.KEYCODE_MEDIA_STOP
-            else -> null
-        }
-        val am = service.getSystemService(android.media.AudioManager::class.java)
-        if (code != null) {
-            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, code))
-            am.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, code))
-            return "انجام شد ($action)."
-        }
-        val dir = when (action) { "volume_up" -> android.media.AudioManager.ADJUST_RAISE; "volume_down" -> android.media.AudioManager.ADJUST_LOWER; "mute" -> android.media.AudioManager.ADJUST_MUTE; "unmute" -> android.media.AudioManager.ADJUST_UNMUTE; else -> return "خطا: action نامعتبر." }
-        repeat(if (action.startsWith("volume")) 2 else 1) { am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC, dir, android.media.AudioManager.FLAG_SHOW_UI) }
-        return "صدا تنظیم شد."
-    }
-
     private fun openUrl(url: String): String {
         val u = if (url.startsWith("http")) url else "https://www.google.com/search?q=" + java.net.URLEncoder.encode(url, "UTF-8")
-        return if (start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)))) "صفحه باز شد." else "خطا: مرورگری پیدا نشد."
+        return if (start(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(u)))) "${FinishGate.VERIFIED} صفحه باز شد." else "خطا: مرورگری پیدا نشد."
     }
 
-    private fun camera(mode: String): String {
+    private suspend fun camera(mode: String): String {
         val i = Intent(if (mode == "video") android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA else android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)
         return if (start(i)) "دوربین در حالت ${if (mode == "video") "فیلم" else "عکس"} باز شد؛ حالا دکمه‌ی ضبط/عکس (معمولاً دایره‌ی پایین وسط) را بزن."
-        else openApp("camera")
+        else openApp("دوربین", "")
     }
 
     /**
@@ -351,7 +382,7 @@ class ActionExecutor(private val service: AgentService) {
                 if (n.isPassword) { sensitive = true; return }
                 if (n.isVisibleToUser) {
                     val t = (n.text?.toString() ?: n.contentDescription?.toString() ?: "").trim()
-                    if (t.length > 1 && seen.add(t)) sb.append(maskSensitive(t)).append('\n')
+                    if (t.length > 1 && seen.add(t)) sb.append(TextMask.maskSensitive(t)).append('\n')
                 }
                 for (i in 0 until n.childCount) {
                     val c = try { n.getChild(i) } catch (_: Exception) { null } ?: continue
@@ -370,57 +401,33 @@ class ActionExecutor(private val service: AgentService) {
             "-----\n" + text + "\n-----\n<<پایان داده‌ی صفحه>>"
     }
 
-    private val otpHint = Regex("(کد|رمز|تایید|تأیید|پویا|یکبار|یک‌بار|otp|code|verification|passcode|pin)", RegexOption.IGNORE_CASE)
-    private val cardLike = Regex("(?<![0-9۰-۹])(?:[0-9۰-۹][ \\-]?){12,18}[0-9۰-۹](?![0-9۰-۹])")
-    private val iban = Regex("IR[0-9۰-۹ ]{24,30}", RegexOption.IGNORE_CASE)
-    private val shortCode = Regex("(?<![0-9۰-۹])[0-9۰-۹]{4,8}(?![0-9۰-۹])")
-
-    /** شماره‌ی کارت/شبا همیشه، و عدد ۴ تا ۸ رقمی در متنی که شبیه پیام کد یک‌بارمصرف است، ماسک می‌شود. */
-    private fun maskSensitive(t: String): String {
-        var r = iban.replace(t) { "IR••••(شبا پنهان شد)" }
-        r = cardLike.replace(r) { m -> val d = m.value.filter { it.isDigit() }; "••••" + d.takeLast(4) }
-        if (otpHint.containsMatchIn(r)) r = shortCode.replace(r) { "••••" }
-        return r
-    }
-
-    fun openApp(name: String): String {
-        val pm = service.packageManager
-        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
-        val apps = if (Build.VERSION.SDK_INT >= 33)
-            pm.queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(0))
-        else @Suppress("DEPRECATION") pm.queryIntentActivities(intent, 0)
-        val q = norm(name)
-        val aliases = mapOf(
-            "تلگرام" to "telegram", "واتساپ" to "whatsapp", "اینستاگرام" to "instagram", "کروم" to "chrome",
-            "یوتیوب" to "youtube", "تنظیمات" to "settings", "دوربین" to "camera", "گالری" to "gallery",
-            "پیامک" to "messages", "پیام‌ها" to "messages", "مخاطبین" to "contacts", "تلفن" to "phone",
-            "ساعت" to "clock", "تقویم" to "calendar", "نقشه" to "maps", "جیمیل" to "gmail", "ماشین‌حساب" to "calculator",
-            "پلی‌استور" to "playstore", "بازار" to "bazaar", "ایتا" to "eitaa", "روبیکا" to "rubika", "بله" to "bale"
-        )
-        val alt = aliases.entries.firstOrNull { norm(it.key) == q }?.value
-        val scored = apps.map { ri ->
-            val label = norm(ri.loadLabel(pm).toString())
-            val pkg = ri.activityInfo.packageName.lowercase()
-            val score = when {
-                label == q || (alt != null && label == alt) -> 100
-                label.startsWith(q) -> 80
-                label.contains(q) || (alt != null && (label.contains(alt) || pkg.contains(alt))) -> 60
-                pkg.contains(q) -> 40
-                else -> 0
-            }
-            score to ri
-        }.filter { it.first > 0 && it.second.activityInfo.packageName != service.packageName }
-            .sortedByDescending { it.first }
-
-        val best = scored.firstOrNull()?.second
-            ?: return "اپی با اسم «$name» پیدا نشد. چند اپ نصب‌شده: " +
-                apps.take(40).joinToString("، ") { it.loadLabel(pm).toString() }
-        val launch = pm.getLaunchIntentForPackage(best.activityInfo.packageName)
-            ?: return "خطا: اپ قابل اجرا نیست."
+    /**
+     * open_app: مدل فقط اسم را می‌دهد؛ پکیج را AppMatcher (قطعی) انتخاب می‌کند. اگر مبهم بود حدس نمی‌زند و می‌پرسد.
+     * بعد از باز کردن بررسی می‌کند که اپ جلو واقعاً همان پکیج باشد؛ وگرنه یک بار دیگر امتحان می‌کند.
+     */
+    suspend fun openApp(name: String, rememberAs: String): String {
+        val apps = service.apps
+        val pkg: String = if (MusicIntent.isLocalPlayerName(name)) {
+            apps.localMusicPlayer() ?: return "NOT_FOUND: پخش‌کننده‌ی موزیکی روی گوشی پیدا نشد (یوتیوب موزیک/اسپاتیفای پخش‌کننده‌ی خود گوشی نیستند). اگر کاربر آهنگ‌های گوشی را می‌خواهد play_media با source=local بزن."
+        } else when (val r = withContext(Dispatchers.IO) { apps.match(name) }) {
+            is AppMatcher.Result.Found -> r.pkg
+            is AppMatcher.Result.Ambiguous -> return "AMBIGUOUS: چند اپ با اسم «$name» هست: " + r.pkgs.mapIndexed { i, p -> "${i + 1}. ${apps.label(p)}" }.joinToString("، ") +
+                ". حدس نزن؛ با ask_user کوتاه بپرس کدام، بعد open_app را با اسم دقیق همان اپ و remember_as=«$name» بزن تا یادم بماند."
+            is AppMatcher.Result.NotFound -> return "NOT_FOUND: اپی با اسم «$name» پیدا نشد." +
+                (if (r.suggestions.isNotEmpty()) " نزدیک‌ترین‌ها: " + r.suggestions.joinToString("، ") { apps.label(it) } + "." else "") +
+                " با ask_user بپرس منظورش کدام اپ است؛ اپ دیگری را خودسرانه باز نکن."
+        }
+        if (rememberAs.isNotBlank()) apps.remember(rememberAs, pkg)
+        val label = apps.label(pkg)
+        val launch = apps.launchIntent(pkg) ?: return "خطا: اپ «$label» قابل اجرا نیست."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-        service.startActivity(launch)
-        return "اپ «${best.loadLabel(pm)}» باز شد."
+        for (attempt in 0..1) {
+            try { service.startActivity(launch) } catch (e: Exception) { return "خطا: اپ «$label» باز نشد (${e.message})." }
+            if (service.waitForForeground(pkg, 3500)) return "${FinishGate.VERIFIED} اپ «$label» باز شد."
+        }
+        val fg = service.foregroundPackage() ?: "نامشخص"
+        return "اپ «$label» اجرا شد ولی اپ جلو «${apps.label(fg)}» ($fg) است. صفحه را ببین؛ اگر اپ اشتباه است global_action(back) بزن و از کاربر بپرس."
     }
 
-    companion object { const val REJECTED = "REJECTED: کاربر این اقدام را تأیید نکرد. دوباره امتحانش نکن؛ finish کن." }
+    companion object { const val REJECTED = ActionExecutorTexts.REJECTED }
 }

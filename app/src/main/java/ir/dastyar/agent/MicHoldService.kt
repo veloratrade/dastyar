@@ -33,8 +33,12 @@ class MicHoldService : Service() {
             .build()
         try {
             if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, n)
-        } catch (_: Exception) {
-            // از پس‌زمینه شروع شده و اندروید اجازه نداد: بی‌صدا تمام شو
+            held = true
+        } catch (e: Exception) {
+            // اندروید ۱۴: شروع سرویس میکروفون از پس‌زمینه رد شد (SecurityException / ForegroundServiceStartNotAllowedException).
+            // بی‌صدا تمام شو؛ AgentService از یک اکتیویتی شفاف دوباره امتحان می‌کند (HelperActivity.ACT_HOLD_MIC).
+            android.util.Log.w("Dastyar", "mic FGS refused: ${e.javaClass.simpleName} ${e.message}")
+            held = false
             try { if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) } catch (_: Exception) {}
             stopSelf(); return START_NOT_STICKY
         }
@@ -45,7 +49,12 @@ class MicHoldService : Service() {
         return START_NOT_STICKY
     }
 
+    override fun onDestroy() { held = false; super.onDestroy() }
+
     companion object {
+        /** آیا سرویس با نوع میکروفون واقعاً در پیش‌زمینه است؟ */
+        @Volatile var held = false
+            private set
         private const val CH = "voice_session"
         private const val ID = 7002
         fun start(ctx: Context) { try { ContextCompat.startForegroundService(ctx, Intent(ctx, MicHoldService::class.java)) } catch (_: Exception) {} }

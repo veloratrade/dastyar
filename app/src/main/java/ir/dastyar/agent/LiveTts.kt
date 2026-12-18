@@ -27,10 +27,26 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     @Volatile private var track: AudioTrack? = null
     private var goodModel: String? = null
 
-    private fun wsUrl(): String {
+    /**
+     * کلید API دیگر داخل آدرس WebSocket نیست (آدرس در لاگ پراکسی‌ها/خطاها دیده می‌شد)؛ با هدر x-goog-api-key فرستاده می‌شود،
+     * همان کاری که SDK رسمی google-genai برای Live انجام می‌دهد. فقط برای Base URL سفارشی (پراکسی) که هدر را رد کند،
+     * یک بار به روش قدیمی ?key= برمی‌گردد و همان را به خاطر می‌سپارد.
+     */
+    private fun wsUrl(withKeyInQuery: Boolean): String {
         val b = prefs.baseUrl.trimEnd('/').removeSuffix("/v1beta").removeSuffix("/v1")
         val host = b.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
-        return "$host/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key=${prefs.apiKey}"
+        val u = "$host/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
+        return if (withKeyInQuery) "$u?key=${prefs.apiKey}" else u
+    }
+
+    private val customHost get() = !prefs.baseUrl.contains("generativelanguage.googleapis.com")
+    @Volatile private var queryKeyFallback = false
+
+    private fun wsRequest(): Request {
+        val q = queryKeyFallback && customHost
+        val b = Request.Builder().url(wsUrl(q))
+        if (!q) b.header("x-goog-api-key", prefs.apiKey)
+        return b.build()
     }
 
     private fun style(): String = if (prefs.language.startsWith("fa"))
@@ -122,7 +138,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             if (!c.ready.isCompleted && t.contains("setupComplete")) { c.ready.complete(true); return }
             c.onMsg?.invoke(t)
         }
-        c.ws = http.newWebSocket(Request.Builder().url(wsUrl()).build(), object : WebSocketListener() {
+        c.ws = http.newWebSocket(wsRequest(), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) { webSocket.send(setup.toString()) }
             override fun onMessage(webSocket: WebSocket, text: String) = msg(text)
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) = msg(bytes.utf8())
@@ -131,6 +147,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 c.error = c.error ?: e; c.ready.complete(false); c.onEnd?.invoke(e)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                // پراکسی سفارشی هدر را قبول نکرد: دفعه‌ی بعد روش قدیمی
+                if (customHost && !queryKeyFallback && response?.code in setOf(400, 401, 403)) queryKeyFallback = true
                 val e = "${response?.code ?: ""} ${t.message}"
                 c.error = e; c.ready.complete(false); c.onEnd?.invoke(e)
             }

@@ -37,17 +37,35 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     @Volatile var lastPhoneActionAt = 0L
         private set
 
+    /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
+    val hasPendingQuestion: Boolean get() = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 2 * 60_000
+
     /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
     private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
+    /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
+    private val readOnly = setOf("read_page", "say", "wait", "find_file")
+    /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
+    private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
     fun clearPending() { pending = null; pendingCall = null }
+
+    private fun log(tool: String, pkg: String, res: String) {
+        try {
+            val p = DastyarApp.app.prefs
+            p.actionLog = ActionLog.append(p.actionLog, ActionLog.line(System.currentTimeMillis(), tool, pkg, service.actions.lastRisk, ActionLog.outcomeOf(res)))
+        } catch (_: Exception) {}
+    }
+
+    private var taskSeq = 0L
 
     suspend fun run(request: String, fromApp: Boolean, hint: String = "") {
         val maxSteps = prefs.maxSteps.coerceIn(1, 25)
         val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < 2 * 60_000
         val memory = if (!continuing) DastyarApp.app.chat.contextText() else ""
         val contents: JSONArray = if (continuing) pending!! else JSONArray()
+        // درخواست تازه: هیچ تأییدی از کار قبلی به این کار منتقل نمی‌شود (جواب سؤال همان کار را ادامه می‌دهد)
+        if (!continuing) { service.actions.newTask(++taskSeq); phoneActions = false; finishRejects = 0 }
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
@@ -55,17 +73,21 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
         var firstUserText = if (continuing) "" else "درخواست کاربر: $request" + (if (hint.isNotBlank()) "\n$hint" else "")
         pending = null; pendingCall = null
+        var prevSnap: ScreenSnap? = null
 
         if (!fromApp) service.overlay.showRunning(request)
 
-        // «فلان برنامه رو باز کن» بدون فکر کردن و بدون گشتن داخل اپ فعلی، مستقیم باز می‌شود
+        // «فلان برنامه رو باز کن» بدون فکر کردن مستقیم باز می‌شود؛ فقط اگر اپ قطعی پیدا شد و واقعاً جلو آمد
         if (!continuing) openAppTarget(request)?.let { target ->
-            val r = service.actions.openApp(target)
-            if (r.startsWith("اپ «")) {
+            val r = service.actions.openApp(target, "")
+            log("open_app", service.foregroundPackage() ?: "", r)
+            if (r.startsWith(FinishGate.VERIFIED)) {
                 val name = r.substringAfter("«").substringBefore("»")
                 service.onReply("$name رو باز کردم.", "$name رو باز کَردَم.")
                 return
             }
+            // مبهم یا پیدا نشد: مدل از کاربر می‌پرسد (نتیجه در اولین قدم به مدل داده می‌شود)
+            firstUserText += "\n(نتیجه‌ی تلاش برنامه برای باز کردن «$target»: $r)"
         }
 
         for (step in 1..maxSteps) {
@@ -86,6 +108,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val obs = StringBuilder()
             if (firstUserText.isNotEmpty()) { obs.append(firstUserText).append("\n\n"); firstUserText = "" }
             obs.append("قدم $step از $maxSteps.\n")
+            // خلاصه‌ی تغییر صفحه نسبت به قدم قبل (ScreenDiff)
+            if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
+            prevSnap = state.snap
             if (inOwnApp) obs.append("کاربر الان داخل اپ دستیار (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
             else obs.append(state.description)
             if (state.hasPasswordField) obs.append("\n(فیلد رمز روی صفحه است؛ اسکرین‌شات فرستاده نشد.)")
@@ -117,11 +142,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             var stopBatch = false
             var lastName = ""
             var changedScreen = false
+            // محافظ گره‌ی کهنه: بعد از هر اقدام تغییردهنده در همین نوبت، اقدام‌های بعدی اعتبارسنجی می‌شوند
+            var screenTouched = false
+            val snapBefore = state.snap.fingerprint()
             for ((i, call) in calls.withIndex()) {
                 if (i >= 3) stopBatch = true
-                // بعد از یک اقدام یک‌قدمیِ موفق (پخش آهنگ، باز کردن لینک، دوربین…) اجازه‌ی finish در همان نوبت
-                val quickFinish = stopBatch && call.name == "finish" && lastName in setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app") &&
-                    results.lastOrNull()?.second?.let { !it.startsWith("خطا") && !it.startsWith("رد") && it != ActionExecutor.REJECTED && !it.contains("پیدا نشد") } == true
+                // بعد از یک اقدام یک‌قدمیِ موفق (پخش آهنگ، باز کردن لینک، دوربین…) اجازه‌ی finish در همان نوبت (از دروازه‌ی مدرک هم رد می‌شود)
+                val quickFinish = stopBatch && call.name == "finish" && lastName in oneStep &&
+                    results.lastOrNull()?.second?.let { !it.startsWith("خطا") && !it.startsWith("رد") && it != ActionExecutor.REJECTED && !it.startsWith("NOT_") && !it.startsWith("STALE") } == true
                 if (stopBatch && !quickFinish) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
                 // ادعای «انجام شد/ذخیره شد» بدون دیدن نتیجه پذیرفته نمی‌شود: بعد از تپ/تایپ/کشیدن اول صفحه‌ی تازه خوانده شود
                 if (call.name == "finish" && changedScreen) {
@@ -136,11 +164,41 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 when (call.name) {
                     "finish" -> {
+                        val claimed = call.args.optBoolean("success", true)
+                        val evidence = call.args.optString("evidence")
+                        val recent = lastCalls.map { it.second } + results.map { it.second }
+                        val lastAct = (results.filter { it.first.name != "say" }.lastOrNull() ?: lastCalls.filter { it.first.name != "say" }.lastOrNull())?.second ?: ""
+                        val verdict = FinishGate.check(claimed, evidence, state.description, recent, phoneActions, finishRejects, lastAct.startsWith(FinishGate.VERIFIED))
+                        // موزیک: «در حال پخش» فقط با isMusicActive()==true
+                        val musicTried = service.actions.music.lastVerified != null
+                        if (claimed && musicTried && service.actions.music.lastVerified != true && !service.actions.music.waitPlaying(1500)) {
+                            if (finishRejects == 0) {
+                                finishRejects++
+                                results.add(call to "finish پذیرفته نشد: موزیک الان واقعاً پخش نمی‌شود (AudioManager.isMusicActive=false). دکمه‌ی پخش یا اولین آهنگ را بزن و media_control(status) بزن؛ اگر نشد صادقانه با success=false بگو نتونستی پخش کنی.")
+                                stopBatch = true; continue
+                            }
+                            service.onReply("نتونستم پخش رو شروع کنم؛ اپ باز شد ولی آهنگی پخش نمی‌شه.", "نَتونِستَم پَخش رو شُروع کُنَم؛ اَپ باز شُد وَلی آهَنگی پَخش نِمی‌شه.", success = false)
+                            return
+                        }
+                        when (verdict) {
+                            FinishGate.Verdict.RETRY -> {
+                                finishRejects++
+                                results.add(call to "finish پذیرفته نشد: برای success=true باید evidence بدهی، یعنی متن یا المانی که همین الان روی صفحه (یا در نتیجه‌ی تأییدشده‌ی ابزار) موفقیت را نشان می‌دهد، مثلاً متن پیام فرستاده‌شده در چت، «ذخیره شد»، اسم فایل پیوست‌شده. اگر چنین نشانه‌ای نیست، بیشتر بررسی کن یا success=false بگذار.")
+                                stopBatch = true; continue
+                            }
+                            FinishGate.Verdict.DOWNGRADE -> {
+                                if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
+                                service.onReply("مطمئن نیستم کامل انجام شده باشه؛ نشونه‌ش رو روی صفحه ندیدم. یه نگاه بنداز.",
+                                    "مُطمَئِن نیستَم کامِل اَنجام شُدِه باشه؛ نِشونه‌ش رو رویِ صَفحه نَدیدَم. یه نِگاه بِنداز.", success = false)
+                                return
+                            }
+                            FinishGate.Verdict.ACCEPT -> {}
+                        }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
                         service.onReply(
                             call.args.optString("message").ifBlank { "انجام شد." },
                             call.args.optString("speech"),
-                            success = call.args.optBoolean("success", true)
+                            success = claimed
                         )
                         return
                     }
@@ -154,28 +212,42 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 if (prefs.speakSteps && call.name != "say" && !service.speaker.isSpeaking) service.speaker.speak(desc)
+                // اگر اقدام قبلی همین نوبت صفحه را واقعاً عوض کرده، اقدام‌های بعدی (که روی صفحه‌ی قدیمی انتخاب شده‌اند) اجرا نمی‌شوند
+                if (screenTouched && call.name in screenChanging) {
+                    val now = service.readScreen()
+                    if (now.packageName != state.packageName || (now.snap.fingerprint() != snapBefore && call.name != "tap" && call.name != "long_press")) {
+                        results.add(call to ActionExecutorTexts.STALE); stopBatch = true; continue
+                    }
+                }
                 val res = try {
-                    service.actions.execute(call, state)
+                    service.actions.execute(call, state, afterChange = screenTouched)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     "خطا: ${e.message}"
                 }
                 results.add(call to res)
+                log(call.name, state.packageName, res)
                 if (call.name == "say") continue
-                if (call.name != "read_page" && call.name != "wait") lastPhoneActionAt = System.currentTimeMillis()
-                if (call.name in screenChanging || (call.name == "global_action" && call.args.optString("action") == "back")) changedScreen = true
+                if (call.name !in readOnly) { lastPhoneActionAt = System.currentTimeMillis(); phoneActions = true }
+                if (call.name in screenChanging || (call.name == "global_action" && call.args.optString("action") == "back")) { changedScreen = true; screenTouched = true }
                 lastName = call.name
-                if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera")) stopBatch = true
-                else if (calls.size > 1) delay(350)
+                if (res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") || res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res == ActionExecutor.REJECTED ||
+                    call.name in setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "send_message", "pick_file")) stopBatch = true
+                else if (calls.size > 1 && call.name in screenChanging) service.waitForUiIdle(200, 1200, needEvent = false)
             }
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
-            delay(if (lastName in setOf("open_app", "play_media", "open_url", "camera")) 1300 else 400)
+            // به‌جای تأخیر ثابت: صبر تا رویداد تغییر پنجره/محتوا و آرام شدن رابط (با سقف)
+            if (lastName in setOf("open_app", "play_media", "open_url", "camera", "share_file", "send_message")) service.waitForUiIdle(450, 2500, needEvent = true)
+            else if (lastName.isNotEmpty()) service.waitForUiIdle(250, 1200, needEvent = lastName in screenChanging)
         }
         service.onReply("به سقف $maxSteps قدم رسیدم و کار کامل نشد.", "بِه سَقفِ قَدَم‌ها رِسیدَم و کار کامِل نَشُد.", success = false)
     }
+
+    private var phoneActions = false
+    private var finishRejects = 0
 
     private fun trimmed(all: JSONArray): JSONArray {
         val list = (0 until all.length()).map { all.getJSONObject(it) }

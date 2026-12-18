@@ -234,6 +234,9 @@ class SettingsActivity : AppCompatActivity() {
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })
         })
+        ag.addView(UiKit.divider(this))
+        // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
+        ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
         root.addView(ag)
 
         // ───── عیب‌یابی
@@ -261,6 +264,25 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() { super.onResume(); renderPerms() }
 
+    private fun showActionLog() {
+        val lines = prefs.actionLog.split('\n').filter { it.isNotBlank() }.takeLast(80).reversed()
+        val df = java.text.SimpleDateFormat("MM-dd HH:mm:ss", java.util.Locale.US)
+        val text = if (lines.isEmpty()) "هنوز اقدامی ثبت نشده." else lines.joinToString("\n") { l ->
+            val p = l.split('|')
+            if (p.size < 5) l else "${df.format(java.util.Date(p[0].toLongOrNull() ?: 0))}  ${p[1]}  ${p[2]}  ${if (p[3] != "NONE") p[3] + "  " else ""}${p[4]}"
+        }
+        val tv = TextView(this).apply {
+            this.text = text; textSize = 11f; setTextIsSelectable(true); textDirection = View.TEXT_DIRECTION_LTR
+            setPadding(UiKit.dp(context, 16), UiKit.dp(context, 8), UiKit.dp(context, 16), UiKit.dp(context, 8))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("گزارش اقدام‌ها (${lines.size})")
+            .setView(ScrollView(this).apply { addView(tv) })
+            .setPositiveButton("بستن", null)
+            .setNegativeButton("پاک کردن گزارش") { _, _ -> prefs.actionLog = ""; Toast.makeText(this, "پاک شد", Toast.LENGTH_SHORT).show() }
+            .show()
+    }
+
     private fun renderPerms() {
         val ctx = this
         permsBox.removeAllViews()
@@ -270,6 +292,20 @@ class SettingsActivity : AppCompatActivity() {
         item("کنترل صفحه (دسترس‌پذیری)", Perms.a11y(this)) { Perms.openA11y(this) }
         permsBox.addView(UiKit.divider(this))
         item("میکروفون و اعلان", Perms.mic(this) && Perms.notif(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4) }
+        permsBox.addView(UiKit.divider(this))
+        // فایل‌ها: برای پیدا کردن و فرستادن PDF/اسناد (اندروید ۱۱+ فقط با «دسترسی به همه‌ی فایل‌ها»)
+        val filesOk = if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
+            else HelperActivity.has(this, android.Manifest.permission.READ_EXTERNAL_STORAGE)
+        item("دسترسی به فایل‌ها (پیدا کردن و فرستادن فایل)", filesOk) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) try {
+                startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, android.net.Uri.parse("package:$packageName")))
+            } catch (_: Exception) { startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION)) }
+            else ActivityCompat.requestPermissions(this, arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE), 5)
+        }
+        permsBox.addView(UiKit.divider(this))
+        val audioPerm = if (android.os.Build.VERSION.SDK_INT >= 33) android.Manifest.permission.READ_MEDIA_AUDIO else android.Manifest.permission.READ_EXTERNAL_STORAGE
+        val commPerms = arrayOf(android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.CALL_PHONE, audioPerm)
+        item("مخاطبین، تماس و آهنگ‌های گوشی", HelperActivity.has(this, *commPerms)) { ActivityCompat.requestPermissions(this, commPerms, 6) }
         permsBox.addView(UiKit.divider(this))
         permsBox.addView(UiKit.settingRow(this, "رفع «تنظیم محدودشده»", "اطلاعات برنامه ← ⋮ ← اجازه دادن", null) { Perms.openAppInfo(this) })
     }
