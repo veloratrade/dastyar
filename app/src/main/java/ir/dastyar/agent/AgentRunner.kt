@@ -195,6 +195,29 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             firstUserText += "\n(نتیجه‌ی تلاش برنامه برای باز کردن «$target»: $r)"
         }
 
+        // تماس: انتخاب ابزار بدون مدل («زنگ بزن به … و بپرس …» → smart_call، «به … زنگ بزن» → place_call)
+        if (!continuing) localCall(request)?.let { (ci, offered) ->
+            if (offered.prevRequest.isNotEmpty()) {
+                // «آره» به پیشنهاد تماسِ جواب قبلی: همان یک تأیید تماس است و درخواست اصلی، دستور تماسِ این کار
+                service.actions.calls.newTask(offered.prevRequest)
+                service.actions.approveFromQuestion(SafetyGuard.Risk.CALL, null)
+            }
+            val call = FunctionCall(null, ci.tool, JSONObject().put("who", ci.who).apply { if (ci.smart) put("goal", ci.goal) })
+            service.speaker.log("route: local ${ci.tool}${if (offered.prevRequest.isNotEmpty()) " (after offer)" else ""} (no model call)")
+            service.notifyStep(if (ci.smart) "آماده‌سازی تماس هوشمند…" else "آماده‌سازی تماس…")
+            val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+            log(call.name, service.foregroundPackage() ?: "", r)
+            memTool(memOn, call, r)
+            CallIntent.reply(ci, r, ActionExecutor.REJECTED)?.let { rep ->
+                narrator.finalStarted()
+                memEnd(memOn, rep.text, success = rep.success)
+                service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success)
+                return
+            }
+            // چند شماره، پیدا نشد، …: نتیجه به مدل داده می‌شود تا بپرسد (ابزار تماس دوباره بی‌دستور زده نمی‌شود)
+            firstUserText += "\n(برنامه همین الان ${call.name} را با who=«${ci.who}»${if (ci.smart) " و goal=«${ci.goal}»" else ""} اجرا کرد؛ نتیجه: $r)"
+        }
+
         // سریع: بدون صفحه، مدل سبک، بدون فکر. کار: حلقه‌ی کامل روی صفحه با فکر low.
         var mode = if (continuing) RequestRoute.Mode.TASK else RequestRoute.classify(request)
         val aboutScreen = !continuing && RequestRoute.aboutScreen(request)
@@ -456,6 +479,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     service.onReply(msg, success = false)
                     return
                 }
+                QuickTurn.Next.CALL_SENT -> {
+                    narrator.finalStarted()
+                    val rep = CallIntent.reply(CallIntent.Call("", ""), "NOT_CONFIRMED", ActionExecutor.REJECTED)!!
+                    memEnd(memOn, rep.text, success = false)
+                    service.onReply(rep.text, rep.speech, success = false)
+                    return
+                }
                 QuickTurn.Next.TASK -> {
                     val why = results.firstOrNull { it.first.name in quickHandoff }?.first?.name ?: results.lastOrNull()?.second?.substringBefore(':')?.take(40) ?: "?"
                     service.speaker.log("route: quick → task (follow-up: $why)")
@@ -470,6 +500,19 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         narrator.finalStarted()
         memEnd(memOn, StepLabels.maxReached.first, success = false)
         service.onReply(StepLabels.maxReached.first, StepLabels.maxReached.second, success = false)
+    }
+
+    private data class Offer(val prevRequest: String)
+
+    /** دستور تماس محلی: خودِ درخواست، یا «آره» به پیشنهاد تماسی که جواب قبلی داده بود. */
+    private fun localCall(request: String): Pair<CallIntent.Call, Offer>? {
+        CallIntent.parse(request)?.let { return it to Offer("") }
+        val msgs = try { DastyarApp.app.chat.messages } catch (_: Exception) { return null }
+        // پیام آخر همین درخواست است؛ قبلش جواب ولورا و قبل‌تر درخواست کاربر
+        val tail = msgs.takeLast(3)
+        if (tail.size < 3 || tail[0].role != "user" || tail[1].role == "user") return null
+        val ci = CallIntent.afterOffer(tail[0].text, tail[1].text, request, System.currentTimeMillis() - tail[1].time) ?: return null
+        return ci to Offer(tail[0].text)
     }
 
     /** وضعیت خالی صفحه برای مسیر سریع (صفحه خوانده نمی‌شود) */

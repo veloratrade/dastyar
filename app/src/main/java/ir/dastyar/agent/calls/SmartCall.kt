@@ -127,7 +127,8 @@ object SmartCall {
         CallSessionService.start(app)
         val tPlace = System.currentTimeMillis()
         val placed = place()
-        val ok = placed.startsWith(ir.dastyar.agent.FinishGate.VERIFIED)
+        // شروع تماس گاهی دیرتر از پنجره‌ی بررسی دیده می‌شود: اگر خط کمی بعد off-hook شد، نشست زنده می‌ماند
+        val ok = placed.startsWith(ir.dastyar.agent.FinishGate.VERIFIED) || (placed.startsWith("NOT_CONFIRMED") && awaitInCall(4000))
         clog("dial ${if (ok) "placed" else "failed"} in ${System.currentTimeMillis() - tPlace}ms")
         if (!ok) {
             finish(app, "تماس برقرار نشد.", false, silent = true)
@@ -137,6 +138,12 @@ object SmartCall {
         job = scope.launch { monitor(app, p) }
         openUi(app)
         return placed
+    }
+
+    private suspend fun awaitInCall(ms: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < ms) { if (CallMonitor.inCall()) return true; delay(150) }
+        return CallMonitor.inCall()
     }
 
     private fun attachHelper(app: Context, c: HelperClient) {

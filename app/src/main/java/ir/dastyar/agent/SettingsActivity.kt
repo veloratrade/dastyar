@@ -17,27 +17,39 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.materialswitch.MaterialSwitch
 import kotlinx.coroutines.launch
 
 class SettingsActivity : AppCompatActivity() {
     private val prefs get() = DastyarApp.app.prefs
     private lateinit var permsBox: LinearLayout
+    private lateinit var setupBox: LinearLayout
+    private lateinit var keyInput: android.widget.EditText
+    private lateinit var aiCard: LinearLayout
+    private lateinit var scrollView: ScrollView
+    /** «تست اتصال» در همین صفحه موفق شد */
+    private var keyTested = false
+    private var lastSetupDone = -1
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         val ctx = this
-        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
+        window.statusBarColor = UiKit.c(UiKit.BG_DEEP)
+        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)) }
 
         val top = UiKit.row(this).apply { setPadding(0, UiKit.dp(ctx, 6), 0, UiKit.dp(ctx, 6)) }
         top.addView(UiKit.iconButton(this, R.drawable.ic_back, "بازگشت") { finish() })
-        top.addView(UiKit.text(this, "تنظیمات", 22f, isBold = true).apply { setPadding(UiKit.dp(ctx, 10), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        top.addView(UiKit.text(this, "تنظیمات", UiKit.HEADING, isBold = true).apply { setPaddingRelative(UiKit.dp(ctx, 12), 0, 0, 0); layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
         top.addView(UiKit.logoBadge(this, 34))
         root.addView(top)
 
-        // ───── مجوزها (صفحه‌ی فعال‌سازی این‌جا منتقل شده)
-        root.addView(UiKit.section(this, "مجوزها"))
+        // ───── راه‌اندازی (چهار گام) و دسترسی‌های بیشتر
+        setupBox = UiKit.column(this)
+        root.addView(setupBox)
+        root.addView(UiKit.secondaryButton(this, "راهنمای راه‌اندازی") {
+            startActivity(Intent(this, OnboardingActivity::class.java).putExtra(OnboardingActivity.EXTRA_FROM_SETTINGS, true))
+        })
+        root.addView(UiKit.section(this, "دسترسی‌های بیشتر"))
         permsBox = UiKit.card(this)
         root.addView(permsBox)
 
@@ -46,6 +58,7 @@ class SettingsActivity : AppCompatActivity() {
         val ai = UiKit.card(this)
         val key = UiKit.input(this, if (prefs.apiKey.isNotBlank()) "•••• کلید ذخیره شده" else "کلید API", ltr = true, password = true)
         ai.addView(UiKit.text(this, "کلید API", 13f, UiKit.MUTED)); ai.addView(key)
+        keyInput = key; aiCard = ai
         ai.addView(UiKit.text(this, "مدل", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
         val model = AutoCompleteTextView(this).apply {
             setText(prefs.model); threshold = 0; textSize = 15f; typeface = UiKit.font(ctx)
@@ -98,7 +111,7 @@ class SettingsActivity : AppCompatActivity() {
                 result.text = try {
                     val ms = GeminiClient(prefs).listModels()
                     model.setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, ms.filter { !it.contains("tts") }))
-                    "اتصال برقرار است (${ms.size} مدل)" + if (!ms.contains(prefs.model)) "\n⚠️ مدل «${prefs.model}» در فهرست نیست" else ""
+                    ("اتصال برقرار است (${ms.size} مدل)").also { keyTested = true; renderSetup() } + if (!ms.contains(prefs.model)) "\n⚠️ مدل «${prefs.model}» در فهرست نیست" else ""
                 } catch (e: Exception) { "خطا: ${e.message}" }
             }
         })
@@ -108,13 +121,13 @@ class SettingsActivity : AppCompatActivity() {
         // ───── صدا
         root.addView(UiKit.section(this, "صدا"))
         val vc = UiKit.card(this)
-        val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
+        val swSpeak = GoldSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
         vc.addView(UiKit.divider(this))
         // صدای ولورا فقط Gemini Live (بدون سقف روزانه در طرح رایگان)؛ Gemini TTS و گوینده‌ی مایکروسافت حذف شدند.
         // اگر Live وصل نشد، همان گفت‌وگو با صدای آفلاین گوشی ادامه می‌یابد و گفت‌وگوی بعد دوباره Live.
         vc.addView(UiKit.text(this, "صدای انسانی Gemini Live (رایگان و بدون سقف روزانه)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
-        val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
+        val swDia = GoldSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
@@ -140,11 +153,6 @@ class SettingsActivity : AppCompatActivity() {
         }
         paintVoices()
         vc.addView(UiKit.withIcon(UiKit.secondaryButton(this, "تست صدا") { testVoice() }, R.drawable.ic_volume, UiKit.PRIMARY))
-        vc.addView(UiKit.secondaryButton(this, "کپی گزارش صدا") {
-            getSystemService(android.content.ClipboardManager::class.java)
-                .setPrimaryClip(android.content.ClipData.newPlainText("tts", DastyarApp.app.speaker.diagnostics()))
-            Toast.makeText(ctx, "گزارش صدا کپی شد", Toast.LENGTH_SHORT).show()
-        })
         root.addView(vc)
 
         // ───── بیدارباش
@@ -156,7 +164,7 @@ class SettingsActivity : AppCompatActivity() {
             progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY))
         }
         val wstatus = UiKit.text(this, "", 12f, UiKit.MUTED)
-        val swWake = MaterialSwitch(this).apply { isChecked = prefs.wakeEnabled }
+        val swWake = GoldSwitch(this).apply { isChecked = prefs.wakeEnabled }
         swWake.setOnCheckedChangeListener { _, b ->
             if (!b) { prefs.wakeEnabled = false; WakeWordService.stop(ctx); wstatus.text = "خاموش"; return@setOnCheckedChangeListener }
             prefs.wakePhrase = phrase.text.toString()
@@ -164,7 +172,7 @@ class SettingsActivity : AppCompatActivity() {
             enableWake(dlBar, wstatus) { ok -> if (!ok) swWake.isChecked = false }
         }
         wk.addView(UiKit.settingRow(this, "گوش دادن به کلمه‌ی بیدارباش", "آفلاین، بدون آیکون روی صفحه", swWake))
-        val swOff = MaterialSwitch(this).apply { isChecked = prefs.wakeScreenOff; setOnCheckedChangeListener { _, b -> prefs.wakeScreenOff = b } }
+        val swOff = GoldSwitch(this).apply { isChecked = prefs.wakeScreenOff; setOnCheckedChangeListener { _, b -> prefs.wakeScreenOff = b } }
         wk.addView(UiKit.divider(this))
         wk.addView(UiKit.settingRow(this, "وقتی صفحه خاموش است هم گوش بده", "مصرف باتری بیشتر", swOff))
         wk.addView(UiKit.divider(this))
@@ -186,7 +194,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         paintSnd()
         wk.addView(sndRow)
-        val swVib = MaterialSwitch(this).apply { isChecked = prefs.wakeVibrate; setOnCheckedChangeListener { _, b -> prefs.wakeVibrate = b } }
+        val swVib = GoldSwitch(this).apply { isChecked = prefs.wakeVibrate; setOnCheckedChangeListener { _, b -> prefs.wakeVibrate = b } }
         wk.addView(UiKit.settingRow(this, "لرزش کوتاه موقع بیدار شدن", null, swVib))
         wk.addView(phrase)
         wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
@@ -195,6 +203,7 @@ class SettingsActivity : AppCompatActivity() {
         })
         wk.addView(UiKit.text(this, "حساسیت", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
         wk.addView(SeekBar(this).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY)); thumbTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2))
             max = 100; progress = prefs.wakeSensitivity
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.wakeSensitivity = p }
@@ -203,7 +212,7 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
         wk.addView(UiKit.text(this, "بیشتر = حدس‌های بیشتری از تشخیص آفلاین بررسی می‌شود؛ تطبیق خودِ کلمه همیشه دقیق است.", 12f, UiKit.MUTED))
-        val swVerify = MaterialSwitch(this).apply { isChecked = prefs.wakeVerify; setOnCheckedChangeListener { _, b -> prefs.wakeVerify = b } }
+        val swVerify = GoldSwitch(this).apply { isChecked = prefs.wakeVerify; setOnCheckedChangeListener { _, b -> prefs.wakeVerify = b } }
         wk.addView(UiKit.divider(this))
         wk.addView(UiKit.settingRow(this, "تأیید دوم کلمه (آنلاین)", "اگر در متن دقیقِ صدا خودِ کلمه نبود، بی‌صدا بسته می‌شود؛ جلوی بیدار شدن بی‌جا را می‌گیرد", swVerify))
         wk.addView(dlBar); wk.addView(wstatus)
@@ -213,7 +222,7 @@ class SettingsActivity : AppCompatActivity() {
         // ───── تماس و گفت‌وگو
         root.addView(UiKit.section(this, "تماس و گفت‌وگو"))
         val cl = UiKit.card(this)
-        val swCall = MaterialSwitch(this).apply { isChecked = prefs.callAwareMic; setOnCheckedChangeListener { _, b -> prefs.callAwareMic = b } }
+        val swCall = GoldSwitch(this).apply { isChecked = prefs.callAwareMic; setOnCheckedChangeListener { _, b -> prefs.callAwareMic = b } }
         cl.addView(UiKit.settingRow(this, "میکروفون وسط تماس خاموش", "در تماس تلفنی یا اینترنتی، بیدارباش و گفت‌وگو میکروفون را رها می‌کنند و بعد از تماس برمی‌گردند", swCall))
         cl.addView(UiKit.divider(this))
         cl.addView(UiKit.text(this, "قطع حرف ولورا با صحبت شما", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
@@ -236,24 +245,25 @@ class SettingsActivity : AppCompatActivity() {
         cl.addView(biRow)
         cl.addView(UiKit.text(this, "وقتی ولورا حرف می‌زند و شما شروع به صحبت کنید، صدایش فوراً آرام و بعد قطع می‌شود و حرف شما شنیده می‌شود. روی بلندگو هم کار می‌کند: صدای خود ولورا با حذف پژواک و مقایسه با صدای در حال پخش کنار گذاشته می‌شود. اگر روی گوشی شما بی‌جا قطع می‌شد، «فقط هدفون» را بزنید.", 12f, UiKit.MUTED))
         cl.addView(UiKit.divider(this))
-        cl.addView(UiKit.settingRow(this, "تماس هوشمند (ولورا با مخاطب حرف می‌زند)", "جفت کردن یک‌باره با اشکال‌زدایی بی‌سیم و «روشن کردن» بعد از هر ری‌استارت", null) {
+        cl.addView(UiKit.settingRow(this, "تماس هوشمند (ولورا با مخاطب حرف می‌زند)", "جفت کردن یک‌باره با اشکال‌زدایی بی‌سیم و «روشن کردن» بعد از هر ری‌استارت", null, icon = R.drawable.ic_phone) {
             startActivity(Intent(this, ir.dastyar.agent.calls.CallSetupActivity::class.java))
         })
         root.addView(cl)
 
         // ───── ایجنت
-        root.addView(UiKit.section(this, "ایجنت"))
+        root.addView(UiKit.section(this, "ایجنت و امنیت"))
         val ag = UiKit.card(this)
-        val swShot = MaterialSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
+        val swShot = GoldSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
         ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "وقتی صفحه عوض شد فرستاده می‌شود (فیلد رمز هرگز)", swShot))
         ag.addView(UiKit.divider(this))
         // به‌جای «گفتن هر اقدام»: گزارش کوتاه و طبیعی با صدا (یه لحظه…، دارم واتساپ رو باز می‌کنم…) با فاصله و بی‌تکرار (WorkNarrator)
-        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.narrateWork; setOnCheckedChangeListener { _, b -> prefs.narrateWork = b } }
+        val swSteps = GoldSwitch(this).apply { isChecked = prefs.narrateWork; setOnCheckedChangeListener { _, b -> prefs.narrateWork = b } }
         ag.addView(UiKit.settingRow(this, "گزارش صوتی کارها", "وسط کار با صدا می‌گوید دارد چه می‌کند", swSteps))
         ag.addView(UiKit.divider(this))
         val stepsLabel = UiKit.text(this, "حداکثر اقدام برای هر کار: ${prefs.maxSteps}", 14f)
         ag.addView(stepsLabel.apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         ag.addView(SeekBar(this).apply {
+            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY)); thumbTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2))
             max = 24; progress = prefs.maxSteps - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.maxSteps = p + 1; stepsLabel.text = "حداکثر اقدام برای هر کار: ${p + 1}" }
@@ -262,18 +272,18 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
         ag.addView(UiKit.divider(this))
-        // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
-        ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
+        // سیاست تأیید ثابت است (SafetyGuard): فقط نمایش، بدون کلید خاموش کردن
+        ag.addView(UiKit.settingRow(this, "تأیید قبل از پرداخت، ارسال، حذف و نصب", "همیشه فعال؛ هر تماس فقط یک بار پرسیده می‌شود", UiKit.pill(this, "همیشه ✓", true), icon = R.drawable.ic_shield))
         root.addView(ag)
 
         // ───── حافظه ولورا
         root.addView(UiKit.section(this, "حافظه ولورا"))
         val mm = UiKit.card(this)
-        val swMem = MaterialSwitch(this).apply { isChecked = prefs.memoryEnabled; setOnCheckedChangeListener { _, b -> prefs.memoryEnabled = b } }
+        val swMem = GoldSwitch(this).apply { isChecked = prefs.memoryEnabled; setOnCheckedChangeListener { _, b -> prefs.memoryEnabled = b } }
         mm.addView(UiKit.settingRow(this, "به خاطر سپردن گفت‌وگوها", "فقط متن، رمزگذاری‌شده روی همین گوشی؛ هیچ صدایی ذخیره نمی‌شود", swMem))
         mm.addView(UiKit.divider(this))
         memSummary = UiKit.text(this, "", 13f, UiKit.MUTED)
-        mm.addView(UiKit.settingRow(this, "دیدن و ویرایش حافظه", null, null) { showMemory() })
+        mm.addView(UiKit.settingRow(this, "دیدن و ویرایش حافظه", null, null, icon = R.drawable.ic_brain) { showMemory() })
         mm.addView(memSummary.apply { setPadding(0, UiKit.dp(ctx, 4), 0, UiKit.dp(ctx, 4)) })
         mm.addView(UiKit.secondaryButton(this, "پاک کردن همه‌ی حافظه") {
             android.app.AlertDialog.Builder(this)
@@ -285,19 +295,35 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(mm)
         renderMemSummary()
 
+        // ───── گزارش‌ها و عیب‌یابی
+        root.addView(UiKit.section(this, "گزارش‌ها و عیب‌یابی"))
+        val lg = UiKit.card(this)
+        // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
+        lg.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null, icon = R.drawable.ic_layers) { showActionLog() })
+        lg.addView(UiKit.secondaryButton(this, "کپی گزارش صدا") {
+            getSystemService(android.content.ClipboardManager::class.java)
+                .setPrimaryClip(android.content.ClipData.newPlainText("tts", DastyarApp.app.speaker.diagnostics()))
+            Toast.makeText(ctx, "گزارش صدا کپی شد", Toast.LENGTH_SHORT).show()
+        })
         // ───── عیب‌یابی
         DastyarApp.app.lastCrash()?.let { crash ->
-            root.addView(UiKit.section(this, "عیب‌یابی"))
-            val dbg = UiKit.card(this)
+            val dbg = lg
+            dbg.addView(UiKit.divider(this))
             dbg.addView(UiKit.text(this, "آخرین خطای برنامه ثبت شده. اگر مشکلی بود، کپی کنید و بفرستید.", 13f, UiKit.MUTED))
             dbg.addView(UiKit.secondaryButton(this, "کپی گزارش خطا") {
                 getSystemService(android.content.ClipboardManager::class.java)
                     .setPrimaryClip(android.content.ClipData.newPlainText("crash", crash))
                 Toast.makeText(ctx, "کپی شد", Toast.LENGTH_SHORT).show()
             })
-            dbg.addView(UiKit.secondaryButton(this, "پاک کردن") { DastyarApp.app.clearCrash(); dbg.visibility = View.GONE })
-            root.addView(dbg)
+            dbg.addView(UiKit.secondaryButton(this, "پاک کردن گزارش خطا") { DastyarApp.app.clearCrash(); Toast.makeText(ctx, "پاک شد", Toast.LENGTH_SHORT).show() })
         }
+        root.addView(lg)
+
+        // ───── درباره و به‌روزرسانی
+        root.addView(UiKit.section(this, "درباره و به‌روزرسانی"))
+        val ab = UiKit.card(this)
+        ab.addView(UiKit.settingRow(this, "ولورا ${BuildConfig.VERSION_NAME}", "کد نسخه ${BuildConfig.VERSION_CODE} · نسخه‌ی تازه روی همین نسخه نصب می‌شود و تنظیمات و کلید می‌مانند", null, icon = R.drawable.ic_info))
+        root.addView(ab)
 
         root.addView(UiKit.primaryButton(this, "ذخیره") {
             saveAi(key.text.toString(), model.text.toString(), base.text.toString(), quickModel.text.toString())
@@ -305,12 +331,83 @@ class SettingsActivity : AppCompatActivity() {
         })
         root.addView(UiKit.text(this, "ولورا ${BuildConfig.VERSION_NAME}", 12f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 16), 0, UiKit.dp(ctx, 24)) })
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG)); addView(root) })
+        scrollView = ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)); isVerticalScrollBarEnabled = false; addView(root) }
+        setContentView(scrollView)
         // کارت‌ها پشت سر هم نرم وارد می‌شوند
         for (i in 0 until root.childCount) UiKit.fadeInUp(root.getChildAt(i), minOf(i, 12) * 22L)
     }
 
-    override fun onResume() { super.onResume(); renderPerms() }
+    override fun onResume() { super.onResume(); renderSetup(); renderPerms() }
+
+    private fun setupDone(): Set<SetupStep> = buildSet {
+        if (Perms.a11y(this@SettingsActivity)) add(SetupStep.ACCESSIBILITY)
+        if (Perms.overlay(this@SettingsActivity)) add(SetupStep.OVERLAY)
+        if (Perms.mic(this@SettingsActivity)) add(SetupStep.MICROPHONE)
+        if (prefs.apiKey.isNotBlank()) add(SetupStep.GEMINI_KEY)
+    }
+
+    /** کارت بالای تنظیمات: «راه‌اندازی ولورا — ۳ از ۴ گام» با نوار پیشرفت و وضعیت زنده‌ی هر گام. */
+    private fun renderSetup() {
+        val ctx = this
+        val done = setupDone()
+        setupBox.removeAllViews()
+        val head = UiKit.column(this, 16).apply {
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TL_BR, intArrayOf(UiKit.c("#332812"), UiKit.c(UiKit.SURFACE2))).apply {
+                cornerRadius = UiKit.dp(ctx, 18).toFloat(); setStroke(UiKit.dp(ctx, 1), UiKit.c("#55D4AF37"))
+            }
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = UiKit.dp(ctx, 10) }
+        }
+        val r = UiKit.row(this)
+        r.addView(UiKit.text(this, "راه‌اندازی ولورا", 16f, UiKit.PRIMARY2, true).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
+        r.addView(UiKit.text(this, SetupChecklist.label(done), 15f, UiKit.PRIMARY2, true))
+        head.addView(r)
+        val track = android.widget.FrameLayout(this).apply {
+            background = UiKit.rounded("#88060605", 5, ctx)
+            layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, UiKit.dp(ctx, 6)).apply { topMargin = UiKit.dp(ctx, 14) }
+        }
+        val fill = View(this).apply { background = UiKit.gradient(ctx, 5, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.PRIMARY2); pivotX = 0f }
+        track.addView(fill, android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        head.addView(track)
+        val frac = SetupChecklist.fraction(done)
+        // راست‌به‌چپ: نوار از سمت راست پر می‌شود
+        track.post {
+            fill.pivotX = track.width.toFloat()
+            val from = if (lastSetupDone < 0 || UiKit.reducedMotion(ctx)) frac else lastSetupDone / SetupChecklist.steps.size.toFloat()
+            fill.scaleX = from
+            if (from != frac) fill.animate().scaleX(frac).setDuration(600).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
+            lastSetupDone = SetupChecklist.doneCount(done)
+        }
+        head.contentDescription = "راه‌اندازی ولورا، ${SetupChecklist.label(done)}"
+        setupBox.addView(head)
+
+        val list = UiKit.card(this)
+        SetupChecklist.steps.forEachIndexed { i, step ->
+            if (i > 0) list.addView(UiKit.divider(this))
+            val ok = step in done
+            val sub = when (step) {
+                SetupStep.GEMINI_KEY -> if (!ok) "هنوز وارد نشده" else if (keyTested) "ذخیره شده · تست اتصال موفق" else "ذخیره شده"
+                SetupStep.ACCESSIBILITY -> if (ok) "ولورا صفحه را می‌بیند و اجرا می‌کند" else "برای کنترل صفحه لازم است"
+                SetupStep.MICROPHONE -> if (ok) "اجازه‌ی ضبط صدا داده شده" else "برای فرمان صوتی و بیدارباش"
+                SetupStep.OVERLAY -> if (ok) "گوی شناور هنگام انجام کار" else "اختیاری؛ برای گوی شناور و صفحه‌ی تماس"
+            }
+            val icon = when (step) { SetupStep.GEMINI_KEY -> R.drawable.ic_key; SetupStep.ACCESSIBILITY -> R.drawable.ic_access; SetupStep.MICROPHONE -> R.drawable.ic_mic; SetupStep.OVERLAY -> R.drawable.ic_layers }
+            list.addView(UiKit.settingRow(this, step.title, sub, UiKit.pill(this, if (ok) "${step.ok} ✓" else "فعال‌سازی", ok), icon = icon) { if (!ok) fixStep(step) })
+        }
+        setupBox.addView(list)
+    }
+
+    private fun fixStep(step: SetupStep) {
+        when (step) {
+            SetupStep.ACCESSIBILITY -> Perms.openA11y(this)
+            SetupStep.OVERLAY -> Perms.openOverlay(this)
+            SetupStep.MICROPHONE -> ActivityCompat.requestPermissions(this, Perms.runtime, 4)
+            SetupStep.GEMINI_KEY -> {
+                scrollView.post { scrollView.smoothScrollTo(0, aiCard.top - UiKit.dp(this, 40)) }
+                keyInput.requestFocus()
+                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(keyInput, 0)
+            }
+        }
+    }
 
     override fun finish() {
         super.finish()
@@ -382,11 +479,9 @@ class SettingsActivity : AppCompatActivity() {
         val ctx = this
         permsBox.removeAllViews()
         fun item(title: String, ok: Boolean, action: () -> Unit) {
-            permsBox.addView(UiKit.settingRow(this, title, null, UiKit.pill(ctx, if (ok) "✓ فعال" else "فعال‌سازی", ok)) { if (!ok) action() })
+            permsBox.addView(UiKit.settingRow(this, title, null, UiKit.pill(ctx, if (ok) "مجاز ✓" else "فعال‌سازی", ok)) { if (!ok) action() })
         }
-        item("کنترل صفحه (دسترس‌پذیری)", Perms.a11y(this)) { Perms.openA11y(this) }
-        permsBox.addView(UiKit.divider(this))
-        item("میکروفون و اعلان", Perms.mic(this) && Perms.notif(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4) }
+        item("اعلان‌ها (وضعیت کار و بیدارباش)", Perms.notif(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4) }
         permsBox.addView(UiKit.divider(this))
         // فایل‌ها: برای پیدا کردن و فرستادن PDF/اسناد (اندروید ۱۱+ فقط با «دسترسی به همه‌ی فایل‌ها»)
         val filesOk = if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
@@ -411,7 +506,7 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults); renderPerms()
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults); renderPerms(); renderSetup()
         CallMonitor.refreshTelephony()
     }
 

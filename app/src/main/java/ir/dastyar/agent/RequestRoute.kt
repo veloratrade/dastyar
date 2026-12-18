@@ -222,7 +222,7 @@ object ModelHistory {
  * یا جواب محلی و پایان، یا رفتن به مسیر کار (با صفحه)؛ هرگز «قدم دوم سریع».
  */
 object QuickTurn {
-    enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, TASK }
+    enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, CALL_SENT, TASK }
 
     private fun ok(res: String): Boolean = !(res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") ||
         res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res.startsWith("BAD_CHOICE") || res.startsWith("NOT_") || res.startsWith("SMART_CALL_UNAVAILABLE") ||
@@ -238,6 +238,8 @@ object QuickTurn {
         // تماس عادیِ جایگزین همین الان (با همان یک تأیید) گرفته شد: نوبت دوم مدل فقط خطر شماره‌گیری دوباره دارد
         if (results.any { it.second.startsWith("SMART_CALL_UNAVAILABLE") }) return Next.CALL_FALLBACK
         if (results.any { it.second.startsWith(CallGuard.ALREADY_CALLED) || it.second.startsWith(CallGuard.NO_CALL_COMMAND) }) return Next.CALL_BLOCKED
+        // تماس فرستاده شد ولی شروعش هنوز دیده نشد: مسیر کار با صفحه‌ی شماره‌گیر کاری نمی‌کند (خطر تماس دوباره با تپ)
+        if (results.any { (it.first == "place_call" || it.first == "smart_call") && it.second.startsWith("NOT_CONFIRMED") }) return Next.CALL_SENT
         if (results.any { it.first in handoff }) return Next.TASK
         if (results.all { ok(it.second) }) return Next.REPLY_LOCAL
         return Next.TASK

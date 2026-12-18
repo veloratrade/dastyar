@@ -21,6 +21,12 @@ object Perms {
     fun notif(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
 
+    /** «نمایش روی برنامه‌های دیگر» */
+    fun overlay(ctx: Context) = Settings.canDrawOverlays(ctx)
+    fun openOverlay(ctx: Context) = try {
+        ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
+    } catch (_: Exception) { openAppInfo(ctx) }
+
     fun openA11y(ctx: Context) = ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     fun openAppInfo(ctx: Context) = ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
 

@@ -12,7 +12,6 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.materialswitch.MaterialSwitch
 import ir.dastyar.agent.R
 import ir.dastyar.agent.UiKit
 import kotlinx.coroutines.launch
@@ -28,10 +27,10 @@ class CallSetupActivity : AppCompatActivity() {
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         val ctx = this
         val p = CallPrefs.get(this)
-        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
+        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)) }
         val top = UiKit.row(this)
         top.addView(UiKit.iconButton(this, R.drawable.ic_back, "بازگشت") { finish() })
-        top.addView(UiKit.text(this, "تماس هوشمند", 22f, isBold = true).apply { setPadding(UiKit.dp(ctx, 10), 0, 0, 0) })
+        top.addView(UiKit.text(this, "تماس هوشمند", UiKit.HEADING, isBold = true).apply { setPaddingRelative(UiKit.dp(ctx, 12), 0, 0, 0) })
         root.addView(top)
         root.addView(UiKit.text(this, "ولورا به‌جای شما زنگ می‌زند و با طرف مقابل حرف می‌زند (مثلاً «زنگ بزن به رستوران و بپرس امشب جا دارن؟»). " +
             "اول تماس همیشه می‌گوید دستیار هوش مصنوعی است. صدای تماس ضبط نمی‌شود. هر وقت خواستید با یک لمس خودتان ادامه می‌دهید یا قطع می‌کنید.", 13f, UiKit.MUTED))
@@ -86,19 +85,19 @@ class CallSetupActivity : AppCompatActivity() {
         // ───── رفتار
         root.addView(UiKit.section(this, "رفتار"))
         val bc = UiKit.card(this)
-        val sw = MaterialSwitch(this).apply { isChecked = p.enabled; setOnCheckedChangeListener { _, b -> p.enabled = b } }
+        val sw = ir.dastyar.agent.GoldSwitch(this).apply { isChecked = p.enabled; setOnCheckedChangeListener { _, b -> p.enabled = b } }
         bc.addView(UiKit.settingRow(this, "تماس هوشمند روشن", "اگر خاموش باشد یا ممکن نباشد، ولورا فقط تماس عادی می‌گیرد", sw))
         bc.addView(UiKit.divider(this))
         val owner = UiKit.input(this, "اسم شما برای معرفی (مثلاً «آقای جهان»)", p.ownerName)
         bc.addView(owner)
         bc.addView(UiKit.secondaryButton(this, "ذخیره‌ی اسم") { p.ownerName = owner.text.toString(); Toast.makeText(ctx, "ذخیره شد", Toast.LENGTH_SHORT).show() })
         bc.addView(UiKit.divider(this))
-        val mute = MaterialSwitch(this).apply { isChecked = p.muteMic; setOnCheckedChangeListener { _, b -> p.muteMic = b } }
+        val mute = ir.dastyar.agent.GoldSwitch(this).apply { isChecked = p.muteMic; setOnCheckedChangeListener { _, b -> p.muteMic = b } }
         bc.addView(UiKit.settingRow(this, "بی‌صدا کردن میکروفون گوشی (آزمایشی)", "روی بعضی گوشی‌ها صدای ولورا را هم قطع می‌کند؛ اگر طرف مقابل ولورا را نشنید خاموشش کنید", mute))
         root.addView(bc)
 
         root.addView(UiKit.text(this, "پیش‌نیاز: اندروید ۱۳+، تماس معمولی سیم‌کارت (نه Wi-Fi Calling و نه واتساپ)، و گوشی‌ای که مسیر صدای تماس را باز گذاشته باشد. روی همه‌ی گوشی‌ها کار نمی‌کند.", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, UiKit.dp(ctx, 24)) })
-        setContentView(ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG)); addView(root) })
+        setContentView(ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)); addView(root) })
     }
 
     override fun onStart() { super.onStart(); PrivHelper.addListener(listener); lifecycleScope.launch { PrivHelper.refresh(this@CallSetupActivity); paint() } }

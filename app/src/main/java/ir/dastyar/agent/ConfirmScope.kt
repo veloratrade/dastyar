@@ -45,6 +45,8 @@ class ConfirmScope {
     companion object {
         const val MAX_USES = 2
         const val ANY = "*"
+        /** پیشوند هدف‌هایی که فقط با پرسیدن همان لحظه تأیید می‌شوند */
+        const val NEVER_PREAPPROVED = "ask!"
 
         /**
          * سهمیه‌ی باقی‌مانده بعد از «آره»: تماس هیچ (هر تماس یک تأیید و یک شماره‌گیری؛ تلاش دوباره‌ی مدل بی‌سؤال دوباره زنگ نمی‌زند)،
@@ -55,6 +57,8 @@ class ConfirmScope {
         private fun matches(token: Key, key: Key): Boolean {
             if (token.risk != key.risk) return false
             if (token.pkg != ANY && token.pkg != key.pkg) return false
+            // پیشنهاد تماس عادی به‌جای تماس هوشمند همیشه جداگانه پرسیده می‌شود (هیچ «آره»ی قبلی آن را نمی‌پوشاند)
+            if (key.target.startsWith(NEVER_PREAPPROVED)) return token.target == key.target
             if (token.target == ANY || token.target == key.target) return true
             // تأیید از سؤال مدل با هدف مشخص («q:…»): هر هدفی که آن متن را دارد (برچسب دکمه یا متن پیام)
             if (token.target.startsWith("q:")) {

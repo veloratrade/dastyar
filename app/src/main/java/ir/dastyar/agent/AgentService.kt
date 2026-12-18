@@ -14,6 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,6 +55,7 @@ class AgentService : AccessibilityService() {
         runner = AgentRunner(this, prefs)
         voice = VoiceInput(this, prefs)
         instance = this
+        OnDeviceStt.probe(this)
         listeners.toList().forEach { it.onServiceStateChanged(true) }
         // آگاهی از تماس تلفنی (میکروفون وسط تماس رها می‌شود) و گزارش صادقانه‌ی پایان تماسی که ولورا گرفته
         CallMonitor.start(this)
@@ -313,11 +315,28 @@ class AgentService : AccessibilityService() {
                     if (voskCmd != null && MediaFocus.musicActive(this@AgentService) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     var sttError: Exception? = null
                     val tStt = System.currentTimeMillis()
-                    val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        sttError = e
-                        ""
+                    // Gemini (با فکر کمینه و مدل پشتیبان هم‌زمان) و در صورت وجود، تشخیص فارسی روی خود گوشی؛ اولین جواب معتبر
+                    val stt = kotlinx.coroutines.coroutineScope {
+                        val wake = if (fromWake && turns == 0) prefs.wakePhrase else null
+                        val cloud = async { try { Result.success(gemini.transcribe(AudioCapture.wav(heard.pcm), wake)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
+                        val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
+                        var localRes: Pair<String, Float>? = null
+                        if (local != null) {
+                            val first = kotlinx.coroutines.selects.select<Int> { cloud.onAwait { 0 }; local.onAwait { 1 } }
+                            if (first == 1) {
+                                localRes = local.await()
+                                if (SttPolicy.acceptOnDevice(localRes?.first, localRes?.second ?: -1f)) { cloud.cancel(); return@coroutineScope SttOutcome(localRes!!.first.trim(), "on-device", null) }
+                            } else local.cancel()
+                        }
+                        val r = cloud.await()
+                        r.getOrNull()?.let { return@coroutineScope SttOutcome(it, gemini.lastSttPath.ifBlank { "gemini" }, null) }
+                        // Gemini خطا داد ولی گوشی چیزی فهمیده بود
+                        localRes?.first?.takeIf { it.isNotBlank() }?.let { return@coroutineScope SttOutcome(it.trim(), "on-device (gemini failed)", null) }
+                        SttOutcome("", "gemini", r.exceptionOrNull() as? Exception ?: Exception("stt"))
                     }
-                    speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio)${if (sttError != null) " error" else ""}")
+                    val rawText = stt.text
+                    sttError = stt.error
+                    speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     if (sttError != null) {
                         // خطای رونویسی: جمله‌ی کوتاه گفته و نوشته می‌شود؛ بعد از سه بار پشت‌سرهم گفت‌وگو بسته می‌شود
@@ -827,3 +846,6 @@ class AgentService : AccessibilityService() {
         val listeners = mutableSetOf<Listener>()
     }
 }
+
+/** نتیجه‌ی رونویسی یک نوبت: متن، مسیر (برای گزارش صدا) و خطا */
+private class SttOutcome(val text: String, val path: String, val error: Exception?)

@@ -79,6 +79,8 @@ class ActionExecutor(private val service: AgentService) {
                 if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 // ردیف‌های لیست (مثل یک چت در تلگرام) متن بلند دارند و دکمه‌ی ارسال/پرداخت نیستند؛
                 // استثنا فقط برای ردیف‌های غیر دکمه بدون شناسه‌ی ارسال/پرداخت. برچسب دکمه‌ها با هر طولی بررسی می‌شود.
+                // تماس فقط با place_call / smart_call؛ دکمه‌ی تماسِ شماره‌گیر با تپ زده نمی‌شود
+                if (DialerPolicy.blocksTap(state.packageName, e.label + " " + (e.node.viewIdResourceName ?: ""))) return DialerPolicy.REFUSAL
                 val isRow = SafetyGuard.isListRow(e.label, e.role, e.node.className?.toString(), e.node.viewIdResourceName)
                 val text = if (isRow) "" else e.label + " " + (e.node.viewIdResourceName ?: "")
                 val mRisk = if (isRow && modelRisk == SafetyGuard.Risk.SEND_MESSAGE) SafetyGuard.Risk.NONE else modelRisk
@@ -97,6 +99,7 @@ class ActionExecutor(private val service: AgentService) {
                 val y = a.optInt("y") * state.screenH / 1000f
                 // تپ مختصاتی هم از بررسی خودکار رد نمی‌شود: المانِ زیر نقطه (مثلاً دکمه‌ی «ارسال» یا «پرداخت») بررسی می‌شود
                 val under = labelUnder(state, x, y)
+                if (DialerPolicy.blocksTapXy(state.packageName, under)) return DialerPolicy.REFUSAL
                 val auto = SafetyGuard.detect(under, state.packageName)
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null

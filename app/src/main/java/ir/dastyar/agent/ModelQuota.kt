@@ -56,12 +56,30 @@ object ModelQuota {
     const val K_COOLDOWN = "quota_cooldown"
     const val COOLDOWN_TIMEOUT_MS = 10 * 60_000L
     const val COOLDOWN_5XX_MS = 5 * 60_000L
+    const val COOLDOWN_QUOTA_MS = 3 * 60_000L
+
+    fun isPerDay(body: String): Boolean = body.contains("PerDay", ignoreCase = true)
+
+    // ───── پاک کردن کنارگذاشته‌ها با به‌روزرسانی برنامه
+    // کنارگذاشته‌های ذخیره‌شده با منطق نسخه‌های قبل (مثلاً «تا نیمه‌شب» برای بی‌پاسخی) بعد از نصب نسخه‌ی تازه معتبر نیستند.
+    const val K_APP_VERSION = "quota_app_version"
+
+    fun upgraded(storedVersion: String?, currentVersion: Int): Boolean = storedVersion != currentVersion.toString()
+
+    /** @return true اگر کنارگذاشته‌ها پاک شدند */
+    fun resetOnUpgrade(kv: MemKV, currentVersion: Int): Boolean {
+        if (!upgraded(kv.get(K_APP_VERSION), currentVersion)) return false
+        kv.put(K_EXHAUSTED, "{}"); kv.put(K_COOLDOWN, "{}"); kv.put(K_APP_VERSION, currentVersion.toString())
+        return true
+    }
 
     /** چرا مدل کنار گذاشته می‌شود و تا کی. null یعنی کنار نمی‌رود (مثلاً خطای تنظیمات/درخواست). */
     enum class Skip { DAY, COOLDOWN }
     fun skipFor(code: Int, body: String, timeout: Boolean): Pair<Skip, Long>? = when {
         timeout -> Skip.COOLDOWN to COOLDOWN_TIMEOUT_MS
-        isQuotaError(code, body) && !isPerMinute(body) -> Skip.DAY to 0L
+        // فقط سقف روزانه‌ی صریح تا نیمه‌شب؛ 429 بی‌نشانه چند دقیقه
+        isQuotaError(code, body) && isPerDay(body) -> Skip.DAY to 0L
+        isQuotaError(code, body) && !isPerMinute(body) -> Skip.COOLDOWN to COOLDOWN_QUOTA_MS
         code == 404 -> Skip.DAY to 0L
         code >= 500 -> Skip.COOLDOWN to COOLDOWN_5XX_MS
         else -> null

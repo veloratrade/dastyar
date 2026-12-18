@@ -1,6 +1,10 @@
 package ir.dastyar.agent
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -228,7 +232,7 @@ class GeminiClient(private val prefs: Prefs) {
                             skipWhy[model] = "429/minute"
                             return@withContext Outcome.Quota
                         }
-                        skip(model, resp.code, text, false, "429/day")
+                        skip(model, resp.code, text, false, if (ModelQuota.isPerDay(text)) "429/day" else "429")
                         return@withContext Outcome.Quota
                     }
                     if (resp.code == 404) {
@@ -316,23 +320,61 @@ class GeminiClient(private val prefs: Prefs) {
 
     /** تبدیل صدا به متن با Gemini (سریع و دقیق برای فارسی). */
     /** @param wakeWord اسم دستیار/کلمه‌ی بیدارباش تا اگر واقعاً گفته شد درست نوشته شود (برای تأیید دوم بیدارباش). */
+    /** مسیر آخرین رونویسی برای گزارش صدا (مثلاً «gemini:gemini-3.5-flash-lite» یا «gemini:…+hedge») */
+    @Volatile var lastSttPath: String = ""
+        private set
+
+    /**
+     * رونویسی گفتار با کمترین سطح فکر (روی مدل‌های فکرکننده، فکر پیش‌فرض رونویسی ۴-۵ ثانیه‌ای را به ۸-۱۲ ثانیه می‌رساند).
+     * اگر مدل اول تا [SttPolicy.HEDGE_MS] جواب نداد یا خطا داد، همان صدا هم‌زمان به مدل بعدی زنجیره فرستاده می‌شود و اولین جواب برنده است.
+     */
     suspend fun transcribe(wav: ByteArray, wakeWord: String? = null): String = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
-        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
-            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav")
-                .put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))))
-            .put(JSONObject().put("text", "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
-                "Output only the transcript, nothing else. If there is no clear speech, output an empty string." +
-                (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
-                    "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else ""))))))
-            .put("generationConfig", JSONObject().put("temperature", 0))
-        val model = pick(prefs.quickModel)
-            ?: throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
-        // یک تلاش دوباره برای قطعی لحظه‌ای/شلوغی
+        val prompt = "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
+            "Output only the transcript, nothing else. If there is no clear speech, output an empty string." +
+            (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
+                "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else "")
+        val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
+        val plan = SttPolicy.plan(ModelQuota.available(ModelQuota.quickChain(prefs.quickModel), exhaustedToday()))
+        if (plan.isEmpty()) throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
+        val done = CompletableDeferred<String>()
+        val primaryFailed = CompletableDeferred<Unit>()
+        val failures = java.util.concurrent.atomic.AtomicInteger()
+        coroutineScope {
+            val jobs = plan.mapIndexed { i, m ->
+                launch {
+                    if (i > 0) {
+                        withTimeoutOrNull(SttPolicy.HEDGE_MS) { primaryFailed.await() }
+                        if (done.isCompleted) return@launch
+                    }
+                    try {
+                        val t = transcribeWith(key, m, audio, prompt)
+                        if (done.complete(t)) lastSttPath = "gemini:$m" + if (i > 0) "+hedge" else ""
+                    } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                        if (i == 0) primaryFailed.complete(Unit)
+                        if (failures.incrementAndGet() >= plan.size) done.completeExceptionally(e)
+                    }
+                }
+            }
+            try { done.await() } finally { jobs.forEach { it.cancel() } }
+        }
+    }
+
+    /** یک درخواست رونویسی روی [model] با زنجیره‌ی فکرِ کمینه؛ یک تلاش دوباره برای قطعی لحظه‌ای. */
+    private suspend fun transcribeWith(key: String, model: String, audio: String, prompt: String): String {
+        val want = ThinkingPolicy.Want.MINIMAL
+        val chain = ThinkingPolicy.chain(model, want)
+        var idx = acceptedIndex(model, want).coerceIn(0, chain.size)
         var attempt = 0
         while (true) {
             attempt++
+            val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
+                .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", audio)))
+                .put(JSONObject().put("text", prompt)))))
+                .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", SttPolicy.MAX_TOKENS).apply {
+                    thinkingAt(chain, idx)?.let { put("thinkingConfig", it) }
+                })
             val req = Request.Builder()
                 .url("${base()}/models/$model:generateContent")
                 .header("x-goog-api-key", key)
@@ -340,11 +382,13 @@ class GeminiClient(private val prefs: Prefs) {
                 .build()
             countCall(model)
             try {
-                http.newCall(req).await().use { resp ->
+                val out = http.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
-                    if (ModelQuota.isQuotaError(resp.code, text) && !ModelQuota.isPerMinute(text)) markExhausted(model)
-                    if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(800); return@use null }
+                    if (ModelQuota.isQuotaError(resp.code, text)) skip(model, resp.code, text, false, "stt ${resp.code}")
+                    if (ThinkingPolicy.isThinkingError(resp.code, text) && idx < chain.size) { idx++; return@use null }
+                    if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(600); return@use null }
                     if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
+                    rememberIndex(model, want, idx)
                     val parts = try { JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") } catch (_: Exception) { null }
                     val sb = StringBuilder()
                     if (parts != null) for (i in 0 until parts.length()) {
@@ -352,14 +396,14 @@ class GeminiClient(private val prefs: Prefs) {
                         if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
                     }
                     TurnFallback.cleanTranscript(sb.toString())
-                }?.let { return@withContext it }
+                }
+                if (out != null) return out
+                if (attempt > chain.size + 2) throw GeminiException("تشخیص گفتار: پاسخی نیامد")
             } catch (e: IOException) {
-                if (attempt < 2) { delay(600); continue }
+                if (attempt < 2) { delay(400); continue }
                 throw GeminiException("تشخیص گفتار: اتصال برقرار نشد (${e.message})")
             }
         }
-        @Suppress("UNREACHABLE_CODE")
-        ""
     }
 
     /**
@@ -394,7 +438,7 @@ class GeminiClient(private val prefs: Prefs) {
             try {
                 http.newCall(req).await().use { resp ->
                     val raw = resp.body?.string().orEmpty()
-                    if (ModelQuota.isQuotaError(resp.code, raw) && !ModelQuota.isPerMinute(raw)) markExhausted(model)
+                    if (ModelQuota.isQuotaError(resp.code, raw)) skip(model, resp.code, raw, false, "quick ${resp.code}")
                     if (ThinkingPolicy.isThinkingError(resp.code, raw) && idx < chain.size) { idx++; null }
                     else if (!resp.isSuccessful) return@withContext null
                     else { rememberIndex(model, want, idx); answerText(raw) }

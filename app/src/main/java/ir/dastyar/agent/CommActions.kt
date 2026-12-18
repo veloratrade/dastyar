@@ -12,6 +12,11 @@ import kotlinx.coroutines.withContext
  * و بعد ACTION_CALL (یا ACTION_DIAL) / smsto: / واتساپ — بدون گشتن در صفحه‌های اپ مخاطبین.
  */
 class CommActions(private val service: AgentService) {
+    companion object {
+        /** سقف انتظار برای دیدن شروع تماس بعد از ACTION_CALL */
+        const val DIAL_EVIDENCE_MS = 9000L
+    }
+
     data class Num(val name: String, val number: String, val type: String)
 
     private fun typeFa(t: Int) = when (t) {
@@ -87,7 +92,8 @@ class CommActions(private val service: AgentService) {
         guard?.onDialed(label)
         // شماره‌گیر باز شد ≠ تماس گرفته شد
         if (!canCall) return CallText.dialerOnly(num.number)
-        val evidence = CallMonitor.awaitDialing(4500)
+        // شروع تماس روی بعضی گوشی‌ها (انتخاب سیم‌کارت، IMS) تا ۵-۶ ثانیه طول می‌کشد
+        val evidence = CallMonitor.awaitDialing(DIAL_EVIDENCE_MS)
         val fg = service.foregroundPackage() ?: ""
         return CallText.afterPlace(label, evidence.name, fg)
     }
@@ -132,8 +138,9 @@ class CommActions(private val service: AgentService) {
         val (ready, why) = kotlinx.coroutines.withContext(Dispatchers.IO) { ir.dastyar.agent.calls.SmartCall.preflight(service) }
         val always: suspend (SafetyGuard.Risk, String, String, String) -> Boolean = { _, _, _, _ -> true }
         if (ready == null) {
-            if (!confirm(SafetyGuard.Risk.CALL, "dial:$intl", "ولورا نمی‌تواند خودش حرف بزند: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
-                    "خودَم نِمی‌تونَم باهاش حَرف بِزَنَم. زَنگِ مَعمولی بِزَنَم؟")) return ActionExecutor.REJECTED
+            // همیشه پرسیده می‌شود (کلید جدا، هرگز از قبل تأییدشده نیست): بی‌صدا به تماس عادی نمی‌رود
+            if (!confirm(SafetyGuard.Risk.CALL, SmartCallText.FALLBACK_TARGET + intl, "تماس هوشمند الان در دسترس نیست: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
+                    SmartCallText.offerSpeech(why.orEmpty()))) return ActionExecutor.REJECTED
             // همان یک تأیید بالا: تماس عادی دیگر پرسیده نمی‌شود
             val r = placeCall(num.number, 0, always, guard)
             return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."

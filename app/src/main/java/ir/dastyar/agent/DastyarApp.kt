@@ -15,6 +15,8 @@ class DastyarApp : Application() {
         app = this
         // آگاهی از تماس: هر جا میکروفون لازم شد، از قبل بداند تماسی در جریان است یا نه
         try { CallMonitor.start(this) } catch (_: Throwable) {}
+        // نسخه‌ی تازه: مدل‌هایی که نسخه‌ی قبل کنار گذاشته بود دوباره امتحان می‌شوند
+        try { ModelQuota.resetOnUpgrade(prefs.memKV(), BuildConfig.VERSION_CODE) } catch (_: Throwable) {}
         // ثبت آخرین خطای برنامه برای عیب‌یابی (در تنظیمات نمایش داده می‌شود)
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
