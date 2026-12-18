@@ -96,14 +96,34 @@ class SettingsActivity : AppCompatActivity() {
         val vc = UiKit.card(this)
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
-        val swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "system"; DastyarApp.app.speaker.resetEngine() } }
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.settingRow(this, "صدای طبیعی Gemini", "فارسی روان؛ خاموش = موتور گوشی", swGem))
+        vc.addView(UiKit.text(this, "گوینده‌ی فارسی (رایگان و نامحدود)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        val edgeRow = UiKit.row(this)
+        val edgeViews = mutableListOf<Pair<String, TextView>>()
+        fun paintEdge() = edgeViews.forEach { (k, v) ->
+            val sel = k == prefs.edgeVoice && prefs.ttsEngine != "gemini"
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
+        }
+        lateinit var swGem: MaterialSwitch
+        EdgeTts.VOICES.forEach { (k, label) ->
+            val v = UiKit.text(this, label, 13f, isBold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
+                setOnClickListener { prefs.edgeVoice = k; prefs.ttsEngine = "edge"; swGem.isChecked = false; paintEdge(); testVoice() }
+            }
+            edgeViews.add(k to v); edgeRow.addView(v)
+        }
+        vc.addView(edgeRow)
+        swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() } }
+        paintEdge()
+        vc.addView(UiKit.divider(this))
+        vc.addView(UiKit.settingRow(this, "صدای Gemini به‌جایش", "طبیعی‌تر، ولی در طرح رایگان فقط ۱۰ بار در روز", swGem))
         val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "صدای گوینده", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        vc.addView(UiKit.text(this, "گوینده‌ی Gemini", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val voiceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         val voiceScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(voiceRow) }
         val voiceViews = mutableListOf<TextView>()

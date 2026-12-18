@@ -78,7 +78,11 @@ class Prefs(context: Context) {
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String
-        get() = sp.getString("tts_engine", "gemini") ?: "gemini"
+        get() {
+            // مهاجرت: Gemini TTS در طرح رایگان فقط ۱۰ بار در روز است؛ پیش‌فرض صدای رایگان و نامحدود
+            if (!sp.getBoolean("tts_v2", false)) { sp.edit().putString("tts_engine", "edge").putBoolean("tts_v2", true).apply() }
+            return sp.getString("tts_engine", "edge") ?: "edge"
+        }
         set(v) = sp.edit().putString("tts_engine", v).apply()
 
     var ttsModel: String
@@ -115,6 +119,10 @@ class Prefs(context: Context) {
     var wakeVibrate: Boolean
         get() = sp.getBoolean("wake_vibrate", true)
         set(v) = sp.edit().putBoolean("wake_vibrate", v).apply()
+
+    var edgeVoice: String
+        get() = sp.getString("edge_voice", "fa-IR-DilaraNeural") ?: "fa-IR-DilaraNeural"
+        set(v) = sp.edit().putString("edge_voice", v).apply()
 
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)

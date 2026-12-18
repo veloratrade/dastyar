@@ -46,7 +46,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun diagnostics(): String {
         val am = appContext.getSystemService(android.media.AudioManager::class.java)
         val head = "volume media=${am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)}/${am.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC)}, " +
-            "engine=${prefs.ttsEngine}, model=${prefs.ttsModel}, voice=${prefs.ttsVoice}, systemFa=$languageAvailable, good=$good, lastError=$lastError\n"
+            "engine=${prefs.ttsEngine}, edgeVoice=${prefs.edgeVoice}, model=${prefs.ttsModel}, voice=${prefs.ttsVoice}, systemFa=$languageAvailable, good=$good, lastError=$lastError\n"
         return head + synchronized(diag) { diag.joinToString("\n") }
     }
 
@@ -111,9 +111,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
         ensureVolume()
         job = scope.launch {
             var ok = false
-            if (prefs.ttsEngine == "gemini" && prefs.apiKey.isNotBlank()) {
-                ok = try { speakGemini(t) } catch (_: Exception) { false }
-            }
+            val engine = prefs.ttsEngine
+            if (engine == "gemini" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
+            if (!ok && isActive && engine != "system") ok = try { speakEdge(t) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("edge error: ${e.message}"); lastError = e.message; false }
+            if (!ok && isActive && engine == "edge" && prefs.apiKey.isNotBlank()) ok = try { speakGemini(t) } catch (_: Exception) { false }
             if (!ok && isActive) {
                 log("gemini tts failed (${lastError?.take(120)}); system tts fa=$languageAvailable")
                 if (!languageAvailable && prefs.language.startsWith("fa"))
@@ -268,10 +269,25 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     private var player: android.media.MediaPlayer? = null
 
+    /** صدای رایگان مایکروسافت (MP3) */
+    private suspend fun speakEdge(text: String): Boolean {
+        val t0 = System.currentTimeMillis()
+        val mp3 = EdgeTts.synth(text, prefs.edgeVoice, ((prefs.speechRate - 1f) * 100).toInt().coerceIn(-50, 50))
+        log("edge ${prefs.edgeVoice} → ${mp3.size} bytes in ${System.currentTimeMillis() - t0}ms")
+        lastError = null
+        val f = java.io.File(appContext.cacheDir, "tts.mp3")
+        withContext(Dispatchers.IO) { f.writeBytes(mp3) }
+        return playFile(f)
+    }
+
     /** پخش با MediaPlayer از یک فایل WAV موقت (روی گوشی‌های سامسونگ مطمئن‌تر است). */
     private suspend fun playWithMediaPlayer(pcm: ByteArray, rate: Int): Boolean {
         val f = java.io.File(appContext.cacheDir, "tts.wav")
         withContext(Dispatchers.IO) { f.writeBytes(AudioCapture.wav(pcm, rate)) }
+        return playFile(f)
+    }
+
+    private suspend fun playFile(f: java.io.File): Boolean {
         val am = appContext.getSystemService(android.media.AudioManager::class.java)
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
         val focus = android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).build()
@@ -282,7 +298,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 player = mp
                 mp.setAudioAttributes(attrs)
                 mp.setDataSource(f.absolutePath)
-                mp.setOnCompletionListener { log("played ${pcm.size / 2 * 1000L / rate}ms"); it.release(); if (player === it) player = null; if (cont.isActive) cont.resume(true) {} }
+                mp.setOnCompletionListener { log("played ${f.name}"); it.release(); if (player === it) player = null; if (cont.isActive) cont.resume(true) {} }
                 mp.setOnErrorListener { p, w, x -> log("MediaPlayer error $w/$x"); p.release(); if (player === p) player = null; if (cont.isActive) cont.resume(false) {}; true }
                 mp.setOnPreparedListener { it.start() }
                 cont.invokeOnCancellation { try { mp.stop(); mp.release() } catch (_: Exception) {}; if (player === mp) player = null }
