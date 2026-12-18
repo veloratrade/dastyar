@@ -145,6 +145,27 @@ class SettingsActivity : AppCompatActivity() {
         val swOff = MaterialSwitch(this).apply { isChecked = prefs.wakeScreenOff; setOnCheckedChangeListener { _, b -> prefs.wakeScreenOff = b } }
         wk.addView(UiKit.divider(this))
         wk.addView(UiKit.settingRow(this, "وقتی صفحه خاموش است هم گوش بده", "مصرف باتری بیشتر", swOff))
+        wk.addView(UiKit.divider(this))
+        wk.addView(UiKit.text(this, "صدای بیدار شدن", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        val sndRow = UiKit.row(this)
+        val sndViews = mutableListOf<Pair<String, TextView>>()
+        fun paintSnd() = sndViews.forEach { (k, v) ->
+            val sel = k == prefs.wakeSound
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
+        }
+        Sounds.WAKE.forEach { (k, label) ->
+            val v = UiKit.text(this, label, 13f, isBold = true).apply {
+                gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
+                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
+                setOnClickListener { prefs.wakeSound = k; paintSnd(); Sounds.wake(ctx, k) }
+            }
+            sndViews.add(k to v); sndRow.addView(v)
+        }
+        paintSnd()
+        wk.addView(sndRow)
+        val swVib = MaterialSwitch(this).apply { isChecked = prefs.wakeVibrate; setOnCheckedChangeListener { _, b -> prefs.wakeVibrate = b } }
+        wk.addView(UiKit.settingRow(this, "لرزش کوتاه موقع بیدار شدن", null, swVib))
         wk.addView(phrase)
         wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
             prefs.wakePhrase = phrase.text.toString()

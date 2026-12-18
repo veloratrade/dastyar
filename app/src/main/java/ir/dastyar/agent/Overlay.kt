@@ -120,7 +120,7 @@ class Overlay(private val service: AgentService) {
     private fun hideNow() {
         val r = root ?: return
         if (!shown) return
-        if (service.isRunning || confirmDeferred != null) return
+        if (service.isRunning || service.sessionActive || confirmDeferred != null) return
         card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
             r.visibility = View.GONE; shown = false; orb.mode = OrbView.Mode.IDLE
         }.start()
@@ -185,8 +185,13 @@ class Overlay(private val service: AgentService) {
             confirmRow.visibility = View.VISIBLE
         }
         setTouchable(true)
-        DastyarApp.app.speaker.speak(if (service.prefs.language.startsWith("fa")) "تَأییدْ می‌کُنید؟" else "Do you confirm?")
+        val fa = service.prefs.language.startsWith("fa")
+        val sp = DastyarApp.app.speaker
+        sp.speak(if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?")
+        // در گفت‌وگوی صوتی، جواب را با صدا هم می‌پذیرد («آره»، «بفرست»، «نه»)
+        val voiceJob = if (service.sessionActive) service.listenYesNo { d.complete(it) } else null
         val result = withTimeoutOrNull(90_000) { d.await() } ?: false
+        voiceJob?.cancel()
         confirmDeferred = null
         ui { confirmRow.visibility = View.GONE }
         return result

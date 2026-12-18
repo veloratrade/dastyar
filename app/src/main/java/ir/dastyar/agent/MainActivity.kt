@@ -19,6 +19,8 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 /** صفحه‌ی گفت‌وگو، شبیه ChatGPT. */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
@@ -47,7 +49,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         runOnUiThread {
             if (voiceMode) {
                 bigOrb.mode = if (s) OrbView.Mode.SPEAKING else OrbView.Mode.IDLE
-                if (!s && AgentService.instance?.isRunning != true) voiceStatus.text = "برای ادامه روی گوی بزنید"
+
             }
         }
     }
@@ -311,49 +313,56 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         showLive("در حال فکر کردن…")
     }
 
+    private var dictating: kotlinx.coroutines.Job? = null
+
+    /** دیکته‌ی متن: تا وقتی حرف می‌زنی ضبط می‌کند و بعد با Gemini به متن تبدیل می‌شود */
     private fun dictate() {
         if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
+        if (dictating?.isActive == true) { dictating?.cancel(); input.hint = "از دستیار بپرسید…"; return }
         WakeWordService.pause()
-        input.hint = "گوش می‌دهم…"
-        voice.listen(
-            onPartial = { p -> if (p != "بگویید…" && p != "در حال تشخیص…") input.setText(p) },
-            onResult = { r -> input.setText(r); input.hint = "از دستیار بپرسید…"; WakeWordService.resume(this) },
-            onError = { e -> input.hint = "از دستیار بپرسید…"; Toast.makeText(this, e, Toast.LENGTH_SHORT).show(); WakeWordService.resume(this) }
-        )
+        input.hint = "گوش می‌دم…"
+        dictating = lifecycleScope.launch {
+            try {
+                val r = AudioCapture.record(waitForSpeechMs = 8000)
+                if (r == null) { input.hint = "چیزی نشنیدم"; return@launch }
+                input.hint = "دارم می‌نویسم…"
+                val t = GeminiClient(prefs).transcribe(AudioCapture.wav(r.pcm))
+                if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length) }
+                input.hint = "از دستیار بپرسید…"
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
+                input.hint = "از دستیار بپرسید…"
+                Toast.makeText(this@MainActivity, e.message ?: "خطا", Toast.LENGTH_SHORT).show()
+            } finally { WakeWordService.resume(this@MainActivity) }
+        }
     }
 
     private fun openVoiceMode() {
         if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
+        if (prefs.apiKey.isBlank()) { startActivity(Intent(this, SettingsActivity::class.java)); return }
+        val svc = AgentService.instance
+        if (svc == null) {
+            Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
+            Perms.openA11y(this); return
+        }
         voiceMode = true
         voiceLayer.visibility = View.VISIBLE
         voiceLayer.alpha = 0f; voiceLayer.animate().alpha(1f).setDuration(220).start()
-        voiceListen()
+        if (!svc.sessionActive) svc.startVoiceSession()
     }
 
+    /** تپ روی گوی: اگر حرف می‌زند قطعش کن، اگر گفت‌وگو تمام شده دوباره شروع کن */
     private fun voiceListen() {
-        if (AgentService.instance?.isRunning == true) return
-        app.speaker.stop()
-        WakeWordService.pause()
-        bigOrb.mode = OrbView.Mode.LISTENING
-        voiceStatus.text = "گوش می‌دهم…"
-        voice.listen(
-            onPartial = { voiceStatus.text = it },
-            onResult = { r ->
-                voiceStatus.text = r
-                bigOrb.mode = OrbView.Mode.THINKING
-                runTask(r)
-            },
-            onError = { e -> bigOrb.mode = OrbView.Mode.IDLE; voiceStatus.text = "$e\nبرای دوباره گفتن روی گوی بزنید"; WakeWordService.resume(this) },
-            onLevel = { bigOrb.level = it }
-        )
+        val svc = AgentService.instance ?: return
+        when {
+            app.speaker.isSpeaking -> app.speaker.stop()
+            !svc.sessionActive -> svc.startVoiceSession()
+        }
     }
 
     private fun closeVoiceMode() {
         voiceMode = false
-        voice.cancel()
-        app.speaker.stop()
+        AgentService.instance?.endVoiceSession(userStopped = true)
         voiceLayer.animate().alpha(0f).setDuration(180).withEndAction { voiceLayer.visibility = View.GONE }.start()
-        WakeWordService.resume(this)
     }
 
     private fun confirmNewChat() {
@@ -373,4 +382,22 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     override fun onStep(text: String) { runOnUiThread { showLive(text); if (voiceMode) { voiceStatus.text = text; bigOrb.mode = OrbView.Mode.THINKING } } }
     override fun onRunning(running: Boolean) { runOnUiThread { setRunning(running) } }
     override fun onReply(text: String) { runOnUiThread { if (voiceMode) voiceStatus.text = text } }
+    override fun onLevel(level: Float) { runOnUiThread { if (voiceMode) bigOrb.level = level } }
+    override fun onVoiceState(state: String, text: String) {
+        runOnUiThread {
+            if (!voiceMode) return@runOnUiThread
+            bigOrb.mode = when (state) {
+                "listening" -> OrbView.Mode.LISTENING
+                "thinking" -> OrbView.Mode.THINKING
+                "speaking" -> OrbView.Mode.SPEAKING
+                "error" -> OrbView.Mode.ERROR
+                else -> OrbView.Mode.IDLE
+            }
+            if (state == "idle") {
+                // گفت‌وگو خودش بسته شد (خداحافظی یا سکوت)
+                voiceMode = false
+                voiceLayer.animate().alpha(0f).setDuration(220).withEndAction { voiceLayer.visibility = View.GONE }.start()
+            } else voiceStatus.text = text
+        }
+    }
 }

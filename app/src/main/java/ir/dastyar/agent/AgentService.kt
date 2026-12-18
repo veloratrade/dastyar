@@ -35,7 +35,8 @@ class AgentService : AccessibilityService() {
     private val main = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
-    val isRunning get() = job?.isActive == true
+    @Volatile private var taskRunning = false
+    val isRunning get() = taskRunning || job?.isActive == true
     @Volatile var voiceSessionActive = false
         private set
 
@@ -72,71 +73,174 @@ class AgentService : AccessibilityService() {
         if (request.isBlank()) return
         job?.cancel()
         speaker.stop()
+        job = scope.launch { runTask(request, fromApp) }
+    }
+
+    private suspend fun runTask(request: String, fromApp: Boolean) {
         DastyarApp.app.chat.add("user", request)
+        taskRunning = true
         notifyRunning(true)
-        job = scope.launch {
-            try {
-                runner.run(request, fromApp)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                val msg = e.message ?: "خطای ناشناخته"
-                overlay.showError(msg)
-                onReply("⚠️ $msg", speak = false)
-            } finally {
-                notifyRunning(false)
-                // اگر حرف نمی‌زند، کلمه‌ی بیدارباش دوباره گوش بدهد
-                if (!speaker.isSpeaking) endVoiceSession()
-            }
+        try {
+            runner.run(request, fromApp)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            val msg = e.message ?: "خطای ناشناخته"
+            if (!inApp()) overlay.showError(msg)
+            onReply("⚠️ $msg", speak = false)
+        } finally {
+            taskRunning = false
+            notifyRunning(false)
+            if (!sessionActive && !speaker.isSpeaking) WakeWordService.resume(this)
         }
     }
 
+    fun inApp() = try { rootInActiveWindow?.packageName?.toString() == packageName } catch (_: Exception) { false }
+
     fun stopAgent(reason: String) {
         overlay.cancelConfirmation()
-        if (job?.isActive == true) {
+        if (isRunning) {
             job?.cancel()
             runner.clearSession()
             onReply(reason, speak = false)
         }
         speaker.stop()
         voice.cancel()
-        endVoiceSession()
+        endVoiceSession(userStopped = true)
     }
 
-    /** فرمان صوتی: از دکمه یا کلمه‌ی بیدارباش. */
-    fun startVoiceCommand(fromWake: Boolean = false) = runOnMain {
-        if (isRunning) { stopAgent("متوقف شد."); return@runOnMain }
-        speaker.stop()
+    // ───────────── گفت‌وگوی صوتی پیوسته (مثل حالت صوتی ChatGPT)
+
+    @Volatile var sessionActive = false
+        private set
+    private var sessionJob: Job? = null
+    private val gemini by lazy { GeminiClient(prefs) }
+    private val stopWords = listOf("بسه", "کافیه", "تمومه", "تموم شد", "خداحافظ", "خدافظ", "ممنون کافیه", "مرسی کافیه", "فعلا", "قطع کن", "قطعش کن", "دیگه کاری ندارم", "stop", "bye", "goodbye", "that's all")
+
+    /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
+    fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
+
+    fun startVoiceSession(fromWake: Boolean = false) {
+        if (sessionActive) return
+        sessionActive = true
+        endAfterReply = false
         voiceSessionActive = true
-        overlay.showListening(if (fromWake) "بفرمایید…" else "بگویید…")
-        voice.listen(
-            onPartial = { overlay.showListening(it) },
-            onResult = { text -> startTask(text) },
-            onError = { overlay.showError(it); endVoiceSession() },
-            onLevel = { overlay.setLevel(it) }
-        )
+        speaker.stop()
+        WakeWordService.pause()
+        if (!fromWake) Sounds.wake(this)
+        if (!WakeWordService.isRunning) MicHoldService.start(this)
+        sessionJob = scope.launch {
+            var turns = 0
+            try {
+                while (sessionActive) {
+                    // صبر تا حرف دستیار تمام شود
+                    while (speaker.isSpeaking) delay(100)
+                    if (!sessionActive) break
+                    setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
+                    val heard = try {
+                        AudioCapture.record(
+                            waitForSpeechMs = if (turns == 0) 8000 else 9000,
+                            onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
+                            onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
+                        )
+                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        setVoice("error", "میکروفون در دسترس نیست: ${e.message}")
+                        delay(1500); null
+                    }
+                    if (heard == null) break // سکوت: پایان گفت‌وگو
+                    setVoice("thinking", "دارم می‌فهمم چی گفتی…")
+                    val text = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500); ""
+                    }
+                    if (text.isBlank()) { turns++; continue }
+                    setVoice("thinking", text)
+                    if (isStop(text)) {
+                        speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
+                        while (speaker.isSpeaking) delay(100)
+                        break
+                    }
+                    runTask(text, inApp())
+                    turns++
+                    if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
+                }
+            } finally {
+                finishSession()
+            }
+        }
     }
 
-    /** پایان گفت‌وگوی صوتی: کلمه‌ی بیدارباش دوباره گوش می‌دهد. */
-    fun endVoiceSession() {
+    @Volatile private var endAfterReply = false
+    /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
+    fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
+
+    /** گوش دادن به «آره/نه» برای تأیید صوتی */
+    fun listenYesNo(onAnswer: (Boolean) -> Unit): Job = scope.launch {
+        while (speaker.isSpeaking) delay(100)
+        repeat(3) {
+            val r = try { AudioCapture.record(waitForSpeechMs = 12000, endSilenceMs = 900, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } }) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } ?: return@launch
+            val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
+            val n = t.replace(Regex("[\\p{Punct}،؟!.]"), " ").lowercase()
+            val no = listOf("نه", "نخیر", "نکن", "نفرست", "ولش کن", "بیخیال", "کنسل", "no", "cancel", "don't")
+            val yes = listOf("آره", "اره", "بله", "آری", "باشه", "بفرست", "انجام بده", "اوکی", "حتما", "همینه", "درسته", "برو", "yes", "ok", "okay", "sure", "yeah")
+            val words = n.split(Regex("\\s+"))
+            when {
+                no.any { n.contains(it) && (it.contains(" ") || it in words) } -> { onAnswer(false); return@launch }
+                yes.any { n.contains(it) && (it.contains(" ") || it in words) } -> { onAnswer(true); return@launch }
+            }
+        }
+    }
+
+    private fun isStop(t: String): Boolean {
+        val n = t.replace(Regex("[\\p{Punct}،؟!.]"), "").trim().lowercase()
+        return n.length <= 20 && stopWords.any { n == it || n.startsWith("$it ") || n.endsWith(" $it") }
+    }
+
+    private fun setVoice(state: String, text: String) = runOnMain {
+        if (!inApp()) when (state) {
+            "listening" -> overlay.showListening(text)
+            "thinking" -> overlay.showRunning(text)
+            "error" -> overlay.showError(text)
+        }
+        listeners.toList().forEach { it.onVoiceState(state, text) }
+    }
+
+    private fun finishSession() {
+        if (sessionActive || voiceSessionActive) Sounds.end(this)
+        sessionActive = false
         voiceSessionActive = false
+        sessionJob = null
+        MicHoldService.stop(this)
+        overlay.hideAfter(800)
+        listeners.toList().forEach { it.onVoiceState("idle", "") }
         WakeWordService.resume(this)
+    }
+
+    /** پایان گفت‌وگو (✕، «پایان گفت‌وگو» در اعلان یا بستن حالت صوتی). */
+    fun endVoiceSession(userStopped: Boolean = false) {
+        if (sessionActive) {
+            sessionActive = false
+            sessionJob?.cancel()
+            if (userStopped) speaker.stop()
+        } else {
+            voiceSessionActive = false
+            WakeWordService.resume(this)
+        }
     }
 
     /** پاسخ نهایی: در گفت‌وگو ذخیره، روی گوی نمایش و با صدا خوانده می‌شود. */
     fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true) {
         DastyarApp.app.chat.add("assistant", text)
         runOnMain { listeners.toList().forEach { it.onReply(text) } }
-        val inApp = rootInActiveWindow?.packageName?.toString() == packageName
+        val inApp = inApp()
         if (speak && prefs.speakReplies) {
             if (!inApp) overlay.showSpeaking(text)
+            listeners.toList().forEach { it.onVoiceState("speaking", text) }
             speaker.speak(speech?.ifBlank { text } ?: text) {
-                overlay.hideAfter(1200)
-                endVoiceSession()
+                if (!sessionActive) { overlay.hideAfter(1200); endVoiceSession() }
             }
         } else {
             if (!inApp) overlay.showDone(text, success) else overlay.hideAfter(0)
-            endVoiceSession()
+            if (!sessionActive) endVoiceSession()
         }
     }
 
@@ -192,6 +296,9 @@ class AgentService : AccessibilityService() {
         fun onStep(text: String) {}
         fun onRunning(running: Boolean) {}
         fun onReply(text: String) {}
+        /** وضعیت گفت‌وگوی صوتی: listening / thinking / speaking / error / idle */
+        fun onVoiceState(state: String, text: String) {}
+        fun onLevel(level: Float) {}
     }
 
     companion object {

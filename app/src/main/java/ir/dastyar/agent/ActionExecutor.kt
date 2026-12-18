@@ -25,8 +25,12 @@ class ActionExecutor(private val service: AgentService) {
         return when (call.name) {
             "tap", "long_press" -> {
                 val e = element() ?: return "خطا: المان ${a.optInt("index")} وجود ندارد."
-                val text = e.label + " " + (e.node.viewIdResourceName ?: "")
-                if (!confirmIfRisky(modelRisk, SafetyGuard.detect(text, state.packageName), desc, e.label)) return REJECTED
+                // ردیف‌های لیست (مثل یک چت در تلگرام) متن بلند دارند و دکمه‌ی ارسال/پرداخت نیستند؛
+                // فقط دکمه‌ها (متن کوتاه یا آیکون) بررسی امنیتی می‌شوند
+                val isRow = e.label.length > 30
+                val text = if (isRow) "" else e.label + " " + (e.node.viewIdResourceName ?: "")
+                val mRisk = if (isRow && modelRisk == SafetyGuard.Risk.SEND_MESSAGE) SafetyGuard.Risk.NONE else modelRisk
+                if (!confirmIfRisky(mRisk, SafetyGuard.detect(text, state.packageName), desc, e.label)) return REJECTED
                 if (call.name == "tap") tap(e) else longPress(e)
             }
             "tap_xy" -> {
@@ -65,6 +69,7 @@ class ActionExecutor(private val service: AgentService) {
                 if (service.performGlobalAction(act)) "انجام شد." else "خطا: انجام نشد."
             }
             "open_app" -> openApp(a.optString("name"))
+            "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "wait" -> { delay(a.optLong("seconds", 2).coerceIn(1, 10) * 1000); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
         }
@@ -116,7 +121,16 @@ class ActionExecutor(private val service: AgentService) {
         val args = Bundle().apply {
             putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
         }
-        val ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        var ok = n.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
+        if (!ok) {
+            // بعضی اپ‌ها SET_TEXT را قبول نمی‌کنند: از طریق کلیپ‌بورد جای‌گذاری کن
+            try {
+                val cm = service.getSystemService(android.content.ClipboardManager::class.java)
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("dastyar", text))
+                delay(150)
+                ok = n.performAction(AccessibilityNodeInfo.ACTION_PASTE)
+            } catch (_: Exception) {}
+        }
         if (!ok) return "خطا: نوشتن در [${e.index}] ممکن نشد."
         if (submit) {
             delay(300)

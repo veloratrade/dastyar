@@ -225,13 +225,7 @@ class WakeWordService : Service(), RecognitionListener {
         }
     }
 
-    private fun beep() {
-        try {
-            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
-            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
-            main.postDelayed({ try { tg.release() } catch (_: Exception) {} }, 400)
-        } catch (_: Exception) {}
-    }
+    private fun beep() = Sounds.wake(this)
 
     private fun trigger() {
         pauseListening()
@@ -241,7 +235,7 @@ class WakeWordService : Service(), RecognitionListener {
             notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
             main.postDelayed({ resumeListening() }, 5000)
         } else {
-            main.postDelayed({ agent.startVoiceCommand(fromWake = true) }, 450)
+            main.postDelayed({ agent.startVoiceCommand(fromWake = true) }, 650)
             // اگر به هر دلیلی جلسه‌ی صوتی شروع نشد، بعد از مدتی دوباره گوش بده
             main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
         }

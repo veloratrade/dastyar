@@ -1,0 +1,54 @@
+package ir.dastyar.agent
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+
+/**
+ * در طول یک گفت‌وگوی صوتی، اجازه‌ی میکروفون را نگه می‌دارد تا وقتی دستیار
+ * داخل برنامه‌های دیگر کار می‌کند هم بتواند صدای شما را بشنود.
+ */
+class MicHoldService : Service() {
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
+            nm.createNotificationChannel(NotificationChannel(CH, "گفت‌وگوی صوتی", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
+        val stop = PendingIntent.getService(this, 2, Intent(this, MicHoldService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(this, CH)
+            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setContentTitle("گفت‌وگو با دستیار")
+            .setContentText("در حال گوش دادن و کار کردن")
+            .setOngoing(true).setSilent(true)
+            .addAction(0, "پایان گفت‌وگو", stop)
+            .build()
+        try {
+            if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE) else startForeground(ID, n)
+        } catch (_: Exception) {
+            // از پس‌زمینه شروع شده و اندروید اجازه نداد: بی‌صدا تمام شو
+            try { if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) } catch (_: Exception) {}
+            stopSelf(); return START_NOT_STICKY
+        }
+        if (intent?.action == "stop") {
+            AgentService.instance?.endVoiceSession(userStopped = true)
+            stopSelf()
+        }
+        return START_NOT_STICKY
+    }
+
+    companion object {
+        private const val CH = "voice_session"
+        private const val ID = 7002
+        fun start(ctx: Context) { try { ContextCompat.startForegroundService(ctx, Intent(ctx, MicHoldService::class.java)) } catch (_: Exception) {} }
+        fun stop(ctx: Context) { ctx.stopService(Intent(ctx, MicHoldService::class.java)) }
+    }
+}

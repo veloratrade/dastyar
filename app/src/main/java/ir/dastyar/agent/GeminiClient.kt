@@ -136,6 +136,35 @@ class GeminiClient(private val prefs: Prefs) {
         return ModelTurn(content, calls.firstOrNull(), sb.toString().trim(), calls)
     }
 
+    /** تبدیل صدا به متن با Gemini (سریع و دقیق برای فارسی). */
+    suspend fun transcribe(wav: ByteArray): String = withContext(Dispatchers.IO) {
+        val key = prefs.apiKey
+        if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
+        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
+            .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav")
+                .put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))))
+            .put(JSONObject().put("text", "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
+                "Output only the transcript, nothing else. If there is no clear speech, output an empty string.")))))
+            .put("generationConfig", JSONObject().put("temperature", 0))
+        val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
+        val req = Request.Builder()
+            .url("${base()}/models/$model:generateContent")
+            .header("x-goog-api-key", key)
+            .post(body.toString().toRequestBody(json))
+            .build()
+        http.newCall(req).execute().use { resp ->
+            val text = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
+            val parts = JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            val sb = StringBuilder()
+            if (parts != null) for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
+            }
+            sb.toString().trim().trim('"', '«', '»')
+        }
+    }
+
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */
     suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         val key = prefs.apiKey

@@ -83,8 +83,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             for ((i, call) in calls.withIndex()) {
                 if (i >= 3) stopBatch = true
                 if (stopBatch) { results.add(call to "اجرا نشد؛ صفحه عوض شده، دوباره نگاه کن."); continue }
+                if (call.name == "finish" || call.name == "ask_user") {
+                    // اگر هنوز جمله‌ی say در حال پخش است، تمام شود
+                    var w = 0
+                    while (service.speaker.isSpeaking && w < 80) { delay(100); w++ }
+                }
                 when (call.name) {
                     "finish" -> {
+                        if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
                         service.onReply(
                             call.args.optString("message").ifBlank { "انجام شد." },
                             call.args.optString("speech"),
@@ -98,10 +104,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         return
                     }
                 }
-                val desc = call.args.optString("description").ifBlank { call.name }
+                val desc = if (call.name == "say") call.args.optString("text") else call.args.optString("description").ifBlank { call.name }
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
-                if (prefs.speakSteps) service.speaker.speak(desc)
+                if (prefs.speakSteps && call.name != "say" && !service.speaker.isSpeaking) service.speaker.speak(desc)
                 val res = try {
                     service.actions.execute(call, state)
                 } catch (e: CancellationException) {
@@ -110,6 +116,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     "خطا: ${e.message}"
                 }
                 results.add(call to res)
+                if (call.name == "say") continue
                 lastName = call.name
                 if (res.startsWith("خطا") || res.startsWith("رد") || res == ActionExecutor.REJECTED || call.name in setOf("open_app", "global_action", "wait")) stopBatch = true
                 else if (calls.size > 1) delay(350)
