@@ -178,7 +178,8 @@ class Overlay(private val service: AgentService) {
         syncStop()
     }
 
-    fun setStep(step: Int, max: Int) = ui { title.text = "قدم $step" }
+    /** 2.16: دیگر «قدم N» نشان داده نمی‌شود؛ عنوان همان درخواست کاربر می‌ماند (showRunning). */
+    @Suppress("UNUSED_PARAMETER") fun setStep(step: Int, max: Int) {}
 
     fun setStatus(text: String) = ui {
         status.text = text

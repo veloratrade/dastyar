@@ -254,14 +254,14 @@ class SettingsActivity : AppCompatActivity() {
         ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "فقط وقتی لازم است فرستاده می‌شود", swShot))
         ag.addView(UiKit.divider(this))
         val swSteps = MaterialSwitch(this).apply { isChecked = prefs.speakSteps; setOnCheckedChangeListener { _, b -> prefs.speakSteps = b } }
-        ag.addView(UiKit.settingRow(this, "گفتن هر قدم", null, swSteps))
+        ag.addView(UiKit.settingRow(this, "گفتن هر اقدام با صدا", null, swSteps))
         ag.addView(UiKit.divider(this))
-        val stepsLabel = UiKit.text(this, "حداکثر قدم: ${prefs.maxSteps}", 14f)
+        val stepsLabel = UiKit.text(this, "حداکثر اقدام برای هر کار: ${prefs.maxSteps}", 14f)
         ag.addView(stepsLabel.apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         ag.addView(SeekBar(this).apply {
             max = 24; progress = prefs.maxSteps - 1
             setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.maxSteps = p + 1; stepsLabel.text = "حداکثر قدم: ${p + 1}" }
+                override fun onProgressChanged(s: SeekBar?, p: Int, f: Boolean) { prefs.maxSteps = p + 1; stepsLabel.text = "حداکثر اقدام برای هر کار: ${p + 1}" }
                 override fun onStartTrackingTouch(s: SeekBar?) {}
                 override fun onStopTrackingTouch(s: SeekBar?) {}
             })

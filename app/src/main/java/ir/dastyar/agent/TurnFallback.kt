@@ -22,6 +22,8 @@ object TurnFallback {
         TASK_ERROR,
         /** فقط اسم دستیار گفته شد */
         NAME_ONLY,
+        /** پخش صدای دستیار گیر کرد (watchdog) و میکروفون دوباره باز شد */
+        PLAYBACK_STALL,
         /** بیدارباش در تأیید دوم رد شد (بیدار شدن بی‌جا؛ عمداً بی‌صدا) */
         WAKE_REJECTED
     }
@@ -31,6 +33,8 @@ object TurnFallback {
     const val NAME_ONLY = "بله؟"
     const val MODEL_EMPTY = "نفهمیدم باید چی کار کنم؛ یه بار دیگه بگو."
     const val MODEL_EMPTY_SPOKEN = "نَفَهمیدَم بایَد چی کار کُنَم؛ یه بارِ دیگه بِگو."
+    const val STALL = "ببخشید، صدام گیر کرد؛ گوش می‌دم."
+    const val STALL_SPOKEN = "بِبَخشید، صِدام گیر کَرد؛ گوش می‌دَم."
     const val MIC = "میکروفون در دسترس نیست؛ یه لحظه بعد دوباره صدام کن."
     const val MIC_SPOKEN = "میکروفون دَر دَسترَس نیست؛ یه لَحظه بَعد دوبارِه صِدام کُن."
 

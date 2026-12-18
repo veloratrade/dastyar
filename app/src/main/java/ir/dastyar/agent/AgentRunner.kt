@@ -107,7 +107,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
             val obs = StringBuilder()
             if (firstUserText.isNotEmpty()) { obs.append(firstUserText).append("\n\n"); firstUserText = "" }
-            obs.append("قدم $step از $maxSteps.\n")
+            obs.append(StepLabels.modelHeader(step, maxSteps))
             // خلاصه‌ی تغییر صفحه نسبت به قدم قبل (ScreenDiff)
             if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
             prevSnap = state.snap
@@ -198,7 +198,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
                         service.onReply(
-                            call.args.optString("message").ifBlank { "انجام شد." },
+                            StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." },
                             call.args.optString("speech"),
                             success = claimed
                         )
@@ -206,11 +206,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     }
                     "ask_user" -> {
                         pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis()
-                        service.onReply(call.args.optString("question"), call.args.optString("speech"))
+                        service.onReply(StepLabels.clean(call.args.optString("question")), call.args.optString("speech"))
                         return
                     }
                 }
-                val desc = if (call.name == "say") call.args.optString("text") else call.args.optString("description").ifBlank { call.name }
+                val desc = StepLabels.clean(if (call.name == "say") call.args.optString("text") else call.args.optString("description").ifBlank { call.name })
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 if (prefs.speakSteps && call.name != "say" && !service.speaker.isSpeaking) service.speaker.speak(desc)
@@ -245,7 +245,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (lastName in setOf("open_app", "play_media", "open_url", "camera", "share_file", "send_message")) service.waitForUiIdle(450, 2500, needEvent = true)
             else if (lastName.isNotEmpty()) service.waitForUiIdle(250, 1200, needEvent = lastName in screenChanging)
         }
-        service.onReply("به سقف $maxSteps قدم رسیدم و کار کامل نشد.", "بِه سَقفِ قَدَم‌ها رِسیدَم و کار کامِل نَشُد.", success = false)
+        service.onReply(StepLabels.maxReached.first, StepLabels.maxReached.second, success = false)
     }
 
     private var phoneActions = false

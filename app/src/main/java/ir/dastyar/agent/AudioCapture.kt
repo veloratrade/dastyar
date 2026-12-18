@@ -32,6 +32,8 @@ object AudioCapture {
     @Volatile private var lastNoiseAt = 0L
     private const val PRIOR_TTL_MS = 3 * 60_000L
     private const val SILENCED_MS = 2000
+    /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
+    @Volatile var ownPlaybackEndedAt = 0L
 
     /**
      * @param waitForSpeechMs اگر در این مدت کسی حرف نزد، null برمی‌گردد.
@@ -47,7 +49,10 @@ object AudioCapture {
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50 // ۲۰ میلی‌ثانیه
         // اگر موزیک در حال پخش است، منبع «تماس» با حذف پژواک استفاده شود تا صدای آهنگ دستور حساب نشود
-        val musicOn = try { DastyarApp.app.getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
+        // 2.16: صدای خود ولورا که همین الان تمام شد «موزیک» حساب نشود؛ وگرنه نوبت بعد با VOICE_COMMUNICATION (صدای ضعیف‌تر
+        // و پردازش سنگین) ضبط می‌شد و حرف کاربر از آستانه رد نمی‌شد
+        val musicOn = System.currentTimeMillis() - ownPlaybackEndedAt > 1500 &&
+            try { DastyarApp.app.getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
         val src = if (musicOn) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
         // 2.16: میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
         fun open(): AudioRecord? {
@@ -111,7 +116,11 @@ object AudioCapture {
         } finally {
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
-            if (gate.calibrated && gate.noise > 0 && gate.noise < 3000) { lastNoise = gate.noise; lastNoiseAt = System.currentTimeMillis() }
+            // 2.16: با سقف رشد (NoisePrior)؛ قبلاً نویز می‌توانست نوبت‌به‌نوبت دو برابر شود و بعد از چند نوبت دیگر چیزی شنیده نمی‌شد
+            if (gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
+                val prev = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
+                lastNoise = NoisePrior.next(prev, gate.floor); lastNoiseAt = System.currentTimeMillis()
+            }
         }
         if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs)
     }

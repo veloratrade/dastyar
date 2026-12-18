@@ -36,6 +36,10 @@ class VadGate(
 
     val calibrated get() = cal.size >= calFrames
 
+    /** کمترین سطح نویز بعد از کالیبراسیون در این ضبط (برای نوبت بعد؛ ته‌صدای دستیار در اول ضبط حسابش نمی‌شود) */
+    var floor = 0.0
+        private set
+
     fun threshold(): Double = maxOf(noise * factor, minThreshold)
 
     /**
@@ -52,10 +56,12 @@ class VadGate(
             var est = s[(s.size - 1) / 4]
             if (prior > 0) est = minOf(est, prior * 2)
             noise = est
+            if (cal.size == calFrames) floor = noise
             return rms > threshold()
         }
         val loud = rms > threshold()
         if (!speaking) {
+            if (floor == 0.0 || noise < floor) floor = noise
             // پایین آمدن سریع (ته‌صدای دستیار/بلوتوث زود فراموش شود)، بالا رفتن آهسته و فقط با قاب‌های غیرِبلند
             if (rms < noise) noise = noise * 0.7 + rms * 0.3
             else if (!loud) noise = noise * 0.99 + rms * 0.01

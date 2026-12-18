@@ -4,6 +4,7 @@ import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioTrack
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeout
@@ -185,6 +186,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         var setupError: String? = null
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
         val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val lastChunkAt = java.util.concurrent.atomic.AtomicLong(0)
 
         val turn = JSONObject().put("clientContent", JSONObject()
             .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
@@ -203,7 +205,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     val parts = sc.optJSONObject("modelTurn")?.optJSONArray("parts")
                     if (parts != null) for (i in 0 until parts.length()) {
                         val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
-                        if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); firstAudio.complete(Unit) }
+                        if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); lastChunkAt.set(System.currentTimeMillis()); firstAudio.complete(Unit) }
                     }
                     if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
                 }
@@ -234,6 +236,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                             .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
+                        // 2.16: آستانه‌ی شروع کوچک (اندروید ۱۲+) تا جمله‌ی کوتاه یا بعد از underrun بی‌معطلی پخش شود
+                        if (android.os.Build.VERSION.SDK_INT >= 31) try { t.setStartThresholdInFrames(2400) } catch (_: Exception) {}
                         track = t; t.play()
                         val tt = t
                         OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
@@ -243,11 +247,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     while (p < c.size) { val n = t.write(c, p, c.size - p); if (n <= 0) break; p += n }
                     played += c.size
                 }
-                // صبر تا آخرین تکه پخش شود
+                // صبر تا آخرین تکه پخش شود — 2.16: ریشه‌ی «دستور دوم شنیده نمی‌شود» (TurnRearm.kt). دنباله‌ی کمتر از «حداقل
+                // داده‌ی شروع» AudioTrack هرگز پخش نمی‌شد و موقعیت پخش به آخر نمی‌رسید ← تا ۳۰ ثانیه «در حال گفتن» و میکروفون بسته.
+                // حالا سکوت به اندازه‌ی بافر پشتش نوشته می‌شود و پایان با PlaybackWait (آخر/ایستادن/مهلتِ طول صدا) سنجیده می‌شود.
                 t?.let { tr ->
-                    val frames = played / 2
-                    var waited = 0
-                    while (tr.playState == AudioTrack.PLAYSTATE_PLAYING && tr.playbackHeadPosition < frames && waited < 30000) { kotlinx.coroutines.delay(40); waited += 40 }
+                    val frames = (played / 2).toLong()
+                    if (isActive && tr.playState == AudioTrack.PLAYSTATE_PLAYING) try { tr.write(ByteArray(48000), 0, 48000) } catch (_: Exception) {}
+                    val w = PlaybackWait(frames, 24000, System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)
+                    while (isActive && tr.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
                     OutputLevel.end()
                     try { tr.stop(); tr.release() } catch (_: Exception) {}
                     if (track === tr) track = null
@@ -257,7 +264,17 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             val firstMs = (deadline - System.currentTimeMillis()).coerceAtLeast(300)
             val gotAudio = try { withTimeout(firstMs) { kotlinx.coroutines.selects.select<Unit> { firstAudio.onAwait { }; done.onAwait { } } }; true } catch (_: Exception) { false }
             if (!gotAudio) setupError = setupError ?: "no audio in time"
-            else try { withTimeout(25_000) { done.await() } } catch (_: Exception) { setupError = setupError ?: "timeout" }
+            else {
+                // 2.16: منتظر turnComplete می‌ماند، ولی اگر ۳ ثانیه هیچ تکه‌ی تازه‌ای نیامد (سرور turnComplete را نفرستاد/اتصال نیمه‌جان)
+                // جمله تمام حساب می‌شود؛ قبلاً تا ۲۵ ثانیه «در حال گفتن» می‌ماند و میکروفون نوبت بعد باز نمی‌شد.
+                val tEnd = System.currentTimeMillis() + 25_000
+                while (!done.isCompleted) {
+                    val now = System.currentTimeMillis()
+                    if (now > tEnd) { setupError = setupError ?: "timeout"; break }
+                    if (lastChunkAt.get() > 0 && now - lastChunkAt.get() > 3000) { log("live: no turnComplete, 3s idle → done"); break }
+                    kotlinx.coroutines.delay(50)
+                }
+            }
             chunks.close()
             player.join()
         }

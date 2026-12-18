@@ -70,7 +70,24 @@ class Speaker(context: Context, private val prefs: Prefs) {
     @Volatile var isSpeaking = false
         private set
 
+    /** سقف زمانی جمله‌ی فعلی (SpeakWatchdog) */
+    @Volatile private var speakDeadline = 0L
+    /** «در حال گفتن» بیش از حد طول کشیده (پخش گیر کرده)؟ */
+    fun overdue(): Boolean = SpeakWatchdog.overdue(System.currentTimeMillis(), speakDeadline, isSpeaking)
+
+    /**
+     * 2.16: پخش گیر کرده بود (watchdog): صدا قطع می‌شود و موتوری که گیر کرد برای بقیه‌ی گفت‌وگو کنار می‌رود
+     * (یک بار پایین رفتن، طبق قانون صدای یکدست) تا جمله‌ی بعد دوباره گیر نکند.
+     */
+    fun recoverStall() {
+        val e = currentEngine()
+        log("watchdog: speaking overdue on $e → stop")
+        if (e != "system") lockFallback(e, "playback stalled")
+        halt()
+    }
+
     private fun setSpeaking(v: Boolean) {
+        if (!v) AudioCapture.ownPlaybackEndedAt = System.currentTimeMillis()
         if (isSpeaking == v) return
         isSpeaking = v
         scope.launch { speakingListeners.toList().forEach { it(v) } }
@@ -78,16 +95,19 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     // ───── موتور گوشی
     private var sysReady = false
+    @Volatile private var sysUtterance: String? = null
     var languageAvailable = true
         private set
     private val tts: TextToSpeech = TextToSpeech(appContext) { status ->
         sysReady = status == TextToSpeech.SUCCESS
         if (sysReady) applyLanguage()
     }.apply {
+        // 2.16: فقط رویدادهای جمله‌ی فعلی؛ onStart دیرهنگامِ جمله‌ی قطع‌شده دیگر isSpeaking را برای همیشه روشن نمی‌گذارد (onStop هم بود که صدا زده نمی‌شد)
         setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) { setSpeaking(true) }
-            override fun onDone(id: String?) { setSpeaking(false) }
-            @Deprecated("") override fun onError(id: String?) { setSpeaking(false) }
+            override fun onStart(id: String?) { if (id != null && id == sysUtterance) setSpeaking(true) }
+            override fun onDone(id: String?) { if (id == sysUtterance) { sysUtterance = null; setSpeaking(false) } }
+            override fun onStop(id: String?, interrupted: Boolean) { if (id == sysUtterance) { sysUtterance = null; setSpeaking(false) } }
+            @Deprecated("") override fun onError(id: String?) { if (id == sysUtterance) { sysUtterance = null; setSpeaking(false) } }
         })
     }
 
@@ -166,6 +186,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val t = clean(text)
         if (t.isBlank()) { onDone?.invoke(); return }
         // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
+        speakDeadline = SpeakWatchdog.deadlineMs(System.currentTimeMillis(), t.length)
         setSpeaking(true)
         // متن گفته‌شده (ممکن است اسم مخاطب یا متن پیام باشد) در نسخه‌ی release ثبت نمی‌شود؛ فقط طولش
         log(if (BuildConfig.DEBUG) "speak: ${t.take(40)}" else "speak: ${t.length} chars")
@@ -246,10 +267,14 @@ class Speaker(context: Context, private val prefs: Prefs) {
         applyLanguage()
         pickSystemVoice()
         val id = "d-${System.currentTimeMillis()}"
+        sysUtterance = id
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-        // صبر تا تمام شود
+        // صبر تا تمام شود (با سقف؛ موتور کندِ گوشی گاهی دیر شروع می‌کند)
+        val t0 = System.currentTimeMillis()
         kotlinx.coroutines.delay(300)
-        while (tts.isSpeaking) kotlinx.coroutines.delay(150)
+        while (System.currentTimeMillis() - t0 < 1500 && !tts.isSpeaking && sysUtterance == id) kotlinx.coroutines.delay(100)
+        while (tts.isSpeaking && System.currentTimeMillis() - t0 < 15_000L + text.length * 150L) kotlinx.coroutines.delay(150)
+        if (sysUtterance == id) sysUtterance = null
     }
 
     private fun base(): String {
@@ -452,6 +477,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             .setBufferSizeInBytes(maxOf(minBuf, 8192))
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
+        if (android.os.Build.VERSION.SDK_INT >= 31) try { t.setStartThresholdInFrames((rate / 10).coerceAtLeast(1)) } catch (_: Exception) {}
         track = t
         t.play()
         OutputLevel.begin(rate) { t.playbackHeadPosition.toLong() and 0xffffffffL }
@@ -462,8 +488,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (n <= 0) break
             pos += n
         }
-        val totalFrames = data.size / 2
-        while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && t.playbackHeadPosition < totalFrames) {
+        // 2.16: قبلاً بی‌سقف تا رسیدن موقعیت پخش به آخر صبر می‌کرد؛ دنباله‌ی پخش‌نشده یعنی «در حال گفتن» برای همیشه (TurnRearm.kt)
+        val totalFrames = (data.size / 2).toLong()
+        if (isActive) try { t.write(ByteArray(maxOf(minBuf, 8192)), 0, maxOf(minBuf, 8192)) } catch (_: Exception) {}
+        val w = PlaybackWait(totalFrames, rate, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
+        while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) {
             kotlinx.coroutines.delay(50)
         }
         OutputLevel.end()

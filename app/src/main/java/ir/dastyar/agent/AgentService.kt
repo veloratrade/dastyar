@@ -231,7 +231,7 @@ class AgentService : AccessibilityService() {
             try {
                 while (sessionActive) {
                     // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
-                    if (speaker.isSpeaking) { while (speaker.isSpeaking) delay(100); delay(350) }
+                    if (speaker.isSpeaking) { awaitSpeechEnd(); delay(350) }
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
@@ -254,7 +254,10 @@ class AgentService : AccessibilityService() {
                     } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
                         // اندروید میکروفونِ پس‌زمینه را بی‌صدا کرده (بعد از رفتن دستیار به اپ دیگر): یک بار دوباره نگهش دار و باز گوش بده
                         if (inPhoneCall()) { quietEnd = true; null }
-                        else if (micRetries < 1) { micRetries++; startMicHold(); delay(1500); continue }
+                        else if (micRetries < 2) {
+                            // 2.16: دو بار دوباره نگه داشتن میکروفون (دومی از پیش‌زمینه با HelperActivity در startMicHold)، بعد جمله‌ی کوتاه
+                            micRetries++; startMicHold(); delay(1500L * micRetries); continue
+                        }
                         else {
                             // 2.16: میکروفون را اپ دیگری گرفته/اندروید بی‌صدا کرده: گفته و نوشته شود، نه فقط بسته شدن بی‌دلیل
                             sayFallback("میکروفون در پس‌زمینه بی‌صدا شده؛ از دکمه‌ها استفاده کن یا دوباره صدام کن.", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE)
@@ -270,7 +273,7 @@ class AgentService : AccessibilityService() {
                         if (micFailed) break
                         // سؤال بی‌جواب مانده: یک بار دیگر یادآوری کن، بعد بی‌آن‌که سؤال فراموش شود ببند
                         if (pendingQ && reprompts < 1) { reprompts++; speaker.speak("مُنتَظِرِ جَوابِتَم."); continue }
-                        if (pendingQ) { keepPendingOnce = true; speaker.speak("باشه، هَر وَقت خواستی صِدام کُن؛ اَدامه‌ش می‌دیم."); while (speaker.isSpeaking) delay(100) }
+                        if (pendingQ) { keepPendingOnce = true; speaker.speak("باشه، هَر وَقت خواستی صِدام کُن؛ اَدامه‌ش می‌دیم."); awaitSpeechEnd() }
                         break // سکوت: پایان گفت‌وگو
                     }
                     reprompts = 0
@@ -332,14 +335,14 @@ class AgentService : AccessibilityService() {
                     when (VoiceText.classifyTurn(text, runner.hasPendingQuestion, taskInProgress)) {
                         VoiceText.Turn.END_SESSION -> {
                             speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
-                            while (speaker.isSpeaking) delay(100)
+                            awaitSpeechEnd()
                             break
                         }
                         VoiceText.Turn.CANCEL_PENDING -> {
                             runner.clearPending()
                             DastyarApp.app.chat.add("user", text)
                             onReply("باشه، بیخیالش شدم.", "باشه، بیخیالِش شُدَم.")
-                            while (speaker.isSpeaking) delay(100)
+                            awaitSpeechEnd()
                             turns++; continue
                         }
                         VoiceText.Turn.RUN_WITH_STOP_HINT -> {
@@ -355,7 +358,7 @@ class AgentService : AccessibilityService() {
                     runTask(text, inApp(), hint)
                     // barge-in: اگر کاربر وسط جواب حرف زد، صدای دستیار فوراً قطع و حرف کاربر همان‌جا ضبط می‌شود
                     bargePcm = if (canBargeIn()) awaitReplyOrBargeIn() else null
-                    while (speaker.isSpeaking) delay(100)
+                    awaitSpeechEnd()
                     lastActive = System.currentTimeMillis()
                     turns++
                     if (callPlaced) {
@@ -364,10 +367,10 @@ class AgentService : AccessibilityService() {
                         break
                     }
                     if (bargePcm != null) { endAfterReply = false; mediaStarted = false; continue }
-                    if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
+                    if (endAfterReply) { awaitSpeechEnd(); break }
                     if (mediaStarted) {
                         // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
-                        while (speaker.isSpeaking) delay(100)
+                        awaitSpeechEnd()
                         quietEnd = true
                         break
                     }
@@ -442,7 +445,7 @@ class AgentService : AccessibilityService() {
         val onSpeaker = !headphonesOut()
         val r = try {
             AudioCapture.bargeIn(
-                stillSpeaking = { speaker.isSpeaking && sessionActive },
+                stillSpeaking = { speaker.isSpeaking && sessionActive && !speaker.overdue() },
                 onBargeIn = {
                     runOnMain { speaker.stop(); setVoice("listening", "دارم گوش می‌دم…") }
                     speaker.log("barge-in: user speech confirmed, voice stopped")
@@ -511,7 +514,7 @@ class AgentService : AccessibilityService() {
         var answered = false
         try {
             repeat(3) { attempt ->
-                while (speaker.isSpeaking) delay(100)
+                awaitSpeechEnd()
                 delay(250)
                 val r = try {
                     AudioCapture.record(waitForSpeechMs = 9000, endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
@@ -550,9 +553,35 @@ class AgentService : AccessibilityService() {
         if (prefs.speakReplies && !inPhoneCall()) {
             speaker.speak(spoken)
             delay(50)
-            var w = 0
-            while (speaker.isSpeaking && w < 150) { delay(100); w++ }
+            awaitSpeechEnd(notice = false)
         } else delay(1200)
+    }
+
+    /**
+     * 2.16: صبر تا پایان حرف دستیار، با سقف (SpeakWatchdog). ریشه‌ی «دستور دوم شنیده نمی‌شود» همین‌جا بود: حلقه‌ی گفت‌وگو
+     * بی‌سقف منتظر isSpeaking=false می‌ماند و پخشی که دنباله‌اش گیر کرده بود (TurnRearm.kt) میکروفون را تا ۳۰+ ثانیه بسته نگه می‌داشت.
+     * حالا اگر بیش از حد طول بکشد، صدا قطع، موتور گیرکرده کنار گذاشته، یک جمله‌ی کوتاه گفته و میکروفون دوباره باز می‌شود.
+     */
+    private suspend fun awaitSpeechEnd(notice: Boolean = true) {
+        while (speaker.isSpeaking) {
+            if (speaker.overdue()) {
+                TurnFallback.log(TurnFallback.Drop.PLAYBACK_STALL)
+                speaker.recoverStall()
+                if (notice && sessionActive && prefs.speakReplies && !inPhoneCall()) {
+                    runOnMain {
+                        if (!inApp()) overlay.showSpeaking(TurnFallback.STALL)
+                        listeners.toList().forEach { it.onVoiceState("speaking", TurnFallback.STALL) }
+                    }
+                    speaker.speak(TurnFallback.STALL_SPOKEN)
+                    val t0 = System.currentTimeMillis()
+                    delay(50)
+                    while (speaker.isSpeaking && System.currentTimeMillis() - t0 < 12_000) delay(100)
+                    if (speaker.isSpeaking) speaker.stop()
+                }
+                return
+            }
+            delay(100)
+        }
     }
     @Volatile private var keepPendingOnce = false
 
