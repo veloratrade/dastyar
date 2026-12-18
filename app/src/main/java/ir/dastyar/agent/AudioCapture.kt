@@ -22,6 +22,16 @@ object AudioCapture {
 
     class Result(val pcm: ByteArray)
 
+    /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
+    class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
+
+    /** سطح نویز آخرین ضبط (برای نوبت بعدی همان گفت‌وگو) */
+    @Volatile var lastNoise = 0.0
+        private set
+    @Volatile private var lastNoiseAt = 0L
+    private const val PRIOR_TTL_MS = 3 * 60_000L
+    private const val SILENCED_MS = 2000
+
     /**
      * @param waitForSpeechMs اگر در این مدت کسی حرف نزد، null برمی‌گردد.
      */
@@ -47,14 +57,25 @@ object AudioCapture {
         val out = ByteArrayOutputStream()
         val pre = ArrayDeque<ByteArray>() // ۳۰۰ میلی‌ثانیه قبل از شروع صحبت هم نگه داشته می‌شود
         val buf = ShortArray(frame)
-        var noise = 0.0; var noiseFrames = 0
+        // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود
+        val now0 = System.currentTimeMillis()
+        val gate = VadGate(prior = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0)
         var speaking = false
         var speechMs = 0L; var silenceMs = 0L; var elapsed = 0L
+        var readErrors = 0
         try {
             rec.startRecording()
             while (isActive) {
                 val n = rec.read(buf, 0, frame)
-                if (n <= 0) continue
+                if (n <= 0) {
+                    // قبلاً اینجا بی‌پایان می‌چرخید (elapsed جلو نمی‌رفت) و گفت‌وگو گیر می‌کرد
+                    if (n < 0 && ++readErrors >= 25) throw Exception("میکروفون قطع شد ($n)")
+                    elapsed += 20
+                    if (!speaking && elapsed > waitForSpeechMs) return@withContext null
+                    kotlinx.coroutines.delay(20)
+                    continue
+                }
+                readErrors = 0
                 elapsed += 20
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
@@ -62,22 +83,17 @@ object AudioCapture {
                 val bytes = ByteArray(n * 2)
                 for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
 
-                // سطح نویز محیط در ۳۰۰ میلی‌ثانیه‌ی اول
-                if (noiseFrames < 15) { noise = (noise * noiseFrames + rms) / (noiseFrames + 1); noiseFrames++ }
-                val threshold = maxOf(noise * 2.6, 320.0)
-                val loud = rms > threshold
-                onLevel(((rms / (threshold * 3)).toFloat()).coerceIn(0f, 1f))
+                val loud = gate.feed(rms, speaking)
+                onLevel(((rms / (gate.threshold() * 3)).toFloat()).coerceIn(0f, 1f))
 
                 if (!speaking) {
+                    // اندروید میکروفون را بی‌صدا کرده (فقط صفر می‌رسد): به گفت‌وگو خبر بده تا دوباره نگهش دارد
+                    if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
                     if (loud) {
                         speechMs += 20
                         if (speechMs >= 120) { speaking = true; onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
-                    } else {
-                        speechMs = 0
-                        // به‌روزرسانی آرام نویز
-                        noise = noise * 0.98 + rms * 0.02
-                    }
+                    } else speechMs = 0
                     if (elapsed > waitForSpeechMs) return@withContext null
                 } else {
                     out.write(bytes)
@@ -91,6 +107,7 @@ object AudioCapture {
         } finally {
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
+            if (gate.calibrated && gate.noise > 0 && gate.noise < 3000) { lastNoise = gate.noise; lastNoiseAt = System.currentTimeMillis() }
         }
         if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray())
     }

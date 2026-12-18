@@ -208,6 +208,7 @@ class AgentService : AccessibilityService() {
             var turns = 0
             var lastActive = System.currentTimeMillis()
             var reprompts = 0
+            var micRetries = 0
             val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
             try {
                 while (sessionActive) {
@@ -230,7 +231,12 @@ class AgentService : AccessibilityService() {
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
                         )
-                    } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                    } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
+                        // اندروید میکروفونِ پس‌زمینه را بی‌صدا کرده (بعد از رفتن دستیار به اپ دیگر): یک بار دوباره نگهش دار و باز گوش بده
+                        if (inPhoneCall()) { quietEnd = true; null }
+                        else if (micRetries < 1) { micRetries++; startMicHold(); delay(1500); continue }
+                        else { setVoice("error", "میکروفون در پس‌زمینه بی‌صدا شده؛ از دکمه‌ها استفاده کن یا دوباره صدام کن."); delay(1500); null }
+                    } catch (e: Exception) {
                         // میکروفون را تماس تلفنی گرفته: گفت‌وگو بی‌سروصدا تمام شود (این خطا نیست)
                         if (inPhoneCall()) { quietEnd = true; null }
                         else { setVoice("error", "میکروفون در دسترس نیست: ${e.message}"); delay(1500); null }
@@ -243,16 +249,16 @@ class AgentService : AccessibilityService() {
                         break // سکوت: پایان گفت‌وگو
                     }
                     reprompts = 0
+                    micRetries = 0
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
                     val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
                         setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500); ""
                     }
-                    var text = rawText
-                    if (pre != null) {
-                        // اسم دستیار را از اول جمله بردار؛ اگر چیزی نماند، فقط صدا زده بود
-                        text = VoiceText.stripWake(text, prefs.wakePhrase)
-                        if (text.isBlank()) { turns++; firstHeardOnlyName = true; continue }
-                    }
+                    // اسم دستیار را از اول جمله بردار (کاربرها برای دستور دوم هم اغلب اول اسم را می‌گویند)؛
+                    // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «سارا» را دستور حساب کنی
+                    val text0 = if (prefs.wakePhrase.isNotBlank()) VoiceText.stripWake(rawText, prefs.wakePhrase) else rawText
+                    if (rawText.isNotBlank() && text0.isBlank()) { turns++; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
+                    var text = text0
                     if (text.isBlank()) { turns++; continue }
                     lastActive = System.currentTimeMillis()
                     setVoice("thinking", text)
