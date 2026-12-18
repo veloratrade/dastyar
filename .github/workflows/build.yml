@@ -1,0 +1,55 @@
+name: Build signed APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Prepare keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > $RUNNER_TEMP/release.jks
+          else
+            echo "No KEYSTORE_BASE64 secret: generating a throwaway key (updates will need reinstall)."
+            keytool -genkeypair -keystore $RUNNER_TEMP/release.jks -alias dastyar -keyalg RSA -keysize 2048 \
+              -validity 10000 -storepass dastyar123 -keypass dastyar123 -dname "CN=Dastyar, C=IR"
+          fi
+          echo "KEYSTORE_PATH=$RUNNER_TEMP/release.jks" >> $GITHUB_ENV
+
+      - name: Build
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'dastyar123' }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'dastyar123' }}
+          VERSION_CODE: ${{ github.run_number }}
+          VERSION_NAME: 1.0.${{ github.run_number }}
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+          mv app/build/outputs/apk/release/app-release.apk Dastyar-1.0.${{ github.run_number }}.apk
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.${{ github.run_number }}
+          name: دستیار 1.0.${{ github.run_number }}
+          files: Dastyar-1.0.${{ github.run_number }}.apk
+          make_latest: true

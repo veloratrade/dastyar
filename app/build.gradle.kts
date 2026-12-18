@@ -1,0 +1,62 @@
+import java.util.Properties
+
+plugins {
+    id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+}
+
+// امضا: از keystore.properties محلی یا متغیرهای محیطی (GitHub Actions) خوانده می‌شود.
+val ksProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use { load(it) }
+}
+fun prop(key: String, env: String): String? = ksProps.getProperty(key) ?: System.getenv(env)
+
+android {
+    namespace = "ir.dastyar.agent"
+    compileSdk = 34
+
+    defaultConfig {
+        applicationId = "ir.dastyar.agent"
+        minSdk = 26
+        targetSdk = 34
+        versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "1.0.0"
+    }
+
+    signingConfigs {
+        create("release") {
+            val path = prop("storeFile", "KEYSTORE_PATH")
+            if (path != null) {
+                storeFile = file(path)
+                storePassword = prop("storePassword", "KEYSTORE_PASSWORD")
+                keyAlias = prop("keyAlias", "KEY_ALIAS")
+                keyPassword = prop("keyPassword", "KEY_PASSWORD")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            val rel = signingConfigs.getByName("release")
+            signingConfig = if (rel.storeFile != null) rel else signingConfigs.getByName("debug")
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    kotlinOptions { jvmTarget = "17" }
+    buildFeatures { buildConfig = true }
+}
+
+dependencies {
+    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.appcompat:appcompat:1.6.1")
+    implementation("com.google.android.material:material:1.11.0")
+    implementation("androidx.security:security-crypto:1.1.0-alpha06")
+    implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.6.2")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+}
