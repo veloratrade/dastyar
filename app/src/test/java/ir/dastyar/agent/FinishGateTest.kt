@@ -15,7 +15,7 @@ class FinishGateTest {
     @Test fun verifiedToolResult() { assertEquals(Verdict.ACCEPT, FinishGate.check(true, "", "", listOf("${FinishGate.VERIFIED} موزیک در حال پخش است."), true, 0, lastActionVerified = true)) }
     @Test fun oldVerifiedDoesNotCoverNewClaim() { assertEquals(Verdict.RETRY, FinishGate.check(true, "", "chat", listOf("${FinishGate.VERIFIED} اپ باز شد", "تپ انجام شد"), true, 0, lastActionVerified = false)) }
     @Test fun playingClaimWithoutVerification() {
-        // باگ موزیک: «اپ موزیک باز شد» مدرک پخش نیست
+        // موزیک: «اپ موزیک باز شد» مدرک پخش نیست
         assertEquals(Verdict.RETRY, FinishGate.check(true, "در حال پخش", "Samsung Music", listOf("NOT_PLAYING: پخش شروع نشد"), true, 0))
     }
 }

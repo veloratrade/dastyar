@@ -129,14 +129,19 @@ object PrivHelper {
         move(HelperLifecycle.Event.Launched)
 
         // ۵) بررسی
-        for (i in 0 until 20) {
-            delay(400)
+        for (i in 0 until 30) {
+            delay(500)
             val c = HelperClient.connect(hport, tokenHex) ?: continue
             val info = HelperClient.infoOf(c.info); c.close()
             move(HelperLifecycle.Event.Verified(info))
             return@withContext state
         }
-        fail("فرایند بالا نیامد")
+        val tail = try {
+            AdbConnection.open(id, host, port).use { it.shell("tail -n 4 /data/local/tmp/velora_helper.log 2>&1", 5000) }
+        } catch (_: Exception) {
+            try { AdbConnection.open(id, "127.0.0.1", port).use { it.shell("tail -n 4 /data/local/tmp/velora_helper.log 2>&1", 5000) } } catch (_: Exception) { "" }
+        }.replace("velora_helper: ", "").trim().take(300)
+        fail(if (tail.isBlank()) "فرایند بالا نیامد" else "فرایند بالا نیامد: $tail")
     }
 
     suspend fun stop(ctx: Context) = withContext(Dispatchers.IO) {

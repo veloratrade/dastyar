@@ -33,7 +33,7 @@ class Overlay(private val service: AgentService) {
     private var shown = false
     private val hideRunnable = Runnable { hideNow() }
 
-    /** 2.15: گوی بزرگ وسط صفحه هنگام بیدار شدن و گوش دادن (OrbStage). تپ روی آن = بستن گفت‌وگو، مثل ✕. */
+    /** گوی بزرگ وسط صفحه هنگام بیدار شدن و گوش دادن (OrbStage). تپ روی آن = بستن گفت‌وگو، مثل ✕. */
     private val stage by lazy {
         OrbStage(service, raiseCard = { raiseCard() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
     }
@@ -178,7 +178,7 @@ class Overlay(private val service: AgentService) {
         syncStop()
     }
 
-    /** 2.16: دیگر «قدم N» نشان داده نمی‌شود؛ عنوان همان درخواست کاربر می‌ماند (showRunning). */
+    /** دیگر «قدم N» نشان داده نمی‌شود؛ عنوان همان درخواست کاربر می‌ماند (showRunning). */
     @Suppress("UNUSED_PARAMETER") fun setStep(step: Int, max: Int) {}
 
     fun setStatus(text: String) = ui {
@@ -228,11 +228,12 @@ class Overlay(private val service: AgentService) {
         // گوی و صدا؛ اگر کار از داخل اپ (تایپ) بود، دکمه‌ها از همان اول هم هستند
         ui {
             showCard(); orb.mode = OrbView.Mode.LISTENING
-            title.text = if (fromApp) "تأیید لازم است" else ""
-            status.text = if (fromApp) text else ""
-            confirmRow.visibility = if (fromApp) View.VISIBLE else View.GONE
+            // دکمه‌های آره/نه از همان اول (نه بعد از سه بار پرسیدن با صدا)
+            title.text = "تأیید لازم است"
+            status.text = text
+            confirmRow.visibility = View.VISIBLE
         }
-        if (fromApp) setTouchable(true)
+        setTouchable(true)
         DastyarApp.app.speaker.speak(question)
         val voiceJob = service.listenYesNo(question) { ans ->
             if (d.isCompleted) return@listenYesNo
@@ -244,7 +245,7 @@ class Overlay(private val service: AgentService) {
                     confirmRow.visibility = View.VISIBLE
                 }
                 setTouchable(true)
-                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ اَگه می‌خوای، دُکمه رو بِزَن.")
+                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
             }
         }
         val got = withTimeoutOrNull(90_000) { d.await() }

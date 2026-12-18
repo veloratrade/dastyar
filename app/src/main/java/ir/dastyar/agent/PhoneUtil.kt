@@ -8,7 +8,7 @@ object PhoneUtil {
 
     /** فقط رقم‌ها و + اول. */
     fun clean(number: String): String {
-        val a = asciiDigits(number).trim()
+        val a = FaText.stripBidi(asciiDigits(number)).trim()
         val plus = a.startsWith("+")
         val d = a.filter { it.isDigit() }
         return if (plus) "+$d" else d
@@ -21,24 +21,45 @@ object PhoneUtil {
             c.startsWith("+") -> c.drop(1)
             c.startsWith("00") -> c.drop(2)
             c.startsWith("0") && c.length == 11 -> defaultCountry + c.drop(1)
+            // موبایل ایرانی بدون صفر اول (۹۱۲…، ۱۰ رقم)
+            defaultCountry == "98" && c.startsWith("9") && c.length == 10 -> defaultCountry + c
             else -> c
         }
     }
 
-    fun looksLikeNumber(s: String) = clean(s).count { it.isDigit() } >= 4 && asciiDigits(s).all { it.isDigit() || it in "+-() " }
+    fun looksLikeNumber(s: String) = clean(s).count { it.isDigit() } >= 4 && FaText.stripBidi(asciiDigits(s)).trim().all { it.isDigit() || it in "+-() " }
 
-    fun normName(s: String) = s.replace('ي', 'ی').replace('ك', 'ک').replace("\u200c", " ").replace(Regex("[\\u064B-\\u065F]"), "")
-        .replace(Regex("\\s+"), " ").trim().lowercase()
+    /** همان یکسان‌سازی مشترک (FaText)؛ نیم‌فاصله حذف می‌شود تا «علی‌رضا» و «علیرضا» یکی باشند. */
+    fun normName(s: String) = FaText.normJoined(s)
+
+    /** اسم مخاطب شامل همه‌ی کلمه‌های درخواست است؟ («علی رضا» ↔ «علیرضا» ↔ «علی‌رضا» هر سه به هم می‌خورند) */
+    fun nameMatches(contactName: String, query: String): Boolean {
+        val words = normName(query).split(' ').filter { it.isNotBlank() }
+        if (words.isEmpty()) return false
+        val c = normName(contactName); val joined = c.replace(" ", "")
+        return words.all { c.contains(it) || joined.contains(it) }
+    }
+
+    /** الگوی LIKE که بین حرف‌ها هر چیزی (نیم‌فاصله، فاصله، کشیده) را می‌پذیرد؛ فیلتر دقیق بعداً با nameMatches. */
+    fun likePattern(word: String): String = "%" + word.filter { it != '%' && it != '_' }.toList().joinToString("%") + "%"
 
     /** همان شماره با شکل‌های متفاوت (۰۹… و +۹۸۹…) یکی حساب شود. */
-    fun sameNumber(a: String, b: String) = international(a).takeLast(10) == international(b).takeLast(10)
+    fun sameNumber(a: String, b: String): Boolean {
+        val ia = international(a); val ib = international(b)
+        if (ia.isEmpty() || ib.isEmpty()) return false
+        // کدهای کوتاه (*123#، 110…): فقط عین هم، با * و #
+        if (ia.length < 7 || ib.length < 7) {
+            fun raw(x: String) = FaText.stripBidi(asciiDigits(x)).filter { it.isDigit() || it in "*#+" }
+            return raw(a) == raw(b)
+        }
+        return ia.takeLast(10) == ib.takeLast(10)
+    }
 }
 
 /**
  * انتخاب شماره از بین چند مخاطب (منطق خالص، با تست واحد).
- * باگ 2.14: ردیف‌هایی که به کاربر نشان داده می‌شد از فهرست «بدون تکرار» (یکتا بر اساس ۱۰ رقم آخر) ساخته می‌شد،
- * ولی choice از فهرست «کامل» برداشته می‌شد؛ اگر یک شماره دو بار (با دو شکل یا زیر دو اسم) ذخیره شده بود،
- * «ردیف ۲» شماره‌ای غیر از ردیف ۲ نمایش‌داده‌شده بود. حالا نمایش و انتخاب هر دو از همین یک فهرست‌اند.
+ * نمایش و انتخاب هر دو از یک فهرست بدون تکرار (یکتا بر اساس ۱۰ رقم آخر) انجام می‌شوند تا «ردیف N» همیشه
+ * همان ردیف نمایش‌داده‌شده باشد، حتی اگر یک شماره دو بار (با دو شکل یا زیر دو اسم) ذخیره شده باشد.
  */
 object ContactPick {
     const val MAX_SHOWN = 6

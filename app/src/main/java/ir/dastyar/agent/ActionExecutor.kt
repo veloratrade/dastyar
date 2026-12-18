@@ -29,7 +29,19 @@ class ActionExecutor(private val service: AgentService) {
     @Volatile var lastRisk: SafetyGuard.Risk = SafetyGuard.Risk.NONE
         private set
 
-    private fun elTarget(e: UiElement) = ConfirmScope.elementTarget(e.label, e.node.viewIdResourceName, e.bounds.left, e.bounds.top, e.bounds.right, e.bounds.bottom)
+    private fun elTarget(e: UiElement) = ConfirmScope.elementTarget(e.label, e.node.viewIdResourceName)
+
+    /**
+     * کاربر به سؤال خود مدل (ask_user) «آره» گفت و سؤال درباره‌ی یک اقدام حساس بود: همان اقدام در همین کار دوباره پرسیده نمی‌شود.
+     * برای پرداخت/حذف/نصب/تنظیم امنیتی فقط با هدف مشخص (confirm_target)؛ برای پیام/تماس/اشتراک، بدون هدف یعنی «همان یک اقدام».
+     */
+    fun approveFromQuestion(risk: SafetyGuard.Risk, target: String?) {
+        if (risk == SafetyGuard.Risk.NONE) return
+        val t = ConfirmScope.questionTarget(target)
+        val broadOk = risk == SafetyGuard.Risk.SEND_MESSAGE || risk == SafetyGuard.Risk.CALL || risk == SafetyGuard.Risk.SHARE_FILE
+        if (t == ConfirmScope.ANY && !broadOk) return
+        scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, t), uses = 1)
+    }
 
     private fun draftOf(state: ScreenState): String? =
         state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
@@ -91,7 +103,8 @@ class ActionExecutor(private val service: AgentService) {
                 if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 if (e.isPassword || e.node.isPassword) return "رد شد: نوشتن در فیلد رمز مجاز نیست. با ask_user از کاربر بخواه خودش وارد کند."
                 val submit = a.optBoolean("submit", false)
-                val auto = if (submit) SafetyGuard.detect("", state.packageName, SafetyGuard.isMessagingApp(state.packageName)) else SafetyGuard.Risk.NONE
+                // ارسال با Enter در هر اپی تأیید می‌خواهد (نه فقط پیام‌رسان‌های شناخته‌شده)، به‌جز فیلد جست‌وجو/نوار نشانی
+                val auto = if (submit) SafetyGuard.submitRisk(state.packageName, e.node.viewIdResourceName, e.node.hintText?.toString(), e.label) else SafetyGuard.Risk.NONE
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val text = a.optString("text")
                 if (!confirm(risk, state.packageName, ConfirmScope.draftTarget(text), desc, text)) return REJECTED
@@ -194,8 +207,11 @@ class ActionExecutor(private val service: AgentService) {
     private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null): Boolean {
         lastRisk = risk
         if (risk == SafetyGuard.Risk.NONE) return true
-        // فقط همین اقدام روی همین هدف که همین الان در همین کار تأیید شده (یک بار مصرف)
-        if (scope.consume(ConfirmScope.Key(risk, pkg, target))) return true
+        val key = ConfirmScope.Key(risk, pkg, target)
+        // همین اقدام روی همین هدف که در همین کار تأیید شده (تا دو بار؛ تلاش دوباره دوباره نمی‌پرسد)
+        if (scope.consume(key)) return true
+        // کاربر همین را در همین کار رد کرده: دوباره پرسیده نمی‌شود
+        if (scope.isRejected(key)) return false
         val text = buildString {
             append("تأیید لازم است (").append(risk.fa).append(")\n")
             append(desc.ifBlank { "اقدام حساس" })
@@ -211,7 +227,9 @@ class ActionExecutor(private val service: AgentService) {
             SafetyGuard.Risk.SETTINGS_SECURITY -> "این تَنظیمِ اَمنیتی رو عَوَض کُنَم؟"
             else -> "اَنجامِش بِدَم؟"
         }
-        return service.overlay.askConfirmation(text, spoken)
+        val ok = service.overlay.askConfirmation(text, spoken)
+        if (ok) scope.approve(key, uses = ConfirmScope.MAX_USES - 1) else scope.reject(key)
+        return ok
     }
 
     /** متن و شناسه‌ی المان‌های کوچکِ زیر یک نقطه (برای بررسی امنیتی tap_xy و swipe). ردیف‌های بلند لیست حساب نمی‌شوند. */
@@ -227,11 +245,19 @@ class ActionExecutor(private val service: AgentService) {
             .trim()
     }
 
+    /**
+     * والد قابل‌لمس، تا تپ روی یک متن کل کارت/ردیف (یا هدفی دیگر) را نزند: فقط تا [TapTarget.MAX_DEPTH] سطح و فقط والدی که خیلی بزرگ‌تر از خود المان نیست؛ وگرنه لمس روی مرکز خود المان.
+     */
     private fun clickableAncestor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val own = Rect(); n.getBoundsInScreen(own)
+        val ownArea = own.width().toLong() * own.height()
         var cur: AccessibilityNodeInfo? = n
         var d = 0
-        while (cur != null && d < 8) {
-            if (cur.isClickable) return cur
+        while (cur != null && d <= TapTarget.MAX_DEPTH) {
+            if (cur.isClickable) {
+                val b = Rect(); cur.getBoundsInScreen(b)
+                return if (TapTarget.acceptAncestor(ownArea, b.width().toLong() * b.height(), d)) cur else null
+            }
             cur = cur.parent; d++
         }
         return null

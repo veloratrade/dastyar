@@ -4,13 +4,11 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * 2.17 — حافظه‌ی ولورا (منطق خالص، بدون وابستگی به اندروید، با تست واحد).
+ * حافظه‌ی ولورا (منطق خالص، بدون وابستگی به اندروید، با تست واحد).
  *
- * ریشه‌ی «مثل ChatGPT نمی‌فهمه، باید چند بار توضیح بدم»: تا 2.16 تنها زمینه‌ای که به مدل می‌رسید
- * ۴ پیام آخرِ «۳ دقیقه‌ی اخیر» بود، هر کدام بریده‌شده به ۲۰۰ حرف، بدون نتیجه‌ی ابزارها. بعد از قطع شدن گفت‌وگو
- * (یا بعد از ۳ دقیقه) مدل هیچ چیز از قبل نمی‌دانست؛ «بهش زنگ بزن» برایش بی‌معنی بود و دوباره می‌پرسید.
+ * هدف: مدل ادامه‌ی گفت‌وگو را بفهمد («بهش زنگ بزن»، «همونو بفرست») حتی بعد از قطع گفت‌وگو یا بسته شدن اپ.
  *
- * حالا سه لایه، همه در EncryptedSharedPreferences (AES-256-GCM با کلید Android Keystore):
+ * سه لایه، همه در EncryptedSharedPreferences (AES-256-GCM با کلید Android Keystore):
  *  1. [ConversationHistory]: نوبت‌های اخیر (حرف کاربر، جواب ولورا، ابزارها و نتیجه‌شان) کامل، و خلاصه‌ی یک‌خطیِ نوبت‌های قدیمی‌تر؛
  *     با بودجه‌ی توکن به مدل داده می‌شود. بعد از بسته شدن اپ و ری‌استارت گوشی هم می‌ماند.
  *  2. [ContextState]: آخرین شخص (اسم+شماره)، اپ، آهنگ، مکان، موضوع، آخرین اقدام و کار نیمه‌کاره؛
@@ -48,6 +46,8 @@ object MemText {
 /** خلاصه‌ی یک فراخوانی ابزار در یک نوبت. */
 data class ToolNote(val name: String, val args: String, val result: String) {
     fun render() = "$name(${args}) → $result"
+    /** یک خط کوتاه برای تاریخچه‌ی چندنوبتی: «send_message(who=علی, text=فردا میام) ✓» */
+    fun oneLine() = "$name(${MemText.short(args, 90)}) ${result.substringBefore(' ').takeIf { it in setOf("✓", "✗", "؟") } ?: ""}".trim()
     fun toJson(): JSONObject = JSONObject().put("n", name).put("a", args).put("r", result)
     companion object {
         fun fromJson(o: JSONObject) = ToolNote(o.optString("n"), o.optString("a"), o.optString("r"))
@@ -109,8 +109,10 @@ class ConversationHistory(private val verbatimMax: Int = 16, private val summary
      * متن تاریخچه برای مدل در حداکثر [budgetTokens] توکن: نوبت‌های تازه کامل (از آخر به اول)، بعد خلاصه‌ی قدیمی‌ترها.
      * نوبتی که کامل جا نشود به خلاصه‌ی یک‌خطی تبدیل می‌شود؛ خلاصه‌های جانشده از قدیمی‌ترین می‌افتند.
      */
-    fun build(now: Long, budgetTokens: Int): String {
+    fun build(now: Long, budgetTokens: Int, skipLast: Int = 0): String {
         if (isEmpty || budgetTokens <= 0) return ""
+        // چند نوبت آخر به‌صورت پیام‌های واقعی user/model به مدل می‌روند (MemoryStore.recentTurns)؛ این‌جا تکرار نمی‌شوند
+        val turns = if (skipLast > 0) this.turns.dropLast(skipLast) else this.turns
         val recent = ArrayDeque<String>()
         var used = 0
         val folded = mutableListOf<Pair<Long, String>>()
@@ -129,9 +131,10 @@ class ConversationHistory(private val verbatimMax: Int = 16, private val summary
             if (used + cost > budgetTokens) break
             sumLines.addFirst(s); used += cost
         }
+        if (sumLines.isEmpty() && recent.isEmpty()) return ""
         return buildString {
             if (sumLines.isNotEmpty()) append("خلاصه‌ی گفت‌وگوهای قبلی‌تر:\n").append(sumLines.joinToString("\n")).append("\n\n")
-            if (recent.isNotEmpty()) append("آخرین نوبت‌های گفت‌وگو (کامل، با ابزارها و نتیجه‌شان):\n").append(recent.joinToString("\n\n"))
+            if (recent.isNotEmpty()) append("نوبت‌های قبلی‌تر گفت‌وگو (کامل، با ابزارها و نتیجه‌شان):\n").append(recent.joinToString("\n\n"))
         }.trim()
     }
 
@@ -177,8 +180,17 @@ class ContextState {
     var topic: Ent? = null
     var lastAction: Ent? = null
     var pending: Pending? = null
+    /** آخرین پیامی که فرستاده شد (متن؛ detail = «گیرنده|اپ») برای «همونو برای مریمم بفرست» */
+    var lastMessage: Ent? = null
+    /** آخرین فایل (اسم؛ detail = اپ مقصد) */
+    var lastFile: Ent? = null
+    /** آخرین جست‌وجو/درخواست پخش */
+    var lastQuery: Ent? = null
+    /** آخرین فهرست نتیجه‌ها (هر خط یک مورد) برای «اون یکی / دومی» */
+    var lastList: Ent? = null
 
     val contact: Ent? get() = people.firstOrNull()
+    val listItems: List<String> get() = lastList?.value?.split('\n')?.map { it.trim() }?.filter { it.isNotBlank() } ?: emptyList()
 
     fun notePerson(name: String, number: String?, ts: Long) {
         val n = name.trim().trim('«', '»', '"')
@@ -194,7 +206,7 @@ class ContextState {
         while (people.size > 4) people.removeAt(people.lastIndex)
     }
 
-    fun clear() { people.clear(); app = null; song = null; place = null; topic = null; lastAction = null; pending = null }
+    fun clear() { people.clear(); app = null; song = null; place = null; topic = null; lastAction = null; pending = null; lastMessage = null; lastFile = null; lastQuery = null; lastList = null }
 
     /**
      * بلوک «زمینه‌ی فعلی» برای دستورالعمل سیستم (فشرده). موجودیت‌های قدیمی‌تر از [maxAgeMs] نشان داده نمی‌شوند.
@@ -211,6 +223,12 @@ class ContextState {
         if (fresh(song)) lines.add("- آخرین آهنگ/پخش: ${song!!.value}")
         if (fresh(place)) lines.add("- آخرین مکان: ${place!!.value}")
         if (fresh(lastAction)) lines.add("- آخرین اقدام: ${lastAction!!.value} (${MemText.age(now, lastAction!!.ts)})")
+        if (fresh(lastMessage)) lines.add("- آخرین پیامی که فرستادیم: «${MemText.short(lastMessage!!.value, 160)}»" +
+            lastMessage!!.detail.substringBefore('|').takeIf { it.isNotBlank() }?.let { " برای «$it»" }.orEmpty() +
+            lastMessage!!.detail.substringAfter('|', "").takeIf { it.isNotBlank() }?.let { " در $it" }.orEmpty())
+        if (fresh(lastFile)) lines.add("- آخرین فایل: «${lastFile!!.value}»" + (if (lastFile!!.detail.isNotBlank()) " (به ${lastFile!!.detail})" else ""))
+        if (fresh(lastQuery)) lines.add("- آخرین جست‌وجو/درخواست: ${MemText.short(lastQuery!!.value, 100)}")
+        if (fresh(lastList)) lines.add("- آخرین فهرست نتیجه‌ها (برای «اولی/دومی/اون یکی»): " + listItems.take(6).mapIndexed { i, x -> "${i + 1}) ${MemText.short(x, 60)}" }.joinToString("؛ "))
         pending?.takeIf { now - it.ts <= 6 * 3_600_000L }?.let { lines.add("- کار نیمه‌کاره: ${it.task} (${MemText.age(now, it.ts)})") }
         return if (lines.isEmpty()) "" else "زمینه‌ی فعلی:\n" + lines.joinToString("\n")
     }
@@ -219,6 +237,7 @@ class ContextState {
         .put("people", JSONArray().apply { people.forEach { put(it.toJson()) } })
         .put("app", app?.toJson()).put("song", song?.toJson()).put("place", place?.toJson())
         .put("topic", topic?.toJson()).put("act", lastAction?.toJson())
+        .put("msg", lastMessage?.toJson()).put("file", lastFile?.toJson()).put("query", lastQuery?.toJson()).put("list", lastList?.toJson())
         .put("pending", pending?.let { JSONObject().put("t", it.task).put("ts", it.ts).put("o", it.offered) })
         .toString()
 
@@ -233,6 +252,8 @@ class ContextState {
                 c.app = Ent.fromJson(o.optJSONObject("app")); c.song = Ent.fromJson(o.optJSONObject("song"))
                 c.place = Ent.fromJson(o.optJSONObject("place")); c.topic = Ent.fromJson(o.optJSONObject("topic"))
                 c.lastAction = Ent.fromJson(o.optJSONObject("act"))
+                c.lastMessage = Ent.fromJson(o.optJSONObject("msg")); c.lastFile = Ent.fromJson(o.optJSONObject("file"))
+                c.lastQuery = Ent.fromJson(o.optJSONObject("query")); c.lastList = Ent.fromJson(o.optJSONObject("list"))
                 o.optJSONObject("pending")?.let { p -> if (p.optString("t").isNotBlank()) c.pending = Pending(p.optString("t"), p.optLong("ts"), p.optBoolean("o")) }
             } catch (_: Exception) {}
             return c
@@ -328,7 +349,7 @@ class UserFacts(private val max: Int = 60) {
  * خروجی یک یادداشت کوتاه برای مدل است؛ اگر مرجع معلوم نیست، ambiguous=true و یک سؤال کوتاه پیشنهاد می‌شود.
  */
 object Coref {
-    enum class Kind { PERSON, THING, REPEAT, CONTINUE }
+    enum class Kind { PERSON, THING, REPEAT, CONTINUE, ALSO, LIST }
     data class Resolution(val kinds: Set<Kind>, val hint: String, val ambiguous: Boolean, val question: String?, val person: Ent? = null)
 
     private val personCues = setOf(
@@ -338,6 +359,34 @@ object Coref {
     private val thingCues = setOf("اونو", "همون", "همونو", "همینو", "همونه", "همون قبلی", "قبلیه", "قبلیرو", "همون اهنگ", "همون آهنگ")
     private val repeatCues = setOf("دوباره", "دوبار", "یه بار دیگه", "یکبار دیگه", "یک بار دیگه", "باز هم", "بازم", "مجدد", "تکرار کن", "تکرارش کن")
     private val continueCues = setOf("ادامه بده", "ادامه", "ادامش بده", "ادامشو", "ادامه شو", "ادامهش", "بقیش", "بقیشو", "بقیه ش", "ادامه کار", "کارو ادامه بده", "ادامه بدیم")
+
+    private val sendVerbs = setOf("بفرست", "بفرستش", "بفرستین", "بفرستید", "فوروارد", "فورواردش", "بده", "بگو", "بنویس", "بزن")
+    /** «برای مریمم بفرست» / «برای مریم هم بفرست» / «واسه علی هم» */
+    private val toRe = Regex("(?:^| )(?:برای|واسه|به)\\s+(\\S+)(\\s+هم)?(?: |$)")
+
+    /**
+     * گیرنده‌ی جمله («برای مریم بفرست» ← مریم) و این‌که «هم» دارد یا نه («برای مریمم»، «برای علی هم»، «واسه علیم»).
+     * «م» چسبیده فقط وقتی «هم» حساب می‌شود که کلمه با «مم» تمام شود یا بی «م» اسم آدمی آشنا باشد (مریم ≠ مری + م).
+     */
+    fun recipient(text: String, known: List<String> = emptyList()): Pair<String, Boolean>? {
+        val n = MemText.norm(text)
+        val m = toRe.find(n) ?: return null
+        val w = m.groupValues[1]
+        if (w in setOf("اون", "اونا", "اونم", "ایشون", "کی", "چی")) return null
+        if (m.groupValues[2].isNotBlank()) return w to true
+        val kn = known.map { MemText.norm(it) }
+        if (w.endsWith("مم")) return w.dropLast(1) to true
+        if (w.endsWith("م") && w !in kn && w.dropLast(1) in kn) return w.dropLast(1) to true
+        return w to false
+    }
+    private val ordinals = listOf("اولی" to 0, "اولیو" to 0, "اولیه" to 0, "دومی" to 1, "دومیو" to 1, "دومیه" to 1, "سومی" to 2, "سومیو" to 2, "چهارمی" to 3, "پنجمی" to 4)
+    private val otherCues = listOf("اون یکی", "اون یکیو", "اون یکیه", "یکی دیگه", "اون یکی رو", "آخری", "اخری", "اخریو")
+
+    private fun ordinalOf(n: String, w: List<String>): Int? {
+        ordinals.firstOrNull { it.first in w }?.let { return it.second }
+        if (otherCues.any { has(n, w, MemText.norm(it)) }) return if (w.contains("اخری") || w.contains("اخریو") || w.contains("آخری")) -1 else -2
+        return null
+    }
 
     private fun has(n: String, words: List<String>, cue: String): Boolean =
         if (cue.contains(' ')) (" $n ").contains(" $cue ") else cue in words
@@ -350,6 +399,8 @@ object Coref {
         if (thingCues.any { has(n, w, it) }) out.add(Kind.THING)
         if (repeatCues.any { has(n, w, it) }) out.add(Kind.REPEAT)
         if (continueCues.any { has(n, w, it) }) out.add(Kind.CONTINUE)
+        if (w.any { it in sendVerbs } && recipient(text)?.second == true) out.add(Kind.ALSO)
+        if (ordinalOf(n, w) != null) out.add(Kind.LIST)
         return out
     }
 
@@ -377,7 +428,33 @@ object Coref {
                     " — آخرین کسی که درباره‌اش حرف زدیم (${MemText.age(now, ppl[0].ts)}). همین را در ابزار بگذار؛ دوباره نپرس که منظورش کیست.")
             }
         }
-        if (Kind.THING in kinds) {
+        val n0 = MemText.norm(text)
+        val w0 = n0.split(' ')
+        val msg = ctx.lastMessage?.takeIf { now - it.ts <= maxAgeMs }
+        val sendVerb = w0.any { it in sendVerbs }
+        // «همونو بفرست»/«برای مریمم بفرست»: همان متن آخرین پیام، نه شخص قبلی
+        if ((Kind.THING in kinds || Kind.ALSO in kinds) && sendVerb && msg != null) {
+            val prevTo = msg.detail.substringBefore('|'); val app = msg.detail.substringAfter('|', "")
+            val newTo = recipient(text, ppl.map { it.value })?.first
+            val who = newTo ?: if (w0.any { it == "اونم" || it == "اونه" || it == "بهشم" }) ppl.firstOrNull { MemText.norm(it.value) != MemText.norm(prevTo) }?.value ?: ppl.firstOrNull()?.value else null
+            notes.add("«همونو/همین پیام» یعنی متن آخرین پیامی که فرستادیم: «${MemText.short(msg.value, 200)}»" +
+                (if (prevTo.isNotBlank()) " (قبلاً برای «$prevTo»" + (if (app.isNotBlank()) " در $app" else "") + ")" else "") +
+                (if (who != null) ". گیرنده‌ی تازه: «$who» — همین متن را برای او هم بفرست (همان اپ قبلی)." else ". همین متن را بفرست؛ اگر گیرنده از جمله معلوم نیست کوتاه بپرس برای کی."))
+        } else if (Kind.ALSO in kinds && msg == null) {
+            val la = ctx.lastAction?.takeIf { now - it.ts <= maxAgeMs }
+            if (la != null) notes.add("«برای فلانی هم» یعنی آخرین اقدام (${la.value}) را برای همین شخص تکرار کن.")
+        }
+        if (Kind.LIST in kinds) {
+            val items = ctx.listItems
+            val ord = ordinalOf(n0, w0)
+            if (items.isEmpty()) notes.add("«اولی/دومی/اون یکی» به فهرستی اشاره دارد که در حافظه نیست؛ از صفحه یا تاریخچه بفهم.")
+            else {
+                val pick = when (ord) { -1 -> items.last(); -2 -> items.getOrNull(1) ?: items.first(); null -> null; else -> items.getOrNull(ord) }
+                notes.add("آخرین فهرست: " + items.take(6).mapIndexed { i, x -> "${i + 1}) ${MemText.short(x, 60)}" }.joinToString("؛ ") +
+                    (if (pick != null) ". منظور به احتمال زیاد «${MemText.short(pick, 80)}» است." else "."))
+            }
+        }
+        if (Kind.THING in kinds && !(sendVerb && msg != null)) {
             val cands = listOfNotNull(ctx.song?.let { "آهنگ «${it.value}»" }, ctx.app?.let { "اپ «${it.value}»" },
                 ctx.topic?.let { "موضوع «${it.value}»" }, ctx.place?.let { "مکان «${it.value}»" }, if (Kind.PERSON !in kinds) ppl.firstOrNull()?.let { "شخص «${it.value}»" } else null)
             if (cands.isEmpty()) notes.add("«اونو/همون» به چیزی اشاره دارد ولی در حافظه چیزی نیست؛ اگر از جمله معلوم نیست، کوتاه بپرس منظورش چیست.")
@@ -442,7 +519,12 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         const val K_HISTORY = "mem_history"
         const val K_CONTEXT = "mem_context"
         const val K_FACTS = "mem_facts"
-        const val HISTORY_BUDGET = 1800
+        const val HISTORY_BUDGET = 3000
+        const val K_SUMMARY = "mem_summary"
+        /** چند نوبت آخر به‌صورت پیام‌های واقعی user/model به مدل داده می‌شوند */
+        const val RECENT_TURNS = 6
+        /** خلاصه‌ی گفت‌وگو وقتی این‌قدر خط خلاصه جمع شد */
+        const val SUMMARIZE_AT = 12
         const val FACTS_BUDGET = 450
         /** ابزارهایی که «آخرین اقدام» حساب نمی‌شوند */
         private val notActions = setOf("say", "finish", "ask_user", "read_page", "wait", "remember", "forget", "scroll", "find_file")
@@ -452,18 +534,22 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     val context: ContextState = ContextState.fromJson(kv.get(K_CONTEXT))
     val facts: UserFacts = UserFacts.fromJson(kv.get(K_FACTS))
 
+    /** خلاصه‌ی ۵ خطیِ گفت‌وگوهای قدیمی (با یک فراخوانی سبک) */
+    var sessionSummary: String = kv.get(K_SUMMARY).orEmpty()
+        private set
+    private var curTyped: String? = null
     private var curUser: String? = null
     private var curTs = 0L
     private val curTools = mutableListOf<ToolNote>()
 
     @Synchronized fun save() {
-        kv.put(K_HISTORY, history.toJson()); kv.put(K_CONTEXT, context.toJson()); kv.put(K_FACTS, facts.toJson())
+        kv.put(K_HISTORY, history.toJson()); kv.put(K_CONTEXT, context.toJson()); kv.put(K_FACTS, facts.toJson()); kv.put(K_SUMMARY, sessionSummary)
     }
 
     /** شروع یک نوبت تازه (درخواست کاربر). اگر نوبت قبلی بسته نشده بود، به‌عنوان نیمه‌کاره ثبت می‌شود. */
     @Synchronized fun beginTurn(user: String) {
         if (curUser != null) endTurn("(بی‌جواب ماند)", interrupted = true)
-        curUser = user.trim(); curTs = clock(); curTools.clear()
+        curUser = user.trim(); curTs = clock(); curTools.clear(); curTyped = null
     }
 
     val turnOpen: Boolean @Synchronized get() = curUser != null
@@ -472,8 +558,25 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun onTool(name: String, args: JSONObject, result: String) {
         val now = clock()
         val a = argSummary(name, args)
-        if (name != "say") curTools.add(ToolNote(name, a, MemText.short(result, 220)))
-        val failed = result.startsWith("خطا") || result.startsWith("رد") || result.startsWith("NOT_FOUND") || result.startsWith("REJECTED")
+        val failed = result.startsWith("خطا") || result.startsWith("رد") || result.startsWith("NOT_FOUND") || result.startsWith("REJECTED") || result.startsWith("STALE") || result == ActionExecutorTexts.REJECTED
+        // نتیجه‌ی ابزار فشرده (نتیجه + چند کلمه)، نه ۲۲۰ نویسه متن صفحه؛ تا نوبت‌های تازه در بودجه جا شوند
+        if (name != "say") curTools.add(ToolNote(name, a, outcome(result, failed) + " " + MemText.short(result.removePrefix(FinishGate.VERIFIED).trim(), 80)))
+        val ok = !failed && !result.startsWith("MULTIPLE") && !result.startsWith("AMBIGUOUS") && !result.startsWith("NEED_")
+        when (name) {
+            "send_message" -> if (ok) context.lastMessage = Ent(args.optString("text"), args.optString("who") + "|" + args.optString("app").ifBlank { "پیامک" }, now)
+            "type_text" -> if (ok) {
+                val t = args.optString("text")
+                if (args.optString("risk") == "send_message" && args.optBoolean("submit")) context.lastMessage = Ent(t, (context.contact?.value ?: "") + "|" + (context.app?.value ?: ""), now)
+                else if (args.optBoolean("submit")) context.lastQuery = Ent(t, ts = now)
+                curTyped = t
+            }
+            "tap", "tap_xy" -> if (ok && args.optString("risk") == "send_message" && !curTyped.isNullOrBlank())
+                context.lastMessage = Ent(curTyped!!, (context.contact?.value ?: "") + "|" + (context.app?.value ?: ""), now)
+            "share_file" -> if (ok) context.lastFile = Ent(args.optString("file"), args.optString("app"), now)
+            "find_file" -> { context.lastQuery = Ent(args.optString("query").ifBlank { args.optString("extension") }, ts = now); listFrom(result)?.let { context.lastList = Ent(it, ts = now) } }
+            "play_media" -> context.lastQuery = Ent(args.optString("query"), ts = now)
+        }
+        if (result.startsWith("MULTIPLE") || result.startsWith("AMBIGUOUS")) listFrom(result)?.let { context.lastList = Ent(it, ts = now) }
         when (name) {
             "place_call", "smart_call", "send_message" -> {
                 val who = args.optString("who")
@@ -523,7 +626,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         save()
     }
 
-    /** 2.17: جواب آخر وسطش قطع شد (barge-in): فقط بخشی که واقعاً گفته شد در تاریخچه می‌ماند. */
+    /** جواب آخر وسطش قطع شد (barge-in): فقط بخشی که واقعاً گفته شد در تاریخچه می‌ماند. */
     @Synchronized fun markLastInterrupted(text: String) {
         val last = history.turns.lastOrNull() ?: return
         history.turns[history.turns.lastIndex] = last.copy(assistant = text)
@@ -533,11 +636,69 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun markOffered() { context.pending = context.pending?.copy(offered = true); save() }
     @Synchronized fun dropPending() { context.pending = null; save() }
 
-    /** متن کامل حافظه برای دستورالعمل سیستم. */
-    @Synchronized fun systemBlock(): String {
+    /** متن کامل حافظه برای دستورالعمل سیستم. [skipRecent] نوبت آخر جداگانه (پیام‌های واقعی) فرستاده می‌شوند. */
+    @Synchronized fun systemBlock(skipRecent: Int = 0): String {
         val now = clock()
-        return listOf(facts.block(FACTS_BUDGET), context.block(now), history.build(now, HISTORY_BUDGET))
+        val sum = if (sessionSummary.isNotBlank()) "خلاصه‌ی گفت‌وگوهای قبلی:\n$sessionSummary" else ""
+        return listOf(facts.block(FACTS_BUDGET), context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
             .filter { it.isNotBlank() }.joinToString("\n\n")
+    }
+
+    /**
+     * چند نوبت آخر (حداکثر [n]، فقط ۳ روز اخیر) به شکل (حرف کاربر، جواب ولورا + یک خط کارها) برای ساختن پیام‌های واقعی user/model.
+     */
+    @Synchronized fun recentTurns(n: Int = RECENT_TURNS, maxAgeMs: Long = 3 * 86_400_000L): List<Pair<String, String>> {
+        val now = clock()
+        return history.turns.filter { now - it.ts <= maxAgeMs }.takeLast(n).map { t ->
+            val tools = t.tools.filter { it.name !in setOf("say", "finish", "ask_user", "wait") }.map { it.oneLine() }
+            val u = "[${MemText.age(now, t.ts)}] " + MemText.short(t.user, 600)
+            val a = MemText.short(t.assistant, 400).ifBlank { "…" } + (if (tools.isNotEmpty()) "\n[کارها: " + tools.takeLast(8).joinToString("؛ ") + "]" else "") +
+                (if (t.interrupted) "\n(این کار نیمه‌کاره قطع شد)" else "")
+            u to a
+        }
+    }
+
+    /** خلاصه‌ی گفت‌وگو لازم است؟ (خط‌های خلاصه‌ی یک‌خطی زیاد شده‌اند) */
+    @Synchronized fun needsSummary(): Boolean = history.summary.size >= SUMMARIZE_AT
+
+    /** متن درخواست خلاصه برای مدل سبک. */
+    @Synchronized fun summaryPrompt(): String =
+        "Summarise this Persian assistant/user conversation history in at most 5 short Persian bullet points (people and their relation, open tasks, decisions, preferences). " +
+            "Never include passwords, codes or card numbers. Output only the bullets.\n\n" +
+            (if (sessionSummary.isNotBlank()) "Previous summary:\n$sessionSummary\n\n" else "") + "Older turns:\n" + history.summary.joinToString("\n") { it.second }
+
+    /** خلاصه‌ی تازه جای خط‌های قدیمی را می‌گیرد. */
+    @Synchronized fun applySummary(text: String) {
+        val t = text.lines().map { it.trim() }.filter { it.isNotBlank() && !facts.isSensitive(it) }.take(5).joinToString("\n")
+        if (t.isBlank()) return
+        sessionSummary = MemText.short(t, 900).let { if (it.contains('\n')) it else it }
+        history.summary.clear()
+        save()
+    }
+
+    /** واقعیت‌هایی که خودکار از حرف کاربر درآمد (فقط درباره‌ی خود کاربر و آدم‌هایش؛ حساس‌ها رد می‌شوند). */
+    @Synchronized fun addAutoFacts(list: List<String>): List<String> {
+        val added = mutableListOf<String>()
+        for (f in list.take(3)) if (facts.add(f, clock()) in setOf(UserFacts.AddResult.ADDED, UserFacts.AddResult.UPDATED)) added.add(f)
+        if (added.isNotEmpty()) save()
+        return added
+    }
+
+    private fun outcome(result: String, failed: Boolean) = when {
+        failed -> "✗"
+        result.startsWith("MULTIPLE") || result.startsWith("AMBIGUOUS") || result.startsWith("NEED_") -> "؟"
+        else -> "✓"
+    }
+
+    /** نام‌های فهرست‌شده در نتیجه‌ی ابزار («نام» داخل گیومه یا ردیف‌های شماره‌دار) */
+    private fun listFrom(result: String): String? {
+        val quoted = Regex("«([^»]{1,80})»").findAll(result).map { it.groupValues[1].trim() }.distinct().toList()
+        val rows = if (quoted.size >= 2) quoted else result.lines().drop(1).map { it.trim().trimStart('-', '•', ' ').replace(Regex("^[0-9۰-۹]+[).:\\-]\\s*"), "") }.filter { it.isNotBlank() && it.length < 120 }
+        if (rows.size < 2) {
+            val tail = result.substringAfter(':', "").substringBefore('.').split('،', ',').map { it.trim() }.filter { it.isNotBlank() && it.length < 60 }
+            return if (tail.size >= 2) tail.take(10).joinToString("\n") else null
+        }
+        return rows.take(10).joinToString("\n")
     }
 
     @Synchronized fun resolve(text: String): Coref.Resolution? = Coref.resolve(text, context, clock())
@@ -554,7 +715,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun addFact(text: String): UserFacts.AddResult = remember(text)
 
     /** «گفت‌وگوی جدید»: تاریخچه و زمینه پاک می‌شود، واقعیت‌های بلندمدت می‌مانند. */
-    @Synchronized fun clearConversation() { history.clear(); context.clear(); curUser = null; curTools.clear(); save() }
+    @Synchronized fun clearConversation() { history.clear(); context.clear(); sessionSummary = ""; curUser = null; curTools.clear(); save() }
 
     /** پاک کردن همه‌ی حافظه (تنظیمات › حافظه ولورا › پاک کردن همه). */
     @Synchronized fun clearAll() { clearConversation(); facts.clear(); save() }
@@ -564,6 +725,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
             "place_call" -> listOf("who", "choice"); "smart_call" -> listOf("who", "goal"); "send_message" -> listOf("who", "text", "app")
             "open_app" -> listOf("name"); "play_media" -> listOf("query", "app"); "media_control" -> listOf("action")
             "open_url" -> listOf("url"); "type_text" -> listOf("text"); "find_file" -> listOf("query", "extension")
+            "tap", "tap_xy", "long_press" -> listOf("description", "risk")
             "share_file" -> listOf("file", "app"); "remember", "forget" -> listOf("fact"); "global_action" -> listOf("action")
             "camera" -> listOf("mode")
             else -> listOf("description")
@@ -594,4 +756,35 @@ object MemoryTools {
         return if (gone.isEmpty()) "${FinishGate.VERIFIED} چیزی با این مضمون در حافظه‌ی بلندمدت نبود (اگر درباره‌ی یک شخص بود، از زمینه هم پاک شد)."
         else "${FinishGate.VERIFIED} از حافظه پاک شد: " + gone.joinToString("؛ ") { "«${MemText.short(it.text, 80)}»" }
     }
+}
+
+/**
+ * حافظه‌ی بلندمدت خودکار: بعد از نوبتی که حرف کاربر نشانه‌ی یک واقعیت پایدار دارد («اسمم…»، «مامانم…»، «همیشه…»، «یادت باشه…»)،
+ * یک فراخوانی سبک فقط واقعیت‌های خودِ کاربر را بیرون می‌کشد (منطق خالص اینجا، با تست).
+ */
+object FactCues {
+    private val cues = listOf("اسمم", "اسم من", "من ", "مامانم", "مادرم", "بابام", "پدرم", "خواهرم", "برادرم", "داداشم", "آبجیم", "ابجیم", "زنم", "همسرم", "شوهرم",
+        "بچم", "پسرم", "دخترم", "دوستم", "همکارم", "رئیسم", "رییسم", "همیشه", "هیچوقت", "هیچ وقت", "دوست دارم", "دوست ندارم", "متنفرم", "عاشق", "ترجیح", "یادت باشه", "یادت بمونه",
+        "حساسیت", "آلرژی", "الرژی", "گیاهخوار", "کار میکنم", "زندگی میکنم", "خونمون", "خونه ما", "تولدم", "تولد", "شمارش", "اسمش", "صدام کن", "صدام بزن")
+
+    fun shouldExtract(user: String): Boolean {
+        val n = " " + MemText.norm(user) + " "
+        if (n.trim().length < 6) return false
+        return cues.any { n.contains(MemText.norm(it).let { c -> if (c.endsWith(" ")) " $c" else c }) }
+    }
+
+    fun prompt(user: String, assistant: String): String =
+        "From the user's message below, extract durable facts about the USER or the people in their life (names, relations, nicknames, preferences, habits). " +
+            "Ignore one-off requests, anything about the assistant, temporary things, passwords, codes, card or account numbers. " +
+            "Write each fact as one short third-person Persian sentence about «کاربر» (e.g. «مامانِ کاربر اسمش مریمه»). " +
+            "Output ONLY a JSON array of strings, [] if none.\n\nUser: \"$user\"\nAssistant replied: \"${MemText.short(assistant, 200)}\""
+
+    fun parse(text: String): List<String> = try {
+        val t = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val start = t.indexOf('['); val end = t.lastIndexOf(']')
+        if (start < 0 || end <= start) emptyList() else {
+            val a = JSONArray(t.substring(start, end + 1))
+            (0 until a.length()).mapNotNull { a.opt(it)?.toString()?.trim()?.takeIf { s -> s.length in 4..200 } }
+        }
+    } catch (_: Exception) { emptyList() }
 }

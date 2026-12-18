@@ -1,24 +1,31 @@
 package ir.dastyar.agent
 
 /**
- * 2.16: پایان ضبطِ بعد از بیدارباش (منطق خالص، با تست واحد).
+ * پایان ضبطِ بعد از بیدارباش (منطق خالص، با تست واحد).
  *
- * ریشه‌ی «اسمش را می‌گم، بوق می‌زند، دستور را می‌گم ولی کاری نمی‌کند»: حلقه‌ی بیدارباش بعد از شناختن اسم فقط
- * ۱٫۲ ثانیه سکوت صبر می‌کرد. کاربرها معمولاً بعد از بوق مکث می‌کنند؛ ضبط با «فقط اسم» تمام می‌شد، بعد صدا برای
- * رونویسی فرستاده می‌شد (۱ تا ۳ ثانیه) و فقط بعد از آن دوباره گوش داده می‌شد. دستوری که در همین فاصله گفته می‌شد
- * یا کلاً گم می‌شد یا از وسط ضبط می‌شد (کالیبراسیون روی صدای خود کاربر) و مدل دستور ناقص می‌گرفت.
+ * کاربرها معمولاً بعد از بوق بیدارباش مکث می‌کنند؛ اگر ضبط با اولین سکوت تمام شود، دستور گم یا نیمه‌کاره ضبط می‌شود.
  *
- * حالا: اگر اسم تنها گفته شده، تا [graceMs] منتظر شروع دستور می‌ماند (صدای بوق [ignoreMs] اول حساب نمی‌شود)؛
- * وقتی دستور شروع شد، با [endSilenceMs] سکوت تمام می‌شود. اگر دستور در همان نفس گفته شده بود، مثل قبل زود تمام می‌شود.
+ * اگر اسم تنها گفته شده، تا [graceMs] منتظر شروع دستور می‌ماند (صدای بوق [ignoreMs] اول حساب نمی‌شود)؛
+ * وقتی دستور شروع شد، با [endSilenceMs] سکوت تمام می‌شود. اگر دستور در همان نفس گفته شده بود، زود تمام می‌شود.
  */
 class WakeCapture(
-    private val thr: Double,
+    thr: Double,
     private val commandInline: Boolean,
     private val graceMs: Int = 3500,
     private val endSilenceMs: Int = 1200,
     private val ignoreMs: Int = 400,
-    private val maxMs: Int = 15000
+    private val maxMs: Int = 15000,
+    /**
+     * وسط موزیک: بعد از آرام شدن آهنگ، کف صدا از [calFromMs] تا [calToMs] دوباره اندازه گرفته می‌شود
+     * (کمترین سطح این بازه × ۱٫۸) تا صدای کاربر روی آهنگِ آرام‌شده سکوت حساب نشود. آستانه فقط پایین می‌آید. ۰ یعنی خاموش.
+     */
+    private val calFromMs: Int = 0,
+    private val calToMs: Int = 0,
+    private val minThr: Double = 300.0
 ) {
+    var thr: Double = thr
+        private set
+    private var calMin = Double.MAX_VALUE
     var capMs = 0
         private set
     private var silence = 0
@@ -30,6 +37,10 @@ class WakeCapture(
     /** یک قاب (به طول frameMs) را می‌خورد؛ true یعنی ضبط تمام است. */
     fun feed(level: Double, frameMs: Int = 100): Boolean {
         capMs += frameMs
+        if (calToMs > 0 && capMs > calFromMs && capMs <= calToMs) {
+            calMin = minOf(calMin, level)
+            if (capMs + frameMs > calToMs) thr = maxOf(minThr, minOf(thr, calMin * 1.8))
+        }
         val loud = level > thr
         if (loud) silence = 0 else silence += frameMs
         if (!commandStarted && capMs > ignoreMs) {
@@ -39,5 +50,16 @@ class WakeCapture(
         if (capMs >= maxMs) return true
         return if (commandStarted) silence >= endSilenceMs && capMs >= endSilenceMs
         else capMs >= graceMs
+    }
+
+    companion object {
+        /**
+         * WakeCapture مناسب لحظه‌ی بیدار شدن. [preNoise] سطح صدای ۳ ثانیه‌ی پیش از اسم (روی موزیک = صدای آهنگ).
+         * روی موزیک: آستانه‌ی اولیه ۰٫۹ × موزیک (آهنگ همان لحظه آرام می‌شود)، کالیبراسیون دوباره بعد از آرام شدن،
+         * سکوت پایان ۱٫۵ ثانیه و مهلت شروع دستور ۵ ثانیه.
+         */
+        fun forWake(preNoise: Double, commandInline: Boolean, music: Boolean): WakeCapture =
+            if (!music) WakeCapture(maxOf(preNoise * 2.5, 300.0), commandInline)
+            else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 5000, endSilenceMs = 1500, calFromMs = 100, calToMs = 500)
     }
 }

@@ -98,37 +98,14 @@ class SettingsActivity : AppCompatActivity() {
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
         vc.addView(UiKit.divider(this))
-        val swLive = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "live" }
-        vc.addView(UiKit.settingRow(this, "صدای انسانی (Gemini Live)", "طبیعی و خودمونی، رایگان و بدون سقف روزانه", swLive))
-        vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "گوینده‌ی ساده‌ی مایکروسافت (اگر صدای انسانی وصل نشد)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
-        val edgeRow = UiKit.row(this)
-        val edgeViews = mutableListOf<Pair<String, TextView>>()
-        fun paintEdge() = edgeViews.forEach { (k, v) ->
-            val sel = k == prefs.edgeVoice && prefs.ttsEngine == "edge"
-            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
-            v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
-        }
-        lateinit var swGem: MaterialSwitch
-        EdgeTts.VOICES.forEach { (k, label) ->
-            val v = UiKit.text(this, label, 13f, isBold = true).apply {
-                gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
-                setOnClickListener { prefs.edgeVoice = k; prefs.ttsEngine = "edge"; swGem.isChecked = false; swLive.isChecked = false; paintEdge(); testVoice() }
-            }
-            edgeViews.add(k to v); edgeRow.addView(v)
-        }
-        vc.addView(edgeRow)
-        swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "gemini"; swLive.isChecked = false } else if (prefs.ttsEngine == "gemini") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() } }
-        swLive.setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "live"; swGem.isChecked = false } else if (prefs.ttsEngine == "live") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() }
-        paintEdge()
-        vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.settingRow(this, "صدای Gemini TTS", "در طرح رایگان فقط ۱۰ بار در روز", swGem))
+        // صدای ولورا فقط Gemini Live (بدون سقف روزانه در طرح رایگان)؛ Gemini TTS و گوینده‌ی مایکروسافت حذف شدند.
+        // اگر Live وصل نشد، همان گفت‌وگو با صدای آفلاین گوشی ادامه می‌یابد و گفت‌وگوی بعد دوباره Live.
+        vc.addView(UiKit.text(this, "صدای انسانی Gemini Live (رایگان و بدون سقف روزانه)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "صدای گوینده‌ی Gemini (برای صدای انسانی هم)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        vc.addView(UiKit.text(this, "گوینده‌ی ولورا (در همه‌ی گفت‌وگوها ثابت می‌ماند)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val voiceViews = mutableListOf<Pair<String, TextView>>()
         fun paintVoices() = voiceViews.forEach { (name, v) ->
             val sel = name == prefs.ttsVoice
@@ -220,7 +197,7 @@ class SettingsActivity : AppCompatActivity() {
         wstatus.text = if (prefs.wakeEnabled) (if (WakeWordService.isRunning) "✓ در حال گوش دادن" else "روشن") else "خاموش"
         root.addView(wk)
 
-        // ───── تماس و گفت‌وگو (2.15)
+        // ───── تماس و گفت‌وگو
         root.addView(UiKit.section(this, "تماس و گفت‌وگو"))
         val cl = UiKit.card(this)
         val swCall = MaterialSwitch(this).apply { isChecked = prefs.callAwareMic; setOnCheckedChangeListener { _, b -> prefs.callAwareMic = b } }
@@ -255,10 +232,11 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(UiKit.section(this, "ایجنت"))
         val ag = UiKit.card(this)
         val swShot = MaterialSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
-        ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "فقط وقتی لازم است فرستاده می‌شود", swShot))
+        ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "وقتی صفحه عوض شد فرستاده می‌شود (فیلد رمز هرگز)", swShot))
         ag.addView(UiKit.divider(this))
-        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.speakSteps; setOnCheckedChangeListener { _, b -> prefs.speakSteps = b } }
-        ag.addView(UiKit.settingRow(this, "گفتن هر اقدام با صدا", null, swSteps))
+        // به‌جای «گفتن هر اقدام»: گزارش کوتاه و طبیعی با صدا (یه لحظه…، دارم واتساپ رو باز می‌کنم…) با فاصله و بی‌تکرار (WorkNarrator)
+        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.narrateWork; setOnCheckedChangeListener { _, b -> prefs.narrateWork = b } }
+        ag.addView(UiKit.settingRow(this, "گزارش صوتی کارها", "وسط کار با صدا می‌گوید دارد چه می‌کند", swSteps))
         ag.addView(UiKit.divider(this))
         val stepsLabel = UiKit.text(this, "حداکثر اقدام برای هر کار: ${prefs.maxSteps}", 14f)
         ag.addView(stepsLabel.apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
@@ -275,7 +253,7 @@ class SettingsActivity : AppCompatActivity() {
         ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
         root.addView(ag)
 
-        // ───── 2.17: حافظه ولورا
+        // ───── حافظه ولورا
         root.addView(UiKit.section(this, "حافظه ولورا"))
         val mm = UiKit.card(this)
         val swMem = MaterialSwitch(this).apply { isChecked = prefs.memoryEnabled; setOnCheckedChangeListener { _, b -> prefs.memoryEnabled = b } }
@@ -434,8 +412,7 @@ class SettingsActivity : AppCompatActivity() {
         sp.resetEngine()
         val s = if (prefs.language.startsWith("fa")) "سَلام! مَن وِلورا هَستَم. هَر کاری داشتی، بِگو." else "Hi! I'm Velora."
         sp.speak(s) {
-            val err = sp.lastError
-            Toast.makeText(this, if (prefs.ttsEngine == "gemini" && err != null) "صدای Gemini کار نکرد: ${err.take(140)}" else "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
         }
     }
 

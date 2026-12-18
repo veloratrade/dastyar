@@ -16,7 +16,8 @@ class VoiceTextTest {
         listOf("آره بفرست", "بفرستش", "اوهوم", "انجامش بده", "OK", "آره زنگ بزن").forEach { assertEquals(it, "yes", VoiceText.yesNoVerdict(it)) }
     }
     @Test fun yesNo_ambiguous() {
-        listOf("برو", "همون قبلی", "", "...").forEach { assertNull(it, VoiceText.yesNoVerdict(it)) }
+        // «برو» در جواب تأیید یعنی «انجامش بده»
+        listOf("همون قبلی", "", "...").forEach { assertNull(it, VoiceText.yesNoVerdict(it)) }
     }
     @Test fun stopWords() {
         listOf("فعلاً", "فعلا", "that's all", "thats all", "مرسی", "بسه دیگه", "دیگه بسه").forEach { assertTrue(it, VoiceText.isStop(it)) }
@@ -32,7 +33,7 @@ class VoiceTextTest {
         assertEquals("", VoiceText.stripWake("سلام دستيار", p))
         assertEquals("آهنگ دستیار رو بذار", VoiceText.stripWake("آهنگ دستیار رو بذار", p))
     }
-    /** باگ «پیدا کرد ولی قبل از تماس خاموش شد»: جواب سؤال در انتظار هرگز گفت‌وگو را نمی‌بندد. */
+    /** «پیدا کرد ولی قبل از تماس خاموش شد»: جواب سؤال در انتظار هرگز گفت‌وگو را نمی‌بندد. */
     @Test fun pendingAnswerNeverEndsSession() {
         listOf("برو", "برو دیگه", "آره برو", "بزن", "آره زنگ بزن", "همینه", "مرسی").forEach {
             assertEquals(it, VoiceText.Turn.RUN, VoiceText.classifyTurn(it, pendingQuestion = true, taskInProgress = true))

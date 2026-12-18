@@ -6,7 +6,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2.17: فرمان‌های پخش محلی و گوش دادن وسط موزیک. */
+/** فرمان‌های پخش محلی و گوش دادن وسط موزیک. */
 class MediaCommandsTest {
     @Test fun parsesCommands() {
         assertEquals(MediaCommands.Cmd.NEXT, MediaCommands.parse("برو بعدی"))

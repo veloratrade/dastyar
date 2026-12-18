@@ -1,0 +1,66 @@
+package ir.dastyar.agent
+
+/**
+ * «بگو داری چه کار می‌کنی»: گزارش کوتاه صوتی وسط کار (منطق خالص، با تست واحد).
+ *  - اگر تا حدود ۱ ثانیه جوابی نیامد: یک «یه لحظه، دارم فکر می‌کنم…» (فقط یک بار در هر کار).
+ *  - بعد فقط در تغییرهای معنادار (باز کردن اپ، جست‌وجو، نوشتن، فرستادن…)، حداکثر یکی در هر [minGapMs]، هرگز همان جمله پشت‌سرهم.
+ *  - کار یک‌قدمی (اقدام + finish در یک نوبت) گزارش نمی‌شود؛ بعد از شروع جواب نهایی هم هیچ گزارشی گفته نمی‌شود.
+ * فقط با صدا (همان صدای Live)؛ روی صفحه چیزی اضافه نمی‌شود.
+ */
+class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Long = 1000) {
+    private var taskStart = 0L
+    private var lastAt = 0L
+    private var last: String? = null
+    private var acked = false
+    private var finalStarted = false
+
+    fun newTask(now: Long) { taskStart = now; lastAt = 0L; last = null; acked = false; finalStarted = false }
+
+    /** جواب نهایی (finish/ask_user/پاسخ) شروع شد: دیگر هیچ گزارشی. */
+    fun finalStarted() { finalStarted = true }
+
+    /** «یه لحظه…» الان گفته شود؟ (فقط یک بار، فقط اگر هنوز جوابی نیامده و چیز دیگری گفته نشده) */
+    fun ackDue(now: Long, waitingSince: Long): Boolean {
+        if (acked || finalStarted || last != null) return false
+        if (now - waitingSince < ackAfterMs) return false
+        acked = true; last = ACK; lastAt = now
+        return true
+    }
+
+    /** جمله‌ی گزارش [phrase] الان گفته شود؟ (فاصله‌ی کمینه، بی‌تکرار، نه بعد از جواب نهایی) */
+    fun shouldSay(phrase: String?, now: Long, singleStep: Boolean = false): Boolean {
+        if (phrase.isNullOrBlank() || finalStarted || singleStep) return false
+        if (phrase == last) return false
+        if (lastAt > 0 && now - lastAt < minGapMs) return false
+        last = phrase; lastAt = now
+        return true
+    }
+
+    /** مدل خودش با say چیزی گفت: همان حساب می‌شود (پشتش گزارش دیگری نمی‌آید). */
+    fun noteSaid(text: String, now: Long) { last = text; lastAt = now; acked = true }
+
+    companion object {
+        const val ACK = "یه لَحظه، دارَم فِکر می‌کُنَم…"
+
+        /** جمله‌ی محاوره‌ای برای یک اقدام؛ null یعنی ارزش گفتن ندارد (تپ/اسکرول معمولی، خواندن، صبر…). */
+        fun phraseFor(tool: String, args: org.json.JSONObject, appLabel: (String) -> String? = { null }): String? = when (tool) {
+            "open_app" -> args.optString("name").takeIf { it.isNotBlank() }?.let { n -> "دارَم ${appLabel(n) ?: n} رو باز می‌کُنَم." }
+            "play_media" -> "دارَم آهَنگ رو پِیدا می‌کُنَم."
+            "find_file", "pick_file" -> "دارَم فایل رو پِیدا می‌کُنَم."
+            "read_page" -> "دارَم صَفحه رو می‌خونَم."
+            "send_message" -> "دارَم پَیام رو آماده می‌کُنَم."
+            "share_file" -> "دارَم فایل رو آماده‌ی فِرِستادَن می‌کُنَم."
+            "open_url" -> "دارَم جُستِجو می‌کُنَم."
+            "type_text" -> {
+                val d = FaText.norm(args.optString("description"))
+                when {
+                    args.optString("risk") == "send_message" || d.contains("پیام") -> "دارَم پَیام رو می‌نِویسَم."
+                    args.optBoolean("submit") || d.contains("جستجو") || d.contains("جست") || d.contains("search") -> "دارَم جُستِجو می‌کُنَم."
+                    else -> "دارَم می‌نِویسَم."
+                }
+            }
+            "tap", "tap_xy" -> if (args.optString("risk") == "send_message") "دارَم می‌فِرِستَم." else null
+            else -> null
+        }
+    }
+}

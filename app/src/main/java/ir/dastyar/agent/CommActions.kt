@@ -23,6 +23,7 @@ class CommActions(private val service: AgentService) {
     private suspend fun lookup(name: String): List<Num> = withContext(Dispatchers.IO) {
         val words = PhoneUtil.normName(name).split(' ').filter { it.isNotBlank() }
         val first = words.firstOrNull() ?: return@withContext emptyList()
+        // اسم ذخیره‌شده ممکن است نیم‌فاصله/فاصله/کشیده داشته باشد («علی‌رضا» برای «علیرضا»): LIKE با % بین حرف‌ها
         val variants = setOf(first, first.replace('ی', 'ي').replace('ک', 'ك'))
         val sel = variants.joinToString(" OR ") { "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?" }
         val out = ArrayList<Num>()
@@ -30,12 +31,11 @@ class CommActions(private val service: AgentService) {
             service.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE),
                 // ترتیب ثابت تا «ردیف N» در دو بار جست‌وجوی پشت سر هم همان ردیف باشد
-                sel, variants.map { "%$it%" }.toTypedArray(),
+                sel, variants.map { PhoneUtil.likePattern(it) }.toTypedArray(),
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC, ${ContactsContract.CommonDataKinds.Phone.NUMBER} ASC")?.use { c ->
                 while (c.moveToNext() && out.size < 50) {
                     val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue
-                    val nn = PhoneUtil.normName(n)
-                    if (words.all { nn.contains(it) } && out.none { it.name == n && PhoneUtil.sameNumber(it.number, num) }) out.add(Num(n, num, typeFa(c.getInt(2))))
+                    if (PhoneUtil.nameMatches(n, name) && out.none { it.name == n && PhoneUtil.sameNumber(it.number, num) }) out.add(Num(n, num, typeFa(c.getInt(2))))
                 }
             }
         } catch (_: Exception) {}
@@ -50,7 +50,7 @@ class CommActions(private val service: AgentService) {
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
         val list = lookup(who)
         if (list.isEmpty()) return null to "NOT_FOUND: مخاطبی با اسم «$who» پیدا نشد. با ask_user بپرس اسمش در مخاطبین چیست یا شماره را بگوید."
-        // نمایش و انتخاب هر دو از همین یک فهرست (رفع باگ 2.14 که choice را از فهرست کامل برمی‌داشت)
+        // نمایش و انتخاب هر دو از همین یک فهرست
         val shown = ContactPick.shown(list) { it.number }
         if (choice > 0) {
             ContactPick.choose(list, choice) { it.number }?.let { return it to null }

@@ -5,9 +5,9 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2.16: مسیرهایی که دستور شنیده‌شده را می‌خوردند یا به‌جای اجرا گفت‌وگو را می‌بستند. */
+/** مسیرهایی که دستور شنیده‌شده را می‌خوردند یا به‌جای اجرا گفت‌وگو را می‌بستند. */
 class DropPathsTest {
-    /** قبلاً «ولوم» (با سه حرف اول «ولو») اسم حساب می‌شد و «ولوم رو زیاد کن» → «رو زیاد کن». */
+    /** «ولوم» (با سه حرف اول «ولو») اسم حساب نمی‌شود و «ولوم رو زیاد کن» دست نمی‌خورد. */
     @Test fun stripWakeNoLongerEatsSimilarWords() {
         val p = "ولورا"
         assertEquals("ولوم رو زیاد کن", VoiceText.stripWake("ولوم رو زیاد کن", p))
@@ -38,7 +38,7 @@ class DropPathsTest {
         assertEquals(VoiceText.Turn.CANCEL_PENDING, VoiceText.classifyTurn("ولش کن دیگه", pendingQuestion = true, taskInProgress = true))
     }
 
-    /** VAD: صحبت با افت هجا هر سه قاب — قبلاً (۶ قاب بلند پشت‌سرهم) هرگز شروع صحبت حساب نمی‌شد. */
+    /** VAD: صحبت با افت هجا هر سه قاب هم شروع صحبت حساب می‌شود. */
     @Test fun choppySpeechOnsetDetected() {
         val g = VadGate(prior = 120.0)
         val o = SpeechOnset()

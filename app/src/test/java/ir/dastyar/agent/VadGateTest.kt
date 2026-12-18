@@ -25,7 +25,7 @@ class VadGateTest {
     }
 
     @Test fun speakingRightAwayIsStillHeard_noPrior() {
-        // باگ اصلی: کاربر بلافاصله بعد از جواب دستیار حرف می‌زند؛ قبلاً صدای خودش «نویز» حساب می‌شد
+        // کاربر بلافاصله بعد از جواب دستیار حرف می‌زند؛ صدای خودش نباید «نویز» حساب شود
         val g = VadGate()
         assertTrue(detects(g, List(3) { 120.0 } + speech(2500)))
     }

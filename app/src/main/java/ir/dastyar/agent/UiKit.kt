@@ -14,7 +14,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.res.ResourcesCompat
 
-/** ابزارهای طراحی (2.15: تم پیش‌فرض برند ولورا = مشکی + طلایی، فونت وزیرمتن، راست‌به‌چپ). */
+/** ابزارهای طراحی (تم پیش‌فرض برند ولورا = مشکی + طلایی، فونت وزیرمتن، راست‌به‌چپ). */
 object UiKit {
     const val BG = "#0A0A0A"
     const val SURFACE = "#15130F"
@@ -133,7 +133,7 @@ object UiKit {
         setPadding(dp(ctx, 10), dp(ctx, 4), dp(ctx, 10), dp(ctx, 4))
     }
 
-    // ───── 2.15: آیکون‌های خطی، حرکت و دسترس‌پذیری
+    // ───── آیکون‌های خطی، حرکت و دسترس‌پذیری
 
     /** «حذف انیمیشن‌ها» در تنظیمات اندروید روشن است؟ */
     fun reducedMotion(ctx: Context): Boolean = try {

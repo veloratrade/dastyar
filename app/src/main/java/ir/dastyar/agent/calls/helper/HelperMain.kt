@@ -31,7 +31,6 @@ object HelperMain {
         val appUid = args.getOrNull(2)?.toIntOrNull() ?: -1
         log("start uid=${android.os.Process.myUid()} sdk=${Build.VERSION.SDK_INT} port=$port")
         try { if (Looper.getMainLooper() == null) Looper.prepareMainLooper() } catch (_: Throwable) {}
-        ctx = try { ShellContext.create() } catch (t: Throwable) { log("context failed: $t"); null }
         val apk = System.getenv("CLASSPATH")
         // اگر ولورا حذف یا به‌روز شد، این فرایند خودش بسته می‌شود
         Thread {
@@ -41,8 +40,20 @@ object HelperMain {
             }
         }.apply { isDaemon = true }.start()
         val server = try { ServerSocket(port, 4, InetAddress.getByName("127.0.0.1")) } catch (t: Throwable) { log("bind failed: $t"); return }
+        log("listening")
+        // ساخت Context ممکن است روی بعضی گوشی‌ها کند باشد؛ نباید جلوی گوش دادن را بگیرد
+        Thread { ctx = try { ShellContext.create() } catch (t: Throwable) { log("context failed: $t"); null } }.apply { isDaemon = true }.start()
+        var fails = 0
         while (true) {
-            val s = try { server.accept() } catch (t: Throwable) { log("accept: $t"); continue }
+            val s = try { server.accept() } catch (t: Throwable) {
+                // بدون مکث، سوکت مرده حلقه را با ۱۰۰٪ CPU می‌چرخاند
+                fails++
+                log("accept: $t ($fails)")
+                if (AcceptRetry.giveUp(fails)) { log("accept keeps failing, closing server"); try { server.close() } catch (_: Exception) {}; break }
+                try { Thread.sleep(AcceptRetry.backoffMs(fails)) } catch (_: InterruptedException) {}
+                continue
+            }
+            fails = 0
             Thread { try { serve(s, token, appUid) } catch (t: Throwable) { log("client: $t") } finally { try { s.close() } catch (_: Exception) {} } }.start()
         }
     }
@@ -128,4 +139,11 @@ object ShellExec {
         // RIL_RADIO_TECHNOLOGY_IWLAN = 18
         return rat.any { it == 18 }
     }
+}
+
+/** تلاش دوباره‌ی accept (منطق خالص، با تست واحد): مکث کوتاه رو به افزایش، و بعد از ۲۰ شکست پشت‌سرهم رها کردن. */
+internal object AcceptRetry {
+    const val MAX_FAILS = 20
+    fun giveUp(consecutiveFails: Int) = consecutiveFails >= MAX_FAILS
+    fun backoffMs(consecutiveFails: Int): Long = (50L * consecutiveFails).coerceIn(50L, 1000L)
 }

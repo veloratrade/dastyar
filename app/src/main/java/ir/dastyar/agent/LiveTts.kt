@@ -30,7 +30,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
     /**
      * کلید API فقط با هدر x-goog-api-key فرستاده می‌شود (همان کاری که SDK رسمی می‌کند)، حتی برای Base URL سفارشی (پراکسی).
-     * 2.15: بازگشت قدیمی به ?key= در آدرس حذف شد؛ اگر پراکسی هدر را رد کند، خطای روشن ثبت می‌شود و صدا به پشتیبان می‌رود.
+     * بازگشت قدیمی به ?key= در آدرس حذف شد؛ اگر پراکسی هدر را رد کند، خطای روشن ثبت می‌شود و صدا به پشتیبان می‌رود.
      */
     private fun wsUrl(): String {
         val b = prefs.baseUrl.trimEnd('/').removeSuffix("/v1beta").removeSuffix("/v1")
@@ -54,15 +54,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو."
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
-    /** 2.17: آرام کردن صدای در حال پخش (barge-in) */
+    /** آرام کردن صدای در حال پخش (barge-in) */
     fun duck(on: Boolean) { try { track?.setVolume(if (on) 0.25f else 1f) } catch (_: Exception) {} }
 
     fun stop() {
         OutputLevel.end()
         try { ws?.cancel() } catch (_: Exception) {}
         ws = null
-        // 2.16: track فقط به دست کوروتین پخش (صاحبش) آزاد می‌شود؛ آزاد کردن از این ترد وسط write() خطای
-        // «Unable to retrieve AudioTrack pointer for write()» لاگ واقعی 20:58:26 بود.
+        // track فقط به دست کوروتین پخش (صاحبش) آزاد می‌شود؛ آزاد کردن از این ترد وسط write() خطای
+        // «Unable to retrieve AudioTrack pointer for write()» می‌دهد.
         try { track?.pause(); track?.flush() } catch (_: Exception) {}
         track = null
     }
@@ -77,7 +77,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     @Volatile private var sessionModel: String? = null
     @Volatile private var inSession = false
 
-    /** 2.16: اسم صدا در شروع گفت‌وگو ثابت می‌شود (نه این‌که هر جمله دوباره از تنظیمات خوانده شود). */
+    /** اسم صدا در شروع گفت‌وگو ثابت می‌شود (نه این‌که هر جمله دوباره از تنظیمات خوانده شود). */
     @Volatile private var sessionVoice: String? = null
     private fun voice(): String = sessionVoice ?: prefs.ttsVoice
 
@@ -91,16 +91,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
      * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
      */
-    suspend fun speak(text: String, budgetMs: Long = 7500): Boolean {
+    suspend fun speak(text: String, budgetMs: Long = 8000): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
         // در وسط گفت‌وگو فقط همان مدل؛ بیرون از آن اول مدلی که قبلاً کار کرده
         val models = if (pinned != null) listOf(pinned)
-            else (listOfNotNull(goodModel, prefs.liveModel) + Prefs.LIVE_FALLBACKS).distinct()
+            else LiveModels.order(goodModel, prefs.liveModel)
         for (m in models) {
             for (attempt in 0..1) {
-                // 2.16: اگر این جمله قطع شده (جمله‌ی تازه/قطع با صحبت کاربر)، تلاش دوباره نکن؛ قبلاً «try1 error: setup timeout»
-                // یک تلاش بیهوده روی کوروتینِ لغوشده بود
+                // اگر این جمله قطع شده (جمله‌ی تازه/قطع با صحبت کاربر)، تلاش دوباره نکن
                 kotlinx.coroutines.currentCoroutineContext().let { if (it[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("speak cancelled") }
                 val left = deadline - System.currentTimeMillis()
                 if (left < 1200) { log("live budget used up"); return false }
@@ -110,10 +109,13 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن — ولی نه وسط گفت‌وگویی که همین مدل با languageCode
                     // حرف زده (لهجه عوض می‌شد)؛ آن‌وقت شکست حساب می‌شود و Speaker پشتیبانِ قفل‌شده را می‌گیرد
                     if (msg.contains("language", true) && pinned == null && noLanguageCode.add(m)) -1
-                    else if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
+                    // اسم صدا را این مدل نپذیرفت: سراغ مدل بعدی (صدای کاربر عوض نمی‌شود)
+                    else if (LiveModels.isFatal(msg)) -2 else if (LiveModels.isSlow(msg)) -3 else -1
                 }
                 if (r > 0) { goodModel = m; if (inSession) sessionModel = m; return true }
                 if (r == 0) return false
+                // کند بود (setup/اولین صدا دیر): بی‌معطلی مدل بعدی، بدون تلاش دوباره روی همین مدل
+                if (r == -3) break
                 if (r == -2) {
                     // این مدل دیگر قابل استفاده نیست (مثلاً بازنشسته شده) → فراموشش کن
                     if (goodModel == m) goodModel = null
@@ -124,7 +126,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             }
             // وسط گفت‌وگو مدل را عوض نکن؛ و مدلی که قبلاً کار می‌کرد و الان گذرا جواب نداد هم عوض نشود
             if (pinned != null) return false
-            if (goodModel == m) return false
+            // بیرون از گفت‌وگوی سنجاق‌شده، هر سه مدل Live به ترتیب امتحان می‌شوند (تا سقف زمان) پیش از صدای گوشی
         }
         return false
     }
@@ -139,7 +141,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         @Volatile var error: String? = null
         /** سرور اتصال آماده را بسته (حتی با کد عادی ۱۰۰۰)؛ دیگر قابل استفاده نیست */
         @Volatile var closed = false
-        /** 2.16: آخرین استفاده و تعداد جمله‌هایی که روی همین اتصال گفته شده (یک اتصال برای چند جمله‌ی یک گفت‌وگو) */
+        /** آخرین استفاده و تعداد جمله‌هایی که روی همین اتصال گفته شده (یک اتصال برای چند جمله‌ی یک گفت‌وگو) */
         @Volatile var lastUsed = at
         @Volatile var uses = 0
         fun usable(model: String, voice: String, maxAgeMs: Long) = !closed && error == null && this.model == model && this.voice == voice &&
@@ -213,7 +215,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             .put("turnComplete", true))
 
         val s = spare; spare = null
-        // 2.16: اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
+        // اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
         val conn = if (s != null && s.usable(model, voice(), 90_000)) s
             else { try { s?.ws?.close(1000, null) } catch (_: Exception) {}; open(model) }
         conn.onMsg = { msg ->
@@ -233,7 +235,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             }
         }
         conn.onEnd = { e -> if (e != null) setupError = setupError ?: e; done.complete(Unit) }
-        val setupMs = (deadline - System.currentTimeMillis()).coerceIn(500, 8000)
+        // مدل کند منتظر نمی‌ماند: setup حداکثر ۲٫۵ ثانیه و اولین صدا حداکثر ۳ ثانیه، بعد مدل بعدی (LiveModels.SETUP_MS/FIRST_AUDIO_MS)
+        val setupMs = (deadline - System.currentTimeMillis()).coerceIn(500, LiveModels.SETUP_MS)
         val ok = try { withTimeout(setupMs) { conn.ready.await() } } catch (_: kotlinx.coroutines.TimeoutCancellationException) { false }
         if (!ok) {
             try { conn.ws.cancel() } catch (_: Exception) {}
@@ -252,12 +255,13 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 for (c in chunks) {
                     if (t == null) {
                         log("live $model first audio in ${System.currentTimeMillis() - t0}ms")
+                        SpeechLatency.firstAudio(System.currentTimeMillis())?.let { log(it) }
                         val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                         t = AudioTrack.Builder()
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                             .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
-                        // 2.16: آستانه‌ی شروع کوچک (اندروید ۱۲+) تا جمله‌ی کوتاه یا بعد از underrun بی‌معطلی پخش شود
+                        // آستانه‌ی شروع کوچک (اندروید ۱۲+) تا جمله‌ی کوتاه یا بعد از underrun بی‌معطلی پخش شود
                         if (android.os.Build.VERSION.SDK_INT >= 31) try { t.setStartThresholdInFrames(2400) } catch (_: Exception) {}
                         track = t; t.play()
                         val tt = t
@@ -268,9 +272,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     if (!TrackWriter.writeAll(cur, c) { isActive && track === cur }) break
                     played += c.size
                 }
-                // صبر تا آخرین تکه پخش شود — 2.16: ریشه‌ی «دستور دوم شنیده نمی‌شود» (TurnRearm.kt). دنباله‌ی کمتر از «حداقل
-                // داده‌ی شروع» AudioTrack هرگز پخش نمی‌شد و موقعیت پخش به آخر نمی‌رسید ← تا ۳۰ ثانیه «در حال گفتن» و میکروفون بسته.
-                // حالا سکوت به اندازه‌ی بافر پشتش نوشته می‌شود و پایان با PlaybackWait (آخر/ایستادن/مهلتِ طول صدا) سنجیده می‌شود.
+                // صبر تا آخرین تکه پخش شود (TurnRearm.kt): سکوت به اندازه‌ی بافر پشتش نوشته می‌شود تا دنباله‌ی کوتاه هم پخش شود،
+                // و پایان با PlaybackWait (آخر/ایستادن/مهلتِ طول صدا) سنجیده می‌شود.
                 t?.let { tr ->
                     try {
                         val frames = (played / 2).toLong()
@@ -286,12 +289,12 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 }
             }
             // اولین تکه‌ی صدا باید تا سقف زمانی برسد؛ بعد از آن تا ۲۵ ثانیه برای تمام شدن جمله صبر می‌شود
-            val firstMs = (deadline - System.currentTimeMillis()).coerceAtLeast(300)
+            val firstMs = (deadline - System.currentTimeMillis()).coerceIn(300, LiveModels.FIRST_AUDIO_MS)
             val gotAudio = try { withTimeout(firstMs) { kotlinx.coroutines.selects.select<Unit> { firstAudio.onAwait { }; done.onAwait { } } }; true } catch (_: kotlinx.coroutines.TimeoutCancellationException) { false }
             if (!gotAudio) setupError = setupError ?: "no audio in time"
             else {
-                // 2.16: منتظر turnComplete می‌ماند، ولی اگر ۳ ثانیه هیچ تکه‌ی تازه‌ای نیامد (سرور turnComplete را نفرستاد/اتصال نیمه‌جان)
-                // جمله تمام حساب می‌شود؛ قبلاً تا ۲۵ ثانیه «در حال گفتن» می‌ماند و میکروفون نوبت بعد باز نمی‌شد.
+                // منتظر turnComplete می‌ماند، ولی اگر ۳ ثانیه هیچ تکه‌ی تازه‌ای نیامد (سرور turnComplete را نفرستاد/اتصال نیمه‌جان)
+                // جمله تمام حساب می‌شود.
                 val tEnd = System.currentTimeMillis() + 25_000
                 while (!done.isCompleted) {
                     val now = System.currentTimeMillis()
@@ -304,15 +307,59 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             player.join()
         }
         if (ws === socket) ws = null
-        // 2.16: یک اتصال Live برای جمله‌های پشت‌سرهمِ همین گفت‌وگو (کمتر شدن ~۸۰۰ میلی‌ثانیه تأخیر و یکدست‌تر شدن صدا)؛
+        // یک اتصال Live برای جمله‌های پشت‌سرهمِ همین گفت‌وگو (کمتر شدن ~۸۰۰ میلی‌ثانیه تأخیر و یکدست‌تر شدن صدا)؛
         // فقط اگر جمله تمیز تمام شده (turnComplete رسیده، خطایی نبوده و قطع نشده)، وگرنه بسته می‌شود.
         conn.onMsg = null; conn.onEnd = null
         val reusable = inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
             kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.isActive != false
         if (reusable && spare == null) { conn.uses++; conn.lastUsed = System.currentTimeMillis(); spare = conn }
-        else try { socket.close(1000, null) } catch (_: Exception) {}
+        else {
+            try { socket.close(1000, null) } catch (_: Exception) {}
+            // همیشه یک اتصال گرمِ آماده برای جمله‌ی بعدِ همین گفت‌وگو
+            if (inSession && played > 0 && spare == null) try { prewarm() } catch (_: Exception) {}
+        }
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         if (played == 0 && setupError != null) throw Exception(setupError)
         return played
+    }
+}
+
+/** ترتیب و خطاهای مدل‌های Live برای گفتار (منطق خالص، با تست). */
+object LiveModels {
+    /** سقف آماده شدن اتصال و رسیدن اولین تکه‌ی صدا؛ بعدش مدل بعدی (مدل کند معطل نمی‌کند) */
+    const val SETUP_MS = 2500L
+    const val FIRST_AUDIO_MS = 3000L
+    /** خطای «کند بود» (نه خراب): مدل بعدی، بی‌تلاش دوباره */
+    fun isSlow(msg: String): Boolean = msg.contains("setup timeout") || msg.contains("no audio in time")
+
+    /** مدل‌هایی که امتحان می‌شوند، به ترتیب: آن که کار کرده، انتخاب کاربر (مهاجرت‌شده)، بعد بقیه‌ی فهرست مجاز. */
+    fun order(good: String?, preferred: String): List<String> =
+        (listOfNotNull(good?.takeIf { it in Prefs.LIVE_FALLBACKS }, Prefs.liveModelFor(preferred)) + Prefs.LIVE_FALLBACKS).distinct()
+
+    /** خطایی که با تلاش دوباره روی همین مدل درست نمی‌شود (مدل نیست، پشتیبانی نمی‌شود، اسم صدا را نمی‌پذیرد) → مدل بعدی. */
+    fun isFatal(msg: String): Boolean = msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) ||
+        msg.contains("not supported", true) || msg.contains("404") || (msg.contains("voice", true) && (msg.contains("invalid", true) || msg.contains("unknown", true) || msg.contains("unsupported", true) || msg.contains("not", true)))
+}
+
+/**
+ * زمان از بیدار شدن (یا پایان حرف کاربر) تا اولین صدای جواب، در «کپی گزارش صدا» (تنظیمات) ثبت می‌شود.
+ */
+object SpeechLatency {
+    @Volatile private var at = 0L
+    @Volatile private var label = ""
+
+    /** شروع شمارش؛ «wake» بر «turn» مقدم است (اگر همین الان بیدار شد، پایان حرف همان را عوض نمی‌کند). */
+    fun mark(what: String, now: Long = System.currentTimeMillis()) {
+        if (what == "turn" && label == "wake" && now - at < 20_000) return
+        at = now; label = what
+    }
+
+    /** اولین صدای جواب: یک خط گزارش و پاک شدن شمارش. */
+    fun firstAudio(now: Long): String? {
+        if (at == 0L) return null
+        val ms = now - at
+        val l = label
+        at = 0L; label = ""
+        return if (ms in 0..120_000) "latency: $l→first audio ${ms}ms" else null
     }
 }

@@ -1,16 +1,15 @@
 package ir.dastyar.agent
 
 /**
- * قفل صدای یک گفت‌وگو (منطق خالص، با تست واحد) — 2.16: «صدای یکدست».
+ * قفل صدای یک گفت‌وگو (منطق خالص، با تست واحد).
  *
- * ریشه‌های پریدن صدا که در 2.15 هنوز مانده بود:
- *  1) Speaker: اگر Edge شکست می‌خورد و گوشی صدای فارسی نداشت، پشتیبانِ «گوشی» قفل نمی‌شد؛ جمله‌ی بعد دوباره Edge و
- *     جمله‌ی بعدتر گوشی ← صدا جمله‌به‌جمله بین Edge و موتور گوشی رفت‌وبرگشت می‌کرد.
- *  2) تنظیمات صدا (اسم صدا، موتور، سرعت) در هر جمله از نو خوانده می‌شد؛ هر تغییری وسط گفت‌وگو (یا مهاجرت پیش‌فرض) صدا را عوض می‌کرد.
- *  3) کار تایپی/تأییدها بیرون از «گفت‌وگو» بودند؛ قفل فقط ۳ دقیقه بود و وسط کارِ طولانی صدا برمی‌گشت.
+ * هدف: صدا در طول یک گفت‌وگو یکدست بماند؛ موتور گفتار جمله‌به‌جمله عوض نشود و تغییر تنظیمات وسط گفت‌وگو اثر نگذارد.
  *
- * قانون: در یک گفت‌وگو (یا یک کار) موتور فقط می‌تواند یک‌بار «پایین‌تر» برود (live/gemini → edge → system) و هرگز برنمی‌گردد؛
+ * قانون: در یک گفت‌وگو (یا یک کار) موتور فقط می‌تواند یک‌بار «پایین‌تر» برود (live → system) و هرگز برنمی‌گردد؛
  * تنظیمات صدا در شروع گفت‌وگو عکس گرفته می‌شود. بیرون از گفت‌وگو، بعد از شکست، چند دقیقه با پشتیبان می‌ماند.
+ *
+ * موتور اصلی Gemini Live است (با همان اسم صدای انتخابی کاربر). اگر Live در دسترس نباشد، فقط همان گفت‌وگو با صدای آفلاین گوشی
+ * ادامه می‌یابد و گفت‌وگوی بعدی دوباره از Live شروع می‌شود.
  */
 class VoiceLock(
     private val now: () -> Long = { System.currentTimeMillis() },
@@ -27,8 +26,8 @@ class VoiceLock(
     @Synchronized fun begin(): Boolean {
         depth++
         if (depth > 1) return false
-        // شکست همین چند دقیقه پیش: این گفت‌وگو از اول با پشتیبان می‌رود (نه وسطش)
-        if (fallback != null && now() < until) until = Long.MAX_VALUE else { fallback = null; until = 0L }
+        // هر گفت‌وگوی تازه دوباره با Live شروع می‌شود (صدای گوشی فقط آخرین چاره‌ی همان گفت‌وگو بود)
+        fallback = null; until = 0L
         return true
     }
 
@@ -62,13 +61,15 @@ class VoiceLock(
     @Synchronized fun reset() { fallback = null; until = 0L }
 
     companion object {
-        fun rank(e: String) = when (e) { "live", "gemini" -> 0; "edge" -> 1; else -> 2 }
-        fun next(e: String): String? = when (rank(e)) { 0 -> "edge"; 1 -> "system"; else -> null }
+        fun rank(e: String) = if (e == "live") 0 else 1
+        fun next(e: String): String? = if (rank(e) == 0) "system" else null
+        /** موتور گفتار: همیشه Live؛ «gemini» (Gemini TTS) و «edge» (حذف‌شده) و هر مقدار قدیمی به Live منتقل می‌شود. */
+        fun speechEngine(@Suppress("UNUSED_PARAMETER") stored: String?): String = "live"
     }
 }
 
 /** عکس تنظیمات صدا در شروع گفت‌وگو؛ تا آخر گفت‌وگو عوض نمی‌شود. */
-data class VoiceProfile(val engine: String, val ttsVoice: String, val edgeVoice: String, val language: String, val rate: Float, val ttsModel: String)
+data class VoiceProfile(val engine: String, val ttsVoice: String, val language: String, val rate: Float)
 
 /**
  * انتخاب یک صدای ثابت از موتور TTS گوشی (منطق خالص، با تست واحد).

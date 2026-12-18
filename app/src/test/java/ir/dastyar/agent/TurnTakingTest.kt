@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import kotlin.random.Random
 
-/** 2.17: رد صدای خود ولورا روی بلندگو، پایان تطبیقی صحبت، و بریدن جواب در موقعیت پخش. */
+/** رد صدای خود ولورا روی بلندگو، پایان تطبیقی صحبت، و بریدن جواب در موقعیت پخش. */
 class TurnTakingTest {
     private val rnd = Random(7)
 

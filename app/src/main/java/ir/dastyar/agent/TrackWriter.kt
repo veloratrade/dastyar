@@ -3,7 +3,7 @@ package ir.dastyar.agent
 import android.media.AudioTrack
 
 /**
- * 2.16: نوشتن غیرمسدود در AudioTrack (تنها صاحب track همان کوروتین پخش است).
+ * نوشتن غیرمسدود در AudioTrack (تنها صاحب track همان کوروتین پخش است).
  * write مسدود روی track مکث‌شده هرگز برنمی‌گشت و آزاد کردن track از ترد دیگر وسط write خطای
  * «Unable to retrieve AudioTrack pointer for write()» می‌داد. false یعنی نوشتن قطع شد (توقف یا track از دست رفته).
  */

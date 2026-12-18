@@ -14,7 +14,7 @@ class WakeCaptureTest {
     private fun quiet(ms: Int) = List(ms / 100) { 100.0 }
     private fun talk(ms: Int) = List(ms / 100) { 2000.0 }
 
-    /** باگ اصلی: «ولورا» … مکث ۲ ثانیه … «به مامان زنگ بزن» — قبلاً ضبط در ۱٫۲ ثانیه تمام می‌شد و دستور گم می‌شد */
+    /** «ولورا» … مکث ۲ ثانیه … «به مامان زنگ بزن» — دستور بعد از مکث هم ضبط می‌شود */
     @Test fun nameOnlyThenPauseThenCommandIsCaptured() {
         val c = WakeCapture(thr = 400.0, commandInline = false)
         val end = run(c, quiet(2000) + talk(1500) + quiet(2000))
@@ -22,8 +22,8 @@ class WakeCaptureTest {
         assertEquals(2000 + 1500 + 1200, end)
     }
 
-    @Test fun oldLogicWouldHaveStoppedBeforeCommand() {
-        // مستند کردن رفتار 2.15: ۱٫۲ ثانیه سکوت بعد از اسم = پایان
+    @Test fun fixedSilenceEndWouldStopBeforeCommand() {
+        // مقایسه با پایان ثابت ۱٫۲ ثانیه سکوت بعد از اسم
         var silence = 0; var cap = 0; var endAt = -1
         for (f in quiet(2000) + talk(1500)) { cap += 100; if (f > 400) silence = 0 else silence += 100; if (silence >= 1200 && cap >= 1200) { endAt = cap; break } }
         assertEquals(1200, endAt)

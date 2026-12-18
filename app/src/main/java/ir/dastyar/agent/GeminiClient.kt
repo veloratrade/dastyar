@@ -1,16 +1,22 @@
 package ir.dastyar.agent
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 /** @param retryable پاسخ خالی/خراب (مثلاً MALFORMED_FUNCTION_CALL) که با یک تلاش دوباره معمولاً درست می‌شود */
 class GeminiException(message: String, val retryable: Boolean = false) : Exception(message)
@@ -31,7 +37,28 @@ data class ModelTurn(
  *   {baseUrl}/v1beta/models/{model}:generateContent
  */
 class GeminiClient(private val prefs: Prefs) {
-    companion object { private val noThinkingConfig = mutableSetOf<String>() }
+    companion object {
+        private val noThinkingConfig = mutableSetOf<String>()
+        /** «off» در تنظیمات یعنی کمترین سطح فکر، نه «هیچ تنظیمی» (که مدل را به پیش‌فرض نامعلوم خودش می‌سپرد). */
+        fun thinkingLevelFor(pref: String): String = if (pref.isBlank() || pref == "off") "minimal" else pref
+
+        /** متن پاسخ (بدون بخش‌های thought) از JSON خام generateContent. */
+        fun answerText(raw: String): String = try {
+            val parts = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
+            val sb = StringBuilder()
+            if (parts != null) for (i in 0 until parts.length()) {
+                val p = parts.getJSONObject(i)
+                if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
+            }
+            sb.toString().trim()
+        } catch (_: Exception) { "" }
+
+        /** جواب مدل به بله/نه: فقط کلمه‌ی اول متن پاسخ (نه contains روی کل JSON). */
+        fun parseYesNo(text: String): String {
+            val w = text.trim().lowercase().trim('"', '\'', '.', ' ', '`').split(Regex("\\s+")).firstOrNull().orEmpty().trim('"', '.', ',')
+            return when (w) { "yes" -> "yes"; "no" -> "no"; else -> "unclear" }
+        }
+    }
 
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -62,8 +89,9 @@ class GeminiClient(private val prefs: Prefs) {
             .put("tools", JSONArray().put(JSONObject().put("functionDeclarations", tools)))
             .put("toolConfig", JSONObject().put("functionCallingConfig", JSONObject().put("mode", "ANY")))
             .put("generationConfig", JSONObject().put("temperature", 0.2).apply {
-                if (prefs.thinking != "off" && !noThinkingConfig.contains(prefs.model))
-                    put("thinkingConfig", JSONObject().put("thinkingLevel", prefs.thinking))
+                // «off» هم کمترین سطح صریح را می‌فرستد تا مدل با فکرِ پیش‌فرض خودش کار نکند
+                if (!noThinkingConfig.contains(prefs.model))
+                    put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevelFor(prefs.thinking)))
             })
 
         val url = "${base()}/models/${prefs.model}:generateContent"
@@ -76,7 +104,7 @@ class GeminiClient(private val prefs: Prefs) {
                 .post(body.toString().toRequestBody(json))
                 .build()
             try {
-                http.newCall(req).execute().use { resp ->
+                http.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (resp.code == 429 || resp.code == 503) {
                         if (attempt <= 2) {
@@ -98,7 +126,7 @@ class GeminiClient(private val prefs: Prefs) {
                     parse(text)
                 }?.let { return@withContext it }
             } catch (e: GeminiException) {
-                // 2.16: پاسخ خالی یا فراخوانی خراب (MALFORMED_FUNCTION_CALL) قبلاً مستقیم خطا می‌شد و کار بی‌صدا رها می‌شد
+                // پاسخ خالی یا فراخوانی خراب (MALFORMED_FUNCTION_CALL): یک بار دیگر
                 if (e.retryable && attempt <= 2) { delay(400); continue }
                 throw e
             } catch (e: IOException) {
@@ -160,8 +188,8 @@ class GeminiClient(private val prefs: Prefs) {
                 (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
                     "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else ""))))))
             .put("generationConfig", JSONObject().put("temperature", 0))
-        val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
-        // 2.16: یک تلاش دوباره برای قطعی لحظه‌ای/شلوغی (قبلاً هر خطای شبکه نوبت کاربر را بی‌صدا دور می‌ریخت)
+        val model = if (prefs.model.contains("lite")) prefs.model else Prefs.LITE_MODEL
+        // یک تلاش دوباره برای قطعی لحظه‌ای/شلوغی
         var attempt = 0
         while (true) {
             attempt++
@@ -171,7 +199,7 @@ class GeminiClient(private val prefs: Prefs) {
                 .post(body.toString().toRequestBody(json))
                 .build()
             try {
-                http.newCall(req).execute().use { resp ->
+                http.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(800); return@use null }
                     if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
@@ -192,23 +220,42 @@ class GeminiClient(private val prefs: Prefs) {
         ""
     }
 
-    /** پاسخ کاربر به یک سؤال تأیید: yes / no / unclear (برای جواب‌های طبیعی مثل «همینه»، «اوهوم»، «بفرست بره»). */
+    /**
+     * پاسخ کاربر به یک سؤال تأیید: yes / no / unclear (برای جواب‌های طبیعی مثل «همینه»، «اوهوم»، «بفرست بره»).
+     * ۶۴ توکن و کمترین سطح فکر، چون روی مدل‌های فکرکننده توکن‌های فکر از همین سقف کم می‌شوند.
+     */
     suspend fun classifyYesNo(question: String, answer: String): String = withContext(Dispatchers.IO) {
+        val t = quickText("Assistant asked (Persian): \"$question\"\nUser replied: \"$answer\"\n" +
+            "Does the user agree/confirm? Answer with exactly one word: yes, no, or unclear.", maxTokens = 64)
+        if (t == null) "unclear" else parseYesNo(t)
+    }
+
+    /**
+     * فراخوانی کوچک و ارزان با مدل lite (بله/نه، استخراج واقعیت‌ها، خلاصه‌ی گفت‌وگو). null یعنی خطا.
+     * کمترین سطح فکر؛ اگر مدل thinkingConfig را نپذیرفت، یک بار بدون آن.
+     */
+    suspend fun quickText(prompt: String, maxTokens: Int = 256, temperature: Double = 0.0): String? = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
-        if (key.isBlank()) return@withContext "unclear"
-        val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text",
-            "Assistant asked (Persian): \"$question\"\nUser replied: \"$answer\"\n" +
-            "Does the user agree/confirm? Answer with exactly one word: yes, no, or unclear.")))))
-            .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", 5))
-        val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
-        val req = Request.Builder().url("${base()}/models/$model:generateContent").header("x-goog-api-key", key)
-            .post(body.toString().toRequestBody(json)).build()
-        try {
-            http.newCall(req).execute().use { resp ->
-                val t = resp.body?.string().orEmpty().lowercase()
-                when { !resp.isSuccessful -> "unclear"; t.contains("\"yes") -> "yes"; t.contains("\"no") -> "no"; else -> "unclear" }
-            }
-        } catch (_: Exception) { "unclear" }
+        if (key.isBlank()) return@withContext null
+        val model = if (prefs.model.contains("lite")) prefs.model else Prefs.LITE_MODEL
+        fun body(thinking: Boolean) = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", prompt)))))
+            .put("generationConfig", JSONObject().put("temperature", temperature).put("maxOutputTokens", maxTokens).apply {
+                if (thinking) put("thinkingConfig", JSONObject().put("thinkingLevel", "minimal"))
+            })
+        var thinking = !noThinkingConfig.contains(model)
+        repeat(2) {
+            val req = Request.Builder().url("${base()}/models/$model:generateContent").header("x-goog-api-key", key)
+                .post(body(thinking).toString().toRequestBody(json)).build()
+            try {
+                http.newCall(req).await().use { resp ->
+                    val raw = resp.body?.string().orEmpty()
+                    if (resp.code == 400 && thinking && raw.contains("thinking", ignoreCase = true)) { noThinkingConfig.add(model); thinking = false; null }
+                    else if (!resp.isSuccessful) return@withContext null
+                    else answerText(raw)
+                }?.let { return@withContext it }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return@withContext null }
+        }
+        null
     }
 
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */
@@ -232,5 +279,21 @@ class GeminiClient(private val prefs: Prefs) {
         } catch (e: IOException) {
             throw GeminiException("اتصال برقرار نشد: ${e.message}")
         }
+    }
+
+    /**
+     * execute() قابل لغو نیست: بعد از ✕ یا درخواست تازه، فراخوانی قبلی تا ۶۰ ثانیه ادامه می‌یافت.
+     * این نسخه با لغو coroutine خود درخواست HTTP را هم لغو می‌کند.
+     */
+    private suspend fun Call.await(): Response = suspendCancellableCoroutine { c ->
+        c.invokeOnCancellation { try { cancel() } catch (_: Throwable) {} }
+        enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                c.resume(response) { response.close() }
+            }
+            override fun onFailure(call: Call, e: IOException) {
+                if (!c.isCancelled) c.resumeWithException(e)
+            }
+        })
     }
 }

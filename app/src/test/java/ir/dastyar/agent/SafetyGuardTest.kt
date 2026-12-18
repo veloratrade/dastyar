@@ -17,7 +17,9 @@ class SafetyGuardTest {
         assertEquals(Risk.DELETE, d("حذف", "com.sec.android.gallery3d"))
         assertEquals(Risk.DELETE, d("Reset"))
         assertEquals(Risk.SEND_MESSAGE, d("Repost"))
-        assertEquals(Risk.PAYMENT, d("Subscribe"))
+        // «Subscribe» (دنبال کردن کانال) پرداخت نیست؛ اشتراک پولی با «خرید اشتراک»/«Subscribe now» گرفته می‌شود
+        assertEquals(Risk.NONE, d("Subscribe"))
+        assertEquals(Risk.PAYMENT, d("Subscribe now"))
         assertEquals(Risk.SEND_MESSAGE, SafetyGuard.detect("", "org.telegram.messenger", true))
         assertEquals(Risk.INSTALL, d("", "com.google.android.packageinstaller"))
         assertEquals(Risk.SEND_MESSAGE, d("Send feedback", "com.android.settings"))

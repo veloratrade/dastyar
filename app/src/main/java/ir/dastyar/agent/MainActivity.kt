@@ -22,7 +22,7 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
-/** صفحه‌ی گفت‌وگو، شبیه ChatGPT. */
+/** صفحه‌ی گفت‌وگو. */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private val app get() = DastyarApp.app

@@ -7,13 +7,13 @@ class DastyarApp : Application() {
     val prefs by lazy { Prefs(this) }
     val speaker by lazy { Speaker(this, prefs) }
     val chat by lazy { ChatStore(prefs) }
-    /** 2.17: حافظه‌ی گفت‌وگو، زمینه و واقعیت‌های بلندمدت (Memory.kt) */
+    /** حافظه‌ی گفت‌وگو، زمینه و واقعیت‌های بلندمدت (Memory.kt) */
     val memory by lazy { MemoryStore(prefs.memKV()) }
 
     override fun onCreate() {
         super.onCreate()
         app = this
-        // آگاهی از تماس (2.15): هر جا میکروفون لازم شد، از قبل بداند تماسی در جریان است یا نه
+        // آگاهی از تماس: هر جا میکروفون لازم شد، از قبل بداند تماسی در جریان است یا نه
         try { CallMonitor.start(this) } catch (_: Throwable) {}
         // ثبت آخرین خطای برنامه برای عیب‌یابی (در تنظیمات نمایش داده می‌شود)
         val prev = Thread.getDefaultUncaughtExceptionHandler()

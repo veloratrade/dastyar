@@ -1,0 +1,110 @@
+package ir.dastyar.agent
+
+/**
+ * «حرکت اشتباه»: قانون‌های خالص (بدون اندروید، با تست واحد) برای دیدن صفحه و تپ دقیق‌تر.
+ */
+
+/** تپ روی متنِ غیرقابل‌کلیک: تا کجا والدِ قابل‌کلیک پذیرفته شود. */
+object TapTarget {
+    /** حداکثر سطح بالا رفتن از المان (۰ = خودش). */
+    const val MAX_DEPTH = 3
+    /** والد حداکثر چند برابر مساحت خود المان باشد (بزرگ‌تر یعنی کل کارت/ردیف است، نه دکمه‌ی دیده‌شده). */
+    const val MAX_AREA_RATIO = 3.0
+
+    fun acceptAncestor(childArea: Long, ancestorArea: Long, depth: Int): Boolean {
+        if (depth == 0) return true
+        if (depth > MAX_DEPTH) return false
+        if (childArea <= 0) return depth <= 1
+        return ancestorArea <= childArea * MAX_AREA_RATIO
+    }
+}
+
+/**
+ * ترتیب پنجره‌ها در فهرست المان‌ها: اول اپ فعال (پنجره‌ی رویی‌تر، مثل دیالوگ، اول)، بعد بقیه‌ی پنجره‌های اپ، بعد سیستم؛
+ * کیبورد فهرست نمی‌شود (فقط یک خط «کیبورد باز است») تا شماره‌ی المان‌های اپ با باز/بسته شدن کیبورد عوض نشود
+ * و ۳۰-۴۰ کلید کیبورد سهمیه‌ی ۱۶۰ المان را نخورند.
+ */
+object WindowOrder {
+    // همان مقدارهای AccessibilityWindowInfo.TYPE_*
+    const val APPLICATION = 1
+    const val INPUT_METHOD = 2
+    const val SYSTEM = 3
+    const val ACCESSIBILITY_OVERLAY = 4
+
+    data class W(val type: Int, val layer: Int, val active: Boolean, val ownApp: Boolean)
+
+    /** پنجره‌هایی که خوانده می‌شوند، به ترتیب. */
+    fun order(ws: List<W>): List<W> = ws
+        .filter { !it.ownApp && it.type != ACCESSIBILITY_OVERLAY && it.type != INPUT_METHOD }
+        .sortedWith(compareBy<W> { when { it.type == APPLICATION && it.active -> 0; it.type == APPLICATION -> 1; else -> 2 } }
+            .thenByDescending { it.layer })
+
+    fun keyboardOpen(ws: List<W>) = ws.any { it.type == INPUT_METHOD }
+}
+
+/** کِی اسکرین‌شات همراه فهرست المان‌ها فرستاده شود. */
+object ShotPolicy {
+    const val MAX_W = 800
+    const val QUALITY = 70
+
+    /**
+     * هر قدمی که صفحه نسبت به آخرین اسکرین‌شات فرستاده‌شده عوض شده، یا بعد از خطا.
+     * اسکرین‌شات‌های قدیمی‌تر در تاریخچه‌ی همان کار نگه داشته نمی‌شوند، پس هزینه حداکثر یک تصویر در هر قدم است.
+     */
+    fun need(enabled: Boolean, passwordField: Boolean, ownApp: Boolean, fingerprint: Int, lastShotFingerprint: Int?, lastWasError: Boolean): Boolean {
+        if (!enabled || passwordField || ownApp) return false
+        return lastShotFingerprint == null || fingerprint != lastShotFingerprint || lastWasError
+    }
+}
+
+/** صبر بعد از اقدام تا صفحه آرام شود (لیست‌هایی که از شبکه پر می‌شوند، اسپینرها). */
+object Settle {
+    /** (آرامش لازم، سقف، رویداد لازم است؟) */
+    fun after(tool: String): Triple<Long, Long, Boolean> = when (tool) {
+        "open_app", "play_media", "open_url", "camera", "share_file", "send_message" -> Triple(500L, 3000L, true)
+        "tap", "long_press", "tap_xy", "swipe", "global_action" -> Triple(400L, 2500L, true)
+        "type_text", "scroll" -> Triple(300L, 1500L, true)
+        else -> Triple(250L, 1200L, false)
+    }
+}
+
+/** تأیید با صدا: حداکثر یک بار دوباره پرسیدن (کوتاه)، بعد دکمه‌ها. دکمه‌ها از همان اول روی صفحه‌اند. */
+object ConfirmAsk {
+    const val VOICE_ATTEMPTS = 2
+
+    /** جمله‌ی دوباره‌پرسیدن بعد از تلاش [attempt] (۰ = اولی)؛ null یعنی دیگر نپرس. */
+    fun reprompt(attempt: Int, heardSomething: Boolean): String? =
+        if (attempt >= VOICE_ATTEMPTS - 1) null else if (heardSomething) "آرِه یا نَه؟" else "مُنتَظِرِ جَوابِتَم؛ آرِه یا نَه؟"
+}
+
+/** «آنچه در همین کار امتحان شده» (یک خط برای هر اقدام) تا در کار طولانی دور خودش نچرخد. */
+class TriedLog(private val max: Int = 20) {
+    val lines = ArrayDeque<String>()
+    fun add(tool: String, target: String, result: String) {
+        val ok = when {
+            result.startsWith(FinishGate.VERIFIED) -> "✓"
+            result.startsWith("خطا") || result.startsWith("رد") || result.startsWith("STALE") || result.startsWith("NOT_") || result == ActionExecutorTexts.REJECTED -> "✗"
+            else -> "•"
+        }
+        lines.addLast("$tool(${MemText.short(target, 50)}) $ok ${MemText.short(result, 60)}")
+        while (lines.size > max) lines.removeFirst()
+    }
+    /** تعداد دفعه‌هایی که دقیقاً همین اقدام روی همین هدف امتحان شده */
+    fun repeats(tool: String, target: String): Int = lines.count { it.startsWith("$tool(${MemText.short(target, 50)})") }
+    fun block(): String = if (lines.isEmpty()) "" else "کارهایی که در همین کار تا الان کرده‌ای (تکرار نکن؛ اگر جواب نداد راه دیگری برو):\n" + lines.joinToString("\n") { "- $it" }
+}
+
+/** تأیید دوم بیدارباش (رونویسی آنلاین باید اسم را داشته باشد) وقتی متن اسم را نداشت. */
+object WakeVerify {
+    enum class Decision { ACCEPT, ASK_AGAIN, REJECT }
+
+    /**
+     * بیرون از موزیک: رد (بیدار شدن بی‌جا). وسط موزیک: رونویسی اسم را زیر آهنگ اغلب نمی‌نویسد، پس اگر حرفی شنیده شد اجرا می‌شود،
+     * و اگر هیچ نشنید «بله؟» می‌گوید و دوباره گوش می‌دهد.
+     */
+    fun decide(music: Boolean, transcript: String): Decision = when {
+        !music -> Decision.REJECT
+        transcript.isBlank() -> Decision.ASK_AGAIN
+        else -> Decision.ACCEPT
+    }
+}
