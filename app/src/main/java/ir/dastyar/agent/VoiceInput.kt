@@ -13,7 +13,9 @@ class VoiceInput(private val context: Context, private val prefs: Prefs) {
 
     fun isAvailable() = SpeechRecognizer.isRecognitionAvailable(context)
 
-    fun listen(onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit, onLevel: ((Float) -> Unit)? = null) {
+    private val handler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun listen(onPartial: (String) -> Unit, onResult: (String) -> Unit, onError: (String) -> Unit, onLevel: ((Float) -> Unit)? = null, retries: Int = 2) {
         cancel()
         if (!isAvailable()) { onError("تشخیص گفتار روی این گوشی در دسترس نیست (اپ Google را نصب/به‌روز کنید)."); return }
         val r = SpeechRecognizer.createSpeechRecognizer(context)
@@ -25,6 +27,12 @@ class VoiceInput(private val context: Context, private val prefs: Prefs) {
             override fun onBufferReceived(buffer: ByteArray?) {}
             override fun onEndOfSpeech() { onPartial("در حال تشخیص…") }
             override fun onError(error: Int) {
+                // میکروفون هنوز آزاد نشده (مثلاً بعد از کلمه‌ی بیدارباش): کمی بعد دوباره
+                if (retries > 0 && (error == SpeechRecognizer.ERROR_AUDIO || error == SpeechRecognizer.ERROR_RECOGNIZER_BUSY || error == SpeechRecognizer.ERROR_CLIENT)) {
+                    cancel()
+                    handler.postDelayed({ listen(onPartial, onResult, onError, onLevel, retries - 1) }, 500)
+                    return
+                }
                 onError(
                     when (error) {
                         SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "چیزی نشنیدم. دوباره بگویید."

@@ -209,7 +209,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun renderEmpty() {
         val ctx = this
         val box = UiKit.column(this).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 50), 0, 0) }
-        box.addView(OrbView(this).apply { mode = OrbView.Mode.IDLE }, LinearLayout.LayoutParams(UiKit.dp(ctx, 96), UiKit.dp(ctx, 96)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        box.addView(OrbView(this).apply { static = true; mode = OrbView.Mode.LISTENING }, LinearLayout.LayoutParams(UiKit.dp(ctx, 96), UiKit.dp(ctx, 96)).apply { gravity = Gravity.CENTER_HORIZONTAL })
         box.addView(UiKit.text(this, "چه کمکی از دستم برمی‌آید؟", 22f, isBold = true).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 18), 0, UiKit.dp(ctx, 22)) })
         val ideas = listOf(
             "⏰" to "فردا ساعت هفت صبح زنگ بذار",
@@ -246,7 +246,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             })
         } else {
             val r = UiKit.row(this).apply { gravity = Gravity.TOP; setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
-            r.addView(OrbView(this).apply { mode = OrbView.Mode.IDLE }, LinearLayout.LayoutParams(UiKit.dp(ctx, 28), UiKit.dp(ctx, 28)).apply { marginEnd = UiKit.dp(ctx, 10) })
+            r.addView(OrbView(this).apply { static = true; mode = OrbView.Mode.SPEAKING }, LinearLayout.LayoutParams(UiKit.dp(ctx, 28), UiKit.dp(ctx, 28)).apply { marginEnd = UiKit.dp(ctx, 10) })
             val col = UiKit.column(this).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) }
             col.addView(UiKit.text(this, m.text, 15f).apply {
                 setTextIsSelectable(true)

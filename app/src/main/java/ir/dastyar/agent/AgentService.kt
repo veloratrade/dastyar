@@ -48,8 +48,6 @@ class AgentService : AccessibilityService() {
         voice = VoiceInput(this, prefs)
         instance = this
         listeners.toList().forEach { it.onServiceStateChanged(true) }
-        // اگر بیدارباش روشن است، سرویسش را راه بینداز
-        if (prefs.wakeEnabled) WakeWordService.start(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -87,6 +85,8 @@ class AgentService : AccessibilityService() {
                 onReply("⚠️ $msg", speak = false)
             } finally {
                 notifyRunning(false)
+                // اگر حرف نمی‌زند، کلمه‌ی بیدارباش دوباره گوش بدهد
+                if (!speaker.isSpeaking) endVoiceSession()
             }
         }
     }

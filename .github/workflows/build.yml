@@ -37,10 +37,10 @@ jobs:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'dastyar123' }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD || 'dastyar123' }}
-          VERSION_CODE: ${{ github.run_number }}
           VERSION_NAME: 1.0.${{ github.run_number }}
         run: |
           chmod +x gradlew
+          export VERSION_CODE=$((GITHUB_RUN_NUMBER + 100))
           ./gradlew assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk Dastyar-1.0.${{ github.run_number }}.apk
 

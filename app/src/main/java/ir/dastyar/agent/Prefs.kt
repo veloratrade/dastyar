@@ -96,6 +96,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("wake_sens", 60)
         set(v) = sp.edit().putInt("wake_sens", v.coerceIn(0, 100)).apply()
 
+    /** گوش دادن حتی وقتی صفحه خاموش است (مصرف باتری بیشتر) */
+    var wakeScreenOff: Boolean
+        get() = sp.getBoolean("wake_screen_off", false)
+        set(v) = sp.edit().putBoolean("wake_screen_off", v).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(v) = sp.edit().putBoolean("onboarding_done", v).apply()

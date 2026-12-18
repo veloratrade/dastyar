@@ -89,6 +89,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
         }
     }
 
+    /** بعد از تغییر تنظیمات صدا دوباره امتحان شود */
+    fun resetEngine() { good = null; failUntil = 0L }
+
     fun stop() {
         job?.cancel(); job = null
         try { track?.stop(); track?.release() } catch (_: Exception) {}
@@ -114,37 +117,86 @@ class Speaker(context: Context, private val prefs: Prefs) {
         return if (b.endsWith("/v1beta") || b.endsWith("/v1")) b else "$b/v1beta"
     }
 
-    /** Gemini TTS: متن اعراب‌دار → صدا (WAV یا PCM ۲۴ کیلوهرتز). */
+    /** آخرین خطای صدای Gemini (برای نمایش در تنظیمات) */
+    @Volatile var lastError: String? = null
+
+    /** Gemini TTS: متن اعراب‌دار → صدا. چند مدل و دو شکل API امتحان می‌شود. */
+    private var good: Pair<String, String>? = null
+    private var failUntil = 0L
+
     private suspend fun speakGemini(text: String): Boolean {
+        if (System.currentTimeMillis() < failUntil) return false
+        val models = listOf(prefs.ttsModel, "gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview").distinct()
+        val combos = (listOfNotNull(good) + models.flatMap { m -> listOf(m to "generate", m to "interactions") }).distinct()
         val audio = withContext(Dispatchers.IO) {
-            val body = JSONObject()
-                .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
-                .put("generationConfig", JSONObject()
-                    .put("responseModalities", JSONArray().put("AUDIO"))
-                    .put("speechConfig", JSONObject().put("voiceConfig",
-                        JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
-            val req = Request.Builder()
-                .url("${base()}/models/${prefs.ttsModel}:generateContent")
-                .header("x-goog-api-key", prefs.apiKey)
-                .post(body.toString().toRequestBody("application/json".toMediaType()))
-                .build()
-            http.newCall(req).execute().use { r ->
-                if (!r.isSuccessful) return@withContext null
-                val root = JSONObject(r.body?.string().orEmpty())
-                val parts = root.optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts")
-                    ?: return@withContext null
-                for (i in 0 until parts.length()) {
-                    val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
-                    val bytes = Base64.decode(d.getString("data"), Base64.DEFAULT)
-                    val mime = d.optString("mimeType")
-                    val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
-                    return@withContext bytes to rate
-                }
-                null
+            val errors = mutableListOf<String>()
+            for ((m, style) in combos) {
+                try {
+                    val r = if (style == "generate") ttsGenerate(m, text) else ttsInteractions(m, text)
+                    if (r != null) { lastError = null; good = m to style; return@withContext r }
+                } catch (e: Exception) { errors.add("$m/$style: ${e.message}") }
             }
+            lastError = errors.lastOrNull() ?: "پاسخ صوتی خالی بود"
+            good = null
+            failUntil = System.currentTimeMillis() + 5 * 60_000
+            null
         } ?: return false
         playPcm(audio.first, audio.second)
         return true
+    }
+
+    private fun post(url: String, body: JSONObject): JSONObject {
+        val req = Request.Builder().url(url)
+            .header("x-goog-api-key", prefs.apiKey)
+            .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .build()
+        http.newCall(req).execute().use { r ->
+            val txt = r.body?.string().orEmpty()
+            if (!r.isSuccessful) throw Exception("HTTP ${r.code} ${txt.take(160)}")
+            return JSONObject(txt)
+        }
+    }
+
+    private fun ttsGenerate(model: String, text: String): Pair<ByteArray, Int>? {
+        val body = JSONObject()
+            .put("contents", JSONArray().put(JSONObject().put("parts", JSONArray().put(JSONObject().put("text", text)))))
+            .put("generationConfig", JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("speechConfig", JSONObject().put("voiceConfig",
+                    JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
+        return findAudio(post("${base()}/models/$model:generateContent", body))
+    }
+
+    private fun ttsInteractions(model: String, text: String): Pair<ByteArray, Int>? {
+        val body = JSONObject()
+            .put("model", model)
+            .put("input", JSONArray().put(JSONObject().put("type", "user_input")
+                .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", text)))))
+            .put("response_format", JSONObject().put("type", "audio").put("mime_type", "audio/l16").put("sample_rate", 24000))
+            .put("generation_config", JSONObject().put("speech_config", JSONArray().put(JSONObject().put("voice", prefs.ttsVoice))))
+        return findAudio(post("${base()}/interactions", body))
+    }
+
+    /** دنبال اولین داده‌ی صوتی base64 در پاسخ می‌گردد (هر دو شکل API). */
+    private fun findAudio(o: Any?): Pair<ByteArray, Int>? {
+        when (o) {
+            is JSONObject -> {
+                val inline = o.optJSONObject("inlineData")
+                if (inline != null && inline.has("data")) {
+                    val mime = inline.optString("mimeType")
+                    val rate = Regex("rate=(\\d+)").find(mime)?.groupValues?.get(1)?.toIntOrNull() ?: 24000
+                    return Base64.decode(inline.getString("data"), Base64.DEFAULT) to rate
+                }
+                val type = o.optString("type")
+                if (o.has("data") && (type.contains("audio") || o.optString("mime_type").startsWith("audio") || o.optString("mimeType").startsWith("audio"))) {
+                    val rate = o.optInt("sample_rate", 24000)
+                    return Base64.decode(o.getString("data"), Base64.DEFAULT) to rate
+                }
+                for (k in o.keys()) findAudio(o.opt(k))?.let { return it }
+            }
+            is JSONArray -> for (i in 0 until o.length()) findAudio(o.opt(i))?.let { return it }
+        }
+        return null
     }
 
     private suspend fun playPcm(raw: ByteArray, defaultRate: Int) = withContext(Dispatchers.IO) {

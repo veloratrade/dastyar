@@ -11,7 +11,20 @@ class DastyarApp : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        // ثبت آخرین خطای برنامه برای عیب‌یابی (در تنظیمات نمایش داده می‌شود)
+        val prev = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { t, e ->
+            try {
+                java.io.File(filesDir, "last_crash.txt").writeText(
+                    java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US).format(java.util.Date()) +
+                        " [${t.name}]\n" + android.util.Log.getStackTraceString(e).take(6000))
+            } catch (_: Exception) {}
+            prev?.uncaughtException(t, e)
+        }
     }
+
+    fun lastCrash(): String? = java.io.File(filesDir, "last_crash.txt").takeIf { it.exists() }?.readText()
+    fun clearCrash() { java.io.File(filesDir, "last_crash.txt").delete() }
 
     companion object {
         lateinit var app: DastyarApp

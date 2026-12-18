@@ -96,7 +96,7 @@ class SettingsActivity : AppCompatActivity() {
         val vc = UiKit.card(this)
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
-        val swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "system" } }
+        val swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> prefs.ttsEngine = if (b) "gemini" else "system"; DastyarApp.app.speaker.resetEngine() } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "صدای طبیعی Gemini", "فارسی روان؛ خاموش = موتور گوشی", swGem))
         val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
@@ -142,6 +142,9 @@ class SettingsActivity : AppCompatActivity() {
             enableWake(dlBar, wstatus) { ok -> if (!ok) swWake.isChecked = false }
         }
         wk.addView(UiKit.settingRow(this, "گوش دادن به کلمه‌ی بیدارباش", "آفلاین، بدون آیکون روی صفحه", swWake))
+        val swOff = MaterialSwitch(this).apply { isChecked = prefs.wakeScreenOff; setOnCheckedChangeListener { _, b -> prefs.wakeScreenOff = b } }
+        wk.addView(UiKit.divider(this))
+        wk.addView(UiKit.settingRow(this, "وقتی صفحه خاموش است هم گوش بده", "مصرف باتری بیشتر", swOff))
         wk.addView(phrase)
         wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
             prefs.wakePhrase = phrase.text.toString()
@@ -181,6 +184,20 @@ class SettingsActivity : AppCompatActivity() {
         })
         root.addView(ag)
 
+        // ───── عیب‌یابی
+        DastyarApp.app.lastCrash()?.let { crash ->
+            root.addView(UiKit.section(this, "عیب‌یابی"))
+            val dbg = UiKit.card(this)
+            dbg.addView(UiKit.text(this, "آخرین خطای برنامه ثبت شده. اگر مشکلی بود، کپی کنید و بفرستید.", 13f, UiKit.MUTED))
+            dbg.addView(UiKit.secondaryButton(this, "کپی گزارش خطا") {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("crash", crash))
+                Toast.makeText(ctx, "کپی شد", Toast.LENGTH_SHORT).show()
+            })
+            dbg.addView(UiKit.secondaryButton(this, "پاک کردن") { DastyarApp.app.clearCrash(); dbg.visibility = View.GONE })
+            root.addView(dbg)
+        }
+
         root.addView(UiKit.primaryButton(this, "ذخیره") {
             saveAi(key.text.toString(), model.text.toString(), base.text.toString())
             Toast.makeText(ctx, "ذخیره شد", Toast.LENGTH_SHORT).show(); finish()
@@ -215,8 +232,14 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun testVoice() {
+        val sp = DastyarApp.app.speaker
+        sp.resetEngine()
         val s = if (prefs.language.startsWith("fa")) "سَلام! مَن دَستیارِ شُما هَستَم. هَر کاری داشتید، بِگویید." else "Hi! I'm your assistant."
-        DastyarApp.app.speaker.speak(s)
+        sp.speak(s) {
+            val err = sp.lastError
+            if (prefs.ttsEngine == "gemini" && err != null)
+                Toast.makeText(this, "صدای Gemini کار نکرد: ${err.take(140)}", Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun enableWake(progress: ProgressBar, status: TextView, done: (Boolean) -> Unit) {

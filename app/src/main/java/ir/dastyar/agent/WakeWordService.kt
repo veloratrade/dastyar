@@ -6,8 +6,10 @@ import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.media.AudioManager
@@ -16,6 +18,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import org.json.JSONObject
@@ -28,98 +31,152 @@ import org.vosk.android.SpeechService
 import kotlin.concurrent.thread
 
 /**
- * گوش دادن دائمی و آفلاین برای کلمه‌ی بیدارباش.
- * اندروید برای میکروفون پس‌زمینه یک اعلان کوچک الزامی می‌کند (بی‌صدا و کم‌اهمیت).
+ * گوش دادن آفلاین برای کلمه‌ی بیدارباش.
+ * - فقط از داخل اپ (پیش‌زمینه) شروع می‌شود؛ اندروید اجازه‌ی میکروفون پس‌زمینه را جور دیگری نمی‌دهد.
+ * - به‌طور پیش‌فرض وقتی صفحه خاموش است گوش نمی‌دهد تا باتری مصرف نشود.
+ * - یک Recognizer برای همیشه ساخته و دوباره استفاده می‌شود (بدون نشت حافظه).
  */
 class WakeWordService : Service(), RecognitionListener {
 
     private var model: Model? = null
+    private var rec: Recognizer? = null
     private var speech: SpeechService? = null
     private val main = Handler(Looper.getMainLooper())
     private lateinit var prefs: Prefs
     private var phraseNorm = ""
-    private var paused = false
+    private var listening = false
     private var lastTrigger = 0L
+    private var loading = false
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context?, i: Intent?) {
+            when (i?.action) {
+                Intent.ACTION_SCREEN_OFF -> if (!prefs.wakeScreenOff) pauseListening()
+                Intent.ACTION_SCREEN_ON, Intent.ACTION_USER_PRESENT -> resumeListening()
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         prefs = DastyarApp.app.prefs
-        running = this
         LibVosk.setLogLevel(LogLevel.WARNINGS)
+        val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        when (intent?.action) {
-            ACTION_STOP -> {
-                prefs.wakeEnabled = false
-                stopSelf(); return START_NOT_STICKY
-            }
-            ACTION_RESUME -> { resumeListening(); return START_STICKY }
+        // هر شروعی باید فوراً startForeground بزند، وگرنه اندروید اپ را می‌بندد
+        val micOk = goForeground()
+        if (intent?.action == ACTION_STOP) {
+            prefs.wakeEnabled = false
+            stopEverything(); return START_NOT_STICKY
         }
-        if (!goForeground()) { stopSelf(); return START_NOT_STICKY }
-        phraseNorm = norm(prefs.wakePhrase)
-        if (model == null) loadModelAndListen() else resumeListening()
-        return START_STICKY
+        if (!micOk || !prefs.wakeEnabled || !WakeModel.isReady(this, prefs.wakePhrase)) {
+            stopEverything(); return START_NOT_STICKY
+        }
+        running = this
+        val newPhrase = norm(prefs.wakePhrase)
+        if (model == null) { phraseNorm = newPhrase; loadModel() }
+        else { phraseNorm = newPhrase; resumeListening() }
+        return START_NOT_STICKY
     }
 
-    private fun goForeground(): Boolean {
-        if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) return false
+    private fun stopEverything() {
+        running = null
+        pauseListening()
+        try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Exception) {}
+        stopSelf()
+    }
+
+    private fun buildNotification(text: String): Notification {
         val nm = getSystemService(NotificationManager::class.java)
-        if (Build.VERSION.SDK_INT >= 26) {
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
             nm.createNotificationChannel(NotificationChannel(CHANNEL, "گوش دادن دستیار", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false); setSound(null, null)
             })
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
-        val n: Notification = NotificationCompat.Builder(this, CHANNEL)
+        return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("دستیار آماده است")
-            .setContentText("بگویید «${prefs.wakePhrase}»")
+            .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true).setSilent(true)
             .setContentIntent(open)
             .addAction(0, "خاموش کردن", stop)
             .build()
-        return try {
-            if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
-            else startForeground(ID, n)
-            true
-        } catch (_: Exception) { false }
     }
 
-    private fun loadModelAndListen() {
-        val dir = WakeModel.dir(this, prefs.wakePhrase)
-        if (!WakeModel.isReady(this, prefs.wakePhrase)) { stopSelf(); return }
-        thread {
+    /** true یعنی اجازه‌ی میکروفون پس‌زمینه گرفته شد. */
+    private fun goForeground(): Boolean {
+        val n = buildNotification("بگویید «${prefs.wakePhrase}»")
+        val hasMic = ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+        if (hasMic) {
             try {
-                model = Model(dir.absolutePath)
-                main.post { resumeListening() }
-            } catch (_: Exception) { main.post { stopSelf() } }
+                if (Build.VERSION.SDK_INT >= 30) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
+                else startForeground(ID, n)
+                return true
+            } catch (_: Exception) {}
+        }
+        // بدون میکروفون: فقط برای اینکه اپ کرش نکند، بعد خودمان را می‌بندیم
+        try {
+            if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            else startForeground(ID, n)
+        } catch (_: Exception) {}
+        return false
+    }
+
+    private fun loadModel() {
+        if (loading) return
+        loading = true
+        val dir = WakeModel.dir(this, prefs.wakePhrase)
+        thread(name = "vosk-load") {
+            try {
+                val m = Model(dir.absolutePath)
+                val r = Recognizer(m, 16000f)
+                main.post {
+                    loading = false
+                    if (running == null) { r.close(); m.close(); return@post }
+                    model = m; rec = r
+                    resumeListening()
+                }
+            } catch (e: Throwable) {
+                main.post { loading = false; notifyText("مدل بیدارباش بارگذاری نشد؛ از تنظیمات دوباره فعال کنید."); stopEverything() }
+            }
         }
     }
 
+    private fun screenOn() = getSystemService(PowerManager::class.java).isInteractive
+
     private fun resumeListening() {
-        val m = model ?: return
+        val r = rec ?: return
+        if (running == null || listening) return
+        if (!prefs.wakeScreenOff && !screenOn()) return
         val agent = AgentService.instance
         if (agent != null && (agent.voiceSessionActive || agent.isRunning)) return
         if (DastyarApp.app.speaker.isSpeaking) { main.postDelayed({ resumeListening() }, 800); return }
         try {
-            speech?.shutdown()
-            val rec = Recognizer(m, 16000f)
-            speech = SpeechService(rec, 16000f).also { it.startListening(this) }
-            paused = false
-        } catch (_: Exception) {
-            main.postDelayed({ resumeListening() }, 3000)
+            r.reset()
+            speech = SpeechService(r, 16000f).also { it.startListening(this) }
+            listening = true
+        } catch (_: Throwable) {
+            speech = null; listening = false
+            main.postDelayed({ resumeListening() }, 4000)
         }
     }
 
     private fun pauseListening() {
-        paused = true
-        try { speech?.stop(); speech?.shutdown() } catch (_: Exception) {}
-        speech = null
+        listening = false
+        val s = speech; speech = null
+        try { s?.stop(); s?.shutdown() } catch (_: Throwable) {}
+    }
+
+    private fun notifyText(t: String) {
+        try { getSystemService(NotificationManager::class.java).notify(ID, buildNotification(t)) } catch (_: Exception) {}
     }
 
     // ───── تشخیص
@@ -146,9 +203,9 @@ class WakeWordService : Service(), RecognitionListener {
         val h = norm(heard)
         if (h.isEmpty() || phraseNorm.isEmpty()) return false
         if (h.contains(phraseNorm)) return true
-        val threshold = 0.9 - prefs.wakeSensitivity / 100.0 * 0.3   // ۰.۶ تا ۰.۹
-        val L = phraseNorm.length
-        for (len in maxOf(1, L - 2)..(L + 2)) {
+        val threshold = 0.9 - prefs.wakeSensitivity / 100.0 * 0.3   // ۰٫۶ تا ۰٫۹
+        val l = phraseNorm.length
+        for (len in maxOf(1, l - 2)..(l + 2)) {
             var i = 0
             while (i + len <= h.length) {
                 if (similarity(h.substring(i, i + len), phraseNorm) >= threshold) return true
@@ -159,38 +216,50 @@ class WakeWordService : Service(), RecognitionListener {
     }
 
     private fun check(json: String?, key: String) {
-        if (paused || json == null) return
+        if (!listening || json == null) return
         val text = try { JSONObject(json).optString(key) } catch (_: Exception) { "" }
         if (text.isBlank()) return
         if (matches(text) && System.currentTimeMillis() - lastTrigger > 2500) {
             lastTrigger = System.currentTimeMillis()
-            trigger()
+            main.post { trigger() }
         }
+    }
+
+    private fun beep() {
+        try {
+            val tg = ToneGenerator(AudioManager.STREAM_MUSIC, 70)
+            tg.startTone(ToneGenerator.TONE_PROP_BEEP, 120)
+            main.postDelayed({ try { tg.release() } catch (_: Exception) {} }, 400)
+        } catch (_: Exception) {}
     }
 
     private fun trigger() {
         pauseListening()
-        try { ToneGenerator(AudioManager.STREAM_MUSIC, 70).startTone(ToneGenerator.TONE_PROP_BEEP, 120) } catch (_: Exception) {}
+        beep()
         val agent = AgentService.instance
         if (agent == null) {
-            // دسترس‌پذیری خاموش است: اپ را باز کن
-            startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK).putExtra("voice", true))
-            main.postDelayed({ resumeListening() }, 8000)
+            notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
+            main.postDelayed({ resumeListening() }, 5000)
         } else {
-            main.postDelayed({ agent.startVoiceCommand(fromWake = true) }, 250)
+            main.postDelayed({ agent.startVoiceCommand(fromWake = true) }, 450)
+            // اگر به هر دلیلی جلسه‌ی صوتی شروع نشد، بعد از مدتی دوباره گوش بده
+            main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
         }
     }
 
     override fun onPartialResult(hypothesis: String?) = check(hypothesis, "partial")
     override fun onResult(hypothesis: String?) = check(hypothesis, "text")
     override fun onFinalResult(hypothesis: String?) = check(hypothesis, "text")
-    override fun onError(exception: Exception?) { main.postDelayed({ resumeListening() }, 2000) }
-    override fun onTimeout() { resumeListening() }
+    override fun onError(exception: Exception?) { main.post { pauseListening(); main.postDelayed({ resumeListening() }, 3000) } }
+    override fun onTimeout() { main.post { pauseListening(); resumeListening() } }
 
     override fun onDestroy() {
         running = null
+        try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         pauseListening()
-        model?.close(); model = null
+        try { rec?.close() } catch (_: Throwable) {}
+        try { model?.close() } catch (_: Throwable) {}
+        rec = null; model = null
         super.onDestroy()
     }
 
@@ -198,27 +267,28 @@ class WakeWordService : Service(), RecognitionListener {
         private const val CHANNEL = "wake"
         private const val ID = 7001
         private const val ACTION_STOP = "stop"
-        private const val ACTION_RESUME = "resume"
         @Volatile private var running: WakeWordService? = null
         val isRunning get() = running != null
 
+        /** فقط وقتی اپ روی صفحه است صدا زده شود. */
         fun start(ctx: Context) {
             val p = DastyarApp.app.prefs
             if (!p.wakeEnabled || !WakeModel.isReady(ctx, p.wakePhrase)) return
+            if (running != null) { running?.let { s -> s.main.post { s.phraseNorm = s.norm(p.wakePhrase); s.resumeListening() } }; return }
             try { ContextCompat.startForegroundService(ctx, Intent(ctx, WakeWordService::class.java)) } catch (_: Exception) {}
         }
 
-        fun stop(ctx: Context) { ctx.stopService(Intent(ctx, WakeWordService::class.java)) }
+        fun stop(ctx: Context) { running?.let { s -> s.main.post { s.stopEverything() } } ?: ctx.stopService(Intent(ctx, WakeWordService::class.java)) }
 
-        /** بعد از پایان گفت‌وگوی صوتی */
-        fun resume(ctx: Context) {
-            val s = running ?: return
-            s.main.postDelayed({ s.resumeListening() }, 600)
-        }
+        fun resume(ctx: Context) { running?.let { s -> s.main.postDelayed({ s.resumeListening() }, 600) } }
 
-        /** وقتی کاربر دکمه‌ی میکروفون را زد، موقتاً میکروفون را آزاد کن */
         fun pause() { running?.let { s -> s.main.post { s.pauseListening() } } }
 
-        fun restart(ctx: Context) { stop(ctx); Handler(Looper.getMainLooper()).postDelayed({ start(ctx) }, 500) }
+        fun restart(ctx: Context) {
+            val s = running
+            if (s == null) { start(ctx); return }
+            // کلمه یا مدل عوض شده: کامل از نو
+            s.main.post { s.stopEverything(); Handler(Looper.getMainLooper()).postDelayed({ start(ctx) }, 700) }
+        }
     }
 }

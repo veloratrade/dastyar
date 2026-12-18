@@ -122,7 +122,7 @@ class Overlay(private val service: AgentService) {
         if (!shown) return
         if (service.isRunning || confirmDeferred != null) return
         card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
-            r.visibility = View.GONE; shown = false
+            r.visibility = View.GONE; shown = false; orb.mode = OrbView.Mode.IDLE
         }.start()
     }
 

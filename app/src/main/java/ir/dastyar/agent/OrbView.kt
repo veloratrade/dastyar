@@ -19,7 +19,10 @@ class OrbView(context: Context) : View(context) {
     enum class Mode { IDLE, LISTENING, THINKING, SPEAKING, WORKING, ERROR }
 
     var mode: Mode = Mode.IDLE
-        set(v) { field = v; invalidate() }
+        set(v) { field = v; updateAnim(); invalidate() }
+
+    /** گوی ثابت (مثلاً آواتار پیام‌ها) هرگز انیمیشن ندارد تا باتری مصرف نشود. */
+    var static = false
 
     /** سطح صدا ۰ تا ۱ برای حالت شنیدن */
     var level: Float = 0f
@@ -33,7 +36,20 @@ class OrbView(context: Context) : View(context) {
         addUpdateListener { t = (t + 0.016f) % 1000f; invalidate() }
     }
 
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); anim.start() }
+    private var visibleNow = false
+
+    /** انیمیشن فقط وقتی دیده می‌شود و فعال است. */
+    private fun updateAnim() {
+        val run = visibleNow && !static && mode != Mode.IDLE && isAttachedToWindow
+        if (run && !anim.isStarted) anim.start()
+        if (!run && anim.isStarted) anim.cancel()
+    }
+
+    override fun onVisibilityAggregated(isVisible: Boolean) {
+        super.onVisibilityAggregated(isVisible)
+        visibleNow = isVisible; updateAnim()
+    }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); updateAnim() }
     override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
 
     private fun colors(): IntArray = when (mode) {
@@ -55,6 +71,7 @@ class OrbView(context: Context) : View(context) {
             else -> 1f
         }
         val r = baseR * pulse
+        if (r < 1f) return
         // هاله
         paint.shader = RadialGradient(cx, cy, r * 1.35f, intArrayOf(colors()[0] and 0x55FFFFFF, Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, r * 1.35f, paint)
