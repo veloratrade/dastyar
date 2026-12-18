@@ -47,6 +47,6 @@ class ChatStore(private val prefs: Prefs) {
     fun contextText(n: Int = 4, withinMs: Long = 3 * 60_000): String {
         val now = System.currentTimeMillis()
         val recent = items.dropLast(1).filter { now - it.time < withinMs }.takeLast(n)
-        return recent.joinToString("\n") { (if (it.role == "user") "کاربر: " else "دستیار: ") + it.text.take(200) }
+        return recent.joinToString("\n") { (if (it.role == "user") "کاربر: " else "ولورا: ") + it.text.take(200) }
     }
 }

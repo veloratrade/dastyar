@@ -1,0 +1,114 @@
+package ir.dastyar.agent
+
+/**
+ * تطبیق دقیق کلمه‌ی بیدارباش (منطق خالص، با تست واحد).
+ *
+ * ریشه‌ی بیدار شدن بی‌جا (تا 2.14.2): تطبیق قبلی همه‌ی فاصله‌ها را از متنِ شنیده‌شده برمی‌داشت، روی «نتیجه‌ی ناتمام» (partial)
+ * Vosk هم کار می‌کرد و با فاصله‌ی ویرایشی و آستانه‌ی ۰٫۶ تا ۰٫۹ روی هر تکه‌ی دلخواه از رشته‌ی چسبیده می‌لغزید.
+ * پس تکه‌ای از دو کلمه‌ی کنار هم یا یک کلمه‌ی هم‌آوا («لورا»، «فلورا»، «ولی راستش…») کافی بود تا دستیار بیدار شود.
+ *
+ * حالا:
+ *  - مرحله‌ی ۱ (آفلاین، Vosk): فقط «نتیجه‌ی نهایی» هر جمله و چند حدس برتر آن (n-best) بررسی می‌شود. کلمه‌ها کامل‌اند:
+ *    فقط وقتی بیدار می‌شود که یک یا چند «کلمه‌ی کامل» پشت سر هم دقیقاً برابر کلمه‌ی بیدارباش شوند
+ *    (بعد از یکسان‌سازی اعراب، نیم‌فاصله، ی/ي، ک/ك). هیچ تطبیق تقریبی یا زیررشته‌ای در کار نیست.
+ *    «ولورا» در واژگان مدل کوچک فارسی Vosk نیست، پس مدل آن را به شکل چند کلمه می‌نویسد («ولو را»، «و لورا»، «ول و را»)؛
+ *    این شکل‌ها با چسباندنِ کلمه‌های کامل دوباره «ولورا» می‌شوند. چند املای هم‌آوای دیگرِ همین اسم هم جداگانه پذیرفته می‌شود.
+ *  - مرحله‌ی ۲ (آنلاین، اختیاری و پیش‌فرض روشن): متن دقیق همان صدا (رونویسی Gemini) باید خودِ کلمه را به‌صورت یک کلمه‌ی کامل
+ *    داشته باشد؛ وگرنه گفت‌وگو بی‌صدا بسته می‌شود. این مرحله هم‌آواهایی مثل «و لورا هم اومد» را که مرحله‌ی ۱ از هم جدا نمی‌کند رد می‌کند.
+ */
+object WakeMatcher {
+    const val DEFAULT_PHRASE = "ولورا"
+    const val DEFAULT_LATIN = "velora"
+    /** پیش‌فرض قدیمی (تا 2.14.2)؛ کسی که هنوز همین را دارد به پیش‌فرض تازه منتقل می‌شود. */
+    const val OLD_DEFAULT_PHRASE = "سلام دستیار"
+
+    /** یکسان‌سازی یک کلمه: حروف کوچک، ی/ي، ک/ك، ه/ة، الف‌ها، حذف اعراب، کشیده و نیم‌فاصله. */
+    fun normWord(s: String): String = s.lowercase()
+        .replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('ة', 'ه').replace('ۀ', 'ه')
+        .replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا').replace('ٱ', 'ا')
+        .replace(Regex("[\\u064B-\\u065F\\u0670\\u0640\\u200c\\u200d\\u200e\\u200f]"), "")
+
+    /** کلمه‌های کامل متن (علامت‌ها جداکننده‌اند). */
+    fun tokens(text: String): List<String> = normWord(text)
+        .replace(Regex("[\\p{Punct}،؛؟«»…–—\"'’`]"), " ")
+        .split(Regex("\\s+")).filter { it.isNotBlank() }
+
+    private fun skeleton(phrase: String) = tokens(phrase).joinToString("")
+
+    private fun isDefault(phrase: String) = skeleton(phrase).let { it == DEFAULT_PHRASE || it == DEFAULT_LATIN }
+
+    /**
+     * املاهای دیگری که مدل Vosk فارسی برای همین صدای «وِلورا» می‌نویسد (بعد از چسباندن کلمه‌های کامل).
+     * فقط شکل‌هایی که در گفت‌وگوی عادی فارسی کلمه‌ی واقعی نیستند؛ «لورا»، «فلورا» یا «ولی او را» عمداً نیستند.
+     */
+    private val VELORA_SPELLINGS = setOf("ولورا", "ولوورا", "ولیورا", "ولاورا", "ولوارا")
+
+    /** شکل‌هایی که در مرحله‌ی ۱ (Vosk) پذیرفته می‌شوند. */
+    fun spotTargets(phrase: String): Set<String> {
+        val s = skeleton(phrase)
+        if (s.isEmpty()) return emptySet()
+        return if (isDefault(phrase)) VELORA_SPELLINGS + DEFAULT_LATIN else setOf(s)
+    }
+
+    /** آیا یک رشته کلمه‌ی کامل پشت سر هم دقیقاً یکی از targets می‌شود؟ (مرز کلمه همیشه رعایت می‌شود) */
+    fun containsJoined(text: String, targets: Set<String>): Boolean {
+        if (targets.isEmpty()) return false
+        val t = tokens(text)
+        val maxLen = targets.maxOf { it.length }
+        for (i in t.indices) {
+            val sb = StringBuilder()
+            for (j in i until minOf(t.size, i + 4)) {
+                sb.append(t[j])
+                if (sb.length > maxLen) break
+                if (sb.toString() in targets) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * مرحله‌ی ۱: حدس‌های Vosk برای یک جمله‌ی کامل (به ترتیب، با امتیاز). حساسیت ۰ تا ۱۰۰ فقط تعیین می‌کند
+     * چند حدس برتر و تا چه فاصله‌ای از بهترین حدس بررسی شوند؛ تطبیق خودش همیشه دقیق است.
+     */
+    fun spot(alternatives: List<Pair<String, Double>>, phrase: String, sensitivity: Int): Boolean {
+        if (alternatives.isEmpty()) return false
+        val targets = spotTargets(phrase)
+        val s = sensitivity.coerceIn(0, 100)
+        val k = 2 + s / 20                     // ۰ → ۲ حدس، ۶۰ → ۵، ۱۰۰ → ۷
+        val margin = 1.0 + s / 60.0            // فاصله‌ی امتیاز از بهترین حدس
+        val top = alternatives.first().second
+        return alternatives.take(k).any { (text, score) -> score >= top - margin && containsJoined(text, targets) }
+    }
+
+    /**
+     * مرحله‌ی ۲: متن دقیق (رونویسی آنلاین) باید خود کلمه را داشته باشد، به‌صورت کلمه(های) کامل و پشت سر هم.
+     * «و لورا»، «فلورا»، «ولوراها» یا «لورا» قبول نیست. برای پیش‌فرض، «Velora» لاتین هم قبول است.
+     */
+    fun verifyTranscript(text: String, phrase: String): Boolean {
+        val t = tokens(text)
+        val accepted = mutableListOf(tokens(phrase))
+        if (isDefault(phrase)) { accepted.add(listOf(DEFAULT_PHRASE)); accepted.add(listOf(DEFAULT_LATIN)) }
+        return accepted.filter { it.isNotEmpty() }.any { p ->
+            (0..t.size - p.size).any { i -> p.indices.all { j -> t[i + j] == p[j] } }
+        }
+    }
+
+    /** اسم‌هایی که از اول جمله برداشته می‌شوند («ولورا، آهنگ بذار» / «Velora, …»). */
+    fun aliases(phrase: String): List<String> =
+        if (isDefault(phrase)) listOf(phrase.trim(), DEFAULT_PHRASE, "Velora").distinct() else listOf(phrase.trim())
+
+    /** خواندن حدس‌های n-best از JSON نتیجه‌ی Vosk: {"alternatives":[{"confidence":..,"text":".."}]} یا {"text":".."}. */
+    fun parseAlternatives(json: String?): List<Pair<String, Double>> {
+        if (json.isNullOrBlank()) return emptyList()
+        return try {
+            val o = org.json.JSONObject(json)
+            val arr = o.optJSONArray("alternatives")
+            val list = if (arr != null) (0 until arr.length()).mapNotNull { i ->
+                val a = arr.optJSONObject(i) ?: return@mapNotNull null
+                // حدس خالی (سکوت) هم نگه داشته می‌شود تا «بهترین امتیاز» درست بماند
+                a.optString("text") to a.optDouble("confidence", 0.0)
+            } else o.optString("text").takeIf { it.isNotBlank() }?.let { listOf(it to 0.0) } ?: emptyList()
+            if (list.all { it.first.isBlank() }) emptyList() else list
+        } catch (_: Exception) { emptyList() }
+    }
+}

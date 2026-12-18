@@ -105,7 +105,7 @@ class MusicActions(private val service: AgentService) {
 
     private suspend fun playLocal(query: String, namedPkg: String?, source: MusicIntent.Source): String {
         val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        HelperActivity.ensure(service, "دستیار برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
+        HelperActivity.ensure(service, "ولورا برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
         val player = namedPkg ?: service.apps.localMusicPlayer()
         val generic = MusicIntent.isLocalPlayerName(query) || query.isBlank() || source == MusicIntent.Source.LOCAL && localTracks(query).isEmpty() && query.split(" ").size <= 3
         val tracks = if (generic) emptyList() else localTracks(query)
@@ -131,7 +131,7 @@ class MusicActions(private val service: AgentService) {
         if (list.isNotEmpty()) {
             val q = if (generic) list.shuffled() else list
             if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && waitPlaying(3000))
-                return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی دستیار پخش شد${if (player == null) " (پخش‌کننده‌ی موزیکی روی گوشی پیدا نشد)" else ""}.")
+                return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی ولورا پخش شد${if (player == null) " (پخش‌کننده‌ی موزیکی روی گوشی پیدا نشد)" else ""}.")
         }
         if (list.isEmpty() && !HelperActivity.has(service, audioPerm)) return notPlaying("اجازه‌ی «موسیقی و صدا» داده نشد، پس آهنگ‌های گوشی خوانده نشد.")
         if (list.isEmpty()) return notPlaying("هیچ فایل آهنگی روی گوشی پیدا نشد.")

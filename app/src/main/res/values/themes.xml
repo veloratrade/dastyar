@@ -1,20 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="bg">#0B1120</color>
-    <color name="surface">#131C2E</color>
-    <color name="surface2">#1B2740</color>
-    <color name="stroke">#26344F</color>
-    <color name="primary">#14B8A6</color>
-    <color name="primary2">#06B6D4</color>
-    <color name="accent">#F59E0B</color>
-    <color name="text">#E2E8F0</color>
-    <color name="muted">#94A3B8</color>
+    <color name="bg">#0A0A0A</color>
+    <color name="surface">#15130F</color>
+    <color name="surface2">#1F1B14</color>
+    <color name="stroke">#3A3122</color>
+    <color name="primary">#D4AF37</color>
+    <color name="primary2">#F5D27A</color>
+    <color name="accent">#8A6A1F</color>
+    <color name="text">#F3EEE2</color>
+    <color name="muted">#A99F8B</color>
     <color name="danger">#EF4444</color>
     <color name="success">#22C55E</color>
 
     <style name="Theme.Dastyar" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
-        <item name="colorOnPrimary">#04201D</item>
+        <item name="colorOnPrimary">#1A1405</item>
         <item name="colorSecondary">@color/accent</item>
         <item name="colorSurface">@color/surface</item>
         <item name="colorOnSurface">@color/text</item>

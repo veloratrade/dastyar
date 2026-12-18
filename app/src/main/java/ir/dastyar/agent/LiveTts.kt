@@ -28,26 +28,24 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     private var goodModel: String? = null
 
     /**
-     * کلید API دیگر داخل آدرس WebSocket نیست (آدرس در لاگ پراکسی‌ها/خطاها دیده می‌شد)؛ با هدر x-goog-api-key فرستاده می‌شود،
-     * همان کاری که SDK رسمی google-genai برای Live انجام می‌دهد. فقط برای Base URL سفارشی (پراکسی) که هدر را رد کند،
-     * یک بار به روش قدیمی ?key= برمی‌گردد و همان را به خاطر می‌سپارد.
+     * کلید API فقط با هدر x-goog-api-key فرستاده می‌شود (همان کاری که SDK رسمی می‌کند)، حتی برای Base URL سفارشی (پراکسی).
+     * 2.15: بازگشت قدیمی به ?key= در آدرس حذف شد؛ اگر پراکسی هدر را رد کند، خطای روشن ثبت می‌شود و صدا به پشتیبان می‌رود.
      */
-    private fun wsUrl(withKeyInQuery: Boolean): String {
+    private fun wsUrl(): String {
         val b = prefs.baseUrl.trimEnd('/').removeSuffix("/v1beta").removeSuffix("/v1")
         val host = b.replaceFirst("https://", "wss://").replaceFirst("http://", "ws://")
-        val u = "$host/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
-        return if (withKeyInQuery) "$u?key=${prefs.apiKey}" else u
+        return "$host/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent"
     }
 
     private val customHost get() = !prefs.baseUrl.contains("generativelanguage.googleapis.com")
-    @Volatile private var queryKeyFallback = false
 
-    private fun wsRequest(): Request {
-        val q = queryKeyFallback && customHost
-        val b = Request.Builder().url(wsUrl(q))
-        if (!q) b.header("x-goog-api-key", prefs.apiKey)
-        return b.build()
-    }
+    private fun wsRequest(): Request = Request.Builder().url(wsUrl()).header("x-goog-api-key", prefs.apiKey).build()
+
+    /** مدل‌هایی که languageCode را در setup نپذیرفتند؛ برای آن‌ها بدون languageCode وصل می‌شویم. */
+    private val noLanguageCode = java.util.Collections.synchronizedSet(HashSet<String>())
+
+    /** زبان گفتار: «fa» برای فارسی (بدون آن، مدل‌های Live به‌طور پیش‌فرض با لهجه‌ی en-US شرطی می‌شوند). */
+    private fun languageCode(): String = if (prefs.language.startsWith("fa")) "fa" else "en-US"
 
     private fun style(): String = if (prefs.language.startsWith("fa"))
         "تو فقط صدای یک آدم واقعی هستی، نه دستیار. هر متنی که کاربر می‌فرستد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
@@ -56,6 +54,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
     fun stop() {
+        OutputLevel.end()
         try { ws?.cancel() } catch (_: Exception) {}
         ws = null
         try { track?.pause(); track?.flush(); track?.release() } catch (_: Exception) {}
@@ -87,7 +86,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val pinned = sessionModel
         // در وسط گفت‌وگو فقط همان مدل؛ بیرون از آن اول مدلی که قبلاً کار کرده
         val models = if (pinned != null) listOf(pinned)
-            else listOfNotNull(goodModel, prefs.liveModel, "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest").distinct()
+            else (listOfNotNull(goodModel, prefs.liveModel) + Prefs.LIVE_FALLBACKS).distinct()
         for (m in models) {
             for (attempt in 0..1) {
                 val left = deadline - System.currentTimeMillis()
@@ -95,7 +94,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 val r = try { speakWith(m, text, deadline) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
                     val msg = e.message ?: ""
                     log("live $m try$attempt error: ${msg.take(160)}")
-                    if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
+                    // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن
+                    if (msg.contains("language", true) && noLanguageCode.add(m)) -1
+                    else if (msg.contains("1007") || msg.contains("1008") || msg.contains("not found", true) || msg.contains("not supported", true) || msg.contains("404")) -2 else -1
                 }
                 if (r > 0) { goodModel = m; if (inSession) sessionModel = m; return true }
                 if (r == 0) return false
@@ -132,7 +133,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             .put("generationConfig", JSONObject()
                 .put("responseModalities", JSONArray().put("AUDIO"))
                 .put("temperature", 0.4)
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))))
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", prefs.ttsVoice)))
+                    .apply { if (model !in noLanguageCode) put("languageCode", languageCode()) }))
             .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
         fun msg(t: String) {
             if (!c.ready.isCompleted && t.contains("setupComplete")) { c.ready.complete(true); return }
@@ -147,9 +149,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 c.error = c.error ?: e; c.ready.complete(false); c.onEnd?.invoke(e)
             }
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                // پراکسی سفارشی هدر را قبول نکرد: دفعه‌ی بعد روش قدیمی
-                if (customHost && !queryKeyFallback && response?.code in setOf(400, 401, 403)) queryKeyFallback = true
-                val e = "${response?.code ?: ""} ${t.message}"
+                // پراکسی سفارشی هدر را قبول نکرد: کلید هرگز در آدرس گذاشته نمی‌شود؛ فقط خطای روشن
+                val proxyRejected = customHost && response?.code in setOf(400, 401, 403)
+                val e = if (proxyRejected) "proxy rejected x-goog-api-key header (${response?.code}); key is never sent in the URL" else "${response?.code ?: ""} ${t.message}"
                 c.error = e; c.ready.complete(false); c.onEnd?.invoke(e)
             }
         })
@@ -222,7 +224,10 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                             .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
                             .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
                         track = t; t.play()
+                        val tt = t
+                        OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
                     }
+                    OutputLevel.push(c)
                     var p = 0
                     while (p < c.size) { val n = t.write(c, p, c.size - p); if (n <= 0) break; p += n }
                     played += c.size
@@ -232,6 +237,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     val frames = played / 2
                     var waited = 0
                     while (tr.playState == AudioTrack.PLAYSTATE_PLAYING && tr.playbackHeadPosition < frames && waited < 30000) { kotlinx.coroutines.delay(40); waited += 40 }
+                    OutputLevel.end()
                     try { tr.stop(); tr.release() } catch (_: Exception) {}
                     if (track === tr) track = null
                 }

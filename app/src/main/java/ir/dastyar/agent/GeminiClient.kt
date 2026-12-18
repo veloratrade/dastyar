@@ -137,14 +137,17 @@ class GeminiClient(private val prefs: Prefs) {
     }
 
     /** تبدیل صدا به متن با Gemini (سریع و دقیق برای فارسی). */
-    suspend fun transcribe(wav: ByteArray): String = withContext(Dispatchers.IO) {
+    /** @param wakeWord اسم دستیار/کلمه‌ی بیدارباش تا اگر واقعاً گفته شد درست نوشته شود (برای تأیید دوم بیدارباش). */
+    suspend fun transcribe(wav: ByteArray, wakeWord: String? = null): String = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
         val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
             .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav")
                 .put("data", android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP))))
             .put(JSONObject().put("text", "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
-                "Output only the transcript, nothing else. If there is no clear speech, output an empty string.")))))
+                "Output only the transcript, nothing else. If there is no clear speech, output an empty string." +
+                (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
+                    "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else ""))))))
             .put("generationConfig", JSONObject().put("temperature", 0))
         val model = if (prefs.model.contains("lite")) prefs.model else "gemini-3.1-flash-lite"
         val req = Request.Builder()

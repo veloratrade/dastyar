@@ -111,7 +111,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // خلاصه‌ی تغییر صفحه نسبت به قدم قبل (ScreenDiff)
             if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
             prevSnap = state.snap
-            if (inOwnApp) obs.append("کاربر الان داخل اپ دستیار (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
+            if (inOwnApp) obs.append("کاربر الان داخل اپ ولورا (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
             else obs.append(state.description)
             if (state.hasPasswordField) obs.append("\n(فیلد رمز روی صفحه است؛ اسکرین‌شات فرستاده نشد.)")
             parts.put(JSONObject().put("text", obs.toString()))

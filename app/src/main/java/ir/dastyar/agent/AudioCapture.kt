@@ -112,6 +112,71 @@ object AudioCapture {
         if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray())
     }
 
+    /**
+     * Barge-in (2.15): وقتی دستیار حرف می‌زند، با VOICE_COMMUNICATION + حذف پژواک گوش می‌دهد.
+     * اگر صحبت کاربر تأیید شد، onBargeIn صدا زده می‌شود (صدای دستیار فوراً قطع می‌شود) و همین ضبط تا پایان حرف کاربر ادامه پیدا می‌کند.
+     * null یعنی دستیار حرفش را تمام کرد و کسی وسطش حرف نزد (یا AEC/میکروفون در دسترس نبود).
+     * @param needAec اگر true و گوشی AEC نداشته باشد، اصلاً گوش نمی‌دهد (روی بلندگو بدون AEC امن نیست).
+     */
+    @SuppressLint("MissingPermission")
+    suspend fun bargeIn(
+        stillSpeaking: () -> Boolean,
+        onBargeIn: () -> Unit,
+        needAec: Boolean,
+        endSilenceMs: Long = 1300,
+        maxMs: Long = 30000,
+        onLevel: (Float) -> Unit = {}
+    ): Result? = withContext(Dispatchers.IO) {
+        if (needAec && !AcousticEchoCanceler.isAvailable()) return@withContext null
+        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val frame = RATE / 50
+        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
+            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
+        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null }
+        val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        if (needAec && aec == null) { rec.release(); return@withContext null }
+        val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        val det = BargeInDetector()
+        val pre = ArrayDeque<ByteArray>()   // ۴۰۰ میلی‌ثانیه‌ی قبل از تأیید (شروع حرف کاربر)
+        val out = ByteArrayOutputStream()
+        val buf = ShortArray(frame)
+        var triggered = false
+        var silenceMs = 0L; var afterMs = 0L
+        // بعد از قطع صدای دستیار، پایان حرف با سطح نویز نوبت قبل سنجیده می‌شود
+        val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
+        try {
+            rec.startRecording()
+            while (isActive) {
+                if (!triggered && !stillSpeaking()) return@withContext null
+                val n = rec.read(buf, 0, frame)
+                if (n <= 0) { kotlinx.coroutines.delay(20); continue }
+                var sum = 0.0
+                for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
+                val rms = sqrt(sum / n)
+                val bytes = ByteArray(n * 2)
+                for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
+                if (!triggered) {
+                    pre.addLast(bytes); if (pre.size > 20) pre.removeFirst()
+                    if (det.feed(rms)) {
+                        triggered = true
+                        onBargeIn()
+                        pre.forEach { out.write(it) }; pre.clear()
+                    }
+                } else {
+                    out.write(bytes); afterMs += 20
+                    onLevel(((rms / (endThr * 3)).toFloat()).coerceIn(0f, 1f))
+                    if (rms > endThr) silenceMs = 0 else silenceMs += 20
+                    if (silenceMs >= endSilenceMs && afterMs >= 600) break
+                    if (afterMs > maxMs) break
+                }
+            }
+        } finally {
+            try { rec.stop() } catch (_: Exception) {}
+            rec.release(); ns?.release(); aec?.release()
+        }
+        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray())
+    }
+
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {
         val o = ByteArrayOutputStream()
         fun i32(v: Int) { o.write(v and 0xff); o.write(v shr 8 and 0xff); o.write(v shr 16 and 0xff); o.write(v shr 24 and 0xff) }

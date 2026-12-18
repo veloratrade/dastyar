@@ -12,6 +12,8 @@
     <!-- 2.14: تماس و پیامک مستقیم (place_call / send_message) -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- 2.15 (اختیاری): وضعیت خط برای گزارش صادقانه‌ی «در حال شماره‌گیری / off-hook / تمام شد» و قطع میکروفون وسط تماس -->
+    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <!-- 2.14: پیدا کردن فایل (find_file) و آهنگ‌های خود گوشی -->
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -137,14 +139,14 @@
             </intent-filter>
         </activity>
 
-        <!-- صدا زدن دستیار بدون میکروفونِ همیشه روشن: دستیار پیش‌فرض گوشی / دکمه‌ی کناری / میان‌بر -->
+        <!-- صدا زدن ولورا بدون میکروفونِ همیشه روشن: دستیار پیش‌فرض گوشی / دکمه‌ی کناری / میان‌بر -->
         <activity
             android:name=".VoiceLaunchActivity"
             android:exported="true"
             android:excludeFromRecents="true"
             android:launchMode="singleInstance"
             android:taskAffinity=""
-            android:label="صحبت با دستیار"
+            android:label="صحبت با ولورا"
             android:theme="@style/Theme.Dastyar.Transparent">
             <intent-filter>
                 <action android:name="android.intent.action.ASSIST" />

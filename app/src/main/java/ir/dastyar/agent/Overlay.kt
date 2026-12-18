@@ -33,6 +33,19 @@ class Overlay(private val service: AgentService) {
     private var shown = false
     private val hideRunnable = Runnable { hideNow() }
 
+    /** 2.15: گوی بزرگ وسط صفحه هنگام بیدار شدن و گوش دادن (OrbStage). تپ روی آن = بستن گفت‌وگو، مثل ✕. */
+    private val stage by lazy {
+        OrbStage(service, raiseCard = { raiseCard() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
+    }
+    private var stageMade = false
+    private fun stageOrNull(): OrbStage? = if (stageMade) stage else null
+
+    /** پنجره‌ی کارت را بالای تاریکی صحنه بیاور تا متن و ✕ واضح و قابل لمس بمانند. */
+    private fun raiseCard() {
+        val r = root ?: return
+        try { wm.removeViewImmediate(r); wm.addView(r, params) } catch (_: Exception) {}
+    }
+
     private fun dp(v: Int) = (v * service.resources.displayMetrics.density).toInt()
     private val font by lazy { ResourcesCompat.getFont(service, R.font.vazirmatn) }
 
@@ -54,8 +67,8 @@ class Overlay(private val service: AgentService) {
             layoutDirection = View.LAYOUT_DIRECTION_RTL
             setPadding(dp(12), dp(10), dp(12), dp(10))
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F20B1120")); cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.parseColor("#3314B8A6"))
+                setColor(Color.parseColor("#F20A0907")); cornerRadius = dp(28).toFloat()
+                setStroke(dp(1), Color.parseColor("#66D4AF37"))
             }
             elevation = dp(12).toFloat()
         }
@@ -66,8 +79,8 @@ class Overlay(private val service: AgentService) {
             setPadding(dp(10), 0, dp(10), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        title = TextView(service).apply { textSize = 15f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#E2E8F0")); maxLines = 1 }
-        status = TextView(service).apply { textSize = 13f; typeface = font; setTextColor(Color.parseColor("#94A3B8")); maxLines = 3 }
+        title = TextView(service).apply { textSize = 15f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#F3EEE2")); maxLines = 1 }
+        status = TextView(service).apply { textSize = 13f; typeface = font; setTextColor(Color.parseColor("#A99F8B")); maxLines = 3 }
         texts.addView(title); texts.addView(status)
         stopBtn = TextView(service).apply {
             text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
@@ -85,8 +98,8 @@ class Overlay(private val service: AgentService) {
         row.addView(orb); row.addView(texts); row.addView(stopBtn)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
         // تأیید با صداست؛ اگر صدایی شنیده نشد یا کار از داخل اپ (تایپ) بود، این دو دکمه هم ظاهر می‌شوند
-        confirmRow.addView(chip("✅ انجام بده", "#0F766E") { confirmDeferred?.complete(true) })
-        confirmRow.addView(chip("❌ نه", "#334155") { confirmDeferred?.complete(false) })
+        confirmRow.addView(chip("انجام بده", "#D4AF37", "#1A1405") { confirmDeferred?.complete(true) })
+        confirmRow.addView(chip("نه", "#2A251C") { confirmDeferred?.complete(false) })
         card.addView(row); card.addView(confirmRow)
         r.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         r.visibility = View.GONE
@@ -110,6 +123,7 @@ class Overlay(private val service: AgentService) {
     fun attach() { /* تنبل: اولین بار که لازم شود ساخته می‌شود */ }
 
     fun detach() = service.runOnMain {
+        stageOrNull()?.destroy()
         root?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         root = null; shown = false
     }
@@ -133,6 +147,7 @@ class Overlay(private val service: AgentService) {
             r.removeCallbacks(hideRunnable); r.postDelayed(hideRunnable, 3000); return
         }
         if (force) confirmDeferred?.complete(false)
+        stageOrNull()?.hide()
         card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
             r.visibility = View.GONE; shown = false; orb.mode = OrbView.Mode.IDLE
         }.start()
@@ -146,13 +161,18 @@ class Overlay(private val service: AgentService) {
     private fun syncStop() { if (busyMode()) stopBtn.visibility = View.VISIBLE }
 
     fun showListening(text: String) = ui {
+        val fresh = !shown
         showCard(); orb.mode = OrbView.Mode.LISTENING
         title.text = "گوش می‌دهم…"; status.text = text
+        // گوی وسط صفحه: بیدار شدن تازه با «V» و ذره‌ها؛ نوبت بعدی گفت‌وگو فقط ورود نرم
+        stageMade = true
+        stage.enter(burst = fresh)
     }
 
-    fun setLevel(level: Float) = service.runOnMain { if (root != null) orb.level = level }
+    fun setLevel(level: Float) = service.runOnMain { if (root != null) orb.level = level; stageOrNull()?.setLevel(level) }
 
     fun showRunning(request: String) = ui {
+        stageOrNull()?.setMode(OrbView.Mode.THINKING)
         showCard(); orb.mode = OrbView.Mode.THINKING
         title.text = request.take(60); status.text = "در حال فکر کردن…"
         syncStop()
@@ -163,17 +183,21 @@ class Overlay(private val service: AgentService) {
     fun setStatus(text: String) = ui {
         status.text = text
         if (service.isRunning) orb.mode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+        // در حال کار روی اپ‌ها: گوی وسط کنار می‌رود و تاریکی برداشته می‌شود
+        if (orb.mode == OrbView.Mode.WORKING) stageOrNull()?.dock()
         syncStop()
     }
 
     fun showSpeaking(text: String) = ui {
         showCard(); orb.mode = OrbView.Mode.SPEAKING
-        title.text = "دستیار"; status.text = text
+        stageOrNull()?.setMode(OrbView.Mode.SPEAKING)
+        title.text = "ولورا"; status.text = text
     }
 
     fun showDone(message: String, success: Boolean) = ui {
         showCard()
         orb.mode = if (success) OrbView.Mode.SPEAKING else OrbView.Mode.ERROR
+        stageOrNull()?.setMode(orb.mode)
         title.text = if (success) "انجام شد" else "نشد"
         status.text = message
         confirmRow.visibility = View.GONE
@@ -187,6 +211,7 @@ class Overlay(private val service: AgentService) {
 
     fun showError(msg: String) = ui {
         showCard(); orb.mode = OrbView.Mode.ERROR
+        stageOrNull()?.setMode(OrbView.Mode.ERROR)
         title.text = "خطا"; status.text = msg
         confirmRow.visibility = View.GONE
         root?.postDelayed(hideRunnable, 5000)
@@ -240,5 +265,5 @@ class Overlay(private val service: AgentService) {
         try { wm.updateViewLayout(r, params) } catch (_: Exception) {}
     }
 
-    fun setVisible(visible: Boolean) = service.runOnMain { root?.alpha = if (visible) 1f else 0f }
+    fun setVisible(visible: Boolean) = service.runOnMain { root?.alpha = if (visible) 1f else 0f; stageOrNull()?.setShown(visible) }
 }

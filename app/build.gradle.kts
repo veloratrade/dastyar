@@ -20,8 +20,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "23").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.14.2"
+        versionCode = (System.getenv("VERSION_CODE") ?: "24").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.15.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -67,4 +67,6 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.18.1@aar")
 
     testImplementation("junit:junit:4.13.2")
+    // org.json واقعی برای تست خواندن نتیجه‌ی Vosk (نسخه‌ی اندروید در تست JVM فقط stub است)
+    testImplementation("org.json:json:20231013")
 }

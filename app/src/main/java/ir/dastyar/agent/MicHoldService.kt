@@ -26,7 +26,7 @@ class MicHoldService : Service() {
         val stop = PendingIntent.getService(this, 2, Intent(this, MicHoldService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("گفت‌وگو با دستیار")
+            .setContentTitle("گفت‌وگو با ولورا")
             .setContentText("در حال گوش دادن و کار کردن")
             .setOngoing(true).setSilent(true)
             .addAction(0, "پایان گفت‌وگو", stop)

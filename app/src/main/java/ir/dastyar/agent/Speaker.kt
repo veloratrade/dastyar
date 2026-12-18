@@ -26,7 +26,7 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 /**
- * صدای دستیار.
+ * صدای ولورا.
  * پیش‌فرض: Gemini TTS (فارسی طبیعی، اعراب را رعایت می‌کند). اگر نشد، موتور TTS گوشی.
  */
 class Speaker(context: Context, private val prefs: Prefs) {
@@ -41,7 +41,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun log(msg: String) {
         val line = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()) + " " + msg
         synchronized(diag) { diag.addLast(line); while (diag.size > 40) diag.removeFirst() }
-        android.util.Log.d("DastyarTTS", msg)
+        // logcat فقط در نسخه‌ی debug (نسخه‌ی release هیچ چیزی در logcat نمی‌نویسد)
+        if (BuildConfig.DEBUG) android.util.Log.d("VeloraTTS", msg)
     }
     fun diagnostics(): String {
         val am = appContext.getSystemService(android.media.AudioManager::class.java)
@@ -59,7 +60,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (v <= max / 8) {
                 am.setStreamVolume(st, (max * 0.5).toInt().coerceAtLeast(1), android.media.AudioManager.FLAG_SHOW_UI)
                 log("media volume was $v/$max → raised")
-                scope.launch { android.widget.Toast.makeText(appContext, "صدای مدیا خیلی کم بود؛ زیادش کردم تا صدای دستیار شنیده شود.", android.widget.Toast.LENGTH_LONG).show() }
+                scope.launch { android.widget.Toast.makeText(appContext, "صدای مدیا خیلی کم بود؛ زیادش کردم تا صدای ولورا شنیده شود.", android.widget.Toast.LENGTH_LONG).show() }
             }
         } catch (e: Exception) { log("volume check failed: ${e.message}") }
     }
@@ -165,7 +166,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
         if (t.isBlank()) { onDone?.invoke(); return }
         // همین الان «در حال گفتن» شود تا کسی وسط حرف زدن گوش ندهد
         setSpeaking(true)
-        log("speak: ${t.take(40)}")
+        // متن گفته‌شده (ممکن است اسم مخاطب یا متن پیام باشد) در نسخه‌ی release ثبت نمی‌شود؛ فقط طولش
+        log(if (BuildConfig.DEBUG) "speak: ${t.take(40)}" else "speak: ${t.length} chars")
         ensureVolume()
         job = scope.launch {
             var ok = false
@@ -190,7 +192,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (!ok && isActive) {
                 log("tts fallback to system (${lastError?.take(120)}); system fa=$languageAvailable")
                 if (!languageAvailable && prefs.language.startsWith("fa"))
-                    android.widget.Toast.makeText(appContext, "صدای دستیار پخش نشد: ${lastError?.take(100) ?: "اینترنت در دسترس نیست"}", android.widget.Toast.LENGTH_LONG).show()
+                    android.widget.Toast.makeText(appContext, "صدای ولورا پخش نشد: ${lastError?.take(100) ?: "اینترنت در دسترس نیست"}", android.widget.Toast.LENGTH_LONG).show()
                 speakSystemAndWait(t)
             }
             setSpeaking(false)
@@ -206,6 +208,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     /** قطع صدای فعلی (اتصال آماده‌ی Live برای جمله‌ی بعد حفظ می‌شود). */
     private fun halt() {
+        OutputLevel.end()
         job?.cancel(); job = null
         try { player?.stop(); player?.release() } catch (_: Exception) {}
         player = null
@@ -385,7 +388,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private suspend fun playWithMediaPlayer(pcm: ByteArray, rate: Int): Boolean {
         val f = java.io.File(appContext.cacheDir, "tts.wav")
         withContext(Dispatchers.IO) { f.writeBytes(AudioCapture.wav(pcm, rate)) }
-        return playFile(f)
+        // گوی با همین PCM و موقعیت واقعی پخش می‌تپد
+        OutputLevel.begin(rate) { (player?.currentPosition ?: 0).toLong() * rate / 1000 }
+        OutputLevel.push(pcm)
+        return try { playFile(f) } finally { OutputLevel.end() }
     }
 
     private suspend fun playFile(f: java.io.File): Boolean {
@@ -424,6 +430,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
             .build()
         track = t
         t.play()
+        OutputLevel.begin(rate) { t.playbackHeadPosition.toLong() and 0xffffffffL }
+        OutputLevel.push(data)
         var pos = 0
         while (pos < data.size && isActive) {
             val n = t.write(data, pos, minOf(8192, data.size - pos))
@@ -434,6 +442,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         while (isActive && t.playState == AudioTrack.PLAYSTATE_PLAYING && t.playbackHeadPosition < totalFrames) {
             kotlinx.coroutines.delay(50)
         }
+        OutputLevel.end()
         try { t.stop(); t.release() } catch (_: Exception) {}
         if (track === t) track = null
         Unit

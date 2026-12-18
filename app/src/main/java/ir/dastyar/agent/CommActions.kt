@@ -29,7 +29,9 @@ class CommActions(private val service: AgentService) {
         try {
             service.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE),
-                sel, variants.map { "%$it%" }.toTypedArray(), null)?.use { c ->
+                // ترتیب ثابت تا «ردیف N» در دو بار جست‌وجوی پشت سر هم همان ردیف باشد
+                sel, variants.map { "%$it%" }.toTypedArray(),
+                "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC, ${ContactsContract.CommonDataKinds.Phone.NUMBER} ASC")?.use { c ->
                 while (c.moveToNext() && out.size < 50) {
                     val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue
                     val nn = PhoneUtil.normName(n)
@@ -44,16 +46,24 @@ class CommActions(private val service: AgentService) {
     /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/پیدا نشد/اجازه). */
     private suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
         if (PhoneUtil.looksLikeNumber(who)) return Num(who, PhoneUtil.clean(who), "") to null
-        if (!HelperActivity.ensure(service, "دستیار برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
+        if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
         val list = lookup(who)
         if (list.isEmpty()) return null to "NOT_FOUND: مخاطبی با اسم «$who» پیدا نشد. با ask_user بپرس اسمش در مخاطبین چیست یا شماره را بگوید."
-        if (choice in 1..list.size) return list[choice - 1] to null
-        val distinct = list.distinctBy { PhoneUtil.international(it.number).takeLast(10) }
-        if (distinct.size == 1) return distinct[0] to null
-        return null to "MULTIPLE: چند شماره/مخاطب پیدا شد:\n" + distinct.take(6).mapIndexed { i, n -> "${i + 1}. ${n.name} (${n.type}) ${n.number}" }.joinToString("\n") +
-            "\nبا ask_user کوتاه بپرس کدام (مثلاً «علی رضایی، موبایلش؟»)، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن."
+        // نمایش و انتخاب هر دو از همین یک فهرست (رفع باگ 2.14 که choice را از فهرست کامل برمی‌داشت)
+        val shown = ContactPick.shown(list) { it.number }
+        if (choice > 0) {
+            ContactPick.choose(list, choice) { it.number }?.let { return it to null }
+            return null to "BAD_CHOICE: ردیف $choice وجود ندارد. ردیف‌ها:\n" + rows(shown) + "\nدوباره با ask_user بپرس کدام."
+        }
+        if (shown.size == 1) return shown[0] to null
+        return null to "MULTIPLE: چند شماره/مخاطب پیدا شد:\n" + rows(shown) +
+            "\nبا ask_user کوتاه بپرس کدام (مثلاً «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟»)، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن."
     }
+
+    private fun rows(shown: List<Num>) = shown.mapIndexed { i, n ->
+        "${i + 1}. ${n.name} (${n.type.ifBlank { "شماره" }}، آخرش ${ContactPick.lastDigits(n.number)}) ${n.number}"
+    }.joinToString("\n")
 
     /** place_call: تأیید ← آزاد کردن میکروفون ← ACTION_CALL (یا ACTION_DIAL اگر اجازه‌ی تماس نیست) ← بررسی صفحه‌ی تماس. */
     suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean): String {
@@ -61,19 +71,24 @@ class CommActions(private val service: AgentService) {
         if (num == null) return msg ?: "خطا"
         val label = if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
         if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label زنگ بزنم؟", "بِه ${num.name} زَنگ بِزَنَم؟")) return ActionExecutor.REJECTED
-        val canCall = HelperActivity.ensure(service, "برای این‌که دستیار مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
+        val canCall = HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
+        // اختیاری و فقط یک بار: اجازه‌ی «وضعیت تلفن» تا پایان تماس صادقانه گزارش شود
+        if (canCall && !HelperActivity.has(service, Manifest.permission.READ_PHONE_STATE) && !service.prefs.phoneStateAsked) {
+            service.prefs.phoneStateAsked = true
+            HelperActivity.ensure(service, "اختیاری: با اجازه‌ی «وضعیت تلفن»، ولورا می‌فهمد تماس کی شروع شد و کی تمام شد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)
+            CallMonitor.refreshTelephony()
+        }
         // قبل از شروع تماس: جمله‌ی کوتاه، بعد میکروفون و فوکوس صدا آزاد شود تا با تماس تداخل نکند و گفت‌وگو خودش قطع نشود
         service.prepareForCall()
         val uri = Uri.parse("tel:" + PhoneUtil.clean(num.number))
+        if (canCall) CallMonitor.trackOutgoing(label)
         val ok = try { service.startActivity(Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
         if (!ok) { service.callFailed(); return "خطا: صفحه‌ی تماس باز نشد." }
-        service.waitForUiIdle(400, 3000, needEvent = true)
-        val am = service.getSystemService(android.media.AudioManager::class.java)
+        // شماره‌گیر باز شد ≠ تماس گرفته شد
+        if (!canCall) return CallText.dialerOnly(num.number)
+        val evidence = CallMonitor.awaitDialing(4500)
         val fg = service.foregroundPackage() ?: ""
-        val inCall = am.mode == android.media.AudioManager.MODE_IN_CALL || am.mode == android.media.AudioManager.MODE_IN_COMMUNICATION
-        return if (!canCall) "شماره‌گیر با شماره‌ی ${num.number} باز شد ولی اجازه‌ی تماس مستقیم نیست؛ به کاربر بگو دکمه‌ی سبز تماس را خودش بزند. (success=true فقط اگر کاربر بخواهد خودش بزند)"
-        else if (inCall || listOf("dialer", "incall", "telecom", "phone", "contacts").any { fg.contains(it) }) "${FinishGate.VERIFIED} تماس با $label شروع شد (صفحه‌ی تماس: $fg)."
-        else "تماس فرستاده شد ولی صفحه‌ی تماس دیده نشد (اپ جلو: $fg). صفحه را ببین."
+        return CallText.afterPlace(label, evidence.name, fg)
     }
 
     /**

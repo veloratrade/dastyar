@@ -47,12 +47,12 @@ jobs:
           VER=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts)
           echo "VER=$VER" >> $GITHUB_ENV
           ./gradlew assembleRelease --no-daemon
-          mv app/build/outputs/apk/release/app-release.apk Dastyar-$VER.apk
+          mv app/build/outputs/apk/release/app-release.apk Velora-$VER.apk
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}
-          name: دستیار ${{ env.VER }}
-          files: Dastyar-${{ env.VER }}.apk
+          name: ولورا ${{ env.VER }}
+          files: Velora-${{ env.VER }}.apk
           make_latest: true

@@ -11,6 +11,8 @@ class DastyarApp : Application() {
     override fun onCreate() {
         super.onCreate()
         app = this
+        // آگاهی از تماس (2.15): هر جا میکروفون لازم شد، از قبل بداند تماسی در جریان است یا نه
+        try { CallMonitor.start(this) } catch (_: Throwable) {}
         // ثبت آخرین خطای برنامه برای عیب‌یابی (در تنظیمات نمایش داده می‌شود)
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

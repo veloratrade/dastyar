@@ -96,7 +96,7 @@ class Prefs(context: Context) {
 
     var ttsVoice: String
         get() {
-            // دستیار اسمش «سارا»ست؛ یک بار صدا را زنانه کن (کاربر بعداً می‌تواند عوض کند)
+            // صدای پیش‌فرض زنانه؛ یک بار (کاربر بعداً می‌تواند عوض کند) (کاربر بعداً می‌تواند عوض کند)
             if (!sp.getBoolean("voice_v4", false)) sp.edit().putString("tts_voice", "Leda").putBoolean("voice_v4", true).apply()
             return sp.getString("tts_voice", "Leda") ?: "Leda"
         }
@@ -108,8 +108,40 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("wake_enabled", v).apply()
 
     var wakePhrase: String
-        get() = sp.getString("wake_phrase", "سلام دستیار") ?: "سلام دستیار"
-        set(v) = sp.edit().putString("wake_phrase", v.trim().ifEmpty { "سلام دستیار" }).apply()
+        get() {
+            // 2.15: اسم تازه «ولورا». کسی که هنوز پیش‌فرض قدیمی («سلام دستیار») را دارد منتقل می‌شود؛ کلمه‌ی دلخواه کاربر دست نمی‌خورد.
+            if (!sp.getBoolean("wake_v215", false)) {
+                val cur = sp.getString("wake_phrase", null)
+                if (cur == null || cur.trim() == WakeMatcher.OLD_DEFAULT_PHRASE) sp.edit().putString("wake_phrase", WakeMatcher.DEFAULT_PHRASE).apply()
+                sp.edit().putBoolean("wake_v215", true).apply()
+            }
+            return sp.getString("wake_phrase", WakeMatcher.DEFAULT_PHRASE) ?: WakeMatcher.DEFAULT_PHRASE
+        }
+        set(v) = sp.edit().putString("wake_phrase", v.trim().ifEmpty { WakeMatcher.DEFAULT_PHRASE }).putBoolean("wake_v215", true).apply()
+
+    /** تأیید دوم کلمه‌ی بیدارباش با متن دقیق آنلاین (اگر کلمه در متن نبود، بی‌صدا بسته می‌شود). */
+    var wakeVerify: Boolean
+        get() = sp.getBoolean("wake_verify", true)
+        set(v) = sp.edit().putBoolean("wake_verify", v).apply()
+
+    // ───── تماس و میکروفون (2.15)
+    /** وسط تماس تلفنی/اینترنتی، بیدارباش و گفت‌وگوی صوتی میکروفون را رها کنند. */
+    var callAwareMic: Boolean
+        get() = sp.getBoolean("call_aware_mic", true)
+        set(v) = sp.edit().putBoolean("call_aware_mic", v).apply()
+
+    /** اجازه‌ی اختیاری «وضعیت تلفن» یک بار پرسیده شده؟ */
+    var phoneStateAsked: Boolean
+        get() = sp.getBoolean("phone_state_asked", false)
+        set(v) = sp.edit().putBoolean("phone_state_asked", v).apply()
+
+    /**
+     * قطع حرف دستیار با صحبت کاربر (barge-in): off، auto (پیش‌فرض: فقط وقتی صدا در هدفون/هندزفری است و پژواکی نیست)،
+     * on (همیشه، با حذف پژواک؛ آزمایشی چون روی بلندگو ممکن است صدای خود دستیار را حرف کاربر بگیرد).
+     */
+    var bargeIn: String
+        get() = sp.getString("barge_in", "auto") ?: "auto"
+        set(v) = sp.edit().putString("barge_in", v).apply()
 
     /** ۰ تا ۱۰۰؛ بیشتر = حساس‌تر */
     var wakeSensitivity: Int
@@ -130,7 +162,14 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("wake_vibrate", v).apply()
 
     var liveModel: String
-        get() = sp.getString("live_model", "gemini-3.8-live") ?: "gemini-3.8-live"
+        get() {
+            // 2.15: مدل پایدار فعلی Live؛ پیش‌فرض قدیمی منتقل می‌شود (مدل‌های قبلی پشتیبان می‌مانند)
+            if (!sp.getBoolean("live_v215", false)) {
+                if (sp.getString("live_model", null) in setOf(null, "gemini-3.8-live")) sp.edit().putString("live_model", DEFAULT_LIVE_MODEL).apply()
+                sp.edit().putBoolean("live_v215", true).apply()
+            }
+            return sp.getString("live_model", DEFAULT_LIVE_MODEL) ?: DEFAULT_LIVE_MODEL
+        }
         set(v) = sp.edit().putString("live_model", v).apply()
 
     var edgeVoice: String
@@ -171,6 +210,10 @@ class Prefs(context: Context) {
         /** سریع‌ترین مدل با function calling (زیر یک ثانیه در تست) */
         const val DEFAULT_MODEL = "gemini-3.1-flash-lite"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
+        /** مدل پایدار Gemini Live (دسامبر ۲۰۲۶، پشتیبانی از فارسی) */
+        const val DEFAULT_LIVE_MODEL = "gemini-live-1"
+        /** پشتیبان‌ها به ترتیب، اگر مدل اصلی در دسترس نبود */
+        val LIVE_FALLBACKS = listOf("gemini-live-1", "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest")
         val VOICES_FEMALE = listOf("Leda" to "لِدا · جوان", "Sulafat" to "سولافات · گرم", "Aoede" to "آئده · راحت", "Kore" to "کوره · محکم",
             "Zephyr" to "زفیر · شاد", "Despina" to "دسپینا · نرم", "Achernar" to "آخرنار · لطیف", "Laomedeia" to "لائومدیا · پرانرژی",
             "Vindemiatrix" to "ویندمیاتریکس · مهربان", "Callirrhoe" to "کالیروئه · آرام", "Autonoe" to "آتونوئه · روشن",

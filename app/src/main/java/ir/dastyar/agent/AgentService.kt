@@ -53,6 +53,10 @@ class AgentService : AccessibilityService() {
         voice = VoiceInput(this, prefs)
         instance = this
         listeners.toList().forEach { it.onServiceStateChanged(true) }
+        // 2.15: آگاهی از تماس تلفنی (میکروفون وسط تماس رها می‌شود) و گزارش صادقانه‌ی پایان تماسی که ولورا گرفته
+        CallMonitor.start(this)
+        CallMonitor.addListener(callListener)
+        CallMonitor.onTrackedEnded = { label, secs -> runOnMain { onTrackedCallEnded(label, secs) } }
         // میان‌بر دسترس‌پذیری (مثلاً نگه داشتن هم‌زمان دو دکمه‌ی صدا): بدون میکروفون همیشه‌روشن صدا زده می‌شود
         if (android.os.Build.VERSION.SDK_INT >= 26) try {
             accessibilityButtonController.registerAccessibilityButtonCallback(object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
@@ -115,6 +119,8 @@ class AgentService : AccessibilityService() {
 
     override fun onDestroy() {
         instance = null
+        CallMonitor.removeListener(callListener)
+        CallMonitor.onTrackedEnded = null
         listeners.toList().forEach { it.onServiceStateChanged(false) }
         job?.cancel()
         scope.cancel()
@@ -155,7 +161,7 @@ class AgentService : AccessibilityService() {
         } catch (e: Exception) {
             val msg = e.message ?: "خطای ناشناخته"
             if (!inApp()) overlay.showError(msg)
-            onReply("⚠️ $msg", speak = false)
+            onReply("خطا: $msg", speak = false)
         } finally {
             if (holdMic && !sessionActive) MicHoldService.stop(this)
             taskRunning = false
@@ -189,6 +195,11 @@ class AgentService : AccessibilityService() {
 
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null) {
         if (sessionActive) return
+        // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس)
+        if (prefs.callAwareMic && CallMonitor.inCall()) {
+            if (!fromWake) runOnMain { overlay.showError("وسط تماس، میکروفون ولورا خاموش است؛ بعد از تماس دوباره صدام کن.") }
+            return
+        }
         sessionActive = true
         endAfterReply = false
         voiceSessionActive = true
@@ -217,7 +228,8 @@ class AgentService : AccessibilityService() {
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
-                    val pre = if (turns == 0) firstPcm else null
+                    // صدای نوبت قبلی که کاربر وسط حرف دستیار گفت (barge-in) همین‌جا استفاده می‌شود
+                    val pre = (if (turns == 0) firstPcm else null) ?: bargePcm.also { bargePcm = null }
                     val pendingQ = runner.hasPendingQuestion
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
                     if (pre == null && remaining <= 0 && !pendingQ) break
@@ -251,12 +263,21 @@ class AgentService : AccessibilityService() {
                     reprompts = 0
                     micRetries = 0
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
-                    val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm)) } catch (e: CancellationException) { throw e } catch (e: Exception) {
-                        setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500); ""
+                    // نوبت اولِ بیدارباش: تأیید دوم با متن دقیق (اسم باید واقعاً به‌صورت کلمه‌ی کامل گفته شده باشد)
+                    val verifyWake = fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && prefs.wakeVerify
+                    val rawText = try { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } catch (e: CancellationException) { throw e } catch (e: Exception) {
+                        if (!verifyWake) { setVoice("error", e.message ?: "خطای تشخیص گفتار"); delay(1500) }
+                        ""
+                    }
+                    if (verifyWake && !WakeMatcher.verifyTranscript(rawText, prefs.wakePhrase)) {
+                        // بیدار شدن بی‌جا (کلمه‌ی هم‌آوا یا صدای دیگر): بی‌صدا بسته شود و چیزی اجرا نشود
+                        speaker.log("wake: second-stage rejected")
+                        quietEnd = true
+                        break
                     }
                     // اسم دستیار را از اول جمله بردار (کاربرها برای دستور دوم هم اغلب اول اسم را می‌گویند)؛
-                    // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «سارا» را دستور حساب کنی
-                    val text0 = if (prefs.wakePhrase.isNotBlank()) VoiceText.stripWake(rawText, prefs.wakePhrase) else rawText
+                    // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «ولورا» را دستور حساب کنی
+                    val text0 = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) } else rawText
                     if (rawText.isNotBlank() && text0.isBlank()) { turns++; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
                     var text = text0
                     if (text.isBlank()) { turns++; continue }
@@ -289,6 +310,8 @@ class AgentService : AccessibilityService() {
                     }
                     mediaStarted = false
                     runTask(text, inApp(), hint)
+                    // barge-in: اگر کاربر وسط جواب حرف زد، صدای دستیار فوراً قطع و حرف کاربر همان‌جا ضبط می‌شود
+                    bargePcm = if (canBargeIn()) awaitReplyOrBargeIn() else null
                     while (speaker.isSpeaking) delay(100)
                     lastActive = System.currentTimeMillis()
                     turns++
@@ -297,6 +320,7 @@ class AgentService : AccessibilityService() {
                         quietEnd = true
                         break
                     }
+                    if (bargePcm != null) { endAfterReply = false; mediaStarted = false; continue }
                     if (endAfterReply) { while (speaker.isSpeaking) delay(100); break }
                     if (mediaStarted) {
                         // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
@@ -318,10 +342,74 @@ class AgentService : AccessibilityService() {
     @Volatile var callPlaced = false
         private set
 
-    fun inPhoneCall(): Boolean = try {
+    fun inPhoneCall(): Boolean = CallMonitor.inCall() || try {
         val m = getSystemService(android.media.AudioManager::class.java).mode
         m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION || m == android.media.AudioManager.MODE_RINGTONE
     } catch (_: Exception) { false }
+
+    // ───── تماس (2.15)
+    private val callListener: (Boolean) -> Unit = { inCall -> runOnMain { onPhoneCallChanged(inCall) } }
+
+    private fun onPhoneCallChanged(inCall: Boolean) {
+        if (!prefs.callAwareMic) return
+        if (inCall) {
+            WakeWordService.pause()
+            yesNoJob?.cancel()
+            if (sessionActive) {
+                // میکروفون مال تماس است: گفت‌وگو بی‌صدا بسته شود (بدون صدای پایان روی تماس)
+                quietEnd = true
+                endVoiceSession(userStopped = true)
+            } else speaker.stop()
+        } else if (!sessionActive && !isRunning) {
+            WakeWordService.resume(this)
+        }
+    }
+
+    /** تماسی که ولورا گرفته بود تمام شد: فقط روی صفحه و در گفت‌وگو (بدون صدا) گزارش شود. */
+    private fun onTrackedCallEnded(label: String, seconds: Long) {
+        val t = CallText.ended(label, seconds)
+        DastyarApp.app.chat.add("assistant", t)
+        listeners.toList().forEach { it.onReply(t) }
+        if (!sessionActive && !inApp()) overlay.showDone(t, true)
+    }
+
+    // ───── قطع حرف دستیار (barge-in، 2.15)
+    @Volatile private var bargePcm: ByteArray? = null
+    @Volatile private var yesNoJob: Job? = null
+
+    /** خروجی صدا الان هدفون/هندزفری است؟ (پژواک صدای دستیار در میکروفون تقریباً صفر) */
+    private fun headphonesOut(): Boolean = try {
+        val am = getSystemService(android.media.AudioManager::class.java)
+        val types = setOf(
+            android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET, android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP, android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            android.media.AudioDeviceInfo.TYPE_USB_HEADSET, 26 /* TYPE_BLE_HEADSET */, android.media.AudioDeviceInfo.TYPE_HEARING_AID)
+        am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any { it.type in types }
+    } catch (_: Exception) { false }
+
+    private fun canBargeIn(): Boolean {
+        if (!sessionActive || callPlaced || mediaStarted || endAfterReply || !speaker.isSpeaking) return false
+        if (CallMonitor.inCall()) return false
+        return when (prefs.bargeIn) { "on" -> true; "auto" -> headphonesOut(); else -> false }
+    }
+
+    private suspend fun awaitReplyOrBargeIn(): ByteArray? {
+        delay(200)
+        if (!speaker.isSpeaking) return null
+        val onSpeaker = !headphonesOut()
+        val r = try {
+            AudioCapture.bargeIn(
+                stillSpeaking = { speaker.isSpeaking && sessionActive },
+                onBargeIn = {
+                    runOnMain { speaker.stop(); setVoice("listening", "دارم گوش می‌دم…") }
+                    speaker.log("barge-in: user speech confirmed, voice stopped")
+                },
+                needAec = onSpeaker,
+                onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
+            )
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        return r?.pcm
+    }
 
     /** قبل از شروع تماس: صبر تا حرف دستیار تمام شود، بعد میکروفون، فوکوس صدا و کلمه‌ی بیدارباش آزاد شوند. */
     suspend fun prepareForCall() {
@@ -339,6 +427,7 @@ class AgentService : AccessibilityService() {
     /** کلمه‌ی بیدارباش فقط وقتی تماسی در جریان نیست دوباره گوش بدهد. */
     private fun resumeWakeWhenFree() {
         if (!inPhoneCall()) { WakeWordService.resume(this); return }
+        // با آگاهی از تماس، CallMonitor بعد از پایان تماس خودش بیدارباش را برمی‌گرداند
         main.postDelayed({ if (!sessionActive) resumeWakeWhenFree() }, 5000)
     }
 
@@ -371,6 +460,9 @@ class AgentService : AccessibilityService() {
 
     /** گوش دادن به جواب تأیید، مثل یک گفت‌وگوی معمولی. null یعنی جوابی شنیده نشد. */
     fun listenYesNo(question: String, onAnswer: (Boolean?) -> Unit): Job = scope.launch {
+        // وسط تماس با صدا گوش نمی‌دهیم؛ دکمه‌های تأیید روی صفحه می‌مانند
+        if (prefs.callAwareMic && CallMonitor.inCall()) { onAnswer(null); return@launch }
+        yesNoJob = coroutineContext[Job]
         WakeWordService.pause()
         coroutineContext[Job]?.invokeOnCompletion { if (!sessionActive) WakeWordService.resume(this@AgentService) }
         var answered = false

@@ -48,18 +48,18 @@ class FileActions(private val service: AgentService) {
     private suspend fun ensureAccess(kind: String, ext: String): Boolean {
         if (hasFullAccess()) return true
         if (Build.VERSION.SDK_INT >= 33) mediaOnly(kind, ext)?.let { p ->
-            return HelperActivity.ensure(service, "دستیار برای پیدا کردن فایل به اجازه‌ی دسترسی نیاز دارد", p)
+            return HelperActivity.ensure(service, "ولورا برای پیدا کردن فایل به اجازه‌ی دسترسی نیاز دارد", p)
         }
-        if (Build.VERSION.SDK_INT < 30) return HelperActivity.ensure(service, "دستیار برای پیدا کردن فایل‌ها به اجازه‌ی حافظه نیاز دارد", Manifest.permission.READ_EXTERNAL_STORAGE)
+        if (Build.VERSION.SDK_INT < 30) return HelperActivity.ensure(service, "ولورا برای پیدا کردن فایل‌ها به اجازه‌ی حافظه نیاز دارد", Manifest.permission.READ_EXTERNAL_STORAGE)
         if (Build.VERSION.SDK_INT < 33 && mediaOnly(kind, ext) != null)
-            return HelperActivity.ensure(service, "دستیار برای پیدا کردن فایل به اجازه‌ی حافظه نیاز دارد", Manifest.permission.READ_EXTERNAL_STORAGE)
+            return HelperActivity.ensure(service, "ولورا برای پیدا کردن فایل به اجازه‌ی حافظه نیاز دارد", Manifest.permission.READ_EXTERNAL_STORAGE)
         // اسناد (PDF، Word…) در اندروید ۱۱+: فقط با «دسترسی به همه‌ی فایل‌ها»
         val i = Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION, Uri.parse("package:${service.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val opened = try { service.startActivity(i); true } catch (_: Exception) {
             try { service.startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
         }
         if (!opened) return false
-        service.runOnMain { android.widget.Toast.makeText(service, "برای پیدا کردن فایل، «اجازه‌ی دسترسی برای مدیریت همه‌ی فایل‌ها» را برای دستیار روشن کنید", android.widget.Toast.LENGTH_LONG).show() }
+        service.runOnMain { android.widget.Toast.makeText(service, "برای پیدا کردن فایل، «اجازه‌ی دسترسی برای مدیریت همه‌ی فایل‌ها» را برای ولورا روشن کنید", android.widget.Toast.LENGTH_LONG).show() }
         service.speaker.speak("بَرایِ پِیدا کَردَنِ فایل، اِجازه‌یِ دَسترِسی بِه فایل‌ها رو روشَن کُن.")
         val t0 = System.currentTimeMillis()
         while (System.currentTimeMillis() - t0 < 60_000) {

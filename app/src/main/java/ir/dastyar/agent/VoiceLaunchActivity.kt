@@ -17,7 +17,7 @@ class VoiceLaunchActivity : Activity() {
             !Perms.mic(this) || DastyarApp.app.prefs.apiKey.isBlank() || !DastyarApp.app.prefs.onboardingDone ->
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             svc == null -> {
-                Toast.makeText(this, "اول «کنترل صفحه» دستیار را روشن کنید", Toast.LENGTH_LONG).show()
+                Toast.makeText(this, "اول «کنترل صفحه» ولورا را روشن کنید", Toast.LENGTH_LONG).show()
                 Perms.openA11y(this)
             }
             else -> svc.startVoiceSession(fromWake = false)

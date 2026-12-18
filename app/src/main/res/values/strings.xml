@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">دستیار</string>
+    <string name="app_name">ولورا</string>
     <string name="settings">تنظیمات</string>
-    <string name="accessibility_description">دستیار صفحه را می‌بیند و به‌جای شما تپ، تایپ و اسکرول می‌کند. فیلدهای رمز هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما تأیید گرفته می‌شود.</string>
+    <string name="accessibility_description">ولورا صفحه را می‌بیند و به‌جای شما تپ، تایپ و اسکرول می‌کند. فیلدهای رمز هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما تأیید گرفته می‌شود.</string>
 </resources>

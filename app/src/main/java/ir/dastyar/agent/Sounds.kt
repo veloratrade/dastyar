@@ -8,9 +8,9 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
-/** صداهای مخصوص دستیار (بیدار شدن و پایان گفت‌وگو). */
+/** صداهای مخصوص ولورا (بیدار شدن و پایان گفت‌وگو). */
 object Sounds {
-    val WAKE = listOf("pro" to "دستیار", "chime" to "زنگوله", "soft" to "نرم", "bubble" to "حباب", "none" to "بی‌صدا")
+    val WAKE = listOf("pro" to "ولورا", "chime" to "زنگوله", "soft" to "نرم", "bubble" to "حباب", "none" to "بی‌صدا")
 
     private fun res(name: String) = when (name) {
         "soft" -> R.raw.wake_soft
@@ -52,6 +52,17 @@ object Sounds {
             mp.prepare(); mp.start()
             mp.duration.coerceIn(0, 2000)
         } catch (_: Exception) { 0 }
+    }
+
+    /** لرزش خیلی کوتاه (تیک) هم‌زمان با تبدیل گوی به «V» در خروج؛ فقط اگر لرزش بیدار شدن روشن باشد. */
+    fun tick(ctx: Context) {
+        if (!DastyarApp.app.prefs.wakeVibrate) return
+        try {
+            val v = if (Build.VERSION.SDK_INT >= 31) ctx.getSystemService(VibratorManager::class.java).defaultVibrator
+                    else @Suppress("DEPRECATION") ctx.getSystemService(Vibrator::class.java)
+            if (Build.VERSION.SDK_INT >= 29) v.vibrate(VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK))
+            else v.vibrate(VibrationEffect.createOneShot(18, VibrationEffect.DEFAULT_AMPLITUDE))
+        } catch (_: Exception) {}
     }
 
     private fun vibrate(ctx: Context) {

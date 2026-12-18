@@ -53,14 +53,27 @@ class OnboardingActivity : AppCompatActivity() {
         }
     }
 
-    private fun header(emoji: String?, title: String, desc: String, orb: OrbView.Mode? = null) {
+    private fun header(icon: Int?, title: String, desc: String, orb: OrbView.Mode? = null) {
         if (orb != null) {
             body.addView(FrameLayout(this).apply {
-                addView(OrbView(context).apply { mode = orb }, FrameLayout.LayoutParams(UiKit.dp(context, 170), UiKit.dp(context, 170), Gravity.CENTER))
+                addView(OrbView(context).apply { mode = orb; brand = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
+                    FrameLayout.LayoutParams(UiKit.dp(context, 170), UiKit.dp(context, 170), Gravity.CENTER))
                 layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, UiKit.dp(context, 210))
             })
-        } else if (emoji != null) {
-            body.addView(UiKit.text(this, emoji, 46f).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 30), 0, UiKit.dp(context, 8)) })
+        } else if (icon != null) {
+            // آیکون خطی طلایی در دایره‌ی مشکی با هاله
+            body.addView(FrameLayout(this).apply {
+                addView(android.widget.ImageView(context).apply {
+                    setImageResource(icon); imageTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY))
+                    val pd = UiKit.dp(context, 24); setPadding(pd, pd, pd, pd)
+                    background = android.graphics.drawable.GradientDrawable().apply {
+                        shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(UiKit.c("#16120A")); setStroke(UiKit.dp(context, 1), UiKit.c("#66D4AF37"))
+                    }
+                    elevation = UiKit.dp(context, 8).toFloat()
+                    importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                }, FrameLayout.LayoutParams(UiKit.dp(context, 88), UiKit.dp(context, 88), Gravity.CENTER))
+                setPadding(0, UiKit.dp(context, 30), 0, UiKit.dp(context, 14))
+            })
         }
         body.addView(UiKit.text(this, title, 24f, isBold = true).apply { gravity = Gravity.CENTER })
         body.addView(UiKit.text(this, desc, 15f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 8), 0, UiKit.dp(context, 18)) })
@@ -68,18 +81,18 @@ class OnboardingActivity : AppCompatActivity() {
 
     private fun spacer() = View(this).apply { layoutParams = LinearLayout.LayoutParams(1, UiKit.dp(context, 12)) }
 
-    private fun go(next: Int) { step = next; render() }
+    private fun go(next: Int) { step = next; render(); for (i in 0 until body.childCount) UiKit.fadeInUp(body.getChildAt(i), minOf(i, 8) * 40L) }
 
     private fun render() {
         renderDots()
         body.removeAllViews()
         when (step) {
             0 -> {
-                header(null, "سلام! من دستیارم", "با صدا یا متن بگو چه کار کنم؛ خودم صفحه را می‌بینم، تپ و تایپ می‌کنم و با صدای فارسی جواب می‌دهم.", OrbView.Mode.SPEAKING)
+                header(null, "سلام! من ولورا هستم", "با صدا یا متن بگو چه کار کنم؛ خودم صفحه را می‌بینم، تپ و تایپ می‌کنم و با صدای فارسی جواب می‌دهم.", OrbView.Mode.SPEAKING)
                 body.addView(UiKit.primaryButton(this, "شروع") { go(1) })
             }
             1 -> {
-                header("🔑", "کلید Gemini", "مغز دستیار Gemini گوگل است و سهمیه‌ی رایگان دارد. کلید فقط روی همین گوشی و رمزگذاری‌شده ذخیره می‌شود.")
+                header(R.drawable.ic_key, "کلید Gemini", "ولورا برای فهمیدن و فکر کردن از مدل Gemini گوگل استفاده می‌کند که سهمیه‌ی رایگان دارد. کلید فقط روی همین گوشی و رمزگذاری‌شده ذخیره می‌شود.")
                 val key = UiKit.input(this, if (prefs.apiKey.isNotBlank()) "•••• ذخیره شده" else "کلید API (AIza…)", ltr = true, password = true)
                 body.addView(key)
                 body.addView(UiKit.secondaryButton(this, "گرفتن کلید رایگان از AI Studio") {
@@ -101,7 +114,7 @@ class OnboardingActivity : AppCompatActivity() {
                             if (!models.contains(prefs.model)) models.firstOrNull { it.contains("flash") && !it.contains("tts") && !it.contains("live") }?.let { prefs.model = it }
                             go(2)
                         } catch (e: Exception) {
-                            result.text = "❌ ${e.message}\nاگر در ایران هستید VPN یا Base URL پراکسی بگذارید."
+                            result.text = "خطا: ${e.message}\nاگر در ایران هستید VPN یا Base URL پراکسی بگذارید."
                         }
                     }
                 }
@@ -110,12 +123,12 @@ class OnboardingActivity : AppCompatActivity() {
             }
             2 -> {
                 val ok = Perms.a11y(this)
-                header("🖐", "اجازه‌ی کنترل صفحه", "دستیار با «دسترس‌پذیری» صفحه را می‌بیند و تپ می‌کند. رمزها هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما می‌پرسد.")
+                header(R.drawable.ic_touch, "اجازه‌ی کنترل صفحه", "ولورا با «دسترس‌پذیری» صفحه را می‌بیند و تپ می‌کند. رمزها هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما می‌پرسد.")
                 body.addView(UiKit.pill(this, if (ok) "✓ فعال است" else "هنوز فعال نشده", ok).apply { gravity = Gravity.CENTER })
                 if (!ok) {
                     body.addView(UiKit.primaryButton(this, "باز کردن دسترس‌پذیری") { Perms.openA11y(this) })
                     val help = UiKit.card(this)
-                    help.addView(UiKit.text(this, "اگر «دستیار» خاکستری بود:", 14f, isBold = true))
+                    help.addView(UiKit.text(this, "اگر «ولورا» خاکستری بود:", 14f, isBold = true))
                     help.addView(UiKit.text(this, "۱. یک بار رویش بزنید و پیغام را ببندید.\n۲. دکمه‌ی پایین ← منوی ⋮ بالا ← «اجازه دادن به تنظیمات محدودشده».\n۳. برگردید و روشنش کنید.", 13f, UiKit.MUTED))
                     help.addView(UiKit.secondaryButton(this, "اطلاعات برنامه") { Perms.openAppInfo(this) })
                     body.addView(help)
@@ -124,14 +137,14 @@ class OnboardingActivity : AppCompatActivity() {
             }
             3 -> {
                 val ok = Perms.mic(this) && Perms.notif(this)
-                header("🎙", "میکروفون", "برای شنیدن فرمان‌ها و کلمه‌ی بیدارباش.")
+                header(R.drawable.ic_mic, "میکروفون", "برای شنیدن فرمان‌ها و کلمه‌ی بیدارباش.")
                 body.addView(UiKit.pill(this, if (ok) "✓ اجازه داده شد" else "هنوز اجازه نداده‌اید", ok).apply { gravity = Gravity.CENTER })
                 if (!ok) body.addView(UiKit.primaryButton(this, "اجازه دادن") { ActivityCompat.requestPermissions(this, Perms.runtime, 5) })
                 body.addView(if (ok) UiKit.primaryButton(this, "ادامه") { go(4) } else UiKit.secondaryButton(this, "بعداً") { go(4) })
             }
             4 -> {
-                header("✨", "کلمه‌ی بیدارباش", "هر وقت این کلمه را بگویید، دستیار خودش بیدار می‌شود؛ بدون آیکون روی صفحه. تشخیص آفلاین روی خود گوشی است.")
-                val phrase = UiKit.input(this, "مثلاً: سلام دستیار", prefs.wakePhrase)
+                header(R.drawable.ic_sparkle, "کلمه‌ی بیدارباش", "هر وقت این کلمه را بگویید، ولورا خودش بیدار می‌شود؛ بدون آیکون روی صفحه. تشخیص آفلاین روی خود گوشی است.")
+                val phrase = UiKit.input(this, "مثلاً: ولورا", prefs.wakePhrase)
                 body.addView(phrase)
                 val progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
                     max = 100; visibility = View.GONE
@@ -152,6 +165,7 @@ class OnboardingActivity : AppCompatActivity() {
                     prefs.onboardingDone = true
                     startActivity(Intent(this, MainActivity::class.java))
                     finish()
+                    @Suppress("DEPRECATION") overridePendingTransition(R.anim.screen_enter, R.anim.screen_exit)
                 })
             }
         }
@@ -171,7 +185,7 @@ class OnboardingActivity : AppCompatActivity() {
                 WakeWordService.restart(this@OnboardingActivity)
                 done()
             } catch (e: Exception) {
-                status.text = "❌ ${e.message}"
+                status.text = "خطا: ${e.message}"
             }
         }
     }

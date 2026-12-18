@@ -64,6 +64,16 @@ class WakeWordService : Service() {
         LibVosk.setLogLevel(LogLevel.WARNINGS)
         val f = IntentFilter().apply { addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT) }
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
+        CallMonitor.start(this)
+        CallMonitor.addListener(callListener)
+    }
+
+    /** شروع تماس: میکروفون فوراً رها شود. پایان تماس: دوباره گوش بده (اگر گفت‌وگویی در جریان نیست). */
+    private val callListener: (Boolean) -> Unit = { inCall ->
+        main.post {
+            if (!prefs.callAwareMic) return@post
+            if (inCall) pauseListening() else resumeListening()
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -93,7 +103,7 @@ class WakeWordService : Service() {
     private fun buildNotification(text: String): Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CHANNEL) == null) {
-            nm.createNotificationChannel(NotificationChannel(CHANNEL, "گوش دادن دستیار", NotificationManager.IMPORTANCE_MIN).apply {
+            nm.createNotificationChannel(NotificationChannel(CHANNEL, "گوش دادن ولورا", NotificationManager.IMPORTANCE_MIN).apply {
                 setShowBadge(false); setSound(null, null)
             })
         }
@@ -101,7 +111,7 @@ class WakeWordService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("دستیار آماده است")
+            .setContentTitle("ولورا آماده است")
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true).setSilent(true)
@@ -137,6 +147,8 @@ class WakeWordService : Service() {
             try {
                 val m = Model(dir.absolutePath)
                 val r = Recognizer(m, 16000f)
+                // چند حدس برتر هر جمله (n-best) برای تطبیق دقیق؛ «ولورا» در واژگان مدل نیست و به چند شکل نوشته می‌شود
+                try { r.setMaxAlternatives(7) } catch (_: Throwable) {}
                 main.post {
                     loading = false
                     if (running == null) { r.close(); m.close(); return@post }
@@ -155,6 +167,8 @@ class WakeWordService : Service() {
         val r = rec ?: return
         if (running == null || listening) return
         if (!prefs.wakeScreenOff && !screenOn()) return
+        // وسط تماس تلفنی/اینترنتی میکروفون باز نمی‌شود؛ بعد از پایان تماس CallMonitor دوباره صدا می‌زند
+        if (prefs.callAwareMic && CallMonitor.inCall()) return
         val agent = AgentService.instance
         if (agent != null && (agent.voiceSessionActive || agent.isRunning)) return
         if (DastyarApp.app.speaker.isSpeaking) { main.postDelayed({ resumeListening() }, 800); return }
@@ -169,7 +183,7 @@ class WakeWordService : Service() {
     }
 
     // حلقه‌ی ضبط خودمان با حذف پژواک (AEC): صدای آهنگی که خود گوشی پخش می‌کند از میکروفون کم می‌شود
-    // تا «سارا» گفتن وسط موزیک هم شنیده شود.
+    // تا «ولورا» گفتن وسط موزیک هم شنیده شود.
     @Volatile private var loopRun = false
     private var loopThread: Thread? = null
 
@@ -190,12 +204,14 @@ class WakeWordService : Service() {
                 if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
                 rec.startRecording()
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
-                // «سارا، آهنگ فلان رو پخش کن» در یک نفس: صدای قبل و بعد از اسم نگه داشته می‌شود و یک‌جا فرستاده می‌شود
-                val ring = ArrayDeque<ByteArray>()
+                // «ولورا، آهنگ فلان رو پخش کن» در یک نفس: صدای همین جمله (از پایان جمله‌ی قبلی) نگه داشته می‌شود و یک‌جا فرستاده می‌شود.
+                // تشخیص فقط روی «نتیجه‌ی نهایی» هر جمله است (نه حدس‌های ناتمام که مدام عوض می‌شوند).
+                val utter = ArrayDeque<ByteArray>()      // قاب‌های جمله‌ی فعلی (حداکثر ۱۵ ثانیه)
+                val lead = ArrayDeque<ByteArray>()       // ۳۰۰ میلی‌ثانیه‌ی پیش از شروع جمله
                 val rms = ArrayDeque<Double>()
                 var capturing = false
                 val cap = java.io.ByteArrayOutputStream()
-                var silence = 0; var voiced = 0; var capMs = 0; var thr = 350.0
+                var silence = 0; var capMs = 0; var thr = 350.0
                 while (loopRun) {
                     val n = rec.read(buf, 0, buf.size)
                     if (n <= 0) { Thread.sleep(20); continue }
@@ -204,20 +220,25 @@ class WakeWordService : Service() {
                     for (i in 0 until n) { val v = buf[i].toInt(); sum += v.toDouble() * v; bytes[2 * i] = (v and 0xff).toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
                     val level = kotlin.math.sqrt(sum / n)
                     if (!capturing) {
-                        ring.addLast(bytes); if (ring.size > 30) ring.removeFirst()
+                        utter.addLast(bytes); if (utter.size > 150) { lead.addLast(utter.removeFirst()); if (lead.size > 3) lead.removeFirst() }
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
-                        val hit = if (r.acceptWaveForm(buf, n)) wakeIn(r.result, "text") else wakeIn(r.partialResult, "partial")
-                        if (hit) {
-                            capturing = true
-                            ring.forEach { cap.write(it) }; ring.clear()
-                            val noise = rms.sorted().let { it[it.size / 4] }
-                            thr = maxOf(noise * 2.5, 300.0)
-                            silence = 0; voiced = 0; capMs = 0
-                            main.post { onWakeStart() }
+                        if (r.acceptWaveForm(buf, n)) {
+                            val hit = wakeIn(r.result)
+                            if (hit) {
+                                capturing = true
+                                lead.forEach { cap.write(it) }; utter.forEach { cap.write(it) }
+                                val noise = rms.sorted().let { it[it.size / 4] }
+                                thr = maxOf(noise * 2.5, 300.0)
+                                silence = 0; capMs = 0
+                                main.post { onWakeStart() }
+                            } else {
+                                // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
+                                lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
+                            }
                         }
                     } else {
                         cap.write(bytes); capMs += 100
-                        if (level > thr) { voiced += 100; silence = 0 } else silence += 100
+                        if (level > thr) silence = 0 else silence += 100
                         // بعد از اسم اگر حرفی نزد (۱٫۲ ثانیه سکوت) یا حرفش تمام شد، تمام
                         if ((silence >= 1200 && capMs >= 1200) || capMs >= 15000) {
                             val pcm = cap.toByteArray()
@@ -251,47 +272,17 @@ class WakeWordService : Service() {
         try { getSystemService(NotificationManager::class.java).notify(ID, buildNotification(t)) } catch (_: Exception) {}
     }
 
-    // ───── تشخیص
+    // ───── تشخیص (دقیق؛ WakeMatcher)
 
-    private fun norm(s: String) = s.lowercase()
-        .replace('ي', 'ی').replace('ك', 'ک').replace('ة', 'ه').replace('أ', 'ا').replace('إ', 'ا').replace('آ', 'ا')
-        .replace(Regex("[\\u064B-\\u065F\\u0670\\u200c\\s\\p{Punct}]"), "")
+    private fun norm(s: String) = WakeMatcher.tokens(s).joinToString(" ")
 
-    private fun similarity(a: String, b: String): Double {
-        if (a.isEmpty() || b.isEmpty()) return 0.0
-        val dp = IntArray(b.length + 1) { it }
-        for (i in 1..a.length) {
-            var prev = dp[0]; dp[0] = i
-            for (j in 1..b.length) {
-                val tmp = dp[j]
-                dp[j] = minOf(dp[j] + 1, dp[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1)
-                prev = tmp
-            }
-        }
-        return 1.0 - dp[b.length].toDouble() / maxOf(a.length, b.length)
-    }
-
-    private fun matches(heard: String): Boolean {
-        val h = norm(heard)
-        if (h.isEmpty() || phraseNorm.isEmpty()) return false
-        if (h.contains(phraseNorm)) return true
-        val threshold = 0.9 - prefs.wakeSensitivity / 100.0 * 0.3   // ۰٫۶ تا ۰٫۹
-        val l = phraseNorm.length
-        for (len in maxOf(1, l - 2)..(l + 2)) {
-            var i = 0
-            while (i + len <= h.length) {
-                if (similarity(h.substring(i, i + len), phraseNorm) >= threshold) return true
-                i++
-            }
-        }
-        return false
-    }
-
-    private fun wakeIn(json: String?, key: String): Boolean {
+    /** نتیجه‌ی نهایی یک جمله از Vosk: آیا کلمه‌ی بیدارباش به‌صورت کلمه(های) کامل در یکی از حدس‌های برتر هست؟ */
+    private fun wakeIn(json: String?): Boolean {
         if (!listening || json == null) return false
-        val text = try { JSONObject(json).optString(key) } catch (_: Exception) { "" }
-        if (text.isBlank()) return false
-        return matches(text) && System.currentTimeMillis() - lastTrigger > 2500
+        if (prefs.callAwareMic && CallMonitor.inCall()) return false
+        val alts = WakeMatcher.parseAlternatives(json)
+        if (alts.isEmpty()) return false
+        return WakeMatcher.spot(alts, prefs.wakePhrase, prefs.wakeSensitivity) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
     private fun onWakeStart() {
@@ -317,6 +308,7 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         running = null
+        CallMonitor.removeListener(callListener)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         pauseListening()
         try { rec?.close() } catch (_: Throwable) {}
