@@ -35,7 +35,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
     private fun style(): String = if (prefs.language.startsWith("fa"))
         "تو فقط صدای یک آدم واقعی هستی، نه دستیار. هر متنی که کاربر می‌فرستد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
-        "با لحن گرم، خودمونی و طبیعیِ یک تهرانیِ جوان که با دوستش حرف می‌زند بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو."
+        "با لحن گرم، خودمونی و طبیعیِ " + (if (Prefs.isFemale(prefs.ttsVoice)) "یک دخترِ جوانِ تهرانی" else "یک پسرِ جوانِ تهرانی") +
+        " که با دوستش حرف می‌زند بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو."
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
     fun stop() {
@@ -133,7 +134,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         }
         try { socket.close(1000, null) } catch (_: Exception) {}
         if (ws === socket) ws = null
-        log("live $model → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
+        log("live $model voice=${prefs.ttsVoice} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         if (played == 0 && setupError != null) throw Exception(setupError)
         return played
     }

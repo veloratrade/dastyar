@@ -91,7 +91,11 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("tts_model", v.trim().ifEmpty { DEFAULT_TTS_MODEL }).apply()
 
     var ttsVoice: String
-        get() = sp.getString("tts_voice", "Kore") ?: "Kore"
+        get() {
+            // دستیار اسمش «سارا»ست؛ یک بار صدا را زنانه کن (کاربر بعداً می‌تواند عوض کند)
+            if (!sp.getBoolean("voice_v4", false)) sp.edit().putString("tts_voice", "Leda").putBoolean("voice_v4", true).apply()
+            return sp.getString("tts_voice", "Leda") ?: "Leda"
+        }
         set(v) = sp.edit().putString("tts_voice", v).apply()
 
     // ───── کلمه‌ی بیدارباش
@@ -145,7 +149,16 @@ class Prefs(context: Context) {
         /** سریع‌ترین مدل با function calling (زیر یک ثانیه در تست) */
         const val DEFAULT_MODEL = "gemini-3.1-flash-lite"
         const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
-        val VOICES = listOf("Kore", "Charon", "Aoede", "Puck", "Leda", "Orus", "Achird", "Sulafat", "Vindemiatrix", "Zephyr", "Iapetus", "Gacrux")
+        val VOICES_FEMALE = listOf("Leda" to "لِدا · جوان", "Sulafat" to "سولافات · گرم", "Aoede" to "آئده · راحت", "Kore" to "کوره · محکم",
+            "Zephyr" to "زفیر · شاد", "Despina" to "دسپینا · نرم", "Achernar" to "آخرنار · لطیف", "Laomedeia" to "لائومدیا · پرانرژی",
+            "Vindemiatrix" to "ویندمیاتریکس · مهربان", "Callirrhoe" to "کالیروئه · آرام", "Autonoe" to "آتونوئه · روشن",
+            "Erinome" to "ارینومه · شفاف", "Gacrux" to "گاکروکس · پخته", "Pulcherrima" to "پولکریما · رک")
+        val VOICES_MALE = listOf("Puck" to "پاک · شاد", "Achird" to "آکیرد · صمیمی", "Charon" to "خارون · روشنگر", "Orus" to "اوروس · محکم",
+            "Umbriel" to "آمبریل · راحت", "Iapetus" to "یاپتوس · شفاف", "Fenrir" to "فنریر · هیجانی", "Algieba" to "الجیبا · نرم",
+            "Sadachbia" to "سعدالاخبیه · سرزنده", "Enceladus" to "انسلادوس · نفس‌دار", "Schedar" to "شدار · یکنواخت", "Alnilam" to "النیلام · محکم",
+            "Rasalgethi" to "رأس‌الجاثی · روشنگر", "Sadaltager" to "سعدالتاجر · کاربلد", "Algenib" to "الجنیب · خش‌دار")
+        val VOICES = (VOICES_FEMALE + VOICES_MALE).map { it.first }
+        fun isFemale(v: String) = VOICES_FEMALE.any { it.first == v }
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         val SUGGESTED_MODELS = listOf(
             "gemini-3.1-flash-lite",

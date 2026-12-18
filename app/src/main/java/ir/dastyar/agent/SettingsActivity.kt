@@ -128,24 +128,26 @@ class SettingsActivity : AppCompatActivity() {
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.text(this, "صدای گوینده‌ی Gemini (برای صدای انسانی هم)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
-        val voiceRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-        val voiceScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(voiceRow) }
-        val voiceViews = mutableListOf<TextView>()
-        fun paintVoices() = voiceViews.forEach { v ->
-            val sel = v.text == prefs.ttsVoice
+        val voiceViews = mutableListOf<Pair<String, TextView>>()
+        fun paintVoices() = voiceViews.forEach { (name, v) ->
+            val sel = name == prefs.ttsVoice
             v.background = if (sel) UiKit.gradient(ctx, 14, UiKit.PRIMARY, UiKit.PRIMARY2) else UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) "#04201D" else UiKit.TEXT))
         }
-        Prefs.VOICES.forEach { name ->
-            val v = UiKit.text(this, name, 13f, isBold = true).apply {
-                setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 8), UiKit.dp(ctx, 14), UiKit.dp(ctx, 8))
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), 0) }
-                setOnClickListener { prefs.ttsVoice = name; paintVoices(); testVoice() }
+        for ((title, list) in listOf("صدای زن" to Prefs.VOICES_FEMALE, "صدای مرد" to Prefs.VOICES_MALE)) {
+            vc.addView(UiKit.text(this, title, 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 8), 0, 0) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+            list.forEach { (name, label) ->
+                val v = UiKit.text(this, label, 13f, isBold = true).apply {
+                    setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 8), UiKit.dp(ctx, 14), UiKit.dp(ctx, 8))
+                    layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), 0) }
+                    setOnClickListener { prefs.ttsVoice = name; paintVoices(); DastyarApp.app.speaker.resetEngine(); testVoice() }
+                }
+                voiceViews.add(name to v); row.addView(v)
             }
-            voiceViews.add(v); voiceRow.addView(v)
+            vc.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
         paintVoices()
-        vc.addView(voiceScroll)
         vc.addView(UiKit.secondaryButton(this, "🔊 تست صدا") { testVoice() })
         vc.addView(UiKit.secondaryButton(this, "کپی گزارش صدا") {
             getSystemService(android.content.ClipboardManager::class.java)
