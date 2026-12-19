@@ -125,4 +125,23 @@ object WakeVerify {
         transcript.isBlank() -> Decision.ASK_AGAIN
         else -> Decision.ACCEPT
     }
+
+    /**
+     * ۲.۲۷.۱: بیرون از موزیک، با متن Vosk بعد از اسم ([voskAfterName]). لاگ ۲.۲۷.۰: ۱۷:۰۹:۲۱ Gemini «آهنگ بذار» نوشت (اسم را
+     * از اول جمله انداخت) و Vosk «سارا آهنگ بذار» شنیده بود → رد شد؛ ۱۷:۰۹:۳۳ رونویسی خالی برگشت (Vosk «سارا آهنگ بزار») → بی‌صدا رد.
+     *  - رونویسی دست‌کم [MIN_SHARED] کلمه‌ی Vosk بعد از اسم را دارد → همان دستور است، پذیرفته می‌شود (بیدار شدن بی‌جا روی تلویزیون
+     *    باید هم اسم را غلط شنیده باشد و هم دو کلمه‌ی بعد را در هر دو رونویسی یکسان؛ نادر)؛
+     *  - رونویسی خالی ولی Vosk بعد از اسم کلمه شنیده → «بله؟ نشنیدم، دوباره بگو» (نه سکوت)؛
+     *  - وگرنه رد، مثل قبل.
+     */
+    const val MIN_SHARED = 2
+    fun decideWithVosk(music: Boolean, transcript: String, voskAfterName: String): Decision {
+        if (music) return decide(true, transcript)
+        val after = WakeMatcher.tokens(voskAfterName).filter { it.length >= 2 }
+        if (after.isEmpty()) return Decision.REJECT
+        val heard = WakeMatcher.tokens(transcript)
+        if (heard.isEmpty()) return Decision.ASK_AGAIN
+        val shared = after.distinct().count { w -> heard.any { it == w || (w.length >= 3 && it.length >= 3 && (it.startsWith(w) || w.startsWith(it))) } }
+        return if (shared >= MIN_SHARED) Decision.ACCEPT else Decision.REJECT
+    }
 }

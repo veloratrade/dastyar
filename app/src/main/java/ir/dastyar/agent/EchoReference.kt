@@ -214,6 +214,31 @@ open class PlaybackEchoRef : EchoRefSource {
         return base + outFrame * Resampler16k.OUT / rate
     }
 
+    /**
+     * ۲.۲۷.۱: سطح مرجع «همین حالا» برای آستانه‌ی barge-in: بیشینه‌ی RMS قاب‌های ۲۰ میلی‌ثانیه‌ای در [backMs] اخیرِ پخش
+     * (+ ۴۰ میلی‌ثانیه جلوتر)، به مقیاس PCM شانزده‌بیتی. ‎-1 یعنی پخشی نیست یا نگاشت زمان هنوز نامعلوم است.
+     * لاگ ۲.۲۷.۰: وسط آهنگِ پخش‌کننده‌ی خود ولورا، barge-vad «ref=-1» می‌دید (OutputLevel فقط صدای TTS را می‌شناسد)، آستانه ۴۸۹ می‌ماند
+     * و خودِ آهنگ (rms ۹۰۰۰ تا ۱۴۰۰۰) ۲۰۰ میلی‌ثانیه بعد از شروع هر جمله «حرف کاربر» حساب می‌شد (voice stopped at 2–9%).
+     */
+    fun levelNow(nanos: Long = System.nanoTime(), backMs: Int = 200): Double {
+        if (!live()) return -1.0
+        val idx = refIndexAt(nanos)
+        if (idx < 0) return -1.0
+        val frame = Resampler16k.OUT / 50
+        val n = (backMs + 40) * Resampler16k.OUT / 1000
+        val buf = DoubleArray(n)
+        read(idx - backMs * Resampler16k.OUT / 1000, buf, n)
+        var best = 0.0
+        var i = 0
+        while (i + frame <= n) {
+            var sum = 0.0
+            for (k in i until i + frame) sum += buf[k] * buf[k]
+            best = maxOf(best, kotlin.math.sqrt(sum / frame))
+            i += frame
+        }
+        return best
+    }
+
     @Synchronized override fun read(index: Long, dst: DoubleArray, n: Int) {
         val oldest = written - SIZE
         val stop = stopAt; val df = deadFrom; val dt = deadTo
@@ -223,6 +248,11 @@ open class PlaybackEchoRef : EchoRefSource {
             dst[i] = if (!dead && k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] else 0.0
         }
     }
+}
+
+/** ۲.۲۷.۱: مرجع barge-in = بلندترِ صدای TTS و آهنگ پخش‌کننده‌ی خود ولورا (هر دو از یک بلندگو)؛ ‎-1 اگر هیچ‌کدام معلوم نیست */
+object BargeRef {
+    fun combine(tts: Double, music: Double): Double = if (tts < 0 && music < 0) -1.0 else maxOf(tts, music)
 }
 
 /** مرجع پخش‌کننده‌ی داخلی ولورا (آهنگ) */

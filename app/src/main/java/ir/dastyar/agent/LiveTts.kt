@@ -94,10 +94,13 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
+        lastFailHard = false
+        var noNetwork = false; var authFails = 0; var tried = 0
         // در وسط گفت‌وگو فقط همان مدل؛ بیرون از آن اول مدلی که قبلاً کار کرده
         val models = if (pinned != null) listOf(pinned)
             else LiveModels.order(goodModel, prefs.liveModel)
         for (m in models) {
+            tried++
             for (attempt in 0..1) {
                 // اگر این جمله قطع شده (جمله‌ی تازه/قطع با صحبت کاربر)، تلاش دوباره نکن
                 kotlinx.coroutines.currentCoroutineContext().let { if (it[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("speak cancelled") }
@@ -110,10 +113,12 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     // حرف زده (لهجه عوض می‌شد)؛ آن‌وقت شکست حساب می‌شود و Speaker پشتیبانِ قفل‌شده را می‌گیرد
                     if (msg.contains("language", true) && pinned == null && noLanguageCode.add(m)) -1
                     // اسم صدا را این مدل نپذیرفت: سراغ مدل بعدی (صدای کاربر عوض نمی‌شود)
+                    else if (LiveModels.isNoNetwork(msg)) { noNetwork = true; 0 }
+                    else if (LiveModels.isAuth(msg)) { authFails++; -3 }
                     else if (LiveModels.isFatal(msg)) -2 else if (LiveModels.isSlow(msg)) -3 else -1
                 }
                 if (r > 0) { goodModel = m; if (inSession) sessionModel = m; return true }
-                if (r == 0) return false
+                if (r == 0) { if (noNetwork) lastFailHard = true; return false }
                 // کند بود (setup/اولین صدا دیر): بی‌معطلی مدل بعدی، بدون تلاش دوباره روی همین مدل
                 if (r == -3) break
                 if (r == -2) {
@@ -125,11 +130,16 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 // خطای گذرا (اتصال/زمان): یک بار دیگر با همین مدل
             }
             // وسط گفت‌وگو مدل را عوض نکن؛ و مدلی که قبلاً کار می‌کرد و الان گذرا جواب نداد هم عوض نشود
-            if (pinned != null) return false
+            if (pinned != null) { lastFailHard = LiveModels.hardFailure(noNetwork, authFails, tried); return false }
             // بیرون از گفت‌وگوی سنجاق‌شده، هر سه مدل Live به ترتیب امتحان می‌شوند (تا سقف زمان) پیش از صدای گوشی
         }
+        lastFailHard = LiveModels.hardFailure(noNetwork, authFails, tried)
         return false
     }
+
+    /** ۲.۲۷.۱: آخرین شکست speak «سخت» بود (بی‌اینترنت یا 401/403 روی همه‌ی مدل‌ها)؟ Speaker قفل صدای گوشی را تا ۶۰ ثانیه نگه می‌دارد */
+    @Volatile var lastFailHard = false
+        private set
 
     /** یک اتصال آماده (setup شده) که فقط منتظر متن است؛ تا ۹۰ ثانیه قابل استفاده. */
     private class Conn(val model: String, val voice: String) {
@@ -339,8 +349,20 @@ object LiveModels {
      */
     const val SETUP_MS = 4000L
     const val FIRST_AUDIO_MS = 4500L
+    /** شکست سخت: بی‌اینترنت، یا همه‌ی مدل‌های امتحان‌شده 401/403 دادند */
+    fun hardFailure(noNetwork: Boolean, authFails: Int, tried: Int): Boolean = noNetwork || (tried > 0 && authFails >= tried)
+
     /** خطای «کند بود» (نه خراب): مدل بعدی، بی‌تلاش دوباره */
     fun isSlow(msg: String): Boolean = msg.contains("setup timeout") || msg.contains("no audio in time")
+
+    /**
+     * ۲.۲۷.۱: بی‌اینترنت/DNS: مدل‌های دیگر هم به همان میزبان وصل نمی‌شوند → کل زنجیره همین‌جا تمام (لاگ ۱۶:۵۲:۰۲: شش تلاش بی‌فایده).
+     */
+    fun isNoNetwork(msg: String): Boolean = msg.contains("Unable to resolve host", true) || msg.contains("No address associated", true) ||
+        msg.contains("UnknownHost", true) || msg.contains("Network is unreachable", true)
+
+    /** ۲.۲۷.۱: 401/403 (کلید/منطقه/دسترسی): تلاش دوباره روی همان مدل همان جواب را می‌گیرد → مدل بعدی، بی‌تلاش دوباره (لاگ ۱۶:۴۷:۲۱) */
+    fun isAuth(msg: String): Boolean = Regex("(^|\\D)(401|403)(\\D|$)").containsMatchIn(msg) || msg.contains("PERMISSION_DENIED") || msg.contains("Forbidden", true)
 
     /**
      * مدل‌هایی که امتحان می‌شوند، به ترتیب: انتخاب کاربر (مهاجرت‌شده) همیشه اول، بعد آن که آخرین بار کار کرده، بعد بقیه‌ی فهرست مجاز.

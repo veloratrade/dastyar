@@ -83,15 +83,47 @@ object SpeakerVerify {
         return (mean - 0.12).coerceIn(ACCEPT_MIN, ACCEPT_MAX)
     }
 
+    /**
+     * ۲.۲۷.۱: مرز «رد» (کنار گذاشتن نوبت) نسبت به یکدستیِ خود نمونه‌های ثبت، نه فقط آستانه‌ی پذیرش.
+     * لاگ ۲.۲۷.۰ (SM-A266B): ثبت با میانگین شباهت ۰٫۴۱ و کمینه‌ی ۰٫۳۳ → آستانه‌ی ۰٫۴۵ (کف بازه) و رد زیر ۰٫۳۳؛ صاحب گوشی با
+     * امتیاز ۰٫۲۹ دو بار «REJECTED» شد و دستورش (۱۷:۰۸:۳۸، ۱۷:۰۹:۰۱) دور ریخته شد. وقتی نمونه‌های خود صاحب گوشی با هم فقط ۰٫۳۳
+     * شبیه‌اند، امتیاز ۰٫۲۹ «صدای دیگر» را ثابت نمی‌کند. حالا رد فقط زیر min(آستانه − ۰٫۱۲، کمینه‌ی شباهت نمونه‌ها − ۰٫۱۵)؛
+     * پذیرش (VERIFIED، که روی صفحه‌ی قفل تماس را آزاد می‌کند) همان قبلی می‌ماند.
+     */
+    fun rejectThreshold(p: Profile): Double {
+        val acc = acceptThreshold(p)
+        val pw = pairwise(p.enrolled)
+        val byAcc = acc - REJECT_MARGIN
+        if (pw.isEmpty()) return byAcc
+        return minOf(byAcc, pw.min() - ENROLL_SPREAD).coerceAtLeast(REJECT_FLOOR)
+    }
+    const val ENROLL_SPREAD = 0.15
+    const val REJECT_FLOOR = 0.10
+    /** نمایه‌ای که نمونه‌هایش با هم کمتر از این شبیه‌اند «ضعیف» است (پیشنهاد ثبت دوباره در جای آرام) */
+    const val WEAK_PROFILE_MEAN = 0.50
+
+    fun weak(p: Profile): Boolean { val pw = pairwise(p.enrolled); return pw.isNotEmpty() && pw.average() < WEAK_PROFILE_MEAN }
+
     fun decide(score: Double, frames: Int, p: Profile): Verdict {
         if (p.isEmpty) return Verdict.OFF
         val acc = acceptThreshold(p)
         if (frames < MIN_FRAMES) return if (score >= acc) Verdict.VERIFIED else Verdict.UNSURE
         return when {
             score >= acc -> Verdict.VERIFIED
-            score < acc - REJECT_MARGIN -> Verdict.REJECTED
+            score < rejectThreshold(p) -> Verdict.REJECTED
             else -> Verdict.UNSURE
         }
+    }
+
+    /**
+     * ۲.۲۷.۱: چرا تشخیص صدا اجرا نشد (لاگ «speaker=OFF» در همه‌ی نوبت‌های ۱۶:۲۴ تا ۱۷:۰۸ این را نمی‌گفت):
+     * صدایی ثبت نشده / کلید خاموش / مدل گوینده دانلود نشده. null یعنی روشن است.
+     */
+    fun offReason(switchOn: Boolean, enrolled: Boolean, modelReady: Boolean): String? = when {
+        !enrolled -> "no voiceprint enrolled"
+        !switchOn -> "switch off"
+        !modelReady -> "speaker model not downloaded"
+        else -> null
     }
 
     /** نمونه‌ی ثبتی که به بقیه شبیه نیست (اندیس)، یا null اگر همه خوب‌اند */
@@ -415,4 +447,18 @@ class EnrollEndpoint(private val maxMs: Int = 7000, private val waitMs: Int = 50
         else if (t >= maxMs) state = if (speechMs >= 800) State.DONE else State.NO_SPEECH
         return state
     }
+}
+
+/**
+ * ۲.۲۷.۱ (#10): صفحه‌ی ثبت صدا میکروفون را تنها در دست دارد. لاگ ۲.۲۷.۰ (۱۷:۰۷:۱۵ تا ۱۷:۰۷:۵۰): وسط ثبت صدا بیدارباش دوباره
+ * گوش داد (گفت‌وگوی قبلی آن را از سر گرفت)، جمله‌ی ثبت «سارا، یه آهنگ شاد بذار» بیدارش کرد و آهنگ «این شاد» جست‌وجو شد، و
+ * ولورا هم‌زمان حرف زد (speak 69 chars) و صدایش در نمونه‌ی ثبت افتاد («sample #4 inconsistent»). تا وقتی این صفحه باز است
+ * بیدارباش گوش نمی‌دهد و گفت‌وگوی صوتی شروع نمی‌شود (سقف ۱۰ دقیقه، اگر صفحه بی‌خبر بسته شد).
+ */
+object EnrollGuard {
+    const val MAX_MS = 10 * 60_000L
+    @Volatile private var since = 0L
+    fun begin(now: Long = System.currentTimeMillis()) { since = now }
+    fun end() { since = 0L }
+    fun active(now: Long = System.currentTimeMillis()): Boolean = since > 0 && now - since < MAX_MS
 }

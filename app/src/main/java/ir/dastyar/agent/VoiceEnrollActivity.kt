@@ -107,7 +107,10 @@ class VoiceEnrollActivity : AppCompatActivity() {
     private suspend fun record(sources: List<Int>): ShortArray? = withContext(Dispatchers.IO) {
         WakeWordService.awaitMicReleased(1500)
         val min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-        val mic = MicSession.open(sources, 16000, maxOf(min, 6400)) ?: return@withContext null
+        // ۲.۲۷.۱: بدون AGC، مثل ضبط نوبت‌ها (capture: … agc=false) تا اثر صدا در همان مسیر ساخته شود
+        val mic = MicSession.open(sources, 16000, maxOf(min, 6400), agc = false) ?: return@withContext null
+        // ۲.۲۷.۱: پیش از release (بعد از آن جلوه‌ها همیشه «false» خوانده می‌شدند: «enroll capture … aec=false ns=false»)
+        val micDesc = mic.describe()
         val out = java.io.ByteArrayOutputStream()
         val ep = EnrollEndpoint()
         try {
@@ -124,7 +127,7 @@ class VoiceEnrollActivity : AppCompatActivity() {
                 if (st == EnrollEndpoint.State.DONE || st == EnrollEndpoint.State.NO_SPEECH) break
             }
         } finally { mic.release(); runOnUiThread { level.progress = 0 } }
-        AudioDiag.log("security", "enroll capture ${mic.describe()} ${out.size() / 32}ms voiced=${ep.voicedMs}ms state=${ep.state}")
+        AudioDiag.log("security", "enroll capture $micDesc ${out.size() / 32}ms voiced=${ep.voicedMs}ms state=${ep.state}")
         if (ep.state != EnrollEndpoint.State.DONE) null else ReplayGuard.pcm16(out.toByteArray())
     }
 
@@ -171,7 +174,9 @@ class VoiceEnrollActivity : AppCompatActivity() {
                 AudioDiag.log("security", "voiceprint enrolled: ${samples.size} samples, pairwise mean=${"%.2f".format(java.util.Locale.US, pw.average())} " +
                     "min=${"%.2f".format(java.util.Locale.US, pw.minOrNull() ?: 0.0)} → accept threshold ${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))}")
                 samples.clear()
-                refresh("✓ صدای شما ثبت شد. از حالا ولورا فقط به صدای شما جواب می‌دهد. با «آزمایش» امتحان کنید.")
+                if (SpeakerVerify.weak(p)) AudioDiag.log("security", "voiceprint is weak (mean < ${SpeakerVerify.WEAK_PROFILE_MEAN}) → turns are rejected only below ${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}")
+                refresh(if (SpeakerVerify.weak(p)) "✓ صدای شما ثبت شد، ولی نمونه‌ها با هم خیلی شبیه نبودند (نویز یا فاصله). برای تشخیص بهتر، در جای آرام «ثبت دوباره» بزنید."
+                    else "✓ صدای شما ثبت شد. از حالا ولورا فقط به صدای شما جواب می‌دهد. با «آزمایش» امتحان کنید.")
             } finally { busy = false }
         }
     }
@@ -199,6 +204,21 @@ class VoiceEnrollActivity : AppCompatActivity() {
                 }
             } finally { busy = false }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // ۲.۲۷.۱: میکروفون فقط برای ثبت (EnrollGuard): گفت‌وگوی جاری بسته، بیدارباش تا بستن صفحه خاموش
+        EnrollGuard.begin()
+        try { AgentService.instance?.endVoiceSession(userStopped = true) } catch (_: Throwable) {}
+        WakeWordService.pause()
+        AudioDiag.log("security", "enroll screen open → wake word and voice sessions paused")
+    }
+
+    override fun onStop() {
+        EnrollGuard.end()
+        WakeWordService.resume(this)
+        super.onStop()
     }
 
     override fun onDestroy() {

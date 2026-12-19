@@ -153,6 +153,12 @@ class RequestQueue<T>(private val ttlMs: Long = 10 * 60_000L) {
     val isEmpty: Boolean get() = size == 0
 }
 
+/** ۲.۲۷.۱: صف درخواست‌های وسط کار فقط در همان گفت‌وگو معتبر است. */
+object QueuePolicy {
+    /** شروع گفت‌وگوی تازه: هرچه از گفت‌وگوی قبل مانده دور ریخته می‌شود؛ تعداد دورریخته را برمی‌گرداند */
+    fun <T> onSessionStart(q: RequestQueue<T>): Int = q.clear()
+}
+
 /** یک درخواست در صف: متن (رونویسی‌شده) یا اگر رونویسی وسط کار نشد، خود صدا (بعداً در نوبت خودش رونویسی می‌شود). */
 class QueuedTurn(val text: String?, val pcm: AudioCapture.Result? = null, val note: String = "") {
     fun label(): String = text ?: "(صدای ضبط‌شده)"
@@ -199,4 +205,7 @@ object StepGuard {
 object DuringTaskGate {
     /** Vosk در دسترس بود ([voskWords] ≥ ۰) و هیچ کلمه‌ای نشنید: نویز/موزیک، نه حرف (هیچ تصمیمی گرفته نمی‌شود) */
     fun isNoise(voskWords: Int): Boolean = voskWords == 0
+
+    /** ۲.۲۷.۱: قطع صدای ولورا وسط پخش (آهنگ خود ولورا یا اپ دیگر) بی هیچ کلمه‌ای از Vosk: موزیک بود، نوبت بعد نمی‌شود */
+    fun routeIsNoise(voskWords: Int, mediaAudible: Boolean): Boolean = mediaAudible && voskWords == 0
 }

@@ -19,14 +19,24 @@ class VoiceLock(
     var fallback: String? = null
         private set
     private var until = 0L
+    /**
+     * ۲.۲۷.۱: شکست «سخت» Live (403/401، نبودِ اینترنت/DNS) تا این زمان: گفت‌وگوی تازه هم مستقیم با صدای گوشی شروع می‌شود.
+     * لاگ ۲.۲۷.۰ (۱۶:۴۷:۲۵ تا ۱۶:۴۸:۲۵): «voice locked to system (for 3 min)» ولی هر گفت‌وگوی تازه (۹ ثانیه بعد) قفل را پاک کرد و
+     * دوباره ۶ تلاشِ 403 (~۵ ثانیه سکوت پیش از هر جواب) — چهار بار در یک دقیقه. شکست «کند» (setup timeout) همان رفتار قبلی را دارد.
+     */
+    private var hardUntil = 0L
 
     val inSession get() = depth > 0
+    /** قفلِ شکستِ سخت هنوز برقرار است؟ (برای لاگ) */
+    val hardLocked: Boolean @Synchronized get() = now() < hardUntil
 
     /** شروع گفت‌وگو/کار. true یعنی اولین سطح (عکس تنظیمات باید همین الان گرفته شود). */
     @Synchronized fun begin(): Boolean {
         depth++
         if (depth > 1) return false
-        // هر گفت‌وگوی تازه دوباره با Live شروع می‌شود (صدای گوشی فقط آخرین چاره‌ی همان گفت‌وگو بود)
+        // هر گفت‌وگوی تازه دوباره با Live شروع می‌شود (صدای گوشی فقط آخرین چاره‌ی همان گفت‌وگو بود)،
+        // مگر Live همین تازگی «سخت» شکست خورده باشد (403/بی‌اینترنت): تلاش دوباره تا [hardUntil] فقط سکوت اضافه است
+        if (now() < hardUntil && fallback != null) { until = Long.MAX_VALUE; return true }
         fallback = null; until = 0L
         return true
     }
@@ -49,8 +59,9 @@ class VoiceLock(
     }
 
     /** موتور [engine] شکست خورد: پشتیبانِ بعدی قفل می‌شود (وسط گفت‌وگو تا آخرش). موتور بعدی را برمی‌گرداند. */
-    @Synchronized fun failed(engine: String): String? {
+    @Synchronized fun failed(engine: String, hardMs: Long = 0L): String? {
         val next = next(engine) ?: return null
+        if (hardMs > 0) hardUntil = maxOf(hardUntil, now() + hardMs)
         // هرگز به موتور بالاتر برنمی‌گردد
         if (fallback != null && rank(fallback!!) >= rank(next)) return fallback
         fallback = next
@@ -58,9 +69,11 @@ class VoiceLock(
         return next
     }
 
-    @Synchronized fun reset() { fallback = null; until = 0L }
+    @Synchronized fun reset() { fallback = null; until = 0L; hardUntil = 0L }
 
     companion object {
+        /** ۲.۲۷.۱: مدت قفل بعد از شکست سخت Live (کوتاه، تا روشن کردن VPN/اینترنت زود اثر کند) */
+        const val HARD_FAIL_MS = 60_000L
         fun rank(e: String) = if (e == "live") 0 else 1
         fun next(e: String): String? = if (rank(e) == 0) "system" else null
         /** موتور گفتار: همیشه Live؛ «gemini» (Gemini TTS) و «edge» (حذف‌شده) و هر مقدار قدیمی به Live منتقل می‌شود. */

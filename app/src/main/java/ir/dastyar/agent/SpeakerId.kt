@@ -181,8 +181,10 @@ class VoiceSecurityHub(private val ctx: Context) {
             }
         }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)
-        AudioDiag.log("security", "turn check: ${ev.describe()} lowBand=${"%.1f".format(java.util.Locale.US, ReplayGuard.lowBandDb(s))}dB " +
-            "(${pcm.size / 32}ms audio, spk ${ms}ms${if (speakerOn()) ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(SpeakerVerify.decode(prefs.voiceprint)))}" else ""})")
+        val offWhy = if (verdict == SpeakerVerify.Verdict.OFF) SpeakerVerify.offReason(prefs.speakerVerify, !SpeakerVerify.decode(prefs.voiceprint).isEmpty, SpeakerModelFiles.isReady(ctx)) else null
+        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech)" else ""
+        AudioDiag.log("security", "turn check: ${ev.describe()}${if (offWhy != null) " ($offWhy)" else ""}$noVec lowBand=${"%.1f".format(java.util.Locale.US, ReplayGuard.lowBandDb(s))}dB " +
+            "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         return TurnCheck(ev, print, vec)
     }
 

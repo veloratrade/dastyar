@@ -41,7 +41,7 @@ object AudioDiag {
     fun log(tag: String, msg: String) {
         // SimpleDateFormat امن برای چند رشته نیست: داخل قفل
         synchronized(ring) {
-            ring.addLast(fmt.format(Date()) + " [" + tag + "] " + msg)
+            ring.addLast(fmt.format(Date()) + " [" + tag + "] " + DiagText.asciiNumbers(msg))
             while (ring.size > MAX) ring.removeFirst()
         }
     }
@@ -62,7 +62,14 @@ object AudioDiag {
             append("wake: enabled=${p.wakeEnabled} sensitivity=${p.wakeSensitivity} screenOff=${p.wakeScreenOff} ownAec=${p.ownAec} listenVolume=${p.playerListenVolume}%\n")
             append("platform effects: AEC=${try { android.media.audiofx.AcousticEchoCanceler.isAvailable() } catch (_: Throwable) { false }} " +
                 "NS=${try { android.media.audiofx.NoiseSuppressor.isAvailable() } catch (_: Throwable) { false }}\n")
-            append("now: mic=$micSource owner=$micOwner aec=$aecOn delay=${"%.1f".format(aecDelayMs)}ms ERLE=${"%.1f".format(erleDb)}dB vad=$vad lastWake=$lastWake lastStt=$lastSttInfo\n")
+            append("now: mic=$micSource owner=$micOwner aec=$aecOn delay=${"%.1f".format(java.util.Locale.US, aecDelayMs)}ms ERLE=${"%.1f".format(java.util.Locale.US, erleDb)}dB vad=$vad lastWake=$lastWake lastStt=$lastSttInfo\n")
+            // ۲.۲۷.۱: وضعیت تشخیص صدا در سرِ گزارش (چرا «speaker=OFF»)
+            try {
+                val vp = SpeakerVerify.decode(p.voiceprint)
+                append("security: speakerVerify=${p.speakerVerify} enrolled=${!vp.isEmpty} samples=${vp.enrolled.size}+${vp.adapted.size} " +
+                    "model=${SpeakerModelFiles.isReady(ctx)} antiReplay=${p.antiReplay} lockStrict=${p.lockStrict}" +
+                    (if (!vp.isEmpty) " thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(vp))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(vp))}${if (SpeakerVerify.weak(vp)) " weak" else ""}" else "") + "\n")
+            } catch (_: Throwable) {}
             append("player: active=${LocalPlayer.active} playing=${LocalPlayer.isPlaying()} engine=${LocalPlayer.engineName()} held=${LocalPlayer.heldForListening}\n")
             append("----\n")
         }
@@ -115,4 +122,30 @@ object AudioDiag {
     ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
 
     const val FILE = "Velora-log.txt"
+}
+
+
+/**
+ * ۲.۲۷.۱: عددهای گزارش عیب‌یابی همیشه لاتین. لاگ ۲.۲۷.۰ با زبان فارسی گوشی: ‎"%.1f".format(x)‎ بدون Locale عددها را «۸٫۹dB»،
+ * «۳۳٫۳ms» می‌نوشت و گزارش با ابزار خوانده/مقایسه نمی‌شد. متن داخل «…» (رونویسی‌ها، اسم آهنگ) دست نمی‌خورد.
+ */
+object DiagText {
+    fun asciiNumbers(s: String): String {
+        if (s.none { it in '۰'..'۹' || it in '٠'..'٩' || it == '٫' }) return s
+        val sb = StringBuilder(s.length)
+        var quote = 0
+        for ((i, c) in s.withIndex()) {
+            when {
+                c == '«' -> { quote++; sb.append(c) }
+                c == '»' -> { if (quote > 0) quote--; sb.append(c) }
+                quote > 0 -> sb.append(c)
+                c in '۰'..'۹' -> sb.append('0' + (c - '۰'))
+                c in '٠'..'٩' -> sb.append('0' + (c - '٠'))
+                c == '٫' && i > 0 && (s[i - 1] in '۰'..'۹' || s[i - 1] in '0'..'9') -> sb.append('.')
+                c == '٬' && i > 0 && (s[i - 1] in '۰'..'۹') -> {}
+                else -> sb.append(c)
+            }
+        }
+        return sb.toString()
+    }
 }
