@@ -118,6 +118,13 @@ class Prefs(context: Context) {
         get() = OrbCatalog.normalize(sp.getString("orb_style", OrbCatalog.DEFAULT))
         set(v) = sp.edit().putString("orb_style", OrbCatalog.normalize(v)).apply()
 
+    /** 2.26 (#4): رنگ هر گوی (OrbTint.format) */
+    var orbTints: String
+        get() = sp.getString("orb_tints", "") ?: ""
+        set(v) = sp.edit().putString("orb_tints", v).apply()
+    fun orbTint(orb: String): String = OrbTint.parse(orbTints)[OrbCatalog.normalize(orb)] ?: OrbTint.ORIGINAL
+    fun setOrbTint(orb: String, tint: String) { orbTints = OrbTint.format(OrbTint.with(OrbTint.parse(orbTints), OrbCatalog.normalize(orb), tint)) }
+
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String

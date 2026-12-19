@@ -42,6 +42,14 @@ object OrbArt {
         notifyChanged()
     }
 
+    /** رنگ گوی [orb] (ردیف رنگ، #4) */
+    fun tintOf(orb: String): String = try { DastyarApp.app.prefs.orbTint(orb) } catch (_: Throwable) { OrbTint.ORIGINAL }
+
+    fun setTint(orb: String, tint: String) {
+        DastyarApp.app.prefs.setOrbTint(orb, tint)
+        notifyChanged()
+    }
+
     fun notifyChanged() = listeners.forEach { try { it() } catch (_: Throwable) {} }
 
     private const val MAX_ENTRIES = 8
@@ -54,9 +62,9 @@ object OrbArt {
 
     /** بیت‌مپ شفاف گوی [id] در اندازه‌ی تقریبی [sizePx] (مربع). */
     @Synchronized
-    fun bitmap(ctx: Context, id: String = currentId(), sizePx: Int): Bitmap? {
+    fun bitmap(ctx: Context, id: String = currentId(), sizePx: Int, tint: String = tintOf(id)): Bitmap? {
         val s = bucket(sizePx)
-        val key = "${OrbCatalog.normalize(id)}|$s"
+        val key = "${OrbCatalog.normalize(id)}|$tint|$s"
         cache[key]?.let { return it }
         return try {
             val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -68,7 +76,7 @@ object OrbArt {
             val scaled = if (raw.width != s) Bitmap.createScaledBitmap(raw, s, s, true).also { if (it !== raw) raw.recycle() } else raw
             val px = IntArray(s * s)
             scaled.getPixels(px, 0, s, 0, 0, s, s)
-            OrbPixels.process(px, s, s)
+            OrbPixels.process(px, s, s, OrbTint.matrix(tint))
             val out = Bitmap.createBitmap(px, s, s, Bitmap.Config.ARGB_8888)
             if (scaled !== out) scaled.recycle()
             cache[key] = out

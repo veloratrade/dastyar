@@ -99,3 +99,51 @@ object OrbPixels {
         }
     }
 }
+
+/**
+ * 2.26 (#4): ردیف رنگ گوی — اصلی، طلایی Velora، نقره‌ای، رزگلد، بنفش، فیروزه‌ای، آبی.
+ * رنگ برای هر گوی جدا در Prefs ذخیره می‌شود («smoke=gold;silk_pearl=violet»). رنگ‌آمیزی با ColorMatrix:
+ * روشنایی هر پیکسل حفظ و به رنگ تازه برده می‌شود؛ برق‌های خیلی روشن کمی سفید می‌مانند تا گوی «شیشه‌ای» بماند.
+ */
+object OrbTint {
+    data class Tint(val id: String, val fa: String, val rgb: Int?)
+
+    const val ORIGINAL = "original"
+
+    val ALL: List<Tint> = listOf(
+        Tint(ORIGINAL, "اصلی", null),
+        Tint("gold", "طلایی Velora", 0xF5D27A),
+        Tint("silver", "نقره‌ای", 0xD9DEE6),
+        Tint("rosegold", "رزگلد", 0xE8A990),
+        Tint("violet", "بنفش", 0xA78BFA),
+        Tint("turquoise", "فیروزه‌ای", 0x3FD8C8),
+        Tint("blue", "آبی", 0x5B9BF8)
+    )
+
+    fun byId(id: String?): Tint = ALL.firstOrNull { it.id == id } ?: ALL.first()
+
+    /** ColorMatrix (۴×۵) برای رنگ؛ اصلی = null (بدون تغییر). */
+    fun matrix(id: String?): FloatArray? {
+        val rgb = byId(id).rgb ?: return null
+        val tr = ((rgb shr 16) and 0xFF) / 255f; val tg = ((rgb shr 8) and 0xFF) / 255f; val tb = (rgb and 0xFF) / 255f
+        val white = 0.18f   // سهم سفید (برق)
+        val gain = 1.25f
+        fun row(t: Float): FloatArray { val k = (t * (1 - white) + white) * gain; return floatArrayOf(0.299f * k, 0.587f * k, 0.114f * k, 0f, 0f) }
+        return row(tr) + row(tg) + row(tb) + floatArrayOf(0f, 0f, 0f, 1f, 0f)
+    }
+
+    /** «smoke=gold;silk_pearl=violet» ← نقشه؛ ورودی خراب یا ناشناخته نادیده گرفته می‌شود. */
+    fun parse(s: String?): Map<String, String> = (s ?: "").split(';').mapNotNull { part ->
+        val kv = part.split('=')
+        if (kv.size != 2) return@mapNotNull null
+        val orb = kv[0].trim(); val tint = kv[1].trim()
+        if (OrbCatalog.ALL.none { it.id == orb } || ALL.none { it.id == tint }) null else orb to tint
+    }.toMap()
+
+    /** نقشه ← رشته (رنگ «اصلی» ذخیره نمی‌شود؛ ترتیب ثابت). */
+    fun format(m: Map<String, String>): String = m.filter { it.value != ORIGINAL }.toSortedMap().entries.joinToString(";") { "${it.key}=${it.value}" }
+
+    fun with(m: Map<String, String>, orb: String, tint: String): Map<String, String> = m.toMutableMap().apply {
+        if (tint == ORIGINAL) remove(orb) else put(orb, tint)
+    }
+}

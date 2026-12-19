@@ -386,8 +386,50 @@ class SettingsActivity : AppCompatActivity() {
             }
             card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
+        // ───── ردیف رنگ (#4): رنگ همین گوی، همان لحظه
+        card.addView(UiKit.text(this, "رنگ گوی", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) })
+        val tints = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        OrbTint.ALL.forEach { t ->
+            val sw = UiKit.column(this).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 2))
+                isClickable = true; isFocusable = true
+                contentDescription = "رنگ " + t.fa
+                addView(FrameLayout(ctx).apply {
+                    tag = "ring"
+                    setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                    addView(View(ctx).apply {
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            if (t.rgb == null) { colors = intArrayOf(UiKit.c("#F5D27A"), UiKit.c("#A78BFA"), UiKit.c("#3FD8C8")); gradientType = android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT }
+                            else setColor(0xFF000000.toInt() or t.rgb)
+                            setStroke(UiKit.dp(ctx, 1), UiKit.c("#33FFFFFF"))
+                        }
+                    }, FrameLayout.LayoutParams(UiKit.dp(ctx, 30), UiKit.dp(ctx, 30)))
+                })
+                addView(UiKit.text(ctx, t.fa, 10f, UiKit.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 3), 0, 0) },
+                    LinearLayout.LayoutParams(UiKit.dp(ctx, 64), -2))
+                setOnClickListener { OrbArt.setTint(prefs.orbStyle, t.id); paintTints() }
+            }
+            tintViews.add(t.id to sw)
+            tints.addView(sw)
+        }
+        card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tints) })
         paintOrbTiles()
+        paintTints()
         return card
+    }
+
+    private val tintViews = mutableListOf<Pair<String, View>>()
+
+    private fun paintTints() {
+        val cur = prefs.orbTint(prefs.orbStyle)
+        tintViews.forEach { (id, v) ->
+            v.findViewWithTag<View>("ring").background = if (id == cur) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(UiKit.dp(this@SettingsActivity, 2), UiKit.c(UiKit.PRIMARY2))
+            } else null
+            v.isSelected = id == cur
+        }
     }
 
     private fun pickOrb(id: String) {
@@ -398,6 +440,7 @@ class SettingsActivity : AppCompatActivity() {
         orbPreview.mode = OrbView.Mode.LISTENING
         orbPreview.removeCallbacks(previewIdle); orbPreview.postDelayed(previewIdle, 1400)
         paintOrbTiles()
+        paintTints()
     }
 
     private val previewIdle = Runnable { if (::orbPreview.isInitialized) orbPreview.mode = OrbView.Mode.IDLE }
