@@ -426,7 +426,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     narrator.noteSaid(st, System.currentTimeMillis())
                 }
                 val res = try {
-                    service.actions.execute(call, state, afterChange = screenTouched)
+                    // ۲.۲۴: لمس/تایپ وسط کار قطع نمی‌شود؛ لغو/اصلاحِ کاربر بعد از همین قدم (مرز امن) اعمال می‌شود
+                    StepGuard.run(call.name) { service.actions.execute(call, state, afterChange = screenTouched) }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {

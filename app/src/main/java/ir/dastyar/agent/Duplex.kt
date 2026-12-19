@@ -6,7 +6,8 @@ package ir.dastyar.agent
  * تا ۲.۲۳ میکروفون وقتی ولورا حرف می‌زد یا کار می‌کرد بسته بود و فقط بعد از پایان کار باز می‌شد. حالا در تمام مدت حرف زدن ولورا
  * و اجرای کار باز است (منبع VOICE_COMMUNICATION + AEC گوشی، و NLMS خودمان با PCM همان TTS/آهنگ به‌عنوان مرجع)، و:
  *   ولورا حرف می‌زند → شروع احتمالی حرف کاربر (ONSET، صدای ولورا آرام) → حرفِ پیوسته‌ی ~۲۰۰ میلی‌ثانیه (CONFIRMED) →
- *   TTS فوراً قطع → ضبط تا پایان حرف → مسیر: نوبت بعدی گفت‌وگو (جواب/دستور تازه)، یا لغو کار جاری و اجرای حرف تازه.
+ *   TTS فوراً قطع → ضبط تا پایان حرف → مسیر: نوبت بعدی گفت‌وگو (جواب/دستور تازه)، یا اگر کاری در جریان است تصمیم
+ *   TaskInterrupt (اصلاح / لغو / صف / جواب) — کار هرگز کورکورانه لغو نمی‌شود.
  * محافظ خودبیداری: آستانه‌ی پژواک باقی‌مانده (نسبت میکروفون به مرجع پخش، OwnVoiceGate) و لزوم حرف پیوسته.
  */
 object DuplexPolicy {
@@ -63,7 +64,7 @@ object DuplexPolicy {
 /** ماشین حالت قطع حرف ولورا (speaking → user speech → TTS stopped → capture → route). */
 class DuplexMachine {
     enum class State { IDLE, SPEAKING, WORKING, USER_ONSET, INTERRUPTED, CAPTURED }
-    enum class Effect { NONE, DUCK, UNDUCK, STOP_TTS, ROUTE, CANCEL_TASK_AND_ROUTE, DROP }
+    enum class Effect { NONE, DUCK, UNDUCK, STOP_TTS, ROUTE, DECIDE, DROP }
 
     var state = State.IDLE
         private set
@@ -111,13 +112,13 @@ class DuplexMachine {
         return Effect.NONE
     }
 
-    /** ضبط حرف کاربر تمام شد. */
+    /** ضبط حرف کاربر تمام شد. وسط کار: DECIDE (TaskInterrupt تصمیم می‌گیرد؛ لغو پیش‌فرض نیست). */
     fun captured(voicedMs: Long, taskActive: Boolean): Effect {
         if (state != State.INTERRUPTED) return Effect.NONE
         val min = if (cutSpeech) DuplexPolicy.MIN_VOICED_SPEAKING_MS else DuplexPolicy.MIN_VOICED_TASK_MS
         if (voicedMs < min) { state = base(); return Effect.DROP }
         state = State.CAPTURED
-        return if (taskActive) Effect.CANCEL_TASK_AND_ROUTE else Effect.ROUTE
+        return if (taskActive) Effect.DECIDE else Effect.ROUTE
     }
 
     /** نوبت بعدی شروع شد */
@@ -125,11 +126,4 @@ class DuplexMachine {
 
     /** تأخیر قطع صدای ولورا از شروع حرف کاربر */
     fun cutLatencyMs(): Long = if (onsetAt > 0 && stoppedAt >= onsetAt) stoppedAt - onsetAt else -1
-}
-
-/** یادداشت برای مدل وقتی کار جاری با حرف کاربر لغو شد (حرف تازه ادامه/اصلاح همان است یا کاری تازه). */
-object DuplexNote {
-    fun interruptedTask(request: String): String =
-        "(یادداشت برنامه: کاربر وسط اجرای کار قبلی «${request.take(120)}» حرف زد و آن کار همان‌جا متوقف شد. " +
-            "اگر حرف تازه اصلاح/ادامه‌ی همان کار است، با همین اصلاح انجامش بده؛ اگر گفت «بیخیال/نه»، کاری نکن و کوتاه بگو متوقف شد؛ وگرنه کار تازه را انجام بده.)"
 }

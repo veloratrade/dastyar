@@ -25,22 +25,22 @@ class DuplexTest {
         assertEquals(S.CAPTURED, m.state)
     }
 
-    @Test fun interruptDuringTaskCancelsTaskAndRoutesNewUtterance() {
+    @Test fun interruptDuringTaskGoesToDecisionNotCancel() {
         val m = DuplexMachine()
         m.taskRunning(true)
         assertEquals(S.WORKING, m.state)
         // بدون TTS: آرام کردن صدا لازم نیست
         assertEquals(E.NONE, m.onset(0))
         assertEquals(E.NONE, m.confirmed(250))
-        assertEquals(E.CANCEL_TASK_AND_ROUTE, m.captured(voicedMs = 1200, taskActive = true))
+        assertEquals(E.DECIDE, m.captured(voicedMs = 1200, taskActive = true))
     }
 
-    @Test fun narrationDuringTaskIsCutAndTaskCancelled() {
+    @Test fun narrationDuringTaskIsCutAndDecided() {
         val m = DuplexMachine()
         m.taskRunning(true); m.assistantSpeaking(true)
         assertEquals(E.DUCK, m.onset(0))
         assertEquals(E.STOP_TTS, m.confirmed(200))
-        assertEquals(E.CANCEL_TASK_AND_ROUTE, m.captured(voicedMs = 600, taskActive = true))
+        assertEquals(E.DECIDE, m.captured(voicedMs = 600, taskActive = true))
     }
 
     @Test fun coughCancelsOnsetAndRestoresVoice() {
@@ -130,9 +130,9 @@ class DuplexTest {
         assertFalse(phones.strictWhenNoRef)
     }
 
-    @Test fun interruptedTaskNoteMentionsRequest() {
-        val n = DuplexNote.interruptedTask("به علی پیام بده")
+    @Test fun modifiedTaskNoteMentionsRequest() {
+        val n = DuplexNote.modified("به علی پیام بده")
         assertTrue(n.contains("به علی پیام بده"))
-        assertTrue(n.contains("متوقف"))
+        assertTrue(n.contains("اصلاح"))
     }
 }
