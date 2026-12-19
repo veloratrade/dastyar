@@ -198,6 +198,8 @@ object LockTier {
         tool == "play_media" -> if (kind.isBlank() || kind == "music") Tier.OPEN else Tier.UNLOCK
         tool == "global_action" -> if (action == "lock_screen") Tier.OPEN else Tier.UNLOCK
         tool == "place_call" || tool == "smart_call" -> if (who.isBlank() || isRawNumber(who)) Tier.UNLOCK else Tier.CONTACT_CALL
+        // ۲.۲۸: زمان‌بندی تماس هم‌سطح خود تماس است؛ فهرست/لغو کارها (اسم مخاطب‌ها) فقط با گوشیِ باز
+        tool == "schedule_task" -> if (who.isBlank() || isRawNumber(who)) Tier.UNLOCK else Tier.CONTACT_CALL
         else -> Tier.UNLOCK
     }
 
@@ -211,6 +213,21 @@ object LockTier {
         return when (tier) {
             Tier.OPEN -> Gate.ALLOW
             Tier.CONTACT_CALL -> if (speaker == SpeakerVerify.Verdict.VERIFIED || speaker == SpeakerVerify.Verdict.OFF) Gate.ALLOW else Gate.NEED_UNLOCK
+            Tier.UNLOCK -> Gate.NEED_UNLOCK
+        }
+    }
+
+    /**
+     * ۲.۲۸: قفل برای اجرای کار زمان‌بندی‌شده (کاربر حاضر نیست؛ صفحه‌ی باز کردن قفل نشان داده نمی‌شود).
+     *  - OPEN: آزاد؛
+     *  - CONTACT_CALL (مخاطب حل‌شده هنگام زمان‌بندی): فقط با مجوز PREAUTHORIZED همان کار (تصمیم کاربر: حتی با گوشی قفل)؛
+     *  - UNLOCK (شماره‌ی خام، پیام، …): هرگز خودکار؛ اعلان ← باز کردن قفل ← لمس.
+     */
+    fun gateScheduled(tier: Tier, preauthorized: Boolean, ev: VoiceTrust.Evidence = VoiceTrust.SCHEDULED): Gate {
+        if (!ev.scheduled) return Gate.NEED_UNLOCK
+        return when (tier) {
+            Tier.OPEN -> Gate.ALLOW
+            Tier.CONTACT_CALL -> if (preauthorized) Gate.ALLOW else Gate.NEED_UNLOCK
             Tier.UNLOCK -> Gate.NEED_UNLOCK
         }
     }
@@ -407,13 +424,17 @@ object VoiceTrust {
         val frames: Int = 0,
         val replay: Replay = Replay.NONE,
         val replayScore: Double = Double.NaN,
-        val typed: Boolean = false
+        val typed: Boolean = false,
+        /** ۲.۲۸: اجرای کار زمان‌بندی‌شده (نه نوبت صوتی/تایپی)؛ قاعده‌ی قفلش [LockTier.gateScheduled] است */
+        val scheduled: Boolean = false
     ) {
         fun describe(): String = "speaker=$speaker${if (score.isNaN()) "" else " score=${"%.2f".format(java.util.Locale.US, score)}"} frames=$frames" +
-            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}"
+            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}${if (scheduled) " scheduled" else ""}"
     }
 
     val TYPED = Evidence(typed = true)
+    /** ۲.۲۸: اجرای کار زمان‌بندی‌شده. شاهد صوتیِ آخرین نوبت (VoiceSecurityHub.current) هرگز برای آن استفاده نمی‌شود (ممیزی B8). */
+    val SCHEDULED = Evidence(scheduled = true)
 
     /** نوبت کنار گذاشته شود (به آن جواب داده نشود)؟ صدای کس دیگری (#10) یا پخش دوباره‌ی یک ضبط (#12) */
     fun drop(e: Evidence): Boolean = !e.typed && (e.speaker == SpeakerVerify.Verdict.REJECTED || e.replay == Replay.DUPLICATE)

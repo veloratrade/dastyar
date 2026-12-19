@@ -18,7 +18,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 /** تأیید در انتظار برای کارت داخل اپ (یک‌بار مصرف؛ با شناسه تا جواب دیر به تأیید دیگری نخورد). */
 data class ConfirmPrompt(val id: Long, val risk: SafetyGuard.Risk, val title: String, val detail: String, val text: String) {
     /** متن دکمه‌ی اصلی: «بفرست»، «زنگ بزن»… */
-    val primary: String get() = ConfirmLabels.primary(risk)
+    val primary: String get() = if (ConfirmLabels.isSchedule(title)) ConfirmLabels.SCHEDULE else ConfirmLabels.primary(risk)
     val secondary: String get() = ConfirmLabels.secondary(risk)
 }
 
@@ -32,6 +32,9 @@ object ConfirmLabels {
         SafetyGuard.Risk.INSTALL -> "نصب کن"
         else -> "انجام بده"
     }
+    /** ۲.۲۸: کارت «زمان‌بندی تماس»: دکمه «زمان‌بندی کن» (نه «زنگ بزن» که یعنی همین الان) */
+    const val SCHEDULE = "زمان‌بندی کن"
+    fun isSchedule(title: String) = title.startsWith("زمان‌بندی تماس")
     /** دکمه‌ی دوم همیشه یعنی «نه» (رد همین اقدام)؛ برای پیام «ویرایش» یعنی رد و بازنویسی متن. */
     fun secondary(r: SafetyGuard.Risk): String = if (r == SafetyGuard.Risk.SEND_MESSAGE) "ویرایش" else "نه"
     fun footer(r: SafetyGuard.Risk): String = when (r) {

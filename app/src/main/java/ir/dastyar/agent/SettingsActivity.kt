@@ -303,6 +303,10 @@ class SettingsActivity : AppCompatActivity() {
         ag.addView(UiKit.divider(this))
         // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
         ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
+        // ۲.۲۸: کارهای زمان‌بندی‌شده (تماس سر وقت)
+        ag.addView(UiKit.settingRow(this, "کارهای زمان‌بندی‌شده", "تماس‌های زمان‌بندی‌شده، سابقه‌ی اجرا، لغو؛ و اجازه‌ی آلارم دقیق", null) {
+            startActivity(android.content.Intent(this, ir.dastyar.agent.schedule.ui.ScheduledTasksActivity::class.java))
+        })
         root.addView(ag)
 
         // ───── حافظه ولورا

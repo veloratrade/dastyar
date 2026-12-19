@@ -25,6 +25,31 @@ class ActionExecutor(private val service: AgentService) {
     /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
     val calls = CallGuard()
 
+    /** ۲.۲۸: زمان‌بندی تماس (schedule_task / list_tasks / cancel_task) */
+    val sched by lazy { ir.dastyar.agent.schedule.run.ScheduleActions(service) }
+
+    /**
+     * ۲.۲۸ (P4): اجرای تماسِ زمان‌بندی‌شده از همان هندلرهای place_call/smart_call (بدون هندلر تکراری).
+     * اعتماد = [VoiceTrust.SCHEDULED]: شاهد صوتیِ آخرین نوبت استفاده نمی‌شود، security.typed() صدا زده نمی‌شود، چیزی به گفت‌وگو اضافه نمی‌شود.
+     * قفل: [LockTier.gateScheduled] (مخاطب + PREAUTHORIZED ⇒ مجاز حتی روی قفل؛ شماره‌ی خام ⇒ هرگز خودکار).
+     * تأیید: فقط همان شماره‌ای که هنگام زمان‌بندی تأیید شد (dial:/smartcall:/fallback به همان شماره)؛ هیچ صفحه‌ی اجازه‌ای باز نمی‌شود.
+     */
+    suspend fun executeScheduled(op: ir.dastyar.agent.schedule.ScheduledCallOp, trust: VoiceTrust.Evidence = VoiceTrust.SCHEDULED): String {
+        lastRisk = SafetyGuard.Risk.CALL
+        val tier = if (op.contact) LockTier.Tier.CONTACT_CALL else LockTier.Tier.UNLOCK
+        val g = LockTier.gateScheduled(tier, op.preauthorized, trust)
+        AudioDiag.log("schedule", "execute ${if (op.smart) "smart_call" else "place_call"} tier=$tier gate=$g ${trust.describe()} locked=${service.security.locked()}")
+        if (g != LockTier.Gate.ALLOW) return LockTier.LOCKED_RESULT
+        val intl = PhoneUtil.international(op.number)
+        val authorized: suspend (SafetyGuard.Risk, String, String, String) -> Boolean = { risk, target, _, _ ->
+            risk == SafetyGuard.Risk.CALL && (target == "dial:$intl" || target == SmartCallText.FALLBACK_TARGET + intl || target.startsWith("smartcall:$intl|"))
+        }
+        // CallGuard تازه برای همین occurrence (یک شماره‌گیری)
+        val guard = CallGuard().also { it.newTask("scheduled") }
+        return if (op.smart) comm.smartCall(op.number, op.goal, 0, authorized, guard, interactive = false, labelOverride = op.label)
+        else comm.placeCall(op.number, 0, authorized, guard, interactive = false, labelOverride = op.label)
+    }
+
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
     fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
 
@@ -179,6 +204,9 @@ class ActionExecutor(private val service: AgentService) {
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
             "set_alarm" -> setAlarm(a)
+            "schedule_task" -> { lastRisk = SafetyGuard.Risk.CALL; sched.fromModel(a) }
+            "list_tasks" -> sched.list()
+            "cancel_task" -> sched.cancel(a.optString("id"), a.optString("who"))
             "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"))

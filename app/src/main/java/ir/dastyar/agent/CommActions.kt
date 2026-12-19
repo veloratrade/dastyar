@@ -17,7 +17,8 @@ class CommActions(private val service: AgentService) {
         const val DIAL_EVIDENCE_MS = 9000L
     }
 
-    data class Num(val name: String, val number: String, val type: String)
+    /** @param lookupKey ۲.۲۸: ContactsContract LOOKUP_KEY (تماس زمان‌بندی‌شده مخاطب را با همین کلید و hash شماره دوباره پیدا می‌کند) */
+    data class Num(val name: String, val number: String, val type: String, val lookupKey: String = "")
 
     private fun typeFa(t: Int) = when (t) {
         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> "موبایل"; ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> "خانه"
@@ -34,13 +35,14 @@ class CommActions(private val service: AgentService) {
         val out = ArrayList<Num>()
         try {
             service.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
-                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE),
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY),
                 // ترتیب ثابت تا «ردیف N» در دو بار جست‌وجوی پشت سر هم همان ردیف باشد
                 sel, variants.map { PhoneUtil.likePattern(it) }.toTypedArray(),
                 "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC, ${ContactsContract.CommonDataKinds.Phone.NUMBER} ASC")?.use { c ->
                 while (c.moveToNext() && out.size < 50) {
                     val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue
-                    if (PhoneUtil.nameMatches(n, name) && out.none { it.name == n && PhoneUtil.sameNumber(it.number, num) }) out.add(Num(n, num, typeFa(c.getInt(2))))
+                    if (PhoneUtil.nameMatches(n, name) && out.none { it.name == n && PhoneUtil.sameNumber(it.number, num) }) out.add(Num(n, num, typeFa(c.getInt(2)), c.getString(3).orEmpty()))
                 }
             }
         } catch (_: Exception) {}
@@ -71,14 +73,22 @@ class CommActions(private val service: AgentService) {
     }.joinToString("\n")
 
     /** place_call: تأیید ← آزاد کردن میکروفون ← ACTION_CALL (یا ACTION_DIAL اگر اجازه‌ی تماس نیست) ← بررسی صفحه‌ی تماس. */
-    suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null): String {
+    /**
+     * @param interactive ۲.۲۸: false برای اجرای زمان‌بندی‌شده (شاید روی صفحه‌ی قفل): هیچ صفحه‌ی اجازه‌ای باز نمی‌شود (پیش‌بررسی پیش از این‌جا)
+     * @param labelOverride ۲.۲۸: اسمی که در لاگ/پایان تماس نوشته شود (کار زمان‌بندی‌شده با شماره‌ی حل‌شده صدا می‌زند)
+     */
+    suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null,
+                          interactive: Boolean = true, labelOverride: String? = null): String {
         val (num, msg) = resolve(who, choice)
         if (num == null) return msg ?: "خطا"
-        val label = if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
+        val label = labelOverride ?: if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
         if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label زنگ بزنم؟", "بِه ${num.name} زَنگ بِزَنَم؟")) return ActionExecutor.REJECTED
-        val canCall = HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
+        val canCall = if (interactive) HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
+            else HelperActivity.has(service, Manifest.permission.CALL_PHONE)
+        // بی‌حضور کاربر هرگز شماره‌گیر باز نمی‌ماند (تماس زده نشده ولی صفحه روشن)
+        if (!interactive && !canCall) return "خطا: اجازه‌ی تماس تلفنی نیست."
         // اختیاری و فقط یک بار: اجازه‌ی «وضعیت تلفن» تا پایان تماس صادقانه گزارش شود
-        if (canCall && !HelperActivity.has(service, Manifest.permission.READ_PHONE_STATE) && !service.prefs.phoneStateAsked) {
+        if (interactive && canCall && !HelperActivity.has(service, Manifest.permission.READ_PHONE_STATE) && !service.prefs.phoneStateAsked) {
             service.prefs.phoneStateAsked = true
             HelperActivity.ensure(service, "اختیاری: با اجازه‌ی «وضعیت تلفن»، ولورا می‌فهمد تماس کی شروع شد و کی تمام شد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)
             CallMonitor.refreshTelephony()
@@ -129,11 +139,13 @@ class CommActions(private val service: AgentService) {
      * smart_call (شاخه‌ی تماس هوشمند): ولورا خودش با طرف مقابل حرف می‌زند (ir.dastyar.agent.calls.SmartCall).
      * اگر ممکن نیست (helper خاموش، اندروید قدیمی، گوشی پشتیبانی نمی‌کند، Wi-Fi Calling)، صادقانه می‌گوید چرا و با تأیید کاربر تماس عادی می‌گیرد.
      */
-    suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null): String {
+    suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null,
+                          interactive: Boolean = true, labelOverride: String? = null): String {
         if (goal.isBlank()) return "خطا: goal خالی است؛ بپرس از طرف مقابل دقیقاً چه بپرسم/بگویم، یا اگر فقط تماس می‌خواهد place_call بزن."
-        val (num, msg) = resolve(who, choice)
-        if (num == null) return msg ?: "خطا"
-        val label = if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
+        val (num0, msg) = resolve(who, choice)
+        if (num0 == null) return msg ?: "خطا"
+        val num = if (labelOverride != null) num0.copy(name = labelOverride) else num0
+        val label = labelOverride ?: if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
         val intl = PhoneUtil.international(num.number)
         val (ready, why) = kotlinx.coroutines.withContext(Dispatchers.IO) { ir.dastyar.agent.calls.SmartCall.preflight(service) }
         val always: suspend (SafetyGuard.Risk, String, String, String) -> Boolean = { _, _, _, _ -> true }
@@ -142,12 +154,12 @@ class CommActions(private val service: AgentService) {
             if (!confirm(SafetyGuard.Risk.CALL, SmartCallText.FALLBACK_TARGET + intl, "تماس هوشمند الان در دسترس نیست: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
                     SmartCallText.offerSpeech(why.orEmpty()))) return ActionExecutor.REJECTED
             // همان یک تأیید بالا: تماس عادی دیگر پرسیده نمی‌شود
-            val r = placeCall(num.number, 0, always, guard)
+            val r = placeCall(num.number, 0, always, guard, interactive, labelOverride)
             return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."
         }
         if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
                 "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
-        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard) }
+        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride) }
         if (!r.startsWith(FinishGate.VERIFIED)) return r
         return "${FinishGate.VERIFIED} تماس هوشمند با $label فرستاده شد؛ ولورا بعد از جواب دادن طرف مقابل خودش را دستیار هوش مصنوعی معرفی می‌کند و حرف می‌زند. " +
             "صفحه‌ی تماس هوشمند رونویسی زنده و دکمه‌های «خودم ادامه می‌دم» و «قطع تماس» را دارد؛ نتیجه بعد از تماس در گفت‌وگو می‌آید. " +

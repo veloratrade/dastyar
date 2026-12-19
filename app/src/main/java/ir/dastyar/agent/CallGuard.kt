@@ -25,6 +25,8 @@ class CallGuard {
     }
 
     fun onDialed(label: String) { dialed = true; dialedLabel = label }
+    /** ۲.۲۸: درخواست اصلی همین کار (schedule_task فقط وقتی خود کاربر دستور تماس + زمان داده) */
+    val request get() = taskRequest
     val hasDialed get() = dialed
 
     companion object {
