@@ -335,6 +335,7 @@ class AgentService : AccessibilityService() {
         }
         sessionActive = true
         shortcutAsk = ask
+        sttConfirmPending = null
         endAfterReply = false
         voiceSessionActive = true
         // ۲.۲۵.۱: اسمِ تنظیم‌شده (مثلاً «سارا») برای پارسرهای محلی (تماس، پخش، توقف)، نه «ولورا»ی ثابت
@@ -1480,7 +1481,8 @@ class AgentService : AccessibilityService() {
 
     private suspend fun sttInContext(pcm: ByteArray, wake: String?, pendingQuestion: String?): String {
         val turns = try { DastyarApp.app.chat.messages.takeLast(SttContext.MAX_TURNS).map { SttContext.Turn(if (it.role == "user") "user" else "assistant", it.text) } } catch (_: Throwable) { emptyList() }
-        val req = SttContext.Request(turns, pendingQuestion, sttVocabulary(), wake)
+        // واژه‌نامه (مخاطب‌ها، اپ‌ها) با پرس‌وجوی ContentResolver/PackageManager: بیرون از رشته‌ی اصلی
+        val req = SttContext.Request(turns, pendingQuestion, kotlinx.coroutines.withContext(Dispatchers.IO) { sttVocabulary() }, wake)
         val r = (gemini as ContextTranscriber).transcribeInContext(AudioCapture.wavForStt(pcm), req)
         sttCtx = r
         AudioDiag.log("stt", "context: confidence=${"%.2f".format(r.confidence)} uncertain=${r.uncertain.joinToString { "${it.heard}→${it.guess}(${"%.2f".format(it.p)})" }} structured=${r.structured} vocab=${req.vocabulary.size} turns=${turns.size}")
