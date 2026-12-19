@@ -91,8 +91,8 @@ class Resampler16k(val inRate: Int) {
  * مرجع پخش پخش‌کننده‌ی داخلی برای حذف پژواک: PCM واقعیِ رفته به بلندگو، تک‌کاناله و ۱۶ کیلوهرتز، با اندیس پیوسته،
  * و نگاشت زمان به اندیس با مُهر زمانی AudioTrack (getTimestamp؛ اگر نبود موقعیت پخش). هر AudioTrack تازه یک «دوره» است.
  */
-object EchoReference : EchoRefSource {
-    private const val SIZE = 1 shl 16      // ~۴ ثانیه
+open class PlaybackEchoRef : EchoRefSource {
+    private companion object { const val SIZE = 1 shl 16 }      // ~۴ ثانیه
     private val ring = DoubleArray(SIZE)
     @Volatile var written = 0L
         private set
@@ -173,6 +173,64 @@ object EchoReference : EchoRefSource {
     }
 }
 
+/** مرجع پخش‌کننده‌ی داخلی ولورا (آهنگ) */
+object EchoReference : PlaybackEchoRef()
+
+/**
+ * ۲.۲۴: مرجع صدای خود ولورا (TTS، PCM ۲۴ کیلوهرتز که به AudioTrack می‌رود) برای گفت‌وگوی هم‌زمان: میکروفون وسط حرف ولورا باز
+ * است و پژواک صدای خودش با همان NLMS (AecStream) کم می‌شود تا فقط حرف کاربر صدای ولورا را قطع کند.
+ */
+object TtsEchoReference : PlaybackEchoRef()
+
+/**
+ * نوشتن PCM یک پخش TTS در [TtsEchoReference]: هر AudioTrack تازه یک دوره، تبدیل به ۱۶ کیلوهرتز و نگاشت زمان با مُهر AudioTrack.
+ * از رشته‌ی پخش صدا زده می‌شود.
+ */
+class TtsRefFeeder(private val rate: Int = 24000, private val ref: PlaybackEchoRef = TtsEchoReference) {
+    private var epoch = -1
+    private var rs: Resampler16k? = null
+    private var inBuf = DoubleArray(4096)
+    private var outBuf = DoubleArray(4096)
+    private val ts = AudioTimestamp()
+    private var lastTs = 0L
+    @Volatile var track: android.media.AudioTrack? = null
+        private set
+
+    fun begin(t: android.media.AudioTrack) {
+        track = t
+        epoch = ref.newEpoch(rate)
+        rs = Resampler16k(rate)
+        lastTs = 0L
+    }
+
+    /** PCM شانزده‌بیتی little-endian که همین الان به AudioTrack داده می‌شود */
+    fun push(pcm: ByteArray, off: Int = 0, len: Int = pcm.size - off) {
+        val r = rs ?: return
+        val n = len / 2
+        if (n <= 0) return
+        if (inBuf.size < n) inBuf = DoubleArray(n)
+        if (outBuf.size < n) outBuf = DoubleArray(n)
+        for (i in 0 until n) inBuf[i] = ((pcm[off + 2 * i + 1].toInt() shl 8) or (pcm[off + 2 * i].toInt() and 0xff)).toShort().toDouble()
+        val got = r.process(inBuf, n, outBuf)
+        ref.append(epoch, outBuf, got, 1.0)
+        ref.setPlaying(true)
+        tick()
+    }
+
+    /** مُهر زمانی پخش (حداکثر هر ۱۰۰ میلی‌ثانیه) */
+    fun tick() {
+        val t = track ?: return
+        val now = System.nanoTime()
+        if (now - lastTs < 100_000_000L) return
+        lastTs = now
+        val ok = try { t.getTimestamp(ts) } catch (_: Throwable) { false }
+        if (ok && ts.nanoTime > 0) ref.timestamp(epoch, ts.framePosition, ts.nanoTime, true)
+        else ref.timestamp(epoch, try { t.playbackHeadPosition.toLong() and 0xffffffffL } catch (_: Throwable) { 0L }, now, false)
+    }
+
+    fun end() { ref.setPlaying(false); track = null; rs = null }
+}
+
 /** زمان ضبط هر نمونه‌ی میکروفون (System.nanoTime) با AudioRecord.getTimestamp؛ اگر نبود، زمان برگشت read. */
 class MicClock(private val rec: AudioRecord) {
     private var frames = 0L
@@ -210,9 +268,9 @@ class MicClock(private val rec: AudioRecord) {
  * AEC روی یک ضبط میکروفون (بیدارباش، نوبت گفت‌وگو یا barge-in) وقتی پخش‌کننده‌ی داخلی ولورا از بلندگو پخش می‌کند.
  * هزینه فقط وقتی پخش داخلی هست؛ وضعیت برای صفحه‌ی «عیب‌یابی صدا» منتشر می‌شود.
  */
-class OwnAecTap(rec: AudioRecord, private val tag: String) {
+class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: PlaybackEchoRef = EchoReference) {
     private val clock = MicClock(rec)
-    private val stream = AecStream(EchoReference)
+    private val stream = AecStream(ref)
     private var lastReport = 0L
     private var lastCorr = 0
     var used = false
@@ -221,11 +279,11 @@ class OwnAecTap(rec: AudioRecord, private val tag: String) {
     /** [buf] در جا پاک می‌شود اگر پخش داخلی هست (یا این ضبط قبلاً با AEC شروع شده تا خروجی پیوسته بماند). */
     fun process(buf: ShortArray, n: Int) {
         val t = clock.afterRead(n)
-        if (!used && !(EchoReference.live() && enabled())) return
-        if (!used) { used = true; AudioDiag.log(tag, "own AEC on (timestamps: track=${EchoReference.precise}, mic=${clock.precise})") }
+        if (!used && !(ref.live() && enabled())) return
+        if (!used) { used = true; AudioDiag.log(tag, "own AEC on (timestamps: track=${ref.precise}, mic=${clock.precise})") }
         stream.process(buf, n, t)
         val now = System.currentTimeMillis()
-        AudioDiag.aecOn = EchoReference.live()
+        if (ref === EchoReference) AudioDiag.aecOn = ref.live()
         if (now - lastReport > 1000) {
             lastReport = now
             AudioDiag.aecDelayMs = stream.delayMs

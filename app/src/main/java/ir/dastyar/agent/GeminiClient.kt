@@ -103,15 +103,25 @@ class GeminiClient(private val prefs: Prefs) {
     private fun skip(model: String, code: Int, body: String, timeout: Boolean, why: String) {
         when (ModelQuota.skipFor(code, body, timeout)?.first) {
             ModelQuota.Skip.DAY -> { skipWhy[model] = "$why, until PT midnight"; markExhausted(model, why) }
-            ModelQuota.Skip.COOLDOWN -> markCooldown(model, ModelQuota.skipFor(code, body, timeout)!!.second, why)
+            ModelQuota.Skip.COOLDOWN -> {
+                // ۲.۲۴: دومین 429 (غیردقیقه‌ای) امروز = سهمیه‌ی روزانه تمام شد؛ تا نیمه‌شب PT دوباره امتحان نمی‌شود
+                val hits = if (!timeout && ModelQuota.isQuotaError(code, body)) noteQuotaHit(model) else 0
+                if (ModelQuota.exhaustedAfterHits(hits)) { skipWhy[model] = "$why x$hits today, until PT midnight"; markExhausted(model, "$why x$hits today → daily quota memo") }
+                else markCooldown(model, ModelQuota.skipFor(code, body, timeout)!!.second, why)
+            }
             null -> {}
         }
     }
 
     @Synchronized private fun markExhausted(model: String, why: String = "429/day") {
         try { kv.put(ModelQuota.K_EXHAUSTED, ModelQuota.markExhausted(kv.get(ModelQuota.K_EXHAUSTED), model, today())) } catch (_: Exception) {}
-        logThinking("model: $model unavailable until PT midnight ($why)")
+        logThinking("model: $model unavailable until PT midnight ($why; quota memo for PT day ${today()}, not retried until reset)")
     }
+
+    @Synchronized private fun noteQuotaHit(model: String): Int = try {
+        val (j, n) = ModelQuota.noteQuotaHit(kv.get(ModelQuota.K_QUOTA_HITS), model, today())
+        kv.put(ModelQuota.K_QUOTA_HITS, j); n
+    } catch (_: Exception) { 0 }
 
     @Synchronized private fun countCall(model: String) {
         try { kv.put(ModelQuota.K_USAGE, ModelQuota.addUsage(kv.get(ModelQuota.K_USAGE), today(), model)) } catch (_: Exception) {}

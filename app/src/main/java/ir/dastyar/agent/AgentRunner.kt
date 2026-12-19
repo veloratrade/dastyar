@@ -282,7 +282,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
                 // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
                 delay(if (step == 1) 250 else 1000)
-                if (!quick && narrate && !service.speaker.isSpeaking && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
+                if (!quick && narrate && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
                 while (true) {
                     delay(1000)
                     val sec = (System.currentTimeMillis() - t0) / 1000
@@ -409,7 +409,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 // گزارش صوتی کوتاه (فقط صدا) در تغییرهای معنادار، با فاصله و بی‌تکرار (WorkNarrator)
                 if (narrate && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
                     val phrase = WorkNarrator.phraseFor(call.name, call.args)
-                    if (narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
+                    if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
                 }
                 // اگر اقدام قبلی همین نوبت صفحه را واقعاً عوض کرده، اقدام‌های بعدی (که روی صفحه‌ی قدیمی انتخاب شده‌اند) اجرا نمی‌شوند
                 if (screenTouched && call.name in screenChanging) {

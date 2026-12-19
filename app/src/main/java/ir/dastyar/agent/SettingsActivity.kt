@@ -220,6 +220,9 @@ class SettingsActivity : AppCompatActivity() {
         val swCall = MaterialSwitch(this).apply { isChecked = prefs.callAwareMic; setOnCheckedChangeListener { _, b -> prefs.callAwareMic = b } }
         cl.addView(UiKit.settingRow(this, "میکروفون وسط تماس خاموش", "در تماس تلفنی یا اینترنتی، بیدارباش و گفت‌وگو میکروفون را رها می‌کنند و بعد از تماس برمی‌گردند", swCall))
         cl.addView(UiKit.divider(this))
+        val swDuplex = MaterialSwitch(this).apply { isChecked = prefs.fullDuplex; setOnCheckedChangeListener { _, b -> prefs.fullDuplex = b; AudioDiag.log("settings", "fullDuplex=$b") } }
+        cl.addView(UiKit.settingRow(this, "گفت‌وگوی هم‌زمان", "میکروفون وقتی ولورا حرف می‌زند یا کار می‌کند هم باز است؛ هر وقت حرف بزنید صدایش فوراً قطع می‌شود و حرف تازه‌تان (جواب، دستور تازه یا «بیخیال») اجرا می‌شود", swDuplex))
+        cl.addView(UiKit.divider(this))
         cl.addView(UiKit.text(this, "قطع حرف ولورا با صحبت شما", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val biRow = UiKit.row(this)
         val biViews = mutableListOf<Pair<String, TextView>>()

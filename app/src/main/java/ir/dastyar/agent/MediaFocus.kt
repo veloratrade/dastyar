@@ -37,16 +37,39 @@ object MediaFocus {
         } catch (_: Throwable) { false }
     }
 
-    /** پخشی جز پخش‌کننده‌ی ولورا همین حالا شنیده می‌شود؟ (اپی که فوکوس را نادیده گرفت یا فقط آرام شد) */
+    /**
+     * پخشی جز پخش‌کننده‌ی ولورا همین حالا شنیده می‌شود؟ (اپی که فوکوس را نادیده گرفت یا فقط آرام شد)
+     * ۲.۲۴: سهم خود ولورا از پیکربندی‌های پخش کم می‌شود ([OtherPlayback])؛ قبلاً وقتی ولورا حرف می‌زد کلاً false بود.
+     */
     fun otherAudible(ctx: Context): Boolean = try {
-        if (DastyarApp.app.speaker.isSpeaking) false
-        else {
-            val am = ctx.getSystemService(AudioManager::class.java)
-            // پخش‌کننده‌ی ولورا خودش AudioTrack با USAGE_MEDIA دارد: وقتی آن پخش می‌کند این تابع صدا زده نمی‌شود (TurnAudio)
-            (!LocalPlayer.isPlaying() && am.isMusicActive) ||
-                (!LocalPlayer.isPlaying() && PlaybackUsage.media(am.activePlaybackConfigurations.map { it.audioAttributes.usage }))
-        }
+        val am = ctx.getSystemService(AudioManager::class.java)
+        val speaking = try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false }
+        val configs = am.activePlaybackConfigurations.map { OtherPlayback.Config(it.audioAttributes.usage, it.audioAttributes.contentType) }
+        OtherPlayback.detect(configs, ownPlayer = LocalPlayer.isPlaying(), ownSpeaking = speaking, musicActive = am.isMusicActive)
+            .also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
     } catch (_: Throwable) { false }
+
+    /**
+     * ۲.۲۴: پیش از باز کردن میکروفون. اگر اپ دیگری پخش می‌کند و فوکوس هنوز گرفته نشده، فوکوس موقت گرفته و حداکثر
+     * [PreCaptureFocus.MAX_WAIT_MS] صبر می‌شود تا مکث کند/آرام شود. خروجی: آیا بعد از صبر هنوز پخش شنیده می‌شود.
+     */
+    suspend fun prepareCapture(ctx: Context, tag: String): Boolean {
+        val before = otherAudible(ctx)
+        if (PreCaptureFocus.decide(before, held) == PreCaptureFocus.Action.NONE) {
+            if (before) AudioDiag.log(tag, "precapture: other playback audible, focus already held ($state)")
+            return before
+        }
+        val r = hold(ctx)
+        val w = FocusWait()
+        var v: FocusWait.Verdict
+        do {
+            kotlinx.coroutines.delay(PreCaptureFocus.POLL_MS)
+            v = w.feed(otherAudible(ctx))
+        } while (v == FocusWait.Verdict.WAIT)
+        val after = v != FocusWait.Verdict.PAUSED
+        AudioDiag.log(tag, "precapture: other playback detected → focus: $r → ${if (after) "still audible after ${w.elapsedMs}ms (ducked/ignored)" else "quiet after ${w.elapsedMs}ms"}")
+        return after
+    }
 
     private fun log(m: String) { try { DastyarApp.app.speaker.log(m) } catch (_: Throwable) {} }
 

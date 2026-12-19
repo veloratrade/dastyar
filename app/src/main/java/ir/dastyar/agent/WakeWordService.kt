@@ -282,6 +282,8 @@ class WakeWordService : Service() {
                 var modeMismatch = 0
                 var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 var wakeMusic = false
+                // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
+                var pgate: PlaybackWakeGate? = null
                 val firstFrames = pendingFirst; pendingFirst = null
                 var fi = 0
                 while (loopRun) {
@@ -329,13 +331,31 @@ class WakeWordService : Service() {
                         recent.addLast(buf.copyOf(n)); if (recent.size > WakeArm.REFEED_FRAMES) recent.removeFirst()
                         utterFrames++
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
-                        val final = r.acceptWaveForm(buf, n)
+                        // پخش بی‌مرجع (اپ دیگر، یا پخش‌کننده‌ی خودمان بدون AEC زنده): Vosk جمله را نمی‌بندد؛ با انرژی بخش‌بندی می‌شود
+                        val unreferenced = music && !(tap.used && EchoReference.live())
+                        if (unreferenced && pgate == null) { pgate = PlaybackWakeGate(); AudioDiag.log("wake", "other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)") }
+                        else if (!unreferenced && pgate != null) pgate = null
+                        val gev = pgate?.feed(level) ?: PlaybackWakeGate.Event.NONE
+                        if (gev == PlaybackWakeGate.Event.ONSET) {
+                            // بخش تازه: تشخیص‌گر از نو، با ۳۰۰ میلی‌ثانیه‌ی پیش از شروع
+                            try { r.reset() } catch (_: Throwable) {}
+                            for (f in recent.toList().dropLast(1).takeLast(3)) try { r.acceptWaveForm(f, f.size) } catch (_: Throwable) {}
+                            AudioDiag.log("wake", "energy onset over playback (level=${level.toInt()} floor=${pgate?.floor()?.toInt()}) → fresh segment")
+                        }
+                        var final = r.acceptWaveForm(buf, n)
                         var json: String? = null
                         var hit = false
+                        var forced = false
+                        if (!final && gev == PlaybackWakeGate.Event.END) {
+                            // پایان بخش: نتیجه‌ی نهایی به زور (finalResult تشخیص‌گر را هم از نو می‌کند)
+                            json = try { r.finalResult } catch (_: Throwable) { null }
+                            if (json != null) { final = true; forced = true }
+                        }
                         if (final) {
-                            json = r.result; hit = wakeIn(json)
+                            if (!forced) json = r.result
+                            hit = wakeIn(json)
                             AudioDiag.lastWake = WakeMatcher.describeScore(WakeMatcher.parseAlternatives(json), prefs.wakePhrase)
-                            if (hit || frame % 5 == 0) AudioDiag.log("wake", "final: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}")
+                            if (hit || forced || frame % 5 == 0) AudioDiag.log("wake", "final${if (forced) " (energy-gated)" else ""}: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}")
                         }
                         else if (WakeArm.checkPartial(music, frame)) {
                             val p = WakeMatcher.parsePartial(r.partialResult)
@@ -366,7 +386,7 @@ class WakeWordService : Service() {
                             // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
                             utterFrames = 0
-                        } else if (WakeArm.shouldResetUtterance(music, utterFrames, aecClean = tap.used && EchoReference.live())) {
+                        } else if (pgate?.segmenting != true && WakeArm.shouldResetUtterance(music, utterFrames, aecClean = tap.used && EchoReference.live())) {
                             // روی موزیک پیوسته جمله هیچ‌وقت تمام نمی‌شود: از نو، و ثانیه‌ی آخر دوباره به تشخیص‌گر
                             // (قبلاً فقط ۳۰۰ میلی‌ثانیه نگه داشته می‌شد و اسمی که روی مرز بود گم می‌شد)
                             try { r.reset() } catch (_: Throwable) {}

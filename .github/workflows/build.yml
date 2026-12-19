@@ -3,6 +3,9 @@ name: Build signed APK
 on:
   push:
     branches: [ main, master ]
+  # PRها: تست + ساخت APK و بارگذاری به‌عنوان artifact (بدون انتشار نسخه)
+  pull_request:
+    branches: [ main, master ]
   workflow_dispatch:
 
 permissions:
@@ -54,7 +57,16 @@ jobs:
           ./gradlew assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk Velora-$VER.apk
 
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velora-${{ env.VER }}-apk
+          path: Velora-${{ env.VER }}.apk
+          retention-days: 14
+
+      # انتشار فقط با push به main/master (یا اجرای دستی)؛ PR هرگز نسخه/تگ منتشر نمی‌کند
       - name: Publish release
+        if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}

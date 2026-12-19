@@ -758,7 +758,12 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                 input.hint = "از ولورا بپرسید…"
                 Toast.makeText(this@MainActivity, e.message ?: "خطا", Toast.LENGTH_SHORT).show()
-            } finally { micBtn.recording = false; WakeWordService.resume(this@MainActivity) }
+            } finally {
+                micBtn.recording = false
+                // فوکوسی که ضبط برای مکث اپ دیگر گرفت (۲.۲۴) پس داده شود
+                if (AgentService.instance?.sessionActive != true) try { MediaFocus.release(this@MainActivity) } catch (_: Exception) {}
+                WakeWordService.resume(this@MainActivity)
+            }
         }
     }
 

@@ -202,10 +202,11 @@ class AgentBehaviorTest {
     }
 
     @Test fun wakeCapture_noMusicUnchanged() {
-        val wc = WakeCapture.forWake(100.0, commandInline = true, music = false)
+        // ۲.۲۴: دستوری که در همان نفسِ اسم گفته شد با ۷۰۰ میلی‌ثانیه سکوت تمام می‌شود (قبلاً ۱۲۰۰؛ WakeEos)
+        val wc = WakeCapture.forWake(100.0, commandInline = true, music = false, learnedPause = 0)
         var end = -1
         repeat(30) { if (end < 0 && wc.feed(100.0)) end = wc.capMs }
-        assertEquals(1200, end)
+        assertEquals(700, end)
     }
 
     @Test fun wakeVerify_musicNotSilentlyDropped() {
