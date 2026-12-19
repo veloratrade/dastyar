@@ -298,6 +298,9 @@ class InterruptEnd(private val voskAvailable: Boolean, private val maxMs: Int = 
         const val NO_WORDS_MS = 3000
         const val MAX_MS = 8000
         const val MIN_MS = 600
+        /** ۲.۲۵.۳: سکوت انرژی لازم کنار «بی کلمه‌ی تازه» */
+        const val QUIET_MS = 300
+        const val WORD_IDLE_MAX_MS = 1800
     }
     var ms = 0
         private set
@@ -310,13 +313,25 @@ class InterruptEnd(private val voskAvailable: Boolean, private val maxMs: Int = 
     /** کلمه‌های شنیده‌شده تا الان (نهایی + ناتمام) */
     fun words(count: Int) { if (count > words) { words = count; lastWordAt = ms } }
 
-    /** یک قاب؛ [energyEnd] پایان انرژیِ قبلی (EndOfSpeech) گفته «تمام». true یعنی ضبط تمام است. */
-    fun feed(frameMs: Int, energyEnd: Boolean): Boolean {
+    private var lastVoicedAt = -1
+
+    /**
+     * یک قاب؛ [energyEnd] پایان انرژیِ قبلی (EndOfSpeech) گفته «تمام». [voiced] همین قاب بالای آستانه‌ی پایان حرف بود.
+     * true یعنی ضبط تمام است.
+     * ۲.۲۵.۳: «۷۰۰ میلی‌ثانیه بی کلمه‌ی تازه‌ی Vosk» فقط وقتی پایان است که حرف هم (انرژی) دست‌کم [QUIET_MS] قطع شده باشد؛
+     * شمارش کلمه‌های ناتمام Vosk وسط یک کلمه‌ی بلند یا جمله‌ی پیوسته ثابت می‌ماند. لاگ ۲.۲۵.۲: «700ms after the last vosk word
+     * after 1180ms (vosk words=2, voiced=1320ms)»: تقریباً همه‌ی قاب‌ها تا آخر صدادار بودند و حرف کاربر وسط جمله بریده می‌شد.
+     * اگر انرژی هرگز سکوت نشد (نویز/موزیک)، بعد از [WORD_IDLE_MAX_MS] بی کلمه‌ی تازه تمام است.
+     */
+    fun feed(frameMs: Int, energyEnd: Boolean, voiced: Boolean = false): Boolean {
         ms += frameMs
+        if (voiced) lastVoicedAt = ms
+        val quiet = lastVoicedAt < 0 || ms - lastVoicedAt >= QUIET_MS
         reason = when {
             ms >= maxMs -> "max ${maxMs}ms"
             ms < MIN_MS -> ""
-            voskAvailable && words > 0 && ms - lastWordAt >= WORD_IDLE_MS -> "${WORD_IDLE_MS}ms after the last vosk word"
+            voskAvailable && words > 0 && ms - lastWordAt >= WORD_IDLE_MS && quiet -> "${WORD_IDLE_MS}ms after the last vosk word"
+            voskAvailable && words > 0 && ms - lastWordAt >= WORD_IDLE_MAX_MS -> "${WORD_IDLE_MAX_MS}ms after the last vosk word (still voiced)"
             voskAvailable && words == 0 && ms >= NO_WORDS_MS -> "no vosk words in ${NO_WORDS_MS}ms"
             energyEnd && (!voskAvailable || words == 0 || ms - lastWordAt >= 300) -> "silence"
             else -> ""

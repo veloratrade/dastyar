@@ -19,6 +19,17 @@ object OtherPlayback {
 
     private fun audibleUsage(u: Int) = u == USAGE_MEDIA || u == USAGE_GAME || u == USAGE_UNKNOWN
 
+    /** ۲.۲۵.۳: AudioTrack صدای خود ولورا تا چند صد میلی‌ثانیه بعد از پایان جمله هنوز در پخش‌های فعال اندروید هست */
+    const val OWN_TAIL_MS = 1500L
+
+    /**
+     * صدای خود ولورا «همین حالا» (یا تا [OWN_TAIL_MS] پیش) پخش می‌شد؟ لاگ ۲.۲۵.۲ (۱۵:۰۲:۰۳): ۳۴ میلی‌ثانیه بعد از پایان جمله،
+     * پیکربندیِ (USAGE_MEDIA، SPEECH) همان جمله «پخش اپ دیگر» حساب شد → ضبط با VOICE_COMMUNICATION که روی این گوشی
+     * تقریباً صفر داد (noise=5 peak=20) → ۲۰ ثانیه «no speech».
+     */
+    fun ownSpeakingNow(isSpeaking: Boolean, endedAt: Long, now: Long): Boolean =
+        isSpeaking || (endedAt > 0 && now >= endedAt && now - endedAt < OWN_TAIL_MS)
+
     /**
      * @param configs پخش‌های فعال (همه‌ی اپ‌ها، شامل خود ولورا)
      * @param ownPlayer پخش‌کننده‌ی داخلی ولورا همین حالا صدا می‌دهد

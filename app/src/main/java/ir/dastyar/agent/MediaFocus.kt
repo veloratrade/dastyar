@@ -43,7 +43,8 @@ object MediaFocus {
      */
     fun otherAudible(ctx: Context): Boolean = try {
         val am = ctx.getSystemService(AudioManager::class.java)
-        val speaking = try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false }
+        val speaking = OtherPlayback.ownSpeakingNow(try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false },
+            AudioCapture.ownPlaybackEndedAt, System.currentTimeMillis())
         val configs = am.activePlaybackConfigurations.map { OtherPlayback.Config(it.audioAttributes.usage, it.audioAttributes.contentType) }
         OtherPlayback.detect(configs, ownPlayer = LocalPlayer.isPlaying(), ownSpeaking = speaking, musicActive = am.isMusicActive)
             .also { if (it) lastMediaSeenAt = System.currentTimeMillis() }

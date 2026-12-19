@@ -57,8 +57,8 @@ object WakeMatcher {
             val sb = StringBuilder()
             for (j in i until minOf(t.size, i + 4)) {
                 sb.append(t[j])
-                if (sb.length > maxLen) break
-                if (sb.toString() in targets) return true
+                if (sb.length > maxLen + 2) break
+                if (isTarget(sb.toString(), targets)) return true
             }
         }
         return false
@@ -78,13 +78,53 @@ object WakeMatcher {
         return alternatives.take(k).any { (text, score) -> score >= top - margin && containsJoined(text, targets) }
     }
 
+    /** کلید آوایی: حروف هم‌صدای فارسی یکی (ص/ث→س، ذ/ض/ظ→ز، ط→ت، ح→ه، ع→ا، ق→غ)، حرف تکراری یکی */
+    fun phonetic(w: String): String {
+        val m = normWord(w).map { c -> when (c) { 'ص', 'ث' -> 'س'; 'ذ', 'ض', 'ظ' -> 'ز'; 'ط' -> 'ت'; 'ح' -> 'ه'; 'ع' -> 'ا'; 'ق' -> 'غ'; else -> c } }
+        val sb = StringBuilder()
+        for (c in m) if (sb.isEmpty() || sb[sb.length - 1] != c) sb.append(c)
+        return sb.toString()
+    }
+
+    /**
+     * ۲.۲۵.۳: کلمه(های) چسبیده‌ی [joined] همان اسم است؟ دقیق، ولی در فضای آوایی ([phonetic]): «صارا»/«ثارا» = «سارا»،
+     * «طاها» = «تاها». هنوز کلمه‌ی کامل است، نه تقریبی: «کیان» برای «کیانا» یا «ساراها» برای «سارا» رد می‌ماند.
+     * لاگ ۲.۲۵.۲: ده‌ها «name not in 7 guesses» برای «سارا» (اسم دلخواه فقط یک املا داشت).
+     */
+    fun isTarget(joined: String, targets: Set<String>): Boolean =
+        joined in targets || phonetic(joined).let { p -> p.isNotEmpty() && targets.any { phonetic(it) == p } }
+
+    /** ۲.۲۵.۳: کمترین فاصله‌ی کلمه‌های حدس‌ها تا اسم (فقط عدد، برای «عیب‌یابی صدا»؛ متن ثبت نمی‌شود) */
+    fun closestDistance(alternatives: List<Pair<String, Double>>, phrase: String): Int? {
+        val pt = phonetic(skeleton(phrase))
+        if (pt.isEmpty()) return null
+        var best: Int? = null
+        for ((text, _) in alternatives) {
+            val t = tokens(text)
+            for (i in t.indices) for (j in i until minOf(t.size, i + 2)) {
+                val d = levenshtein(phonetic(t.subList(i, j + 1).joinToString("")), pt)
+                if (best == null || d < best) best = d
+            }
+        }
+        return best
+    }
+
+    private fun levenshtein(a: String, b: String): Int {
+        val d = IntArray(b.length + 1) { it }
+        for (i in 1..a.length) {
+            var prev = d[0]; d[0] = i
+            for (j in 1..b.length) { val tmp = d[j]; d[j] = minOf(d[j] + 1, d[j - 1] + 1, prev + if (a[i - 1] == b[j - 1]) 0 else 1); prev = tmp }
+        }
+        return d[b.length]
+    }
+
     /** برای «عیب‌یابی صدا»: اسم در چندمین حدس Vosk بود و فاصله‌ی امتیازش از بهترین حدس (بدون خود متن) */
     fun describeScore(alternatives: List<Pair<String, Double>>, phrase: String): String {
         if (alternatives.isEmpty()) return "no result"
         val targets = spotTargets(phrase)
         val top = alternatives.first().second
         val i = alternatives.indexOfFirst { containsJoined(it.first, targets) }
-        return if (i < 0) "name not in ${alternatives.size} guesses (top score ${"%.2f".format(top)})"
+        return if (i < 0) "name not in ${alternatives.size} guesses (top score ${"%.2f".format(top)}${closestDistance(alternatives, phrase)?.let { ", closest word distance $it" } ?: ""})"
         else "name in guess #${i + 1}/${alternatives.size}, score gap ${"%.2f".format(top - alternatives[i].second)}"
     }
 
@@ -138,8 +178,8 @@ object WakeMatcher {
                 val sb = StringBuilder()
                 for (j in i until minOf(t.size, i + 4)) {
                     sb.append(t[j])
-                    if (sb.length > maxLen) break
-                    if (sb.toString() in targets) return j < t.size - 1
+                    if (sb.length > maxLen + 2) break
+                    if (isTarget(sb.toString(), targets)) return j < t.size - 1
                 }
             }
         }
@@ -163,8 +203,8 @@ object WakeMatcher {
             val sb = StringBuilder()
             for (j in i until minOf(t.size, i + 4)) {
                 sb.append(t[j])
-                if (sb.length > maxLen) break
-                if (sb.toString() in targets) found = j
+                if (sb.length > maxLen + 2) break
+                if (isTarget(sb.toString(), targets)) found = j
             }
         }
         return found?.let { t.drop(it + 1).joinToString(" ") }
