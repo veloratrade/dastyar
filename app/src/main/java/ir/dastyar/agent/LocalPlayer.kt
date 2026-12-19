@@ -156,6 +156,8 @@ object LocalPlayer {
     }
 
     private var names: List<String> = emptyList()
+    /** ۲.۲۹.۳: عنوان‌های صف فعلی (واژه‌نامه‌ی رونویسی با زمینه) */
+    fun recentTitles(n: Int): List<String> = names.filter { it.isNotBlank() }.take(n)
 
     @Synchronized private fun startAt(ctx: Context, i: Int, startMs: Long = 0L, tried: Int = 0): Boolean {
         song?.stop(); song = null

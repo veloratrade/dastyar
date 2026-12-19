@@ -41,7 +41,7 @@ data class ModelTurn(
  * کلاینت REST برای Gemini. Base URL قابل تغییر است تا بشود از پراکسی استفاده کرد:
  *   {baseUrl}/v1beta/models/{model}:generateContent
  */
-class GeminiClient(private val prefs: Prefs) {
+class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
     companion object {
         /**
          * ۲.۲۵.۲: یک کلاینت (و یک استخر اتصال) برای همه‌ی GeminiClient ها، با اتصال‌های زنده‌ی ۵ دقیقه‌ای؛
@@ -395,6 +395,23 @@ class GeminiClient(private val prefs: Prefs) {
             "Output only the transcript, nothing else. If there is no clear speech, output an empty string." + SttScript.PROMPT_RULE +
             (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
                 "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else "")
+        transcribeHedged(key, wav, prompt, structured = false)
+    }
+
+    /**
+     * ۲.۲۹.۳: رونویسی با زمینه (درز ارائه‌دهنده: [ContextTranscriber]). پرامپت و خواندن JSON در [SttContext] است و به
+     * Gemini وابسته نیست؛ این‌جا فقط فرستادن صوت + متن و گرفتن JSON (responseMimeType). JSON نامعتبر ← همان متن، بی پرسش تأیید.
+     */
+    override suspend fun transcribeInContext(wav: ByteArray, req: SttContext.Request): SttContext.Result = withContext(Dispatchers.IO) {
+        val key = prefs.apiKey
+        if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
+        val raw = transcribeHedged(key, wav, SttContext.buildPrompt(req, SttScript.PROMPT_RULE), structured = true)
+        val r = SttContext.parse(raw) ?: SttContext.fallback(TurnFallback.cleanTranscript(raw))
+        r.copy(text = TurnFallback.cleanTranscript(r.text))
+    }
+
+    /** همان مسیر رونویسی (مدل اصلی + پشتیبان هم‌زمان، سقف زمانی کل) برای هر دو نوع پرامپت */
+    private suspend fun transcribeHedged(key: String, wav: ByteArray, prompt: String, structured: Boolean): String = coroutineScope {
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
         val plan = SttPolicy.plan(ModelQuota.available(ModelQuota.quickChain(prefs.quickModel), exhaustedToday()))
         if (plan.isEmpty()) throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
@@ -409,7 +426,7 @@ class GeminiClient(private val prefs: Prefs) {
                         if (done.isCompleted) return@launch
                     }
                     try {
-                        val t = transcribeWith(key, m, audio, prompt)
+                        val t = transcribeWith(key, m, audio, prompt, structured)
                         if (done.complete(t)) lastSttPath = "gemini:$m" + if (i > 0) "+hedge" else ""
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         if (i == 0) primaryFailed.complete(Unit)
@@ -428,7 +445,7 @@ class GeminiClient(private val prefs: Prefs) {
     }
 
     /** یک درخواست رونویسی روی [model] با زنجیره‌ی فکرِ کمینه؛ یک تلاش دوباره برای قطعی لحظه‌ای. */
-    private suspend fun transcribeWith(key: String, model: String, audio: String, prompt: String): String {
+    private suspend fun transcribeWith(key: String, model: String, audio: String, prompt: String, structured: Boolean = false): String {
         val want = ThinkingPolicy.Want.MINIMAL
         val chain = ThinkingPolicy.chain(model, want)
         var idx = acceptedIndex(model, want).coerceIn(0, chain.size)
@@ -438,8 +455,9 @@ class GeminiClient(private val prefs: Prefs) {
             val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray()
                 .put(JSONObject().put("inlineData", JSONObject().put("mimeType", "audio/wav").put("data", audio)))
                 .put(JSONObject().put("text", prompt)))))
-                .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", SttPolicy.MAX_TOKENS).apply {
+                .put("generationConfig", JSONObject().put("temperature", 0).put("maxOutputTokens", if (structured) SttPolicy.MAX_TOKENS + 256 else SttPolicy.MAX_TOKENS).apply {
                     thinkingAt(chain, idx)?.let { put("thinkingConfig", it) }
+                    if (structured) put("responseMimeType", "application/json")
                 })
             val req = Request.Builder()
                 .url("${base()}/models/$model:generateContent")
@@ -461,7 +479,7 @@ class GeminiClient(private val prefs: Prefs) {
                         val p = parts.getJSONObject(i)
                         if (p.has("text") && !p.optBoolean("thought", false)) sb.append(p.getString("text"))
                     }
-                    TurnFallback.cleanTranscript(sb.toString())
+                    if (structured) sb.toString() else TurnFallback.cleanTranscript(sb.toString())
                 }
                 if (out != null) return out
                 if (attempt > chain.size + 2) throw GeminiException("تشخیص گفتار: پاسخی نیامد")
