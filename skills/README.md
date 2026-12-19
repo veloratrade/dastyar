@@ -16,10 +16,21 @@ wake word / mic button → speech → Gemini → actions (calls, SMS/WhatsApp/Te
 weather…) with spoken replies. The UI is black-and-gold "luxe": a main screen (header emblem, status, answer text,
 gold result line, 4 info cards, 4 round shortcut buttons, input capsule with a hollow gold-ring mic) and a chat screen.
 
-Current state of the UI code: Android **Views** (`LuxeHome.kt`, `LuxeViews.kt`, `OrbView.kt`…), no Jetpack Compose
-dependency yet. The 2.29.2 redesign is at the *approved-preview* stage: assets and layout numbers exist
-(`app/src/main/res/drawable-nodpi/vl_*`, `design/mockup-slicer/layout.json`, `fit.json`,
-`design/personalize/personalize.json`) but are not yet wired into the app.
+Current state of the UI code (2.29.2, vc85): Android **Views**, no Jetpack Compose. The approved design is implemented:
+
+| file | what |
+|---|---|
+| `VeloraSpec.kt` | every layout number from `layout.json` / `fit.json` (+ the fit solver, same maths as `fit.py → solve()`). `VeloraSpecTest` fails if they drift from the JSON. |
+| `VeloraMain.kt` → `VeloraMainScreen` | main screen: `content` layer (backdrop + header + status + answer + result + cards + shortcuts, positioned in mockup px per fit band), `orb` layer, `inputLayer` (capsule, hollow ring mic, wave, input). Pure view code, no Prefs/Keystore. |
+| `VeloraOrbLayer.kt` | header emblem B *is* the orb: draws the emblem at rest; on wake lerps to the centre (360/320 ms, reversible) with blurred snapshot backdrop, 72 % scrim, breathing halo, sweeping arc, «گوش می‌دم…» + heard text. |
+| `VeloraChat.kt` → `VeloraChatScreen` | chat: background (default art / preset / own photo), header (emblem B, wordmark, ≡, gear), bottom-anchored list of 9-slice `vl_pill` bubbles with ring avatars, composer always above nav/IME. |
+| `PersonalizeActivity.kt` → `PersonalizePage` | «شخصی‌سازی» (Settings → ظاهر, or chat ≡ menu): live preview, 8 background tiles, blur/dim sliders, 5 accents, bubble opacity, reset + undo. Absolute layout copied from `personalize.py`. |
+| `VeloraLook.kt` | persisted look (SharedPreferences `velora_prefs`), accent hue-remap (`recolorPixel`, same as `personalize.py → recolor`) with disk cache `cacheDir/accent/<id>/`, presets, photo import/blur/dim. |
+| `VeloraViews.kt` | `MockLayer`, `InkText` (ink-centred text like `compose.text`), `WaveBars`, `RingButton`, `NinePill`, small vector icons. |
+
+`MainActivity` only wires live data (weather, clock, now playing, next alarm, transcript, task cards, confirm sheet) and
+callbacks into these classes; `ScreenRenderTest` renders the *same* classes. The old `LuxeHome`/`IosHome` widgets are no
+longer used by MainActivity (IosHome still provides weather/now-playing helpers).
 
 ## 2. The user's UI rules (non-negotiable)
 
@@ -35,8 +46,8 @@ dependency yet. The 2.29.2 redesign is at the *approved-preview* stage: assets a
    halo + sweeping arc, status «گوش می‌دم…», content behind blurred+dimmed, input bar stays live); when the interaction
    ends it shrinks back into the header. No separate orb view. Numbers and timing: `design/mockup-slicer/fit.json → orb`.
 6. **The whole main screen fits on one phone screen without scrolling**, including the real status bar and the
-   navigation bar (3-button nav is the worst case). Shrink proportionally (s ≤ 0.90 of mockup, floor 0.75), never crop;
-   no text below 11 sp. Header «ولورا» sits top-right with no logo next to it. Chat: input bar always visible, list
+   navigation bar (3-button nav is the worst case). **Mockup size on tall phones (s_max = 1.0, user's choice after
+   seeing 0.90 leave gaps too wide), shrink only as needed (floor 0.75)**, never crop; no text below 11 sp. Header «ولورا» sits top-right with no logo next to it. Chat: input bar always visible, list
    bottom-anchored. Model: `fit.json`, reference implementation: `design/mockup-slicer/fit.py → solve()`.
 7. **Vazirmatn** (regular/medium/bold in `res/font`), RTL, **Persian digits**.
 8. **Personalisation («شخصی‌سازی»)**, Telegram-style, mainly for chat: background = default gold art / 6 dark presets /
@@ -54,10 +65,17 @@ dependency yet. The 2.29.2 redesign is at the *approved-preview* stage: assets a
 4. **User approval** of the previews. Nothing else starts before it.
 5. **Only then implement** in the app (Views now; Compose if/when the user approves the migration), reading the same
    JSON numbers.
-6. **CI render comparison, at least two rounds** — the `screens` job (Robolectric, native graphics) renders
-   `out/main_screen.png` / `out/chat_screen.png`; compare against the approved composites; fix and re-run.
+6. **CI render comparison, at least two rounds** — the `screens` job (Robolectric, native graphics) renders the real
+   screen classes to `out/main_screen.png`, `chat_screen.png`, `main_listening.png`, `main_typing.png`,
+   `personalize.png`, `chat_rose.png` (artifact `Velora-screens`). Download it and run
+   `python3 design/mockup-slicer/compare_render.py <renders> <out>` → side-by-side + heat-map + MAE per 200-px band.
+   For the main screen it compares against `design/mockup-slicer/build/fit_s1/` (re-render the composites at the current
+   `s_max` first: `fit.py` reads `fit.json`). 2.29.2 reached MAE ≈ 4 (main), ≈ 8 (chat, mostly bidi of mixed text).
 7. **Version bump** (`VERSION_CODE` / `VERSION_NAME`, default in `app/build.gradle.kts`).
 8. **Signed APK** with the existing release key (CN=Dastyar) so it installs over the previous version — never a new key.
+   Only CI has the key (repo secrets). The `build` job now runs `apksigner verify --print-certs` and uploads
+   `apksigner.txt` next to the APK; expected cert SHA-256 `6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4`
+   (`CN=Dastyar, O=Dastyar, C=IR`). `python3 skills/tools/apkcert.py X.apk` (pip `cryptography`) reads the v2/v3 signer without a JDK.
 9. **Separate branch + PR** (e.g. `hark-2.29`, PR #17). **Never merge without the user's explicit approval.**
 
 Always report honestly what was compromised; if you loop more than twice on one problem, stop and report.
@@ -89,14 +107,32 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - Browser/CI clocks run in other time zones; never trust a timestamp's zone without checking.
 - `__pycache__` got committed once — keep it out (`.gitignore`).
 
+- **Robolectric native graphics needs Linux x86_64.** The Hark sandbox is aarch64 (`UnsatisfiedLinkError … linux-aarch_64`),
+  so renders only come from CI. Local `compileDebugKotlin` / `testDebugUnitTest` work if a JDK 17 + SDK are installed,
+  but the sandbox home (`~/tools`, `~/.gradle`) can be wiped between sessions, and `assembleRelease` locally ran out of
+  memory (7 GB). Plan on CI (~6 min per push) and batch fixes per round.
+- **Single-line EditText hint rendered dark and high** in the Robolectric render (horizontal fading edge / state colours).
+  Hints are now `InkText` overlays (same ink placement as `compose.text`); the EditText hint is transparent (kept for TalkBack).
+- `TextUtils.ellipsize` did not shorten Latin-in-RTL strings in the render; `InkText.fitWidth` drops 2 chars + «…» like compose.
+- `RenderEffect` blur is hardware-only (API 31+) and absent from software/Robolectric drawing. The orb backdrop is a
+  ¼-scale snapshot of the content blurred in Kotlin (`VeloraLook.boxBlur`) — identical on every API level and in CI.
+- Kotlin: a property named `top`/`bottom` on a `View` subclass clashes with `View.getTop()` (“accidental override”);
+  inside `object : MockLayer(...)` the name `fit` resolves to the layer's lambda, not the screen's property.
+- Accent recolour of all art (~6 Mpx) takes ~1 s on a phone the first time; `PersonalizePage` warms the cache on a
+  background thread when the accent changes.
+- Mixed Persian/Latin bubbles («Day Night 05 – ???») wrap per Android's Unicode bidi; PIL/raqm in `compose.py` reorders
+  each wrapped line separately, so guillemets/order can differ slightly from the composite — the app's is the correct one.
+- Live transcript under the orb: the voice pipeline records the turn then transcribes it with Gemini, so the heard text
+  appears when the turn is recognised, not word by word.
+
 ## 6. Recommendations
 
-- Keep **one source of numbers** (`layout.json`, `fit.json`, `personalize.json`) read by both the preview scripts and
-  the app (load from `assets/` or generate a Kotlin `object` from them in Gradle) so previews and app cannot drift.
+- **One source of numbers**: `layout.json` / `fit.json` / `personalize.json` are mirrored in `VeloraSpec.kt` /
+  `VeloraLook.kt` and `VeloraSpecTest` checks every value — change the JSON, the preview script and the Kotlin together.
 - Insets come from `WindowInsets` at runtime (edge-to-edge is enforced from targetSdk 35), never constants.
 - Accent themes: recolour the gold `vl_*` bitmaps once per accent (ColorMatrix / RuntimeShader on API 33+) and cache;
   never recolour the user's own photo.
 - Orb transition: one 0→1 animator lerping centre, diameter and scrim (FastOutSlowIn, 360 ms in / 320 ms out),
   reversible mid-flight.
-- Add a pixel-diff (e.g. SSIM) between the CI render and the approved composite and post it as a PR artifact.
+- Pixel diff exists (`compare_render.py`, MAE); a next step is running it inside CI and posting the heat-maps on the PR.
 - Test sizes: 1080×2400@420 dpi, 1080×2160@480 dpi, 1080×1920@480 dpi (360×640 dp) with 3-button nav.
