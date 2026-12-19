@@ -2,6 +2,7 @@ package ir.dastyar.agent
 
 import kotlin.math.PI
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
@@ -132,6 +133,86 @@ class BlockAec(val block: Int = 256, val partitions: Int = 16, private val step:
         }
         xTime.fill(0.0); power.fill(0.0); eSmooth.fill(0.0); ySmooth.fill(0.0)
         pey = 0.0; pyy = 1.0; leak = 1.0; better = 0; worse = 0
+        loaded = false
+    }
+
+    /**
+     * ۲.۲۵.۲: هم‌صحبتی (DTD) تشخیص داده شد: فیلتر پس‌زمینه یاد نمی‌گیرد و چیزی به فیلتر اصلی منتقل نمی‌شود
+     * (خروجی همان فیلتر اصلی است). وسط حرف کاربر NLMS «صدای کاربر» را پژواک یاد نمی‌گرفت ولی گام‌هایش هدر می‌رفت.
+     */
+    var freeze = false
+    /** بلوک‌هایی که یادگیری به‌خاطر هم‌صحبتی متوقف بود */
+    var frozenBlocks = 0
+        private set
+    /** فیلتر از یک ضبط قبلی (شروع گرم) آمده است */
+    var loaded = false
+        private set
+
+    /** کپی فیلتر اصلی (برای شروع گرم ضبط بعدی) */
+    fun snapshot(): Array<DoubleArray> = Array(2 * partitions) { if (it < partitions) fRe[it].copyOf() else fIm[it - partitions].copyOf() }
+
+    /** شروع گرم: فیلتر اصلی و پس‌زمینه از [snap] */
+    fun load(snap: Array<DoubleArray>) {
+        if (snap.size != 2 * partitions || snap[0].size != n) return
+        for (k in 0 until partitions) {
+            System.arraycopy(snap[k], 0, fRe[k], 0, n); System.arraycopy(snap[partitions + k], 0, fIm[k], 0, n)
+            System.arraycopy(snap[k], 0, bRe[k], 0, n); System.arraycopy(snap[partitions + k], 0, bIm[k], 0, n)
+        }
+        loaded = true
+    }
+
+    /**
+     * جابه‌جایی فیلتر به اندازه‌ی [blocks] بخش (منفی = پژواک زودتر در فیلتر). وقتی هم‌ترازی مرجع چند بلوک عوض می‌شود،
+     * فیلتر یادگرفته به‌جای پاک شدن جابه‌جا می‌شود (پس‌ماند کمتر از نیم بلوک را خود NLMS سریع درست می‌کند).
+     */
+    fun shiftPartitions(blocks: Int) {
+        if (blocks == 0) return
+        if (kotlin.math.abs(blocks) >= partitions) { reset(); return }
+        fun sh(a: Array<DoubleArray>) {
+            val tmp = Array(partitions) { a[it].copyOf() }
+            for (k in 0 until partitions) {
+                val from = k + blocks
+                if (from in 0 until partitions) System.arraycopy(tmp[from], 0, a[k], 0, n) else a[k].fill(0.0)
+            }
+        }
+        sh(fRe); sh(fIm); sh(bRe); sh(bIm)
+        better = 0; worse = 0
+    }
+
+    /**
+     * جابه‌جایی دقیق فیلتر به اندازه‌ی [samples] نمونه (مثبت = پژواک زودتر در فیلتر، وقتی مرجع همان‌قدر قدیمی‌تر داده می‌شود):
+     * پاسخ ضربه‌ی هر دو فیلتر در حوزه‌ی زمان جابه‌جا و دوباره بخش‌بندی می‌شود (فیلترهای قیددار، پس دقیق است).
+     */
+    fun shiftSamples(samples: Int) {
+        if (samples == 0) return
+        if (kotlin.math.abs(samples) >= block * partitions) { reset(); return }
+        val total = block * partitions
+        val r = DoubleArray(n); val i = DoubleArray(n)
+        fun sh(wr: Array<DoubleArray>, wi: Array<DoubleArray>) {
+            val h = DoubleArray(total)
+            for (k in 0 until partitions) {
+                System.arraycopy(wr[k], 0, r, 0, n); System.arraycopy(wi[k], 0, i, 0, n)
+                fft.inverse(r, i)
+                System.arraycopy(r, 0, h, k * block, block)
+            }
+            for (k in 0 until partitions) {
+                for (t in 0 until block) { val src = k * block + t + samples; r[t] = if (src in 0 until total) h[src] else 0.0 }
+                for (t in block until n) r[t] = 0.0
+                i.fill(0.0)
+                fft.forward(r, i)
+                System.arraycopy(r, 0, wr[k], 0, n); System.arraycopy(i, 0, wi[k], 0, n)
+            }
+        }
+        sh(fRe, fIm); sh(bRe, bIm)
+        better = 0; worse = 0
+    }
+
+    /** محل قله‌ی پاسخ ضربه‌ی فیلتر اصلی (نمونه)؛ ‎-1 اگر فیلتر خالی است */
+    fun peakTap(): Int {
+        val h = impulseResponse()
+        var best = 0.0; var at = -1
+        for (i in h.indices) { val a = kotlin.math.abs(h[i]); if (a > best) { best = a; at = i } }
+        return if (best < 1e-6) -1 else at
     }
 
     private fun filter(wr: Array<DoubleArray>, wi: Array<DoubleArray>, outRe: DoubleArray, outIm: DoubleArray) {
@@ -208,6 +289,7 @@ class BlockAec(val block: Int = 256, val partitions: Int = 16, private val step:
             leak = pey / pyy
         }
         if (!farActive) return   // بدون مرجع چیزی برای یاد گرفتن نیست
+        if (freeze) { frozenBlocks++; better = 0; return }
 
         // انتقال/بازنشانی بین دو فیلتر
         if (sb < TRANSFER_RATIO * sf && sd > b * 100.0) {
@@ -380,6 +462,336 @@ class DelayEstimator(val window: Int = 8192, val maxLag: Int = 4800, val minLag:
 }
 
 /**
+ * ۲.۲۵.۲: تشخیص هم‌صحبتی (double talk) به روش Geigel با ضریب جفت‌شدگی یادگرفته (منطق خالص، با تست).
+ * پژواکِ تنها هرگز از «بیشینه‌ی مرجعِ دامنه‌ی فیلتر × جفت‌شدگی» خیلی بلندتر نیست؛ صدای کاربر هست. جفت‌شدگی (بیشینه‌ی میکروفون ÷
+ * بیشینه‌ی مرجع) با صدک ۷۵ بلوک‌های اخیرِ بی‌هم‌صحبتی یاد گرفته می‌شود.
+ * هم‌صحبتی = میکروفون بیش از [ratio] برابر پیش‌بینی، با [hangBlocks] بلوک مهلت.
+ */
+class GeigelDtd(private val ratio: Double = 2.0, private val hangBlocks: Int = 10, private val historyBlocks: Int = 190, private val minRef: Double = 300.0) {
+    private val ratios = ArrayDeque<Double>()
+    private var hang = 0
+    private var sinceSort = 0
+    private var cached = -1.0
+    var dt = false
+        private set
+
+    /** جفت‌شدگی یادگرفته (صدک [PCT])؛ ‎-1 هنوز نامعلوم */
+    fun coupling(): Double {
+        if (ratios.size < 12) return -1.0
+        if (cached < 0 || sinceSort >= 8) { cached = ratios.sorted()[(ratios.size * PCT).toInt().coerceAtMost(ratios.size - 1)]; sinceSort = 0 }
+        return cached
+    }
+
+    private var micFloor = -1.0
+    private var dtRun = 0
+
+    /** [micMax] بیشینه‌ی قدر مطلق میکروفون در بلوک؛ [refMax] بیشینه‌ی مرجع در دامنه‌ی فیلتر. true = هم‌صحبتی */
+    fun feed(micMax: Double, refMax: Double): Boolean {
+        if (refMax < minRef) {
+            // کف میکروفون فقط وقتی ولورا ساکت است
+            micFloor = if (micFloor < 0 || micMax < micFloor) micMax else micFloor * 1.005
+            hang = 0; dt = false; dtRun = 0; return false
+        }
+        val r = micMax / refMax
+        val c = coupling()
+        val now = c > 0 && r > ratio * c
+        dtRun = if (now) dtRun + 1 else 0
+        // فقط بلوک‌هایی که پژواک واقعاً رسیده (بالای کف میکروفون) یاد گرفته می‌شوند: اول هر جمله پژواک هنوز نرسیده و
+        // نسبتِ ~۰ جفت‌شدگی را صفر و همه‌چیز را «هم‌صحبتی» می‌کرد. هم‌صحبتیِ بیش از [MAX_DT_RUN] بلوک = جفت‌شدگی کم تخمین زده شده.
+        val audible = micMax > 3.0 * (if (micFloor < 0) 50.0 else maxOf(micFloor, 30.0))
+        if (audible && (!now || dtRun > MAX_DT_RUN || ratios.size < historyBlocks / 2)) { ratios.addLast(r); while (ratios.size > historyBlocks) ratios.removeFirst(); sinceSort++ }
+        if (now) hang = hangBlocks else if (hang > 0) hang--
+        dt = now || hang > 0
+        return dt
+    }
+
+    fun reset() { ratios.clear(); hang = 0; dt = false; cached = -1.0; dtRun = 0 }
+
+    companion object {
+        const val MAX_DT_RUN = 60
+        /** صدک نسبت‌های «فقط پژواک» به‌عنوان جفت‌شدگی (پوش گفتار مرجع نوسان دارد؛ صدک پایین همه‌چیز را هم‌صحبتی می‌کرد) */
+        const val PCT = 0.75
+    }
+}
+
+/**
+ * ۲.۲۵.۲: قفل پایدار تأخیر (منطق خالص، با تست). تخمین‌های GCC-PHAT گاهی روی بازتاب‌ها یا قله‌های کاذب می‌پرند (لاگ ۲.۲۵.۱:
+ * ۳۶ → ۱۱۲ → ۵۴ میلی‌ثانیه). اصلاح فقط وقتی پذیرفته می‌شود که [need] تخمین پشت‌سرهم در ±[agree] نمونه هم‌خوان باشند؛
+ * بعد از قفل، تغییر فقط اگر بیش از [hysteresis] نمونه با قفل فعلی فاصله داشته باشد (لرزش کوچک نادیده).
+ */
+class DelayLock(private val need: Int = 2, private val agree: Int = 48, private val hysteresis: Int = 320, private val relockNeed: Int = 3) {
+    private val recent = ArrayDeque<Int>()
+    /** تأخیر قفل‌شده (نسبت به هدف)؛ null = هنوز قفل نشده */
+    var locked: Int? = null
+        private set
+    var changes = 0
+        private set
+
+    /** [off] انحراف تخمین تازه از جای فعلی پژواک؛ اصلاحی که باید اعمال شود یا null */
+    fun feed(off: Int): Int? {
+        if (kotlin.math.abs(off) <= hysteresis) { recent.clear(); if (locked == null) locked = 0; return null }
+        recent.addLast(off); while (recent.size > 4) recent.removeFirst()
+        val n = if (changes == 0) need else relockNeed
+        if (recent.size < n) return null
+        val last = recent.toList().takeLast(n)
+        if (last.maxOrNull()!! - last.minOrNull()!! > 2 * agree) return null
+        val med = last.sorted()[n / 2]
+        recent.clear(); locked = 0; changes++
+        return med
+    }
+
+    fun reset() { recent.clear(); locked = null; changes = 0 }
+}
+
+/**
+ * ۲.۲۵.۲: تشخیص «صدای کاربر بالای پژواک» با ویژگی‌های طیفی، وقتی حذف خطی پژواک کار نمی‌کند (منطق خالص، با تست).
+ *
+ * لاگ ۲.۲۵.۱ (SM-A266B): ERLE ≈ ۰ dB (بلندگوی کوچک با بلندی کامل غیرخطی است و میکروفون نزدیک اشباع)؛ آستانه‌ی انرژی تا
+ * ۵۰۰۰-۱۰۰۰۰ بالا رفت و حرف کاربر «below» رد شد. این‌جا در هر بلوک، انرژی ۸ باند میکروفون با «پژواکِ پیش‌بینی‌شده‌ی همان باند»
+ * = جفت‌شدگی یادگرفته‌ی باند × بیشینه‌ی انرژی مرجع در چند بلوکِ هم‌تراز (تأخیر + طنین) مقایسه می‌شود. بلندگوی گوشی زیر ~۳۰۰ هرتز
+ * تقریباً صدایی ندارد و صدای ولورا (زن) زیروبم دیگری دارد، پس حرف کاربر در چند باند بیش از ۶ dB از پژواک پیش‌بینی‌شده بالاتر است
+ * حتی وقتی کل انرژی‌اش از پژواک کمتر است. جفت‌شدگی هر باند با ردیابی صدک (۸۵٪) در بلوک‌های بی‌حرف یاد گرفته می‌شود و
+ * بین ضبط‌ها می‌ماند ([couplingSnapshot]/[loadCoupling]).
+ */
+class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
+    companion object {
+        val EDGES = doubleArrayOf(80.0, 200.0, 400.0, 700.0, 1100.0, 1700.0, 2600.0, 4000.0, 6500.0)
+        const val BANDS = 8
+        const val HIST = 16
+        /** باند «صدادار» اگر میکروفون بیش از این ضریبِ پژواک پیش‌بینی‌شده + نویز باشد (~۸ dB) */
+        const val EXCESS = 6.0
+        const val NEED_BANDS = 2
+        /** بازه‌ی دوره‌ی زیروبم (نمونه در ۱۶ کیلوهرتز): ۶۰ تا ~۳۳۰ هرتز */
+        const val PITCH_MIN = 48
+        const val PITCH_MAX = 266
+        const val PITCH_SCORE = 0.45
+        const val BIN_EXCESS = 4.0
+        const val BIN_SHARE = 0.5
+        const val REF_ACTIVE = 1e5
+        /** پژواک تا این‌همه بلوک بعد از جای هم‌ترازشده (طنین اتاق + خطای هم‌ترازی پیش از قفل تأخیر) */
+        const val SPREAD = 6
+        /** بلوک‌های یادگیری اولیه که بی‌توجه به تشخیص یاد گرفته می‌شوند */
+        const val WARM = 30
+    }
+    private val n = 2 * block
+    private val fft = Fft(n)
+    private val win = DoubleArray(block) { 0.5 - 0.5 * cos(2 * PI * it / (block - 1)) }
+    private val re = DoubleArray(n); private val im = DoubleArray(n)
+    private val binLo = IntArray(BANDS) { (EDGES[it] * n / fs).toInt().coerceAtLeast(1) }
+    private val binHi = IntArray(BANDS) { (EDGES[it + 1] * n / fs).toInt().coerceAtMost(n / 2) }
+    private val refHist = Array(HIST) { DoubleArray(BANDS) }
+    private var refPos = 0
+    private val mic = DoubleArray(BANDS)
+    private val refMax = DoubleArray(BANDS)
+    private val coupling = DoubleArray(BANDS) { -1.0 }
+    private val noise = DoubleArray(BANDS) { -1.0 }
+    private var learned = 0
+    /** بلوک‌های پشت‌سرهم «صدای کاربر» با مرجع فعال (اگر خیلی طول بکشد جفت‌شدگی کم تخمین زده شده) */
+    private var nearRun = 0
+
+    /** نتیجه‌ی بلوک آخر */
+    var near = false
+        private set
+    var bandsOver = 0
+        private set
+    /** بیشترین «اضافه بر پژواک» در باندها (dB) */
+    var excessDb = 0.0
+        private set
+    var refActive = false
+        private set
+    /** «اضافه بر پژواک» هر باند در بلوک آخر (نسبت توان) */
+    val lastExcess = DoubleArray(BANDS)
+    val ready: Boolean get() = learned >= WARM
+
+    private val half = n / 2
+    private val refBins = Array(HIST) { DoubleArray(half + 1) }
+    private val micBins = DoubleArray(half + 1)
+    private val noiseBins = DoubleArray(half + 1) { -1.0 }
+    private val predBins = DoubleArray(half + 1)
+    private val bandOf = IntArray(half + 1) { k -> var b = -1; for (i in 0 until BANDS) if (k >= binLo[i] && k < binHi[i]) b = i; b }
+    /** سهم انرژی میکروفون (۱۲۵ تا ۳۵۰۰ هرتز) در بسامدهایی که بیش از ۶ dB بالای پژواک پیش‌بینی‌شده‌اند (۰ تا ۱) */
+    var binShare = 0.0
+        private set
+
+    private fun bands(x: DoubleArray, out: DoubleArray, bins: DoubleArray? = null) {
+        for (i in 0 until block) { re[i] = x[i] * win[i]; im[i] = 0.0 }
+        for (i in block until n) { re[i] = 0.0; im[i] = 0.0 }
+        fft.forward(re, im)
+        if (bins != null) for (k in 0..half) bins[k] = re[k] * re[k] + im[k] * im[k]
+        for (b in 0 until BANDS) {
+            var s = 0.0
+            for (k in binLo[b] until binHi[b]) s += re[k] * re[k] + im[k] * im[k]
+            out[b] = s
+        }
+    }
+
+    /**
+     * یک بلوک: [micB] میکروفون خام (پیش از AEC)، [refB] مرجعی که همین بلوک به AEC داده شد،
+     * [lagBlocks] پژواکِ این مرجع چند بلوک بعد به میکروفون می‌رسد (هم‌ترازی AecStream).
+     */
+    fun process(micB: DoubleArray, refB: DoubleArray, lagBlocks: Int): Boolean {
+        bands(refB, refHist[refPos], refBins[refPos]); System.arraycopy(refB, 0, refSamples[refPos], 0, block); refPos = (refPos + 1) % HIST
+        bands(micB, mic, micBins)
+        pitch(micB, lagBlocks)
+        var refTot = 0.0
+        for (b in 0 until BANDS) {
+            var m = 0.0
+            for (k in (lagBlocks - 1).coerceAtLeast(0)..(lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+                val v = refHist[(refPos - 1 - k + 2 * HIST) % HIST][b]
+                if (v > m) m = v
+            }
+            refMax[b] = m; refTot += m
+        }
+        refActive = refTot > REF_ACTIVE * block
+        // نویز: کمینه‌ی کندِ باندها
+        for (b in 0 until BANDS) noise[b] = if (noise[b] < 0 || mic[b] < noise[b]) mic[b] else noise[b] * 1.01
+        var over = 0; var maxEx = 0.0
+        if (refActive && ready) {
+            for (b in 0 until BANDS) {
+                val pred = coupling[b] * refMax[b] + 2.0 * noise[b] + block * 4.0
+                val ex = mic[b] / pred
+                lastExcess[b] = ex
+                if (ex > maxEx) maxEx = ex
+                if (ex > EXCESS) over++
+            }
+        }
+        // ۲.۲۵.۲: هر بسامد جدا (هارمونیک‌های صدای کاربر اغلب بین هارمونیک‌های صدای ولورا می‌افتند)
+        binShare = 0.0
+        for (k in 1..half) noiseBins[k] = if (noiseBins[k] < 0 || micBins[k] < noiseBins[k]) micBins[k] else noiseBins[k] * 1.01
+        if (refActive && ready) {
+            val lo = (125.0 * n / fs).toInt(); val hi = (3500.0 * n / fs).toInt()
+            var tot = 0.0; var ex = 0.0
+            for (k in lo..hi) {
+                var m = 0.0
+                for (j in (lagBlocks - 1).coerceAtLeast(0)..(lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+                    val r = refBins[(refPos - 1 - j + 2 * HIST) % HIST]
+                    val v = maxOf(r[k - 1], r[k], r[k + 1])
+                    if (v > m) m = v
+                }
+                val c = coupling[bandOf[k].coerceAtLeast(0)]
+                val pred = c * m + 3.0 * noiseBins[k] + 1.0
+                tot += micBins[k]
+                if (micBins[k] > BIN_EXCESS * pred) ex += micBins[k]
+            }
+            binShare = if (tot > 0) ex / tot else 0.0
+        }
+        bandsOver = over
+        excessDb = if (maxEx > 0) 10 * log10(maxEx) else 0.0
+        near = refActive && ready && (over >= NEED_BANDS || binShare >= BIN_SHARE || (pitchScore >= PITCH_SCORE && (over >= 1 || binShare >= BIN_SHARE / 2)))
+        if (refActive) learn(near)
+        return near
+    }
+
+    private val warmRatios = Array(BANDS) { ArrayList<Double>() }
+
+    // ─── زیروبم: تناوبِ میکروفون در دوره‌ای که مرجع (صدای ولورا) ندارد = صدای کاربر
+    private val pfft = Fft(4 * block)
+    private val pRe = DoubleArray(4 * block); private val pIm = DoubleArray(4 * block)
+    private val micPrev = DoubleArray(block)
+    private val refSamples = Array(HIST) { DoubleArray(block) }
+    private val acMic = DoubleArray(PITCH_MAX + 1)
+    private val acRef = DoubleArray(PITCH_MAX + 1)
+    private val acTmp = DoubleArray(PITCH_MAX + 1)
+    /** بیشترین (تناوب میکروفون − تناوب مرجع) در بازه‌ی زیروبم گفتار؛ ۰ تا ۱ */
+    var pitchScore = 0.0
+        private set
+    /** زیروبمی که فقط در میکروفون است (هرتز)؛ ۰ نامعلوم */
+    var nearPitchHz = 0.0
+        private set
+
+    /** خودهمبستگی نرمال‌شده‌ی [a]+[b] (دو بلوک پیوسته) برای تأخیرهای [PITCH_MIN]..[PITCH_MAX]؛ انرژی را برمی‌گرداند */
+    private fun autocorr(a: DoubleArray, b: DoubleArray, out: DoubleArray): Double {
+        val w = 2 * block
+        for (i in 0 until block) { pRe[i] = a[i]; pRe[block + i] = b[i] }
+        for (i in w until pRe.size) pRe[i] = 0.0
+        pIm.fill(0.0)
+        pfft.forward(pRe, pIm)
+        for (k in pRe.indices) { pRe[k] = pRe[k] * pRe[k] + pIm[k] * pIm[k]; pIm[k] = 0.0 }
+        pfft.inverse(pRe, pIm)
+        val r0 = pRe[0]
+        if (r0 <= 1e-9) { out.fill(0.0); return 0.0 }
+        for (t in PITCH_MIN..PITCH_MAX) out[t] = (pRe[t] / r0 * w / (w - t)).coerceIn(-1.0, 1.0)
+        return r0 / w
+    }
+
+    private fun pitch(micB: DoubleArray, lagBlocks: Int) {
+        val e = autocorr(micPrev, micB, acMic)
+        System.arraycopy(micB, 0, micPrev, 0, block)
+        pitchScore = 0.0; nearPitchHz = 0.0
+        if (e < 1e4) return
+        // تناوب مرجع در چند پنجره‌ی هم‌تراز (خطای هم‌ترازی و تغییر زیروبم): بیشینه
+        acRef.fill(0.0)
+        var k = (lagBlocks - 1).coerceAtLeast(1)
+        while (k <= (lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+            val cur = refSamples[(refPos - 1 - k + 2 * HIST) % HIST]
+            val prev = refSamples[(refPos - 2 - k + 2 * HIST) % HIST]
+            if (autocorr(prev, cur, acTmp) > 1e3) for (t in PITCH_MIN..PITCH_MAX) if (acTmp[t] > acRef[t]) acRef[t] = acTmp[t]
+            k += 2
+        }
+        var best = 0.0; var at = 0
+        for (t in PITCH_MIN..PITCH_MAX) {
+            // دوره‌ی تناوبِ میکروفون باید قله باشد (نه شیب قله‌ی کناری)
+            if (acMic[t] < 0.4 || acMic[t] < acMic[t - 1] || acMic[t] < acMic[(t + 1).coerceAtMost(PITCH_MAX)]) continue
+            // تناوب مرجع در همان دوره و همسایه‌هایش (±۲ نمونه)
+            var rr = 0.0
+            for (d in -2..2) { val q = (t + d).coerceIn(PITCH_MIN, PITCH_MAX); if (acRef[q] > rr) rr = acRef[q] }
+            val sc = acMic[t] - maxOf(rr, 0.0)
+            if (sc > best) { best = sc; at = t }
+        }
+        pitchScore = best
+        nearPitchHz = if (at > 0) fs.toDouble() / at else 0.0
+    }
+
+    private fun learn(nearNow: Boolean) {
+        nearRun = if (nearNow) nearRun + 1 else 0
+        if (learned < WARM) {
+            // شروع: صدک ۸۵ نسبت‌های [WARM] بلوک اول (ردیابی تدریجی از مقدار اولیه‌ی دلخواه خیلی کند بود)
+            var any = false
+            for (b in 0 until BANDS) if (refMax[b] >= block * 50.0) { warmRatios[b].add(mic[b] / refMax[b]); any = true }
+            if (!any) return
+            if (++learned == WARM) for (b in 0 until BANDS) {
+                val l = warmRatios[b].sorted()
+                coupling[b] = if (l.isEmpty()) 1.0 else l[((l.size - 1) * 0.85).toInt()]
+                warmRatios[b].clear()
+            }
+            return
+        }
+        // «صدای کاربر» بیش از ۲ ثانیه با مرجع فعال: جفت‌شدگی کم تخمین زده شده؛ کند و با صدک ۵۰ بالا برود
+        // بلوکی که حتی یک باندش بالای پژواک است یاد گرفته نمی‌شود (حرف کاربرِ تشخیص‌نداده جفت‌شدگی را بالا نبرد)
+        val q = if (!nearNow) 0.85 else 0.5
+        val eta = if (!nearNow) (if (bandsOver == 0) 0.015 else 0.0) else if (nearRun > 125) 0.02 else 0.0
+        if (eta == 0.0) return
+        for (b in 0 until BANDS) {
+            if (refMax[b] < block * 50.0) continue
+            val r = mic[b] / refMax[b]
+            if (coupling[b] <= 0) { coupling[b] = r; continue }
+            // ردیابی صدک در حوزه‌ی لگاریتم
+            coupling[b] *= if (r > coupling[b]) exp(eta * q) else exp(-eta * (1 - q))
+        }
+    }
+
+    fun couplingSnapshot(): DoubleArray? = if (ready) coupling.copyOf() else null
+
+    fun loadCoupling(c: DoubleArray) { if (c.size == BANDS && c.all { it > 0 }) { System.arraycopy(c, 0, coupling, 0, BANDS); learned = WARM } }
+}
+
+/**
+ * ۲.۲۵.۲: حافظه‌ی AEC بین ضبط‌ها (هر ضبط barge-in فقط ۱ تا ۵ ثانیه است و NLMS در این مدت همگرا نمی‌شد): فیلتر اصلی،
+ * اصلاح تأخیر و جفت‌شدگی باندها برای هر مرجع (TTS / آهنگ) و مسیر (بلندگو و بلندی). فقط وقتی ERLE خوب بود ذخیره می‌شود.
+ */
+object AecMemory {
+    class State(val filter: Array<DoubleArray>?, val correction: Int, val coupling: DoubleArray?, val erleDb: Double, val at: Long)
+    private val map = HashMap<String, State>()
+    /** حداقل ERLE برای ذخیره‌ی فیلتر (کمتر = فیلتر به درد شروع گرم نمی‌خورد) */
+    const val MIN_ERLE_DB = 4.0
+    const val TTL_MS = 30 * 60_000L
+
+    @Synchronized fun get(key: String, now: Long = System.currentTimeMillis()): State? = map[key]?.takeIf { now - it.at < TTL_MS }
+    @Synchronized fun put(key: String, s: State) { map[key] = s }
+    @Synchronized fun clear() = map.clear()
+}
+
+/**
  * مرجع پخش برای [AecStream]: مرجع ۱۶ کیلوهرتز تک‌کاناله با اندیس پیوسته، و نگاشت زمان (System.nanoTime) به اندیس.
  */
 interface EchoRefSource {
@@ -394,8 +806,39 @@ interface EchoRefSource {
  * هم‌ترازی: زمان ضبط هر بلوک → اندیس مرجع (مُهر زمانی پخش و ضبط) + اصلاح تأخیر با GCC-PHAT.
  * پژواک در فیلتر حدود [MARGIN] نمونه بعد از شروع آن قرار می‌گیرد تا خطای کوچک مُهرهای زمانی (منفی یا مثبت) جا شود.
  */
-class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions: Int = 16, private val suppress: Boolean = true) {
+class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions: Int = 16, private val suppress: Boolean = true,
+                /** ۲.۲۵.۲: کلید حافظه‌ی بین ضبط‌ها ([AecMemory])؛ null = بدون شروع گرم (تست‌ها) */
+                private val memKey: String? = null,
+                /** ۲.۲۵.۲: تشخیص صدای کاربر با ویژگی‌ها ([NearEndDetector]) فقط برای گفت‌وگوی هم‌زمان (هزینه‌ی پردازش) */
+                private val features: Boolean = true) {
     val aec = BlockAec(block, partitions)
+    /** ۲.۲۵.۲: هم‌صحبتی (Geigel) → یادگیری NLMS متوقف */
+    val dtd = GeigelDtd()
+    /** ۲.۲۵.۲: صدای کاربر بالای پژواک با ویژگی‌های طیفی (وقتی ERLE کم است) */
+    val nearEnd = NearEndDetector(block)
+    private val lock = DelayLock()
+    private val refMaxRing = DoubleArray(partitions)
+    private var refMaxPos = 0
+    /** شروع گرم از ضبط قبلی بود */
+    var warm = false
+        private set
+    /** بلوک‌های اخیر که صدای کاربر (ویژگی‌های طیفی) دیده شد */
+    var nearBlocks = 0
+        private set
+    var farBlocks = 0
+        private set
+    private var poorRun = 0
+    private var freezeRun = 0
+    private var forceLearn = 0
+    private var erleNum = 0.0
+    private var erleDen = 0.0
+    /** هم‌صحبتی در بلوک آخر (هر سه نشانه) */
+    var doubleTalk = false
+        private set
+    // بهترین فیلتر همین ضبط (برای شروع گرم ضبط بعدی، حتی اگر آخر ضبط ERLE افت کرد)
+    private var bestSnap: Array<DoubleArray>? = null
+    private var bestErle = 0.0
+    private var sinceSnap = 0
     private val res = EchoSuppressor(block)
     private val inFifo = DoubleArray(block * 64)
     private var inLen = 0
@@ -412,7 +855,6 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
     /** اصلاح تأخیر (نمونه) که GCC-PHAT پیدا کرد: پژواک واقعی چقدر دیرتر از پیش‌بینی مُهرهای زمانی است */
     var correction = 0
         private set
-    private var pendingCorr: Int? = null
     // حلقه‌ی تخمین تأخیر
     private val hist = 16384
     private val micHist = DoubleArray(hist); private val refHist = DoubleArray(hist)
@@ -429,15 +871,40 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
     val delayMs get() = correction / 16.0
     var resyncs = 0
         private set
+    /** فیلتر شروع گرم که به مسیر نمی‌خورد و پاک شد */
+    var warmResets = 0
+        private set
     /** تعداد تخمین‌های تأخیر موفق */
     var delayLocks = 0
         private set
 
-    init { outLen = 2 * block } // تأخیر ثابت: همیشه خروجی کافی هست
+    init {
+        outLen = 2 * block // تأخیر ثابت: همیشه خروجی کافی هست
+        memKey?.let { AecMemory.get(it) }?.let { m ->
+            correction = m.correction
+            m.filter?.let { f -> aec.load(f); warm = true }
+            m.coupling?.let { c -> nearEnd.loadCoupling(c) }
+        }
+    }
+
+    /** ۲.۲۵.۲: پایان ضبط: فیلتر (اگر ERLE خوب بود)، اصلاح تأخیر و جفت‌شدگی باندها برای ضبط بعدی */
+    fun save() {
+        val k = memKey ?: return
+        if (farBlocks < 20) return
+        val prev = AecMemory.get(k)
+        val goodFilter = erleDb >= AecMemory.MIN_ERLE_DB
+        AecMemory.put(k, AecMemory.State(
+            filter = if (goodFilter) aec.snapshot() else bestSnap ?: prev?.filter?.takeIf { erleDb > 0 && !divergedLately() },
+            correction = correction,
+            coupling = nearEnd.couplingSnapshot() ?: prev?.coupling,
+            erleDb = erleDb, at = System.currentTimeMillis()))
+    }
+
+    private fun divergedLately() = divergenceResets > 0 || passthroughBlocks > 20
 
     fun reset() {
         aec.reset(); res.reset(); inLen = 0; outFifo.fill(0.0); outLen = 2 * block; refCursor = -1
-        histFill = 0; histPos = 0; sinceEstimate = 0; erleDb = 0.0
+        histFill = 0; histPos = 0; sinceEstimate = 0; erleDb = 0.0; erleNum = 0.0; erleDen = 0.0; dtd.reset(); lock.reset(); freezeRun = 0; forceLearn = 0; doubleTalk = false
     }
 
     /**
@@ -475,6 +942,24 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             alignRef(nanos)
             src.read(refCursor, refB, block)
             refCursor += block
+            var mm = 0.0; var rm = 0.0
+            for (k in 0 until block) { val a = kotlin.math.abs(micB[k]); if (a > mm) mm = a; val r = kotlin.math.abs(refB[k]); if (r > rm) rm = r }
+            refMaxRing[refMaxPos] = rm; refMaxPos = (refMaxPos + 1) % refMaxRing.size
+            var span = 0.0
+            for (v in refMaxRing) if (v > span) span = v
+            val geigel = dtd.feed(mm, span)
+            if (features) { nearEnd.process(micB, refB, MARGIN / block); if (nearEnd.near) nearBlocks++ }
+            // ۲.۲۵.۲: هم‌صحبتی = Geigel، یا ته‌مانده‌ی بلوک قبل خیلی بدتر از ERLE همگراشده (≥ ۶ dB افت؛ صدای تازه‌ای که پژواک
+            // نیست)، یا ویژگی‌های طیفی صدای کاربر را دیدند. یادگیری متوقف؛ اگر بیش از [MAX_FREEZE] بلوک ادامه یافت مسیر پژواک
+            // عوض شده (نه هم‌صحبتی) و [FORCE_LEARN] بلوک یاد گرفته می‌شود.
+            val residualJump = erleDb > 6.0 && aec.lastMic > block * 100.0 && aec.lastOut > aec.lastMic * Math.pow(10.0, -(erleDb - 6.0) / 10.0)
+            doubleTalk = geigel || residualJump || (features && nearEnd.near)
+            if (forceLearn > 0) { forceLearn--; aec.freeze = false }
+            else {
+                freezeRun = if (doubleTalk) freezeRun + 1 else 0
+                if (freezeRun > MAX_FREEZE) { freezeRun = 0; forceLearn = FORCE_LEARN }
+                aec.freeze = doubleTalk && forceLearn == 0
+            }
             aec.process(micB, refB, linB)
             if (suppress) res.process(linB, aec.echoOut, aec.leak, resB) else System.arraycopy(linB, 0, resB, 0, block)
             guardDivergence()
@@ -496,14 +981,21 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
      * ERLE≈−۱۰ dB). آن بلوک خودِ میکروفون می‌رود (هرگز بدتر از بی‌AEC نیست) و اگر [DIVERGE_BLOCKS] بلوک پشت‌سرهم ادامه داشت
      * فیلتر و سرکوب از نو شروع می‌کنند.
      */
+    private val micPrevB = DoubleArray(block)
+
     private fun guardDivergence() {
+        // ۲.۲۵.۲: خروجی سرکوب پژواک یک بلوک تأخیر دارد؛ با میکروفونِ همان بلوک (قبلی) مقایسه و جایگزین می‌شود. تا ۲.۲۵.۱ با بلوک
+        // فعلی مقایسه می‌شد: هر افت ناگهانی صدا (پایان هجا) «واگرایی» حساب می‌شد و بلوکِ نابه‌جا جای خروجی می‌رفت.
+        val ref = if (suppress) micPrevB else micB
         var eo = 0.0; var em = 0.0
-        for (k in 0 until block) { eo += resB[k] * resB[k]; em += micB[k] * micB[k] }
-        if (em > block * 100.0 && eo > em * DIVERGE_RATIO) {
-            System.arraycopy(micB, 0, resB, 0, block)
+        for (k in 0 until block) { eo += resB[k] * resB[k]; em += ref[k] * ref[k] }
+        // ۲.۲۵.۲: فقط برای میکروفون شنیدنی (RMS ≥ ۳۰۰)؛ در دنباله‌ی آرام پژواک بعد از جمله، خطای کوچک فیلتر «واگرایی» نیست
+        if (em > block * DIVERGE_MIN_RMS * DIVERGE_MIN_RMS && eo > em * DIVERGE_RATIO) {
+            System.arraycopy(ref, 0, resB, 0, block)
             passthroughBlocks++
-            if (++divergedRun >= DIVERGE_BLOCKS) { aec.reset(); res.reset(); divergenceResets++; divergedRun = 0; erleDb = 0.0 }
+            if (++divergedRun >= DIVERGE_BLOCKS) { aec.reset(); res.reset(); divergenceResets++; divergedRun = 0; erleDb = 0.0; erleNum = 0.0; erleDen = 0.0 }
         } else divergedRun = 0
+        if (suppress) System.arraycopy(micB, 0, micPrevB, 0, block)
     }
 
     private fun alignRef(nanos: Long) {
@@ -521,9 +1013,16 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
 
     private fun track() {
         val sx = aec.lastRef; val sd = aec.lastMic; val se = aec.lastOut
-        if (sx > block * 100.0 && sd > block * 100.0 && aec.lastEcho > 0.3 * sd) {
-            val now = 10 * log10((sd + 1.0) / (se + 1.0))
-            erleDb = 0.95 * erleDb + 0.05 * now
+        // ۲.۲۵.۲: ERLE در همه‌ی بلوک‌های «فقط پژواک» (مرجع فعال، بی‌هم‌صحبتی)، نه فقط وقتی خود فیلتر پژواکی تخمین می‌زند
+        // (فیلترِ همگرانشده هیچ‌وقت ERLE را به‌روز نمی‌کرد و عدد ثابت ~۰ می‌ماند)
+        if (sx > block * 100.0 && sd > block * 100.0 && !doubleTalk) {
+            farBlocks++
+            // ERLE = نسبت انرژی‌های هموارشده (نه میانگین dB هر بلوک، که لبه‌های هجا را بیش از حد وزن می‌داد)
+            erleNum = 0.93 * erleNum + sd; erleDen = 0.93 * erleDen + se
+            erleDb = 10 * log10((erleNum + 1.0) / (erleDen + 1.0))
+            // فیلترِ شروع گرم به این مسیر نمی‌خورد (گوشی جابه‌جا شد/بلندی عوض شد): از صفر
+            if (++sinceSnap >= 30 && erleDb >= AecMemory.MIN_ERLE_DB && erleDb > bestErle + 1.0) { bestSnap = aec.snapshot(); bestErle = erleDb; sinceSnap = 0 }
+            if (aec.loaded && farBlocks > 40) { poorRun = if (erleDb < -1.0) poorRun + 1 else 0; if (poorRun > 20) { aec.reset(); res.reset(); poorRun = 0; erleDb = 0.0; erleNum = 0.0; erleDen = 0.0; warmResets++ } }
         }
         // تاریخچه برای GCC
         for (k in 0 until block) {
@@ -532,21 +1031,19 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         }
         histFill = min(hist, histFill + block)
         sinceEstimate += block
-        if (histFill >= 8192 && sinceEstimate >= 16000) {
+        if (histFill >= 8192 && sinceEstimate >= (if (delayLocks == 0) 8192 else 16000)) {
             sinceEstimate = 0
             for (k in 0 until hist) { val p = (histPos + k) % hist; micLin[k] = micHist[p]; refLin[k] = refHist[p] }
             val lag = dly.estimate(micLin, refLin) ?: return
             delayLocks++
             val off = lag - MARGIN
-            if (kotlin.math.abs(off) <= TOLERANCE) { pendingCorr = null; return }
-            // دو تخمین پشت‌سرهم هم‌خوان لازم است
-            val prev = pendingCorr
-            if (prev != null && kotlin.math.abs(prev - off) <= 48) {
-                correction += off
-                pendingCorr = null
-                refCursor -= off.toLong()
-                aec.reset(); res.reset(); histFill = 0
-            } else pendingCorr = off
+            // ۲.۲۵.۲: قفل پایدار (DelayLock): اصلاح فقط با تخمین‌های پشت‌سرهم هم‌خوان و بیش از [TOLERANCE]؛ فیلتر یادگرفته
+            // به‌جای پاک شدن به اندازه‌ی همان اصلاح جابه‌جا می‌شود
+            val fix = lock.feed(off) ?: return
+            correction += fix
+            refCursor -= fix.toLong()
+            aec.shiftSamples(fix)
+            res.reset(); histFill = 0
         }
     }
 
@@ -559,7 +1056,11 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         const val RESYNC = 96
         /** خروجی بیش از ~۱ dB بلندتر از ورودی = واگرا */
         const val DIVERGE_RATIO = 1.26
+        const val DIVERGE_MIN_RMS = 300.0
         /** ۸ بلوک (۱۲۸ میلی‌ثانیه) واگرایی پیوسته → بازنشانی */
         const val DIVERGE_BLOCKS = 8
+        /** ۲.۲۵.۲: سقف توقف پیوسته‌ی یادگیری به‌خاطر هم‌صحبتی (~۱ ثانیه) و بلوک‌های یادگیری اجباری بعد از آن */
+        const val MAX_FREEZE = 60
+        const val FORCE_LEARN = 20
     }
 }

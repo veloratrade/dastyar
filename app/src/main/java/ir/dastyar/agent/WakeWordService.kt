@@ -166,10 +166,14 @@ class WakeWordService : Service() {
                 val r = Recognizer(m, 16000f)
                 // چند حدس برتر هر جمله (n-best) برای تطبیق دقیق؛ «ولورا» در واژگان مدل نیست و به چند شکل نوشته می‌شود
                 try { r.setMaxAlternatives(7) } catch (_: Throwable) {}
+                // ۲.۲۵.۲: زمان کلمه‌ها (شروع اسم) برای بریدن پیش‌صدای فرمان (WakeLead.nameStartSec)
+                try { r.setWords(true) } catch (_: Throwable) {}
                 main.post {
                     loading = false
                     if (running == null) { r.close(); m.close(); return@post }
                     model = m; rec = r
+                    VoskShare.set(m)
+                    voskFed = 0L; voskSinceReset = 0L; voskSinceFinal = 0L
                     resumeListening()
                 }
             } catch (e: Throwable) {
@@ -197,6 +201,7 @@ class WakeWordService : Service() {
         }
         try {
             r.reset()
+            voskSinceReset = 0L; voskSinceFinal = 0L
             startLoop(r)
             listening = true
         } catch (_: Throwable) {
@@ -282,7 +287,7 @@ class WakeWordService : Service() {
                 var modeMismatch = 0
                 var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 var wakeMusic = false
-                var preRollMs = 0; var preRollAvailMs = 0
+                var preRollMs = 0; var preRollAvailMs = 0; var preRollWhy = ""
                 val afterFinals = ArrayList<String>()
                 var hitFinal = false; var hitInline = false
                 // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
@@ -342,10 +347,14 @@ class WakeWordService : Service() {
                         if (gev == PlaybackWakeGate.Event.ONSET) {
                             // بخش تازه: تشخیص‌گر از نو، با ۳۰۰ میلی‌ثانیه‌ی پیش از شروع
                             try { r.reset() } catch (_: Throwable) {}
-                            for (f in recent.toList().dropLast(1).takeLast(3)) try { r.acceptWaveForm(f, f.size) } catch (_: Throwable) {}
+                            voskSinceReset = 0L; voskSinceFinal = 0L
+                            for (f in recent.toList().dropLast(1).takeLast(3)) try { r.acceptWaveForm(f, f.size); voskFed += f.size; voskSinceReset += f.size; voskSinceFinal += f.size } catch (_: Throwable) {}
                             AudioDiag.log("wake", "energy onset over playback (level=${level.toInt()} floor=${pgate?.floor()?.toInt()}) → fresh segment")
                         }
                         var final = r.acceptWaveForm(buf, n)
+                        voskFed += n; voskSinceReset += n; voskSinceFinal += n
+                        val fedAtFrame = voskFed; val sinceResetAtFrame = voskSinceReset; val sinceFinalAtFrame = voskSinceFinal
+                        if (final) voskSinceFinal = 0L
                         var json: String? = null
                         var hit = false
                         var forced = false
@@ -379,8 +388,18 @@ class WakeWordService : Service() {
                             val nameOnlyUtt = final && !WakeMatcher.hasWordsAfterWake(altsHit, prefs.wakePhrase)
                             val keepN = if (nameOnlyUtt) WakeLead.keepFramesTight(all.map { WakeLead.rms(it) }, noise, music, true)
                                 else WakeLead.keepFrames(all.map { WakeLead.rms(it) }, noise, music, WakeArm.leadFrames(true) + 3)
-                            all.takeLast(keepN).forEach { cap.write(it) }
-                            preRollMs = keepN * 100; preRollAvailMs = all.size * 100
+                            // ۲.۲۵.۲: با زمان کلمه‌های Vosk فقط از ~۳۰۰ میلی‌ثانیه پیش از شروع اسم (فقط کوتاه‌تر می‌شود)
+                            val nameSec = if (final) WakeLead.nameStartSec(json, prefs.wakePhrase) else null
+                            val byName = nameSec?.let { sec ->
+                                val st = (sec * 16000).toLong()
+                                WakeLead.keepFromName(st, fedAtFrame, all.size, keepN) ?: WakeLead.keepFromName(st, sinceResetAtFrame, all.size, keepN)
+                                    ?: WakeLead.keepFromName(st, sinceFinalAtFrame, all.size, keepN)
+                            }
+                            val keepFinal = byName ?: keepN
+                            all.takeLast(keepFinal).forEach { cap.write(it) }
+                            preRollMs = keepFinal * 100; preRollAvailMs = all.size * 100
+                            preRollWhy = if (byName != null) "vosk name start ${"%.2f".format(nameSec)}s, was ${keepN * 100}ms" else if (nameSec != null) "vosk times did not match, energy cut" else "energy cut"
+                            
                             hitFinal = final
                             val alts = WakeMatcher.parseAlternatives(json)
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
@@ -391,7 +410,7 @@ class WakeWordService : Service() {
                             hitInline = inline
                             wakeMusic = music
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
-                            if (!final) try { r.reset() } catch (_: Throwable) {}
+                            if (!final) { try { r.reset() } catch (_: Throwable) {}; voskSinceReset = 0L; voskSinceFinal = 0L }
                             afterFinals.clear()
                             main.post { onWakeStart(music) }
                         } else if (final) {
@@ -402,7 +421,8 @@ class WakeWordService : Service() {
                             // روی موزیک پیوسته جمله هیچ‌وقت تمام نمی‌شود: از نو، و ثانیه‌ی آخر دوباره به تشخیص‌گر
                             // (قبلاً فقط ۳۰۰ میلی‌ثانیه نگه داشته می‌شد و اسمی که روی مرز بود گم می‌شد)
                             try { r.reset() } catch (_: Throwable) {}
-                            for (f in recent) try { r.acceptWaveForm(f, f.size) } catch (_: Throwable) {}
+                            voskSinceReset = 0L; voskSinceFinal = 0L
+                            for (f in recent) try { r.acceptWaveForm(f, f.size); voskFed += f.size; voskSinceReset += f.size; voskSinceFinal += f.size } catch (_: Throwable) {}
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
                             utterFrames = recent.size
                         }
@@ -410,6 +430,8 @@ class WakeWordService : Service() {
                         cap.write(bytes)
                         // ۲.۲۵.۱: کلمه‌های تازه‌ی Vosk بعد از اسم = حرف (حتی وقتی انرژی روی VOICE_COMMUNICATION + NS زیر آستانه است)
                         val fin = try { r.acceptWaveForm(buf, n) } catch (_: Throwable) { false }
+                        voskFed += n; voskSinceReset += n; voskSinceFinal += n
+                        if (fin) voskSinceFinal = 0L
                         if (fin) { try { WakeMatcher.parseAlternatives(r.result).firstOrNull()?.first?.takeIf { it.isNotBlank() }?.let { afterFinals.add(it) } } catch (_: Throwable) {} }
                         val partialWords = if (fin) 0 else try { WakeMatcher.parsePartial(r.partialResult).split(' ').count { it.isNotBlank() } } catch (_: Throwable) { 0 }
                         wc?.words(afterFinals.sumOf { it.split(' ').count { w -> w.isNotBlank() } } + partialWords)
@@ -424,7 +446,7 @@ class WakeWordService : Service() {
                             val w = wc
                             // فقط اسم (نه حرفی بعدش، نه کلمه‌ای در همان نفس): نوبت دستور بی‌معطلِ رونویسی شروع می‌شود (AgentService)
                             val nameOnly = w != null && w.nameOnly && !hitInline && after.isBlank()
-                            AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms, after hit ${w?.capMs ?: 0}ms) " +
+                            AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms [$preRollWhy], after hit ${w?.capMs ?: 0}ms) " +
                                 "end=${w?.endReason} endSilence=${w?.endSilenceNow()}ms voiced=${w?.voicedMs}ms thr=${w?.thr?.toInt()} final=$hitFinal inline=$hitInline " +
                                 "nameOnly=$nameOnly, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
                             main.post { onWakeDone(pcm, voskText, wm, nameOnly) }
@@ -443,6 +465,11 @@ class WakeWordService : Service() {
             }
         }
     }
+
+    /** ۲.۲۵.۲: نمونه‌های داده‌شده به Vosk (ساعت زمان کلمه‌ها؛ کل عمر تشخیص‌گر و از آخرین reset) */
+    @Volatile private var voskFed = 0L
+    @Volatile private var voskSinceReset = 0L
+    @Volatile private var voskSinceFinal = 0L
 
     /** صدای ۱ ثانیه‌ی آزمایش منبع (به حلقه داده می‌شود تا از دست نرود) */
     @Volatile private var pendingFirst: List<ShortArray>? = null
@@ -486,6 +513,8 @@ class WakeWordService : Service() {
         SpeechLatency.mark("wake")
         // اتصال صدای Live همین حالا گرم شود تا جواب بی‌معطلی گفته شود
         try { DastyarApp.app.speaker.prewarm() } catch (_: Exception) {}
+        // ۲.۲۵.۲: اتصال HTTP مدل هم (رونویسی و مسیر سریع بی ساخت اتصال تازه)
+        try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
         beep()
         AgentService.instance?.overlay?.showListening("")
     }
@@ -522,7 +551,8 @@ class WakeWordService : Service() {
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         pauseListening()
         try { rec?.close() } catch (_: Throwable) {}
-        try { model?.close() } catch (_: Throwable) {}
+        // ۲.۲۵.۲: مدل ممکن است همین حالا در ضبط حرف کاربر (VoskTap) استفاده شود؛ آن‌وقت آخرین کاربر می‌بندد
+        if (VoskShare.retire(model)) try { model?.close() } catch (_: Throwable) {}
         rec = null; model = null
         super.onDestroy()
     }

@@ -268,11 +268,14 @@ class MicClock(private val rec: AudioRecord) {
  * AEC روی یک ضبط میکروفون (بیدارباش، نوبت گفت‌وگو یا barge-in) وقتی پخش‌کننده‌ی داخلی ولورا از بلندگو پخش می‌کند.
  * هزینه فقط وقتی پخش داخلی هست؛ وضعیت برای صفحه‌ی «عیب‌یابی صدا» منتشر می‌شود.
  */
-class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: PlaybackEchoRef = EchoReference) {
+class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: PlaybackEchoRef = EchoReference, variant: String = "") {
     private val clock = MicClock(rec)
-    private val stream = AecStream(ref)
+    /** ۲.۲۵.۲: فیلتر، تأخیر و جفت‌شدگی بین ضبط‌ها می‌ماند (هر مرجع و بلندی جدا؛ [AecMemory]) */
+    private val memKey = AecKeys.key("$tag:${if (ref === TtsEchoReference) "tts" else "music"}$variant")
+    private val stream = AecStream(ref, memKey = memKey, features = tag.startsWith("barge"))
     private var lastReport = 0L
     private var lastCorr = 0
+    private var lastNear = 0
     var used = false
         private set
 
@@ -280,7 +283,7 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     fun process(buf: ShortArray, n: Int) {
         val t = clock.afterRead(n)
         if (!used && !(ref.live() && enabled())) return
-        if (!used) { used = true; AudioDiag.log(tag, "own AEC on (timestamps: track=${ref.precise}, mic=${clock.precise})") }
+        if (!used) { used = true; AudioDiag.log(tag, "own AEC on (timestamps: track=${ref.precise}, mic=${clock.precise}${if (stream.warm) ", warm start: filter + delay ${"%.1f".format(stream.delayMs)}ms from the last capture" else if (stream.correction != 0) ", delay ${"%.1f".format(stream.delayMs)}ms from the last capture" else ""})") }
         stream.process(buf, n, t)
         val now = System.currentTimeMillis()
         if (ref === EchoReference) AudioDiag.aecOn = ref.live()
@@ -289,7 +292,7 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
             AudioDiag.aecDelayMs = stream.delayMs
             AudioDiag.erleDb = stream.erleDb
             if (stream.correction != lastCorr) {
-                AudioDiag.log(tag, "AEC delay corrected to ${"%.1f".format(stream.delayMs)} ms (GCC locks=${stream.delayLocks})")
+                AudioDiag.log(tag, "AEC delay locked at ${"%.1f".format(stream.delayMs)} ms (GCC locks=${stream.delayLocks}, track timestamps=${ref.precise}; filter shifted, not reset)")
                 lastCorr = stream.correction
             }
         }
@@ -300,6 +303,37 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     /** ERLE هموارشده‌ی همین ضبط (dB) */
     val erleDb: Double get() = stream.erleDb
 
-    fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms resyncs=${stream.resyncs} transfers=${stream.aec.transfers}" +
-        (if (stream.divergenceResets > 0 || stream.passthroughBlocks > 0) " diverged=${stream.passthroughBlocks}blk resets=${stream.divergenceResets}" else "")
+    /**
+     * ۲.۲۵.۲: حکم ویژگی‌های طیفی/زیروبم برای خواندن آخر: true اگر در بلوک‌های همین خواندن صدای کاربر بالای پژواک دیده شد؛
+     * null وقتی AEC روشن نیست یا تشخیص‌گر هنوز جفت‌شدگی را یاد نگرفته.
+     */
+    fun nearEndNow(): Boolean? {
+        if (!used || !stream.nearEnd.ready || !tag.startsWith("barge")) return null
+        val c = stream.nearBlocks
+        val hit = c > lastNear
+        lastNear = c
+        return hit
+    }
+
+    /** هم‌صحبتی (Geigel) همین حالا */
+    val doubleTalk: Boolean get() = stream.doubleTalk
+
+    /** پایان ضبط: وضعیت برای ضبط بعدی ذخیره شود */
+    fun finish() { if (used) try { stream.save() } catch (_: Throwable) {} }
+
+    fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms track=${ref.precise} resyncs=${stream.resyncs} transfers=${stream.aec.transfers}" +
+        " dtFrozen=${stream.aec.frozenBlocks}blk warm=${stream.warm}" +
+        (if (stream.divergenceResets > 0 || stream.passthroughBlocks > 0) " diverged=${stream.passthroughBlocks}blk resets=${stream.divergenceResets}" else "") +
+        (if (stream.warmResets > 0) " warmResets=${stream.warmResets}" else "")
+}
+
+/** ۲.۲۵.۲: کلید حافظه‌ی AEC: مرجع + بلندی فعلی (مسیر پژواک با بلندی عوض می‌شود) */
+object AecKeys {
+    fun key(kind: String): String {
+        val vol = try {
+            val am = DastyarApp.app.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+            am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+        } catch (_: Throwable) { -1 }
+        return "$kind:$vol"
+    }
 }

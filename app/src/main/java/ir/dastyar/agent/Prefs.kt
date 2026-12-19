@@ -188,6 +188,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("own_aec", true)
         set(v) = sp.edit().putBoolean("own_aec", v).apply()
 
+    /**
+     * ۲.۲۵.۲: AEC خود گوشی روی میکروفون گفت‌وگوی هم‌زمان (VOICE_RECOGNITION) به‌عنوان گزینه؛ AecArbiter با ERLE مؤثر بین آن و
+     * NLMS خودمان انتخاب می‌کند. خاموش = فقط NLMS خودمان (رفتار ۲.۲۵.۱).
+     */
+    var platformAecBarge: Boolean
+        get() = sp.getBoolean("platform_aec_barge", true)
+        set(v) = sp.edit().putBoolean("platform_aec_barge", v).apply()
+
     /** بلندی پخش‌کننده‌ی ولورا وقتی بیدارباش روشن است (۵۰ تا ۱۰۰٪؛ پیش‌فرض ۱۰۰ = بدون کم کردن) */
     var playerListenVolume: Int
         get() = sp.getInt("player_listen_vol", 100).coerceIn(50, 100)

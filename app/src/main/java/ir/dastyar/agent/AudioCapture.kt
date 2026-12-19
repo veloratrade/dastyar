@@ -27,7 +27,9 @@ object AudioCapture {
      * ۲.۲۵: [erleDb] حذف پژواک خود ولورا در پایان ضبط (NaN = AEC خودمان روشن نبود)؛ [rawSnr] نسبت صدای خامِ (پیش از AEC)
      * قاب‌های شروع حرف به کف خامِ پیش از آن (۰ = نامعلوم). FollowUpPolicy وقتی AEC همگرا نشده به این‌ها تکیه می‌کند.
      */
-    class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0, val erleDb: Double = Double.NaN, val rawSnr: Double = 0.0)
+    class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0, val erleDb: Double = Double.NaN, val rawSnr: Double = 0.0,
+                 /** ۲.۲۵.۲: کلمه‌های Vosk در حرف ضبط‌شده بعد از قطع (‎-1 = Vosk در دسترس نبود) و متنش (فقط لاگ) */
+                 val voskWords: Int = -1, val voskText: String = "")
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
     class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
@@ -411,7 +413,11 @@ object AudioCapture {
         val rec = session.rec
         val src = session.source
         val fx = plan.effectsFor(src)
-        val aec = if (fx && AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        // ۲.۲۵.۲: AEC گوشی روی همین منبع بی‌جلوه (VOICE_RECOGNITION/MIC) به‌عنوان گزینه؛ AecArbiter با ERLE مؤثر انتخاب می‌کند
+        val arbiterOn = !fx && haveRef && onSpeaker && ownAecPref
+        val arb = if (arbiterOn) AecArbiter.shared.choose(platformAecPref(), AcousticEchoCanceler.isAvailable()) else AecArbiter.Mode.OWN
+        val aec = if ((fx || arb == AecArbiter.Mode.PLATFORM) && AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        val arbMode = if (arb == AecArbiter.Mode.PLATFORM && aec == null) AecArbiter.Mode.OWN else arb
         val ns = if (fx && NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         if (fx && needAec && aec == null && playbackRef() < 0) { session.release(); return@withContext null }
         val vad = BargeVad(minAbs = BargeMic.minAbs(src, onSpeaker), strictWhenNoRef = gate.strictWhenNoRef)
@@ -422,15 +428,22 @@ object AudioCapture {
         var triggered = false
         var afterMs = 0L; var readErrors = 0; var zeroFrames = 0
         val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
-        val ownAec = OwnAecTap(rec, "barge")
-        val ttsAec = OwnAecTap(rec, "barge-tts", TtsEchoReference)
+        // حافظه‌ی AEC جدا برای هر حالت (مسیر پژواک با AEC گوشی فرق دارد)
+        val variant = if (arbMode == AecArbiter.Mode.PLATFORM) ":platform" else ""
+        val ownAec = OwnAecTap(rec, "barge", variant = variant)
+        val ttsAec = OwnAecTap(rec, "barge-tts", TtsEchoReference, variant = variant)
         var voiced = 0L
         val stats = BargeStats()
         var events = 0
         var onsetAt = 0L
+        var vosk: VoskTap? = null
+        var voskText = ""
+        var iend: InterruptEnd? = null
+        var featureFrames = 0; var energyFrames = 0
         val tag = "barge-vad"
         AudioDiag.log(tag, "listening (${BargeMic.name(src)} aec=${aec != null} ns=${ns != null} ownNLMS=${ownAecPref}) rule=${vad.needVoicedMs}ms voiced in ${vad.windowMs}ms " +
-            "onset=${vad.onsetVoicedMs}ms hangover=${vad.hangoverMs}ms minAbs=${vad.minAbs.toInt()} echoK=${"%.1f".format(vad.echoK)} — ${plan.why}; gemini-live VAD n/a (TTS-only session)")
+            "onset=${vad.onsetVoicedMs}ms hangover=${vad.hangoverMs}ms minAbs=${vad.minAbs.toInt()} echoK=${"%.1f".format(vad.echoK)} — ${plan.why}; gemini-live VAD n/a (TTS-only session)" +
+            (if (arbiterOn) "; AEC mode=${arbMode.name.lowercase()} (${AecArbiter.shared.why})" else ""))
         OwnCapture.begin()
         bargeOpen = true
         try {
@@ -463,11 +476,15 @@ object AudioCapture {
                     val thrNow = vad.threshold(ref)
                     val erleNow = if (ttsAec.used) ttsAec.erleDb else if (ownAec.used) ownAec.erleDb else null
                     if (stats.feed(rms, ref, thrNow)) AudioDiag.log(tag, "stats ${stats.window(vad.coupling(), vad.floor(), erleNow)} raw=${raw.toInt()} echoRatio=${"%.2f".format(vad.echoRatio())}")
-                    val f = BargeVad.Frame(rms, raw, ref, BargeVad.zcr(buf, n), ttsAec.used || ownAec.used)
+                    // ۲.۲۵.۲: ERLE و حکم ویژگی‌های طیفی/زیروبم در هر قاب (BargeVad با ERLE کم به حالت FEATURE می‌رود)
+                    val near = if (ttsAec.used) ttsAec.nearEndNow() else if (ownAec.used) ownAec.nearEndNow() else null
+                    val f = BargeVad.Frame(rms, raw, ref, BargeVad.zcr(buf, n), ttsAec.used || ownAec.used, erleNow ?: Double.NaN, near)
                     val ev = vad.feed(f)
+                    if (ref > BargeVad.REF_ACTIVE) { if (vad.lastMode == BargeVad.Mode.FEATURE) featureFrames++ else energyFrames++ }
                     if (ev != BargeVad.Event.NONE && events++ < 30)
                         AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} raw=${raw.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} voiced=${vad.voicedMs}ms/${vad.windowMs}ms " +
-                            "zcr=${"%.2f".format(f.zcr)} coupling=${"%.2f".format(vad.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""}" +
+                            "zcr=${"%.2f".format(f.zcr)} coupling=${"%.2f".format(vad.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""} mode=${vad.lastMode.name.lowercase()}" +
+                            (if (near != null) " nearEnd=$near" else "") +
                             (if (ev == BargeVad.Event.CANCEL) " (no voiced frame for ${vad.hangoverMs}ms; last reject=${vad.lastReject})" else ""))
                     when (ev) {
                         BargeVad.Event.ONSET -> { stats.onsets++; onsetAt = System.currentTimeMillis() - vad.sinceOnsetMs; onOnset() }
@@ -475,11 +492,15 @@ object AudioCapture {
                         BargeVad.Event.CONFIRMED -> {
                             triggered = true
                             onBargeIn()
-                            pre.forEach { out.write(it) }; pre.clear()
+                            // ۲.۲۵.۲: کلمه‌های Vosk از همین لحظه (با پیش‌صدای ۴۰۰ میلی‌ثانیه‌ای) برای پایان ضبط و «حرف واقعی یا نویز»
+                            vosk = VoskTap.open()
+                            pre.forEach { out.write(it); vosk?.feed(it) }; pre.clear()
+                            iend = InterruptEnd(vosk != null, minOf(maxMs, InterruptEnd.MAX_MS.toLong()).toInt())
                             eos.feed(true, vad.voicedMs)
                             voiced = vad.voicedMs.toLong()
                             val lat = if (onsetAt > 0) System.currentTimeMillis() - onsetAt else -1
                             AudioDiag.log(tag, "decision: barge-in confirmed (${vad.voicedMs}ms voiced within ${vad.windowMs}ms, ${lat}ms after speech onset) on ${BargeMic.name(src)} " +
+                                "mode=${vad.lastMode.name.lowercase()} ERLE=${if (erleNow != null) "%.1f".format(erleNow) + "dB" else "—"}${if (arbiterOn) " aec=${arbMode.name.lowercase()}" else ""} " +
                                 "(${stats.summary()})${if (ttsAec.used) " TTS AEC ${ttsAec.summary()}" else ""}")
                         }
                         BargeVad.Event.NONE -> {}
@@ -488,18 +509,37 @@ object AudioCapture {
                     out.write(bytes); afterMs += 20
                     onLevel(((rms / (endThr * 3)).toFloat()).coerceIn(0f, 1f))
                     if (rms > endThr) voiced += 20
-                    if (eos.feed(rms > endThr, 20) && afterMs >= 600) { EndOfSpeech.learn(eos.longestResumedPause); break }
+                    vosk?.let { v -> v.feed(buf, n); iend?.words(v.words()) }
+                    val energyEnd = eos.feed(rms > endThr, 20) && afterMs >= 600
+                    // ۲.۲۵.۲: پایان با سکوتِ کلمه‌های Vosk (۷۰۰ میلی‌ثانیه) یا سقف ۸ ثانیه (InterruptEnd)
+                    if (iend?.feed(20, energyEnd) == true) {
+                        if (iend?.reason == "silence") EndOfSpeech.learn(eos.longestResumedPause)
+                        AudioDiag.log(tag, "interrupt capture end: ${iend?.reason} after ${afterMs}ms (vosk words=${if (vosk != null) iend?.words else "n/a"}, voiced=${voiced}ms)")
+                        break
+                    }
                     if (afterMs > maxMs) break
                 }
             }
         } finally {
             bargeOpen = false
             OwnCapture.end()
+            ttsAec.finish(); ownAec.finish()
             ns?.release(); aec?.release()
             session.release()
+            voskText = vosk?.close() ?: ""
+            // ۲.۲۵.۲: ERLE مؤثر این ضبط برای انتخاب AEC (فقط وقتی صدای ولورا با مرجع PCM پخش شد)
+            if (arbiterOn && ttsAec.used) {
+                val eff = AecArbiter.shared.report(arbMode, vad.rawCoupling(), ttsAec.erleDb, vad.echoFrames)
+                if (!eff.isNaN()) AudioDiag.log(tag, "AEC ${arbMode.name.lowercase()}: effective ERLE ${"%.1f".format(eff)}dB (NLMS ${"%.1f".format(ttsAec.erleDb)}dB, input coupling ${"%.2f".format(vad.rawCoupling())}, " +
+                    "echo frames=${vad.echoFrames}, decided by feature=${featureFrames} energy=${energyFrames} frames)")
+            }
         }
-        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced)
+        // کلمه‌های نهایی یا (اگر Vosk آخر کار حذفشان کرد) بیشترین کلمه‌های ناتمامی که وسط ضبط دید
+        val voskWords = if (vosk == null) -1 else maxOf(voskText.split(' ').count { it.isNotBlank() }, iend?.words ?: 0)
+        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced, voskWords = voskWords, voskText = voskText)
     }
+
+    private fun platformAecPref(): Boolean = try { DastyarApp.app.prefs.platformAecBarge } catch (_: Throwable) { true }
 
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {
         val o = ByteArrayOutputStream()

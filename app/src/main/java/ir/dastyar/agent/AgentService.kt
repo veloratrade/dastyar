@@ -832,6 +832,13 @@ class AgentService : AccessibilityService() {
      */
     private suspend fun decideDuringTask(task: Job, request: String, r: AudioCapture.Result): TaskInterrupt.Decision? {
         val tStart = System.currentTimeMillis()
+        // ۲.۲۵.۲: بدون هیچ کلمه‌ای از Vosk (وقتی Vosk در دسترس بود) صدای ضبط‌شده نویز/موزیک است، نه حرف کاربر:
+        // کار ادامه دارد و هیچ تصمیمی (اصلاح/لغو/صف) گرفته نمی‌شود
+        if (DuringTaskGate.isNoise(r.voskWords)) {
+            AudioDiag.log("duplex", "during-task capture has no vosk words (${r.voicedMs}ms voiced) → noise, ignored, task continues")
+            replayHeldReply()
+            return null
+        }
         val raw = transcribeDuringTask(r)
         if (raw == null) {
             // رونویسی نشد: درخواست دور ریخته نمی‌شود؛ صدایش در صف می‌ماند و در نوبت خودش دوباره رونویسی می‌شود
@@ -842,7 +849,7 @@ class AgentService : AccessibilityService() {
         }
         val text = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(raw) { t, a -> VoiceText.stripWake(t, a) } else raw
         if (text.isBlank()) { AudioDiag.log("duplex", "during-task speech empty/only name → ignored, task continues"); replayHeldReply(); return null }
-        val v = TaskInterrupt.decide(text, request, turnQueue.snapshot().map { it.label() }, recentContext()) { p -> gemini.quickText(p, maxTokens = 200) }
+        val v = TaskInterrupt.decide(text, request, turnQueue.snapshot().map { it.label() }, recentContext()) { p -> gemini.quickText(p, maxTokens = 200, timeoutMs = TaskInterrupt.LLM_TIMEOUT_MS) }
         val ms = System.currentTimeMillis() - tStart
         speaker.log("duplex: user spoke during task → ${v.decision} (${v.source}, ${ms}ms)")
         AudioDiag.log("duplex", "during-task decision=${v.decision} source=${v.source} ${ms}ms queue=${turnQueue.size}")

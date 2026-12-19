@@ -97,6 +97,32 @@ object LocalFacts {
         }
     }
 
+    /**
+     * ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟» — جواب محلی بی هیچ فراخوانی مدل (لاگ ۲.۲۵.۱: «سارا هستی؟» ۵٫۵ ثانیه مدل سریع و
+     * ۲۲٫۵ ثانیه تا اولین صدا). فقط وقتی کل جمله همین است (و حداکثر اسم دستیار/«خانم»/«عزیزم»)، نه «سلام، به مامان زنگ بزن».
+     * (متن، گفتار) یا null.
+     */
+    fun presence(text: String): Pair<String, String>? {
+        val t = FaText.norm(text).replace(Regex("[؟?!.،,]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isEmpty()) return null
+        val w = t.split(' ').filter { it.isNotBlank() && !WakeName.isName(it) && it !in presenceFillers }
+        if (w.isEmpty() || w.size > 5) return null
+        val s = w.joinToString(" ")
+        val greet = Regex("^(سلام|درود|سلامم|hi|hello|hey)( (عزیز|خوبی|خوبین|چطوری|وقت بخیر|وقتت بخیر|صبح بخیر|عصر بخیر|شب بخیر))?").find(s)
+        val rest = (if (greet != null) s.substring(greet.range.last + 1) else s).trim()
+        val hear = Regex("^(صدامو|صدام|صدای منو|منو) (داری|میشنوی|می شنوی|میاد|میره)( یا نه)?$|^(میشنوی|می شنوی)( صدامو)?$").matches(rest)
+        val here = Regex("^(هستی|اونجایی|اینجایی|بیداری|حاضری|آماده ای|آماده‌ای|اماده ای)( یا نه)?$").matches(rest)
+        return when {
+            hear -> "آره، صداتو دارم. بگو." to "آره، صِداتو دارَم. بِگو."
+            here -> "بله، اینجام. بگو." to "بَله، اینجام. بِگو."
+            greet != null && rest.isEmpty() ->
+                if (Regex("خوبی|خوبین|چطوری").containsMatchIn(s)) "سلام، ممنون! بگو چی کار کنم." to "سَلام، مَمنون! بِگو چی کار کُنَم."
+                else "سلام! بگو چی کار کنم." to "سَلام! بِگو چی کار کُنَم."
+            else -> null
+        }
+    }
+    private val presenceFillers = setOf("خانم", "خانوم", "جان", "جون", "عزیزم", "ولورا", "velora", "دیگه", "ببینم")
+
     private val ones = listOf("صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده",
         "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده")
     private val tens = listOf("", "", "بیست", "سی", "چهل", "پنجاه", "شصت", "هفتاد", "هشتاد", "نود")

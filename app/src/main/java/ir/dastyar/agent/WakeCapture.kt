@@ -217,6 +217,55 @@ object WakeLead {
         return (levels.size - start + TIGHT_PAD).coerceIn(TIGHT_MIN, TIGHT_MAX).coerceAtMost(levels.size)
     }
 
+    /**
+     * ۲.۲۵.۲: شروع اسم (ثانیه، ساعت Vosk) از زمان کلمه‌های نتیجه‌ی نهایی (Recognizer.setWords). لاگ ۲.۲۵.۱: «سارا هستی؟»
+     * با pre-roll ۲۲۰۰ میلی‌ثانیه (۳۶۰۰ میلی‌ثانیه صدا، رونویسی ۲٫۵ ثانیه). حالا صدا از ~۳۰۰ میلی‌ثانیه پیش از شروع اسم فرستاده
+     * می‌شود. JSON: {"alternatives":[{"result":[{"start":..,"end":..,"word":".."}],"text":".."}]} یا {"result":[...],"text":".."}.
+     */
+    fun nameStartSec(json: String?, phrase: String): Double? {
+        if (json.isNullOrBlank()) return null
+        return try {
+            val o = org.json.JSONObject(json)
+            val alts = o.optJSONArray("alternatives")
+            val list = if (alts != null) (0 until alts.length()).mapNotNull { alts.optJSONObject(it) } else listOf(o)
+            val targets = WakeMatcher.spotTargets(phrase)
+            if (targets.isEmpty()) return null
+            val maxLen = targets.maxOf { it.length }
+            for (a in list) {
+                val res = a.optJSONArray("result") ?: continue
+                val words = (0 until res.length()).mapNotNull { res.optJSONObject(it) }
+                    .map { WakeMatcher.normWord(it.optString("word")) to it.optDouble("start", -1.0) }
+                for (i in words.indices) {
+                    val sb = StringBuilder()
+                    for (j in i until minOf(words.size, i + 4)) {
+                        sb.append(words[j].first)
+                        if (sb.length > maxLen) break
+                        if (sb.toString() in targets) return words[i].second.takeIf { it >= 0 }
+                    }
+                }
+            }
+            null
+        } catch (_: Exception) { null }
+    }
+
+    /** حاشیه‌ی پیش از شروع اسم */
+    const val NAME_PAD_MS = 300
+
+    /**
+     * چند قاب [frameMs] میلی‌ثانیه‌ای آخر لازم است تا از [NAME_PAD_MS] پیش از شروع اسم را داشته باشیم. [nameStartSample] شروع اسم
+     * و [fedSamples] کل نمونه‌های داده‌شده به Vosk تا پایان قاب فعلی (هر دو در ساعت Vosk). [available] قاب‌های در دسترس،
+     * [current] برش فعلی (فقط کوتاه‌تر می‌شود، هرگز بلندتر). null اگر زمان‌ها با هم نمی‌خوانند.
+     */
+    fun keepFromName(nameStartSample: Long, fedSamples: Long, available: Int, current: Int, frameMs: Int = 100, rate: Int = 16000): Int? {
+        val back = fedSamples - nameStartSample
+        if (nameStartSample < 0 || back <= 0) return null
+        val perFrame = rate.toLong() * frameMs / 1000
+        val need = ((back + rate.toLong() * NAME_PAD_MS / 1000 + perFrame - 1) / perFrame).toInt()
+        if (need > available) return null
+        return minOf(current, maxOf(need, MIN_NAME_FRAMES))
+    }
+    const val MIN_NAME_FRAMES = 6
+
     fun rms(frame: ByteArray): Double {
         val n = frame.size / 2
         if (n == 0) return 0.0

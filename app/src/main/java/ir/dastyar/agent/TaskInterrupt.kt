@@ -27,8 +27,11 @@ object TaskInterrupt {
     /** source: local (پیش‌بررسی)، llm، fallback (خطای مدل/جواب نامعتبر) */
     data class Verdict(val decision: Decision, val source: String, val reply: String = "", val cancelAll: Boolean = false)
 
-    /** سقف زمان تصمیم مدل؛ بیشتر از این، صف (کار جاری بی‌وقفه ادامه دارد) */
-    const val LLM_TIMEOUT_MS = 4000L
+    /**
+     * سقف زمان تصمیم مدل؛ بیشتر از این، صف (کار جاری بی‌وقفه ادامه دارد).
+     * ۲.۲۵.۲: ۴۰۰۰ → ۱۲۰۰ (لاگ ۲.۲۵.۱: تصمیم مدل ۲٫۳ تا ۵٫۷ ثانیه طول کشید و کاربر منتظر ماند)؛ حالت‌های آشکار محلی‌اند ([localDecide]).
+     */
+    const val LLM_TIMEOUT_MS = 1200L
 
     // ─── پیش‌بررسی روی گوشی
     private val cancelPhrases = listOf(
@@ -100,10 +103,31 @@ object TaskInterrupt {
         return Verdict(d, "llm", reply = if (d == Decision.ANSWER) reply else "", cancelAll = d == Decision.CANCEL && obj?.optBoolean("all") == true)
     }
 
+    private val negations = setOf("نه", "نکن", "نزن", "نذار", "نزار", "نمیخوام", "نمیخواد", "نخواستم", "دیگه", "no", "not", "dont")
+        .map { VoiceText.normFa(it) }.toSet()
+
+    /**
+     * ۲.۲۵.۲: تصمیم آشکار با زمینه‌ی کار جاری، بی‌مدل (منطق خالص):
+     *  - کار جاری فقط یک سلام/«هستی؟» بود (جواب محلی دارد): هر درخواست تازه جای آن را می‌گیرد → MODIFY؛
+     *  - کار جاری پخش یک آهنگ است و کاربر آهنگ دیگری خواست («آهنگ ابی رو بذار»)، بی نشانه‌ی اصلاح/نفی → MODIFY.
+     * نشانه‌های اصلاح («نه، اون یکی…») و نفی همچنان با مدل‌اند. null یعنی به مدل سپرده شود.
+     */
+    fun localDecide(utterance: String, running: String): Verdict? {
+        val n = VoiceText.normFa(utterance)
+        if (n.isEmpty() || running.isBlank()) return null
+        val words = n.split(' ').filter { it.isNotBlank() }
+        if (correctionCues.any { (" $n ").contains(" $it ") }) return null
+        if (words.any { it in negations || it.startsWith("نمی") }) return null
+        if (LocalFacts.presence(running) != null) return Verdict(Decision.MODIFY, "local")
+        if (MediaCommands.parseSong(running) != null && MediaCommands.parseSong(utterance) != null) return Verdict(Decision.MODIFY, "local")
+        return null
+    }
+
     /** پیش‌بررسی، بعد مدل (با سقف زمان). llm: متن خام جواب یا null در خطا. */
     suspend fun decide(utterance: String, running: String, queue: List<String>, recent: String = "",
                        timeoutMs: Long = LLM_TIMEOUT_MS, llm: suspend (String) -> String?): Verdict {
         precheck(utterance)?.let { return it }
+        localDecide(utterance, running)?.let { return it }
         val raw = try { withTimeoutOrNull(timeoutMs) { llm(prompt(running, queue, utterance, recent)) } }
             catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         return parse(raw)
@@ -169,4 +193,10 @@ object StepGuard {
         currentCoroutineContext().ensureActive()
         return r
     }
+}
+
+/** ۲.۲۵.۲: حرفِ ضبط‌شده وسط کار واقعاً حرف کاربر است؟ (منطق خالص، با تست) */
+object DuringTaskGate {
+    /** Vosk در دسترس بود ([voskWords] ≥ ۰) و هیچ کلمه‌ای نشنید: نویز/موزیک، نه حرف (هیچ تصمیمی گرفته نمی‌شود) */
+    fun isNoise(voskWords: Int): Boolean = voskWords == 0
 }

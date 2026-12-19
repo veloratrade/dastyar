@@ -47,12 +47,15 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid()
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid()
 
     /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
     private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
     private var localPick: LocalPick? = null
     private fun localPickValid() = localPick?.let { System.currentTimeMillis() - it.at < QuestionApproval.CALL_APPROVAL_MS } == true
+    /** ۲.۲۵.۲: «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک پخشش کنم؟» محلی؛ جواب نوبت بعد همین‌جا */
+    private var songOffer: SongOffer.Offer? = null
+    private fun songOfferValid() = songOffer?.let { System.currentTimeMillis() - it.at < SongOffer.WAIT_MS } == true
     /** سؤال در انتظارِ «کار سبک» بود (جوابش هم با مدل سریع) */
     private var pendingLight = false
 
@@ -66,7 +69,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false }
+    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -177,6 +180,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!fromApp) service.overlay.showRunning(request)
         val turnStart = System.currentTimeMillis()
 
+        // ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟»: جواب محلی، بی هیچ فراخوانی مدل
+        if (!continuing) LocalFacts.presence(request)?.let { (text, sp) ->
+            narrator.finalStarted()
+            service.speaker.log("latency: local presence ${System.currentTimeMillis() - turnStart}ms (no model call)")
+            memEnd(memOn, text)
+            service.onReply(text, sp)
+            return
+        }
         // ساعت، تاریخ، باتری: بدون هیچ فراخوانی مدل
         if (!continuing) LocalFacts.kind(request)?.let { k ->
             localAnswer(k)?.let { (text, sp) ->
@@ -234,6 +245,34 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     service.actions.calls.newTask(pick.request)
                     firstUserText += "\n" + ContactChoice.hint(pick.request, pick.rows, pick.call.tool)
                 }
+            }
+        }
+
+        // ۲.۲۵.۲: جواب «از یوتیوب موزیک پخشش کنم؟» محلی
+        val offer = songOffer?.takeIf { songOfferValid() }
+        songOffer = null
+        if (!continuing && offer != null) {
+            val a = SongOffer.answer(request, offer)
+            service.speaker.log("route: local song offer answer → ${when (a) { is SongOffer.Answer.App -> a.label; SongOffer.Answer.No -> "no"; else -> "unclear → normal turn" }} (no model call)")
+            when (a) {
+                is SongOffer.Answer.No -> {
+                    narrator.finalStarted(); memEnd(memOn, "باشه، پخشش نکردم.", success = false)
+                    service.onReply("باشه، پخشش نکردم.", "باشه، پَخشِش نَکَردَم.", success = false); return
+                }
+                is SongOffer.Answer.App -> {
+                    val call = FunctionCall(null, "play_media", JSONObject().put("query", offer.query).put("app", a.label).put("kind", "music").put("description", "پخش «${offer.query}» از ${a.label}"))
+                    service.notifyStep("پخش «${offer.query}» از ${a.label}…")
+                    val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                    log(call.name, service.foregroundPackage() ?: "", r)
+                    memTool(memOn, call, r)
+                    if (r.startsWith(FinishGate.VERIFIED)) {
+                        val t = "«${offer.query}» رو از ${a.label} پخش کردم."
+                        narrator.finalStarted(); memEnd(memOn, t)
+                        service.onReply(t, "«${offer.query}» رو اَز ${a.label} پَخش کَردَم."); return
+                    }
+                    firstUserText += "\n(کاربر گفت آهنگ «${offer.query}» را از ${a.label} پخش کن؛ برنامه همین الان play_media را با app=«${a.label}» زد؛ نتیجه: $r)"
+                }
+                else -> {}
             }
         }
 
@@ -531,6 +570,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
+            // ۲.۲۵.۲: آهنگ روی گوشی نیست: یک سؤال کوتاه محلی (نه مدل سنگین با لمس روی صفحه)
+            results.firstOrNull { SongOffer.isLocalNotFound(it.first.name, it.second) }?.let { (c, r) ->
+                val q = SongOffer.queryOf(r) ?: ArtistNames.normalize(c.args.optString("query"))
+                val pkgs = SongOffer.PREFERRED.filter { service.apps.installed(it) }.take(2)
+                val labels = pkgs.associateBy { service.apps.label(it) }
+                val (t, sp) = SongOffer.question(q, labels.keys.toList())
+                service.speaker.log("route: local song not found → ${if (labels.isEmpty()) "no online app installed" else "asking (${labels.keys.joinToString("/")})"} (no model call)")
+                narrator.finalStarted()
+                if (labels.isEmpty()) { memEnd(memOn, t, success = false); service.onReply(t, sp, success = false); return }
+                songOffer = SongOffer.Offer(q, labels.keys.toList(), System.currentTimeMillis())
+                memEnd(memOn, t, asked = true)
+                service.onReply(t, sp)
+                return
+            }
             // مسیر سریع دقیقاً یک فراخوانی است: یا جواب محلی و پایان، یا رفتن به مسیر کار (QuickTurn)
             if (quick) when (QuickTurn.next(results.map { it.first.name to it.second }, quickHandoff)) {
                 QuickTurn.Next.REPLY_LOCAL -> {
