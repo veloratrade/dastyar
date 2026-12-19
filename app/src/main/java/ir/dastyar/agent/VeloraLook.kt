@@ -228,19 +228,48 @@ object VeloraLook {
         }
     }
 
-    /** عکس انتخاب‌شده از Photo Picker را فوراً کپی و کوچک می‌کند (بلندترین ضلع ≤ ۱۴۴۰) تا مجوز URI منقضی شود و مهم نباشد. */
-    fun importPhoto(ctx: Context, uri: Uri): String? = try {
+    /**
+     * عکس انتخاب‌شده از Photo Picker را فوراً کپی و کوچک می‌کند (بلندترین ضلع ≤ ۱۴۴۰) تا مجوز URI منقضی شود و مهم نباشد.
+     * ۲.۲۹.۳: هر بار نام یکتا (`chat_bg_<زمان>.jpg`) و حذف عکس قبلی ← `Look` عوض می‌شود، MainActivity دوباره ساخته می‌شود و
+     * کلید کش پس‌زمینه‌ی گفت‌وگو (مسیر) تازه است؛ قبلاً همان `chat_bg.jpg` بازنویسی می‌شد و عکس دوم تا اجرای دوباره دیده نمی‌شد.
+     * چرخش EXIF (عکس دوربین که «خوابیده» ذخیره شده) اعمال می‌شود.
+     */
+    fun importPhoto(ctx: Context, uri: Uri, now: Long = System.currentTimeMillis()): String? = try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         var sample = 1
         while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= 1440) sample *= 2
         val bm = ctx.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
         if (bm == null) null else {
-            val k = min(1f, 1440f / max(bm.width, bm.height))
-            val scaled = if (k < 1f) Bitmap.createScaledBitmap(bm, (bm.width * k).roundToInt(), (bm.height * k).roundToInt(), true) else bm
-            val f = File(ctx.filesDir, "chat_bg.jpg")
+            val orientation = try { ctx.contentResolver.openInputStream(uri)?.use { android.media.ExifInterface(it).getAttributeInt(android.media.ExifInterface.TAG_ORIENTATION, 1) } ?: 1 } catch (_: Throwable) { 1 }
+            val rotated = applyExif(bm, orientation)
+            val k = min(1f, 1440f / max(rotated.width, rotated.height))
+            val scaled = if (k < 1f) Bitmap.createScaledBitmap(rotated, (rotated.width * k).roundToInt(), (rotated.height * k).roundToInt(), true) else rotated
+            val f = File(ctx.filesDir, photoName(now))
             f.outputStream().use { scaled.compress(Bitmap.CompressFormat.JPEG, 90, it) }
+            // عکس‌های قبلی (و chat_bg.jpg قدیمی) پاک شوند
+            ctx.filesDir.listFiles()?.filter { it.name != f.name && isPhotoName(it.name) }?.forEach { try { it.delete() } catch (_: Throwable) {} }
             f.path
         }
     } catch (_: Exception) { null }
+
+    fun photoName(now: Long) = "chat_bg_$now.jpg"
+    fun isPhotoName(n: String) = n == "chat_bg.jpg" || Regex("chat_bg_\\d+\\.jpg").matches(n)
+
+    /** ExifInterface.ORIENTATION_* ← [چرخش درجه، آینه‌ی افقی] (منطق خالص، با تست) */
+    fun exifTransform(orientation: Int): Pair<Int, Boolean> = when (orientation) {
+        2 -> 0 to true; 3 -> 180 to false; 4 -> 180 to true
+        5 -> 90 to true; 6 -> 90 to false; 7 -> 270 to true; 8 -> 270 to false
+        else -> 0 to false
+    }
+
+    fun applyExif(bm: Bitmap, orientation: Int): Bitmap {
+        val (deg, flip) = exifTransform(orientation)
+        if (deg == 0 && !flip) return bm
+        val m = android.graphics.Matrix()
+        // ترتیب مثل Glide/ExifInterface: اول چرخش، بعد آینه (TRANSPOSE=۵: ۹۰° + آینه، TRANSVERSE=۷: ۲۷۰° + آینه)
+        if (deg != 0) m.postRotate(deg.toFloat())
+        if (flip) m.postScale(-1f, 1f)
+        return Bitmap.createBitmap(bm, 0, 0, bm.width, bm.height, m, true)
+    }
 }

@@ -45,6 +45,8 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         open fun mic() {}
         open fun send() {}
         open fun a11y() {}
+        /** ۲.۲۹.۳: لمس جای خالی کپسول (موج/لبه‌ها) — صفحه خودش کادر متن را فوکوس می‌کند */
+        open fun capsule() {}
     }
 
     private val accent = look.accent
@@ -238,7 +240,12 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
     }
 
     // ───────── نوار ورودی: کپسول، میکروفون توخالی، موج زنده، متن
-    init { inputLayer.add(ArtView(ctx, capBmp), "input", VeloraSpec.CAP_X, VeloraSpec.CAP_Y, VeloraSpec.CAP_X + capW, VeloraSpec.CAP_Y + capH) }
+    /** ۲.۲۹.۳: کل کپسول لمس‌پذیر (قبلاً فقط کادر متن x=۴۰۰…۷۹۰؛ موج و لبه‌ها «مرده» بودند). میکروفون و کادر متن رویش‌اند. */
+    val capsule = ArtView(ctx, capBmp).apply {
+        isClickable = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        setOnClickListener { focusInput(); cb.capsule() }
+        inputLayer.add(this, "input", VeloraSpec.CAP_X, VeloraSpec.CAP_Y, VeloraSpec.CAP_X + capW, VeloraSpec.CAP_Y + capH)
+    }
     val wave = WaveBars(ctx, VeloraSpec.WAVE_HEIGHTS, { VeloraSpec.WAVE_BAR * (fit?.us ?: 1f) }, { VeloraSpec.WAVE_GAP * (fit?.us ?: 1f) }).apply {
         colorTop = VeloraLook.color(accent, Color.rgb(255, 226, 140)); colorBottom = VeloraLook.color(accent, Color.rgb(206, 142, 32))
         val r = VeloraSpec.WAVE_RECT
@@ -357,6 +364,14 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         mic.icon = if (has) VeloraIcons.Kind.SEND else null
         mic.contentDescription = if (has) "ارسال" else "صحبت با ولورا"
     }
+    fun focusInput() {
+        input.requestFocus()
+        try { ctx.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0) } catch (_: Throwable) {}
+    }
+
+    /** ۲.۲۹.۳: گوی انتخابی کاربر برای اُرب وسط (null = نشان ولورا) */
+    fun setOrbArt(b: Bitmap?) { orb.chosen = b }
+
     fun refreshTextSize() { fit?.let { input.setTextSize(TypedValue.COMPLEX_UNIT_PX, it.text(txt("hint").size, sd)) } }
 
 }

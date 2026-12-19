@@ -243,8 +243,31 @@ object IosHome {
         return true
     }
 
-    fun openAlarms(ctx: Context) {
-        try { ctx.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (_: Exception) {}
+    /**
+     * ۲.۲۹.۳: true = اپ ساعت باز شد. قبلاً خطا بی‌صدا بلعیده می‌شد؛ حالا اگر ACTION_SHOW_ALARMS گرفته نشد، اپ ساعت سامسونگ
+     * (com.sec.android.app.clockpackage) یا ساعت گوگل امتحان می‌شود.
+     */
+    fun openAlarms(ctx: Context): Boolean {
+        try { ctx.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (_: Exception) {}
+        for (pkg in listOf("com.sec.android.app.clockpackage", "com.google.android.deskclock", "com.android.deskclock")) {
+            val i = try { ctx.packageManager.getLaunchIntentForPackage(pkg) } catch (_: Exception) { null } ?: continue
+            try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); return true } catch (_: Exception) {}
+        }
+        return false
+    }
+
+    /** ۲.۲۹.۳: کلید رسانه به آخرین جلسه‌ی رسانه (بی مجوز اضافه؛ پخش‌کننده‌ی مکث‌شده‌ی Spotify/YouTube Music… هم می‌گیرد) */
+    fun mediaKey(ctx: Context, code: Int) {
+        val am = ctx.getSystemService(AudioManager::class.java) ?: return
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+        am.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+    }
+
+    /** ۲.۲۹.۳: باز کردن پخش‌کننده‌ی انتخابی کاربر (اگر نصب است) */
+    fun openMusicApp(ctx: Context, pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val i = try { ctx.packageManager.getLaunchIntentForPackage(pkg) } catch (_: Exception) { null } ?: return false
+        return try { ctx.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
     }
 
     fun showWeather(w: Widgets, wx: HomeWidgets.Weather?, city: String) {

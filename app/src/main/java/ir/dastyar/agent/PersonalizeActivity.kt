@@ -112,6 +112,11 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
 
     fun setInsetsForTest(top: Int, bottom: Int) { insetTop = top; insetBottom = bottom; rebuild() }
 
+    /** ناحیه‌ی لمس دکمه‌ی بازگشت (برای تست) */
+    var backHit: View? = null; private set
+
+    companion object { const val BACK_MIN_DP = 48f }
+
     fun update(l: VeloraLook.Look) {
         val accentChanged = l.accent != look.accent
         look = l; host.saved(l)
@@ -169,9 +174,14 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
         // سربرگ: ‹ بازگشت (راست) + عنوان و زیرعنوان
         var y = 63f + 28f
         val cy = y + 50
+        // ۲.۲۹.۳: ناحیه‌ی لمس بازگشت ≥ ۴۸dp (قبلاً ۸۰×۱۰۰ واحد ≈ ۳۰×۳۸dp)؛ ظاهر ‹ همان است (فقط ناحیه‌ی لمس بزرگ‌تر، تا لبه‌ی صفحه)
+        val need = BACK_MIN_DP * density / k + 4f
+        val hw = max(1080f - (x1 - 80), need); val hh = max(100f, need)
+        backHit = place(View(ctx).apply { contentDescription = "بازگشت"; isClickable = true; isFocusable = true; setOnClickListener { host.back() } },
+            1080f - hw, cy - hh / 2, 1080f, cy + hh / 2)
         place(object : View(ctx) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-            init { contentDescription = "بازگشت"; isClickable = true; isFocusable = true; setOnClickListener { host.back() } }
+            init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
             override fun onDraw(c: Canvas) {
                 p.color = acc; p.strokeWidth = px(7f)
                 val r = width - px(4f); val m = height / 2f

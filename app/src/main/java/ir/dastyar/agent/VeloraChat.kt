@@ -205,6 +205,9 @@ class VeloraChatScreen(
     }
 
     /** یک ردیف: حباب نُه‌برشی + بدنه‌ی شیشه با شفافیت شخصی‌سازی + آواتار حلقه‌ی طلایی (+ کپی/بلندگو برای ولورا) */
+    /** ۲.۲۹.۳: اندازه‌ی ناحیه‌ی لمس ابزار حباب (کپی/بلندگو): دست‌کم ۴۸dp */
+    private fun toolHit(ic: Float) = maxOf(ic + px(20f), 48f * ctx.resources.displayMetrics.density)
+
     private inner class Row(val user: Boolean, val msg: String) : ViewGroup(ctx) {
         val tv = MsgText().apply { text = msg }
         val copyHit = View(ctx).apply { contentDescription = "کپی متن"; isClickable = true; setOnClickListener { cb.copy(msg) } }
@@ -232,8 +235,9 @@ class VeloraChatScreen(
             val av = px(C.AVATAR)
             bx = if (user) px(C.SIDE) + av + px(C.GAP) else w - px(C.SIDE) - av - px(C.GAP) - bw
             val ic = px(C.TOOL_ICON)
-            copyHit.measure(MeasureSpec.makeMeasureSpec((ic + px(20f)).roundToInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((ic + px(20f)).roundToInt(), MeasureSpec.EXACTLY))
-            speakHit.measure(MeasureSpec.makeMeasureSpec((ic + px(20f)).roundToInt(), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec((ic + px(20f)).roundToInt(), MeasureSpec.EXACTLY))
+            val hs = toolHit(ic).roundToInt()
+            copyHit.measure(MeasureSpec.makeMeasureSpec(hs, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(hs, MeasureSpec.EXACTLY))
+            speakHit.measure(MeasureSpec.makeMeasureSpec(hs, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(hs, MeasureSpec.EXACTLY))
             setMeasuredDimension(w, (max(bh, px(C.ROW_MIN)) + px(C.PILL_GLOW_Y)).roundToInt())
         }
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
@@ -244,10 +248,14 @@ class VeloraChatScreen(
             tv.layout((tr - tv.measuredWidth).roundToInt(), top, tr.roundToInt(), top + tv.measuredHeight)
             if (!user) {
                 val ty = y + px(C.PAD_V) + px(C.LINEH) * lines + px(8f)
-                val ic = px(C.TOOL_ICON); val half = px(10f)
+                val ic = px(C.TOOL_ICON)
                 val cx0 = bx + px(C.PAD_H); val sx = cx0 + ic + px(22f)
-                copyHit.layout((cx0 - half).roundToInt(), (ty - half).roundToInt(), (cx0 + ic + half).roundToInt(), (ty + ic + half).roundToInt())
-                speakHit.layout((sx + px(22f) - half).roundToInt(), (ty - half).roundToInt(), (sx + px(22f) + ic + half).roundToInt(), (ty + ic + half).roundToInt())
+                // ۲.۲۹.۳: ناحیه‌ی لمس هر کدام ≥ ۴۸dp (فقط ناحیه، آیکون‌ها همان‌جا): کپی رو به بیرون، بلندگو رو به داخل، مرز وسط دو آیکون
+                val hs = toolHit(ic); val cyI = ty + ic / 2
+                val cCopy = cx0 + ic / 2; val cSpeak = sx + px(22f) + ic / 2; val mid = (cCopy + cSpeak) / 2
+                val cl = minOf(cCopy - hs / 2, mid - hs); val sl = maxOf(cSpeak - hs / 2, mid)
+                copyHit.layout(cl.roundToInt(), (cyI - hs / 2).roundToInt(), (cl + hs).roundToInt().coerceAtMost(mid.roundToInt()).coerceAtLeast((cl + 1).roundToInt()), (cyI + hs / 2).roundToInt())
+                speakHit.layout(sl.roundToInt(), (cyI - hs / 2).roundToInt(), (sl + hs).roundToInt(), (cyI + hs / 2).roundToInt())
             }
         }
         override fun dispatchDraw(c: Canvas) {

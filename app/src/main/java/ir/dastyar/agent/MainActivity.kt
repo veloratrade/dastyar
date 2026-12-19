@@ -114,18 +114,16 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             override fun emblem() = orbTapped()
             override fun orbTap() = orbTapped()
             override fun scrimTap() {
-                // لمس بیرون اُرب = پایان گفت‌وگوی صوتی (همان ✕ قدیمی)
+                // لمس بیرون اُرب = پایان گفت‌وگوی صوتی (همان ✕ قدیمی)؛ ۲.۲۹.۳: همان لمس به دکمه‌ی زیر پرده هم می‌رسد
                 if (app.speaker.isSpeaking) app.speaker.stop()
                 AgentService.instance?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript()
             }
             override fun weather() { runTask("هوای الان ${prefs.weatherCity} چطوره؟") }
             override fun weatherLong() = askWeatherCity()
-            override fun music() { if (IosHome.nowPlaying(this@MainActivity) == null) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)) }
-            override fun musicToggle() {
-                if (!IosHome.toggleMusic(this@MainActivity)) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC))
-                homePage.postDelayed({ refreshMusic() }, 400)
-            }
-            override fun alarm() = IosHome.openAlarms(this@MainActivity)
+            // ۲.۲۹.۳: کارت آهنگ هنگام پخش هم کاری می‌کند؛ دیسک پخش‌کننده‌ی مکث‌شده‌ی اپ دیگر را ادامه می‌دهد (MusicTap)
+            override fun music() = musicTap(card = true)
+            override fun musicToggle() = musicTap(card = false)
+            override fun alarm() { if (!IosHome.openAlarms(this@MainActivity)) Toast.makeText(this@MainActivity, "اپ ساعت باز نشد", Toast.LENGTH_SHORT).show() }
             override fun shortcut(s: HomeWidgets.Shortcut) = this@MainActivity.shortcut(s)
             override fun mic() = startVoice()
             override fun send() { performHaptic(); sendHome() }
@@ -149,10 +147,11 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             override fun menu(anchor: View) {
                 android.widget.PopupMenu(ctx, anchor).apply {
                     menu.add(0, 1, 0, "خانه"); menu.add(0, 2, 1, "گفت‌وگوی جدید"); menu.add(0, 3, 2, "شخصی‌سازی")
-                    setOnMenuItemClickListener { when (it.itemId) { 1 -> showPage(0); 2 -> if (app.chat.messages.isNotEmpty()) confirmNewChat(); 3 -> openPersonalize() }; true }
+                    setOnMenuItemClickListener { when (it.itemId) { 1 -> showPage(0); 2 -> if (app.chat.messages.isNotEmpty()) confirmNewChat() else Toast.makeText(ctx, "گفت‌وگو همین حالا خالی است", Toast.LENGTH_SHORT).show(); 3 -> openPersonalize() }; true }
                 }.show()
             }
-            override fun settings() = openSettings()
+            // ۲.۲۹.۳ (تصمیم کاربر): چرخ‌دنده‌ی گفت‌وگو «شخصی‌سازی» را باز می‌کند؛ تنظیمات کامل از چرخ‌دنده‌ی صفحه‌ی اصلی
+            override fun settings() = openPersonalize()
             override fun home() = showPage(0)
             // میکروفون: لمس = دیکته در همین کادر؛ نگه داشتن = گفت‌وگوی صوتی
             override fun mic() = dictate()
@@ -231,6 +230,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     override fun onResume() {
         super.onResume()
         if (!::homePage.isInitialized) return
+        // ۲.۲۹.۳: صفحه‌ی اصلی جلوست ← گوی شناور کنار می‌رود (اگر گفت‌وگو باز است، نشان سربرگ اُرب می‌شود)
+        VeloraUi.setForeground(true)
         // شخصی‌سازی عوض شد: صفحه‌ها با ظاهر تازه ساخته شوند
         if (VeloraLook.load(this) != look) { recreate(); return }
         AgentService.listeners.add(this)
@@ -241,6 +242,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         running = svc?.isRunning == true
         if (!running && board.active != null) board.finish(success = true, now = System.currentTimeMillis())
         prompt = svc?.overlay?.pendingPrompt()
+        if (svc?.sessionActive != true) awaitingFollowUp = false
+        loadOrbArt()
         voiceState = when {
             svc?.sessionActive == true -> voiceState.takeIf { it != "idle" } ?: "listening"
             running -> "thinking"
@@ -255,6 +258,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     override fun onPause() {
         super.onPause()
+        // ۲.۲۹.۳: کاربر بیرون رفت ← از این لحظه گوی شناور (دست‌به‌دست اگر گفت‌وگو باز است)
+        VeloraUi.setForeground(false)
         if (!::homePage.isInitialized) return
         AgentService.listeners.remove(this)
         app.chat.removeListener(chatListener)
@@ -302,8 +307,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         main.setStatus(label, if (color == UiKit.SUCCESS) VeloraSpec.TEXT.getValue("status").color else if (color == UiKit.PRIMARY2) main.accentColor else UiKit.c(color))
         // اُرب: گفت‌وگوی صوتی در جریان است ← نشان به وسط؛ تمام شد ← برمی‌گردد به سربرگ
-        val session = AgentService.instance?.sessionActive == true
-        val out = session || state == "listening"
+        // ۲.۲۹.۳: بیرون فقط وقتی نوبتی در جریان است؛ نوبت تمام شد و فقط منتظر حرف بعدی است ← برگشت به سربرگ (OrbPresence)
+        if (state == "idle" || state == "error") awaitingFollowUp = false
+        val out = OrbPresence.out(state, awaitingFollowUp)
         main.orb.mode = when (state) { "speaking" -> VeloraOrbLayer.Mode.SPEAKING; "thinking" -> VeloraOrbLayer.Mode.THINKING; else -> VeloraOrbLayer.Mode.LISTENING }
         main.orb.status = when (state) {
             "listening" -> "گوش می‌دم…"; "thinking" -> "دارم فکر می‌کنم…"; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
@@ -630,13 +636,40 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             .setNegativeButton("لغو", null).show()
     }
 
-    /** میان‌برها: آهنگ مستقیم؛ تماس / زنگ / پیام جمله‌ی نیمه‌کاره در نوار پایین (یا با صدا بگو). */
+    /**
+     * ۲.۲۹.۳ (تصمیم کاربر): میان‌برهای گرد (تماس / آهنگ / زنگ / پیام) همان لحظه گوش می‌دهند و ولورا یک سؤال کوتاه
+     * می‌پرسد («به کی زنگ بزنم؟»)؛ جواب با الگوی همان میان‌بر درخواست کامل می‌شود (ShortcutAsk).
+     */
     private fun shortcut(s: HomeWidgets.Shortcut) {
-        if (HomeWidgets.shortcutRunsDirectly(s)) { runTask(HomeWidgets.shortcutRequest(s)); return }
-        val t = HomeWidgets.shortcutRequest(s)
-        homeInput.setText(t); homeInput.setSelection(HomeWidgets.shortcutCursor(s).coerceIn(0, t.length))
-        homeInput.requestFocus()
-        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(homeInput, 0)
+        val ask = ShortcutAsk.of(s)
+        val svc = readyForVoice() ?: return
+        liveHeard = ""; awaitingFollowUp = false
+        liveStatusText = ask.question
+        setStatus("listening")
+        renderTranscript()
+        svc.startVoiceAsk(ask)
+    }
+
+    /** ۲.۲۹.۳: کارت آهنگ / دیسک پخش (MusicTap) */
+    private fun musicTap(card: Boolean) {
+        val np = IosHome.nowPlaying(this)
+        val own = np?.own == true
+        val other = np != null && !own && np.playing
+        val action = if (card) MusicTap.card(own, other) else MusicTap.disc(own, other)
+        when (action) {
+            MusicTap.Action.OWN_TOGGLE, MusicTap.Action.MEDIA_KEY_TOGGLE -> IosHome.toggleMusic(this)
+            MusicTap.Action.MEDIA_KEY_PLAY_THEN_FALLBACK -> {
+                // پخش‌کننده‌ی مکث‌شده‌ی اپ دیگر (آخرین جلسه‌ی رسانه) با کلید PLAY ادامه می‌دهد؛ اگر چیزی شروع نشد، «آهنگ بذار»
+                IosHome.mediaKey(this, android.view.KeyEvent.KEYCODE_MEDIA_PLAY)
+                homePage.postDelayed({
+                    if (IosHome.nowPlaying(this) == null) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC))
+                    refreshMusic()
+                }, MusicTap.RESUME_CHECK_MS)
+            }
+            MusicTap.Action.OPEN_PLAYER -> if (!IosHome.openMusicApp(this, prefs.musicApp)) IosHome.toggleMusic(this)
+            MusicTap.Action.ASK_MUSIC -> shortcut(HomeWidgets.Shortcut.MUSIC)
+        }
+        homePage.postDelayed({ refreshMusic() }, 400)
     }
 
     private fun updateHomeAction() { main.inputText(!homeInput.text.isNullOrBlank()) }
@@ -714,7 +747,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 chat.mic.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (r == null) { input.hint = "چیزی نشنیدم"; return@launch }
                 input.hint = "دارم می‌نویسم…"
-                val t = GeminiClient(prefs).transcribe(AudioCapture.wav(r.pcm))
+                val t = GeminiClient(prefs).transcribe(AudioCapture.wavForStt(r.pcm))
                 if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length); input.hint = hint }
                 else { input.hint = TurnFallback.DIDNT_GET; Toast.makeText(this@MainActivity, TurnFallback.DIDNT_GET, Toast.LENGTH_SHORT).show() }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
@@ -730,28 +763,55 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     /** گفت‌وگوی صوتی همین‌جا: نشان سربرگ به وسط صفحه می‌آید و اُرب می‌شود. */
-    private fun startVoice() {
-        if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
-        if (prefs.apiKey.isBlank()) { startActivity(Intent(this, SettingsActivity::class.java)); return }
+    /** مجوز میکروفون، کلید و دسترس‌پذیری؛ null = آماده نیست (کاربر با Toast می‌داند چرا) */
+    private fun readyForVoice(): AgentService? {
+        if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return null }
+        if (prefs.apiKey.isBlank()) {
+            // ۲.۲۹.۳: قبلاً بی‌صدا تنظیمات باز می‌شد
+            Toast.makeText(this, "اول کلید Gemini را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show()
+            startActivity(Intent(this, SettingsActivity::class.java)); return null
+        }
         val svc = AgentService.instance
         if (svc == null) {
             Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
-            Perms.openA11y(this); return
+            Perms.openA11y(this); return null
         }
-        liveHeard = ""
-        setStatus("listening")
-        renderTranscript()
-        if (!svc.sessionActive) svc.startVoiceSession()
+        return svc
     }
 
-    /** تپ روی گوی: حرف می‌زند ← قطع؛ گوش می‌دهد ← پایان گفت‌وگو؛ بیکار ← شروع. */
+    private fun startVoice() {
+        val svc = readyForVoice() ?: return
+        liveHeard = ""; awaitingFollowUp = false
+        setStatus("listening")
+        renderTranscript()
+        if (!svc.sessionActive && !svc.startVoiceSession()) {
+            setStatus("idle")
+            Toast.makeText(this, "الان نمی‌شه گوش بدم (وسط تماس یا ثبت صدا)", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    /** تپ روی گوی (OrbTap): حرف می‌زند ← قطع؛ فکر می‌کند و کاری در جریان است ← توقف کار؛ گفت‌وگو باز ← پایان؛ بیکار ← شروع. */
     private fun orbTapped() {
         val svc = AgentService.instance
-        when {
-            app.speaker.isSpeaking -> app.speaker.stop()
-            svc != null && svc.sessionActive && voiceState == "listening" -> svc.endVoiceSession(userStopped = true)
-            svc == null || !svc.sessionActive -> startVoice()
+        when (OrbTap.decide(app.speaker.isSpeaking, svc?.sessionActive == true, voiceState, running)) {
+            OrbTap.Action.STOP_SPEAKING -> app.speaker.stop()
+            OrbTap.Action.STOP_TASK -> stopTask()
+            OrbTap.Action.END_SESSION -> { svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
+            OrbTap.Action.START -> startVoice()
         }
+    }
+
+    /** ۲.۲۹.۳: نوبت تمام شد و گفت‌وگو فقط منتظر حرف بعدی است (اُرب در سربرگ) */
+    private var awaitingFollowUp = false
+
+    /** گوی انتخابی کاربر برای اُرب وسط (نشان ولورا = null) */
+    private var orbArtId: String? = null
+    private fun loadOrbArt() {
+        val id = OrbArt.currentId()
+        if (id == orbArtId) return
+        orbArtId = id
+        val d = (resources.displayMetrics.widthPixels * VeloraSpec.ORB_LISTEN_D_FRAC_W).toInt()
+        main.setOrbArt(OrbArt.centreOrb(this, d, id))
     }
 
     private fun confirmNewChat() {
@@ -817,6 +877,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     override fun onReply(text: String) { runOnUiThread { liveHeard = ""; renderTranscript() } }
 
+    /** ۲.۲۹.۳: بیدارباش داخل اپ ← نشان سربرگ همین لحظه اُرب می‌شود (گوی شناور نشان داده نمی‌شود) */
+    override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; setStatus("listening"); renderTranscript() } }
+
     override fun onLevel(level: Float) { runOnUiThread { main.wave.push(level); main.orb.level = level; edgeGlow.set(voiceState, level) } }
 
     override fun onVoiceState(state: String, text: String) {
@@ -824,7 +887,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             // متن نوبت «فکر کردن» همان حرف کاربر است (به‌جز جمله‌های وضعیت که با … تمام می‌شوند)
             if (state == "thinking" && text.isNotBlank() && !text.trim().endsWith("…")) { liveHeard = text.trim(); }
             if (state == "listening") liveHeard = ""
-            liveStatusText = if (text.trim().endsWith("…") && state != "speaking") text.trim() else if (state == "idle") "" else liveStatusText
+            liveStatusText = if ((text.trim().endsWith("…") || (state == "listening" && text.trim().endsWith("؟"))) && state != "speaking") text.trim() else if (state == "idle") "" else liveStatusText
+            awaitingFollowUp = OrbPresence.awaiting(awaitingFollowUp, voiceState, state, text, fresh = false)
             setStatus(state)
             renderTranscript()
         }

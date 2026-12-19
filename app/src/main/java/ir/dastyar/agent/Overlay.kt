@@ -199,6 +199,20 @@ class Overlay(private val service: AgentService) {
 
     fun hideAfter(ms: Long) = ui { root?.removeCallbacks(hideRunnable); root?.postDelayed(hideRunnable, ms) }
 
+    /**
+     * ۲.۲۹.۳: کاربر وسط گفت‌وگو/کار به صفحه‌ی اصلی برگشت: گوی شناور فوراً کنار می‌رود (نشان سربرگ اُرب می‌شود).
+     * برخلاف [hideNow] منتظر پایان کار نمی‌ماند و تأیید باز را رد نمی‌کند (کارت تأیید داخل اپ همان را جواب می‌دهد).
+     */
+    fun hideForApp() = ui {
+        val r = root ?: return@ui
+        r.removeCallbacks(hideRunnable)
+        if (!shown) return@ui
+        stageOrNull()?.hide()
+        card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(200).withEndAction {
+            r.visibility = View.GONE; shown = false; orbMode = OrbView.Mode.IDLE
+        }.start()
+    }
+
     private fun busyMode() = orbMode == OrbView.Mode.THINKING || orbMode == OrbView.Mode.WORKING
 
     private fun syncStop() { /* دکمه‌ی ✕ دیگر نمایش داده نمی‌شود؛ لمس طولانی گوی متوقف می‌کند */ }

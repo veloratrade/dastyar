@@ -43,6 +43,11 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
     var onProgress: ((Float) -> Unit)? = null
     /** عکس محوشده‌ی محتوای پشت (یک‌چهارم اندازه) */
     var backdrop: Bitmap? = null
+    /**
+     * ۲.۲۹.۳: گوی انتخابی کاربر (تنظیمات ← صدا و گوی). null = نشان ولورا (پیش‌فرض، رفتار دقیق ۲.۲۹.۲).
+     * در سربرگ همیشه نشان است؛ هنگام بزرگ شدن نشان به این گوی cross-fade می‌شود (k ∈ [CF0, CF1]) و برگشت برعکس.
+     */
+    var chosen: Bitmap? = null; set(v) { field = v; invalidate() }
     var onOrbTap: (() -> Unit)? = null
     var onScrimTap: (() -> Unit)? = null
 
@@ -134,9 +139,19 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
             p.shader = RadialGradient(g.cx, g.cy, r * .99f, intArrayOf(alpha(Color.rgb(6, 5, 4), .92f * k), alpha(Color.rgb(6, 5, 4), .92f * k), alpha(Color.rgb(6, 5, 4), 0f)), floatArrayOf(0f, .9f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(g.cx, g.cy, r * .99f, p); p.shader = null
         }
-        // خودِ نشان (نسخه‌ی B)
+        // خودِ نشان (نسخه‌ی B)؛ با گوی انتخابی دیگر، نشان در میانه‌ی بزرگ شدن به آن گوی محو می‌شود
+        val cf = crossFade(k, chosen != null)
         val ew = g.d; val eh = ew * emblem.height / emblem.width
-        c.drawBitmap(emblem, null, RectF(g.cx - ew / 2, g.cy - eh / 2, g.cx + ew / 2, g.cy + eh / 2), bp)
+        if (cf < 1f) {
+            bp.alpha = (255 * (1f - cf)).toInt()
+            c.drawBitmap(emblem, null, RectF(g.cx - ew / 2, g.cy - eh / 2, g.cx + ew / 2, g.cy + eh / 2), bp)
+            bp.alpha = 255
+        }
+        chosen?.let { o -> if (cf > 0f) {
+            bp.alpha = (255 * cf).toInt()
+            c.drawBitmap(o, null, RectF(g.cx - r, g.cy - r, g.cx + r, g.cy + r), bp)
+            bp.alpha = 255
+        } }
         if (k <= 0f) return
         // قوس روشن (دنباله‌دار) روی لبه، ۲۴۰۰ms در هر دور (فکر کردن: ۱۲۰۰ms)
         val turn = if (mode == Mode.THINKING) VeloraSpec.ARC_TURN_THINKING_MS else VeloraSpec.ARC_TURN_MS
@@ -178,6 +193,16 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
         if (!reduced && frozenMs == null && isShown) postInvalidateOnAnimation()
     }
 
+    companion object {
+        const val CF0 = 0.35f; const val CF1 = 0.75f
+        /** سهم گوی انتخابی در پیشرفت نرم‌شده‌ی [k] (۰ = فقط نشان) */
+        fun crossFade(k: Float, hasChosen: Boolean): Float {
+            if (!hasChosen) return 0f
+            val x = ((k - CF0) / (CF1 - CF0)).coerceIn(0f, 1f)
+            return x * x * (3 - 2 * x)
+        }
+    }
+
     private fun drawRtl(c: Canvas, s: String, left: Float, baseline: Float) {
         val l = android.text.StaticLayout.Builder.obtain(s, 0, s.length, tp, max(1, tp.measureText(s).toInt() + 2))
             .setTextDirection(android.text.TextDirectionHeuristics.FIRSTSTRONG_RTL).setIncludePad(false).setMaxLines(1).build()
@@ -185,14 +210,22 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
     }
 
     private var downIn = false
+    /**
+     * ۲.۲۹.۳: لمس بیرون دایره دیگر بلعیده نمی‌شود: گفت‌وگو بسته می‌شود (اُرب برمی‌گردد) **و** همان لمس به دکمه‌ی زیر پرده
+     * (چرخ‌دنده، گفت‌وگوها، کارت‌ها، میان‌برها) می‌رسد. ۲.۲۹.۲ اولین لمس را فقط برای بستن مصرف می‌کرد ← «دکمه کار نمی‌کند».
+     */
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         val f = fit() ?: return false
         if (t <= 0f && target == 0f) return false   // نشان سربرگ: لمس به دکمه‌ی دسترس‌پذیر زیرش می‌رسد
         if (ev.y >= f.inputTop) return false          // نوار ورودی زنده می‌ماند
         val g = geo(f)
         when (ev.actionMasked) {
-            MotionEvent.ACTION_DOWN -> downIn = hypot(ev.x - g.cx, ev.y - g.cy) <= g.d / 2f
-            MotionEvent.ACTION_UP -> { if (downIn) onOrbTap?.invoke() else onScrimTap?.invoke(); performClick() }
+            MotionEvent.ACTION_DOWN -> {
+                downIn = hypot(ev.x - g.cx, ev.y - g.cy) <= g.d / 2f
+                if (!downIn) { onScrimTap?.invoke(); return false }
+            }
+            MotionEvent.ACTION_UP -> { if (downIn) { downIn = false; onOrbTap?.invoke(); performClick() } }
+            MotionEvent.ACTION_CANCEL -> downIn = false
         }
         return true
     }
