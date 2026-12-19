@@ -50,22 +50,79 @@ class CommActions(private val service: AgentService) {
         out.sortedBy { if (PhoneUtil.normName(it.name) == PhoneUtil.normName(name)) 0 else 1 }
     }
 
-    /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/پیدا نشد/اجازه). */
+    /** ۲.۲۸.۱: همه‌ی مخاطب‌های شماره‌دار برای تطبیق گفتاری (اسم، اسم مستعار، فیلد Relation روی مخاطب‌ها) */
+    private suspend fun allContacts(): Pair<List<ContactMatch.Contact>, Map<String, List<Num>>> = withContext(Dispatchers.IO) {
+        val nums = LinkedHashMap<String, MutableList<Num>>()
+        val names = LinkedHashMap<String, String>()
+        val ids = HashMap<Long, String>()
+        try {
+            service.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+                arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE,
+                    ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY, ContactsContract.CommonDataKinds.Phone.CONTACT_ID),
+                null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC, ${ContactsContract.CommonDataKinds.Phone.NUMBER} ASC")?.use { c ->
+                while (c.moveToNext() && nums.size < 5000) {
+                    val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue; val lk = c.getString(3).orEmpty().ifBlank { "name:$n" }
+                    val l = nums.getOrPut(lk) { ArrayList() }
+                    if (l.none { PhoneUtil.sameNumber(it.number, num) }) l.add(Num(n, num, typeFa(c.getInt(2)), c.getString(3).orEmpty()))
+                    names[lk] = n; ids[c.getLong(4)] = lk
+                }
+            }
+        } catch (_: Exception) {}
+        val nick = HashMap<String, String>()
+        val rel = HashMap<String, MutableSet<Relation.Kind>>()
+        try {
+            service.contentResolver.query(ContactsContract.Data.CONTENT_URI,
+                arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2),
+                "${ContactsContract.Data.MIMETYPE} IN (?, ?)", arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE), null)?.use { c ->
+                while (c.moveToNext()) {
+                    val v = c.getString(2) ?: continue
+                    if (c.getString(1) == ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE) { ids[c.getLong(0)]?.let { nick[it] = v } }
+                    else {
+                        // فیلد Relation (معمولاً روی مخاطب خودِ کاربر): «مادر: مریم» ⇒ مخاطب «مریم» مادر است
+                        val kind = Relation.Kind.values().firstOrNull { it.relationType == c.getInt(3) } ?: continue
+                        val target = ContactMatch.base(v)
+                        names.forEach { (lk, n) -> if (ContactMatch.base(n) == target) rel.getOrPut(lk) { HashSet() }.add(kind) }
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+        names.map { (lk, n) -> ContactMatch.Contact(n, lk, nick[lk].orEmpty(), rel[lk].orEmpty()) } to nums
+    }
+
+    /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/نامزدها/پیدا نشد/اجازه). */
     internal suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
         if (PhoneUtil.looksLikeNumber(who)) return Num(who, PhoneUtil.clean(who), "") to null
         if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
-        val list = lookup(who)
-        if (list.isEmpty()) return null to "NOT_FOUND: مخاطبی با اسم «$who» پیدا نشد. با ask_user بپرس اسمش در مخاطبین چیست یا شماره را بگوید."
+        // ۲.۲۸.۱: اسم گفتاری/نسبت/نام مستعار یادگرفته (ContactMatch)؛ «اسم دقیق را بگو» دیگر نه
+        val (contacts, byKey) = allContacts()
+        val alias = ContactAliases.find(service.prefs.contactAliases, who)?.takeIf { a -> byKey.containsKey(a.lookupKey) }
+        val m = ContactMatch.rank(who, contacts, alias?.lookupKey)
+        AudioDiag.log("call", "resolve ${m.describe()} rel=${Relation.of(who)?.name?.lowercase() ?: "-"} contacts=${contacts.size}")
+        val list: List<Num> = when (m.kind) {
+            ContactMatch.Kind.NONE -> lookup(who)
+            ContactMatch.Kind.STRONG -> byKey[m.best!!.c.lookupKey].orEmpty()
+            // نامزدهای مختلف: هر مخاطب با همه‌ی شماره‌هایش (ترتیب رتبه)
+            ContactMatch.Kind.CANDIDATES -> m.ranked.flatMap { byKey[it.c.lookupKey].orEmpty() }
+        }
+        if (list.isEmpty()) return null to "NOT_FOUND: مخاطبی شبیه «$who» پیدا نشد. با ask_user بپرس به چه اسمی ذخیره شده (هر شکلی بگوید پیدا می‌شود) یا شماره را بگوید؛ از کاربر «اسم دقیق» نخواه."
+        val candidates = m.kind == ContactMatch.Kind.CANDIDATES && m.ranked.size > 1
         // نمایش و انتخاب هر دو از همین یک فهرست
         val shown = ContactPick.shown(list) { it.number }
         if (choice > 0) {
-            ContactPick.choose(list, choice) { it.number }?.let { return it to null }
+            ContactPick.choose(list, choice) { it.number }?.let { picked ->
+                // کاربر از بین نامزدها/چند شماره انتخاب کرد: پرسش گفتاری (مثلاً «مامانم») برای دفعه‌ی بعد یاد گرفته می‌شود
+                if (m.kind == ContactMatch.Kind.CANDIDATES && picked.lookupKey.isNotBlank() && ContactMatch.base(picked.name) != ContactMatch.base(who)) {
+                    service.prefs.contactAliases = ContactAliases.put(service.prefs.contactAliases, who, picked.lookupKey, picked.name)
+                    AudioDiag.log("call", "alias learned (pick ${choice})")
+                }
+                return picked to null
+            }
             return null to "BAD_CHOICE: ردیف $choice وجود ندارد. ردیف‌ها:\n" + rows(shown) + "\nدوباره با ask_user بپرس کدام."
         }
-        if (shown.size == 1) return shown[0] to null
-        return null to "MULTIPLE: چند شماره/مخاطب پیدا شد:\n" + rows(shown) +
-            "\nبا ask_user کوتاه بپرس کدام (مثلاً «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟») و برای تماس confirm_risk=call بگذار، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن (انتخاب کاربر همان تأیید است و دوباره پرسیده نمی‌شود)."
+        if (shown.size == 1 && !(m.kind == ContactMatch.Kind.CANDIDATES && m.best!!.score < ContactMatch.STRONG)) return shown[0] to null
+        return null to (if (candidates || (m.kind == ContactMatch.Kind.CANDIDATES && shown.size == 1)) ContactChoice.CANDIDATES_HEAD else "MULTIPLE: چند شماره/مخاطب پیدا شد:") + "\n" + rows(shown) +
+            "\nبا ask_user کوتاه بپرس کدام (مثلاً «منظورت مامان جونه یا مادربزرگ؟» یا «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟») و برای تماس confirm_risk=call بگذار، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن (انتخاب کاربر همان تأیید است و دوباره پرسیده نمی‌شود)."
     }
 
     private fun rows(shown: List<Num>) = shown.mapIndexed { i, n ->
@@ -77,14 +134,20 @@ class CommActions(private val service: AgentService) {
      * @param interactive ۲.۲۸: false برای اجرای زمان‌بندی‌شده (شاید روی صفحه‌ی قفل): هیچ صفحه‌ی اجازه‌ای باز نمی‌شود (پیش‌بررسی پیش از این‌جا)
      * @param labelOverride ۲.۲۸: اسمی که در لاگ/پایان تماس نوشته شود (کار زمان‌بندی‌شده با شماره‌ی حل‌شده صدا می‌زند)
      */
+    @android.annotation.SuppressLint("MissingPermission")
     suspend fun placeCall(who: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null,
-                          interactive: Boolean = true, labelOverride: String? = null): String {
+                          interactive: Boolean = true, labelOverride: String? = null, account: android.telecom.PhoneAccountHandle? = null,
+                          simRef: SimChoice.Ref? = null): String {
         val (num, msg) = resolve(who, choice)
-        if (num == null) return msg ?: "خطا"
+        if (num == null) { AudioDiag.log("call", "stage=resolve result=${msg?.substringBefore(':')?.take(24) ?: "?"}"); return msg ?: "خطا" }
         val label = labelOverride ?: if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
-        if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label زنگ بزنم؟", "بِه ${num.name} زَنگ بِزَنَم؟")) return ActionExecutor.REJECTED
+        if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label زنگ بزنم؟", "بِه ${num.name} زَنگ بِزَنَم؟")) {
+            AudioDiag.log("call", "stage=confirm result=rejected"); return ActionExecutor.REJECTED
+        }
+        val had = HelperActivity.has(service, Manifest.permission.CALL_PHONE)
         val canCall = if (interactive) HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
-            else HelperActivity.has(service, Manifest.permission.CALL_PHONE)
+            else had
+        AudioDiag.log("call", "stage=permission CALL_PHONE=${if (had) "granted" else if (canCall) "granted-now" else "denied"} interactive=$interactive")
         // بی‌حضور کاربر هرگز شماره‌گیر باز نمی‌ماند (تماس زده نشده ولی صفحه روشن)
         if (!interactive && !canCall) return "خطا: اجازه‌ی تماس تلفنی نیست."
         // اختیاری و فقط یک بار: اجازه‌ی «وضعیت تلفن» تا پایان تماس صادقانه گزارش شود
@@ -93,18 +156,41 @@ class CommActions(private val service: AgentService) {
             HelperActivity.ensure(service, "اختیاری: با اجازه‌ی «وضعیت تلفن»، ولورا می‌فهمد تماس کی شروع شد و کی تمام شد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)
             CallMonitor.refreshTelephony()
         }
+        // ۲.۲۸.۱: سیم‌کارت: صریح (کار زمان‌بندی‌شده/«با سیم دو») ← سیمِ ذخیره‌شده‌ی ولورا (وقتی گوشی «هر بار بپرس» است)
+        val sims = SimProbe.list(service)
+        val acct = account ?: simRef?.let { r -> sims?.let { SimChoice.resolve(r, it) } }?.let { SimProbe.handle(it.accountComponent, it.accountId) }
+            ?: if (sims != null && SimProbe.needsChoice(service, sims)) SimChoice.findSaved(service.prefs.callSim, sims)?.let { SimProbe.handle(it.accountComponent, it.accountId) } else null
+        val slot = acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
+        val dialer = try { service.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage ?: "?" } catch (_: Throwable) { "?" }
+        AudioDiag.log("call", "stage=sim sims=${sims?.size ?: "unknown(no phone-state)"} default=${if (SimProbe.defaultOutgoing(service) != null || SimProbe.defaultVoiceValid()) "set" else "ask-every-time"} " +
+            "chosen=${slot?.let { "slot$it" } ?: if (acct != null) "account" else "none"} dialer=$dialer")
         // قبل از شروع تماس: جمله‌ی کوتاه، بعد میکروفون و فوکوس صدا آزاد شود تا با تماس تداخل نکند و گفت‌وگو خودش قطع نشود
         service.prepareForCall()
         val uri = Uri.parse("tel:" + PhoneUtil.clean(num.number))
         if (canCall) CallMonitor.trackOutgoing(label)
-        val ok = try { service.startActivity(Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true } catch (_: Exception) { false }
+        var method = if (canCall) "ACTION_CALL" else "ACTION_DIAL"
+        val ok = try {
+            if (canCall && acct != null) {
+                // TelecomManager.placeCall با سیم انتخاب‌شده (روی سامسونگ «هر بار بپرس» صفحه‌ی انتخاب سیم نمی‌آید)
+                try {
+                    service.getSystemService(android.telecom.TelecomManager::class.java)
+                        .placeCall(uri, android.os.Bundle().apply { putParcelable(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, acct) })
+                    method = "telecom.placeCall+account"; true
+                } catch (e: SecurityException) {
+                    method = "ACTION_CALL+account"
+                    service.startActivity(Intent(Intent.ACTION_CALL, uri).putExtra(android.telecom.TelecomManager.EXTRA_PHONE_ACCOUNT_HANDLE, acct).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true
+                }
+            } else { service.startActivity(Intent(if (canCall) Intent.ACTION_CALL else Intent.ACTION_DIAL, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); true }
+        } catch (e: Exception) { AudioDiag.log("call", "stage=intent method=$method result=exception:${e.javaClass.simpleName}"); false }
         if (!ok) { service.callFailed(); return "خطا: صفحه‌ی تماس باز نشد." }
+        AudioDiag.log("call", "stage=intent method=$method result=sent")
         guard?.onDialed(label)
         // شماره‌گیر باز شد ≠ تماس گرفته شد
         if (!canCall) return CallText.dialerOnly(num.number)
         // شروع تماس روی بعضی گوشی‌ها (انتخاب سیم‌کارت، IMS) تا ۵-۶ ثانیه طول می‌کشد
         val evidence = CallMonitor.awaitDialing(DIAL_EVIDENCE_MS)
         val fg = service.foregroundPackage() ?: ""
+        AudioDiag.log("call", "stage=evidence result=${evidence.name} fgDialer=${DialerPolicy.isDialer(fg)}")
         return CallText.afterPlace(label, evidence.name, fg)
     }
 
@@ -140,7 +226,7 @@ class CommActions(private val service: AgentService) {
      * اگر ممکن نیست (helper خاموش، اندروید قدیمی، گوشی پشتیبانی نمی‌کند، Wi-Fi Calling)، صادقانه می‌گوید چرا و با تأیید کاربر تماس عادی می‌گیرد.
      */
     suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null,
-                          interactive: Boolean = true, labelOverride: String? = null): String {
+                          interactive: Boolean = true, labelOverride: String? = null, account: android.telecom.PhoneAccountHandle? = null): String {
         if (goal.isBlank()) return "خطا: goal خالی است؛ بپرس از طرف مقابل دقیقاً چه بپرسم/بگویم، یا اگر فقط تماس می‌خواهد place_call بزن."
         val (num0, msg) = resolve(who, choice)
         if (num0 == null) return msg ?: "خطا"
@@ -154,12 +240,12 @@ class CommActions(private val service: AgentService) {
             if (!confirm(SafetyGuard.Risk.CALL, SmartCallText.FALLBACK_TARGET + intl, "تماس هوشمند الان در دسترس نیست: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
                     SmartCallText.offerSpeech(why.orEmpty()))) return ActionExecutor.REJECTED
             // همان یک تأیید بالا: تماس عادی دیگر پرسیده نمی‌شود
-            val r = placeCall(num.number, 0, always, guard, interactive, labelOverride)
+            val r = placeCall(num.number, 0, always, guard, interactive, labelOverride, account)
             return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."
         }
         if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
                 "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
-        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride) }
+        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride, account) }
         if (!r.startsWith(FinishGate.VERIFIED)) return r
         return "${FinishGate.VERIFIED} تماس هوشمند با $label فرستاده شد؛ ولورا بعد از جواب دادن طرف مقابل خودش را دستیار هوش مصنوعی معرفی می‌کند و حرف می‌زند. " +
             "صفحه‌ی تماس هوشمند رونویسی زنده و دکمه‌های «خودم ادامه می‌دم» و «قطع تماس» را دارد؛ نتیجه بعد از تماس در گفت‌وگو می‌آید. " +

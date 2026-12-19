@@ -108,7 +108,8 @@ object TaskExecutor {
         }
         val svc = AgentService.instance
         if (svc == null) { close(ctx, repo, t, r, TaskRepository.Outcome(RunState.BLOCKED_BY_PERMISSION, summary = "سرویس دسترس‌پذیری ولورا خاموش است؛ تماس با $name زده نشد.", error = "ACCESSIBILITY_OFF"), offerTap = false); return }
-        val op = ScheduledCallOp(smart = t.op == OpType.SMART_CALL, number = number, label = name, goal = p.goal, contact = !p.raw, preauthorized = repo.authValid(t))
+        val op = ScheduledCallOp(smart = t.op == OpType.SMART_CALL, number = number, label = name, goal = p.goal, contact = !p.raw, preauthorized = repo.authValid(t),
+            simAccountComponent = p.simAccountComponent, simAccountId = p.simAccountId)
         val res = try { svc.actions.executeScheduled(op) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.javaClass.simpleName}" }
         val o = ScheduledCallPolicy.outcomeOf(res, op.smart, name)
         close(ctx, repo, t, r, o, offerTap = false)

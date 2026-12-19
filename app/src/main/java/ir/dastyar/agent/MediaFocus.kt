@@ -29,10 +29,13 @@ object MediaFocus {
      * پخش در هر اپی (نه فقط STREAM_MUSIC): ویدیوی اینستاگرام/یوتیوب و بازی هم حساب می‌شود. صدای خود ولورا حساب نمی‌شود.
      */
     fun playbackActive(ctx: Context): Boolean {
-        if (musicActive(ctx)) return true
+        if (LocalPlayer.isPlaying()) { lastMediaSeenAt = System.currentTimeMillis(); return true }
         return try {
-            if (DastyarApp.app.speaker.isSpeaking) return false
-            PlaybackUsage.media(ctx.getSystemService(AudioManager::class.java).activePlaybackConfigurations.map { it.audioAttributes.usage })
+            // ۲.۲۸.۱: صدای Live/TTS خود ولورا (USAGE_MEDIA + SPEECH) isMusicActive را روشن می‌کند؛ لاگ ۱۹:۱۴–۱۹:۱۵: هر جمله‌ی ولورا
+            // «playback started … other playback without echo reference» شد و بیدارباش به بخش‌بندی انرژی رفت. سهم خود ولورا کم می‌شود.
+            val am = ctx.getSystemService(AudioManager::class.java)
+            val own = OtherPlayback.ownSpeakingNow(try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false }, AudioCapture.ownPlaybackEndedAt, System.currentTimeMillis())
+            WakePlayback.active(am.activePlaybackConfigurations.map { OtherPlayback.Config(it.audioAttributes.usage, it.audioAttributes.contentType) }, own, am.isMusicActive)
                 .also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
         } catch (_: Throwable) { false }
     }

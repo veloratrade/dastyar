@@ -120,9 +120,10 @@ object PermissionProbe {
         contacts = has(ctx, Manifest.permission.READ_CONTACTS),
         inCall = try { CallMonitor.inCall() } catch (_: Throwable) { false },
         sim = sim(ctx),
-        locked = try { ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked } catch (_: Throwable) { false })
+        locked = try { ctx.getSystemService(KeyguardManager::class.java).isDeviceLocked } catch (_: Throwable) { false },
+        simAccounts = ir.dastyar.agent.SimProbe.list(ctx)?.map { it.accountId }?.toSet().orEmpty())
 
-    fun describe(p: ScheduledCallPolicy.Probe) = "a11y=${p.accessibility} callPhone=${p.callPhone} contacts=${p.contacts} inCall=${p.inCall} sim=${p.sim} locked=${p.locked}"
+    fun describe(p: ScheduledCallPolicy.Probe) = "a11y=${p.accessibility} callPhone=${p.callPhone} contacts=${p.contacts} inCall=${p.inCall} sim=${p.sim} sims=${p.simAccounts.size} locked=${p.locked}"
 }
 
 /** مخاطبِ قفل‌شده هنگام زمان‌بندی: LOOKUP_KEY + hash شماره. شماره‌ی عوض‌شده ⇒ null (NEEDS_USER؛ با شماره‌ی تازه زنگ زده نمی‌شود). */

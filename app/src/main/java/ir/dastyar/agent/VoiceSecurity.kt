@@ -426,11 +426,22 @@ object VoiceTrust {
         val replayScore: Double = Double.NaN,
         val typed: Boolean = false,
         /** ۲.۲۸: اجرای کار زمان‌بندی‌شده (نه نوبت صوتی/تایپی)؛ قاعده‌ی قفلش [LockTier.gateScheduled] است */
-        val scheduled: Boolean = false
+        val scheduled: Boolean = false,
+        /** ۲.۲۸.۱: REJECTED با نمونه‌ی صدای ضعیف وسط گفت‌وگوی فعال → UNSURE (جواب داده می‌شود؛ کار حساس روی قفل باز کردن قفل می‌خواهد) */
+        val softened: Boolean = false
     ) {
         fun describe(): String = "speaker=$speaker${if (score.isNaN()) "" else " score=${"%.2f".format(java.util.Locale.US, score)}"} frames=$frames" +
-            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}${if (scheduled) " scheduled" else ""}"
+            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}${if (scheduled) " scheduled" else ""}${if (softened) " softened(weakProfile,inSession)" else ""}"
     }
+
+    /**
+     * ۲.۲۸.۱ (لاگ ۱۹:۱۳:۱۸): با نمونه‌ی صدای ضعیف، نوبت بعدی صاحب گوشی وسط گفت‌وگو (score=0.10، ۹۰ قاب) REJECTED و دور ریخته شد.
+     * وقتی نمونه ضعیف است، نوبت پیگیری داخل گفت‌وگوی فعال (نه نوبت بیدارباش) هرگز به‌خاطر صدا دور ریخته نمی‌شود: UNSURE می‌شود
+     * (کار حساس با گوشی قفل همچنان باز کردن قفل می‌خواهد). پخش دوباره (DUPLICATE) همچنان دور ریخته می‌شود.
+     */
+    fun softenWeak(e: Evidence, weakProfile: Boolean, wakeTurn: Boolean, inSession: Boolean): Evidence =
+        if (e.speaker == SpeakerVerify.Verdict.REJECTED && weakProfile && !wakeTurn && inSession && !e.typed)
+            e.copy(speaker = SpeakerVerify.Verdict.UNSURE, softened = true) else e
 
     val TYPED = Evidence(typed = true)
     /** ۲.۲۸: اجرای کار زمان‌بندی‌شده. شاهد صوتیِ آخرین نوبت (VoiceSecurityHub.current) هرگز برای آن استفاده نمی‌شود (ممیزی B8). */

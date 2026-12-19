@@ -42,7 +42,12 @@ data class CallParams(
     /** ContactsContract LOOKUP_KEY (خالی برای شماره‌ی خام) */
     val lookupKey: String,
     val raw: Boolean,
-    val goal: String = ""
+    val goal: String = "",
+    /** ۲.۲۸.۱: سیم انتخاب‌شده هنگام زمان‌بندی (گوشی دوسیم «هر بار بپرس»)؛ ۰ = پیش‌فرض گوشی */
+    val simSlot: Int = 0,
+    val simAccountComponent: String = "",
+    val simAccountId: String = "",
+    val simCarrier: String = ""
 ) {
     val last3 get() = number.filter { it.isDigit() }.takeLast(3)
     /** «سارا (موبایل، آخرش ۱۲۳)» */
@@ -50,12 +55,16 @@ data class CallParams(
         "$name (${type.ifBlank { "شماره" }}، آخرش ${ir.dastyar.agent.FaDigits.toFa(last3)})"
 
     fun toJson(): String = JSONObject().put("name", name).put("type", type).put("number", number).put("hash", numberHash)
-        .put("lookup", lookupKey).put("raw", raw).put("goal", goal).toString()
+        .put("lookup", lookupKey).put("raw", raw).put("goal", goal)
+        .put("simSlot", simSlot).put("simComp", simAccountComponent).put("simId", simAccountId).put("simCarrier", simCarrier).toString()
+
+    val simLabel: String get() = if (simSlot <= 0) "" else "سیم ${ir.dastyar.agent.FaDigits.toFa(simSlot)}" + (if (simCarrier.isNotBlank()) " ($simCarrier)" else "")
 
     companion object {
         fun fromJson(s: String?): CallParams? = if (s == null) null else try {
             val o = JSONObject(s)
-            CallParams(o.optString("name"), o.optString("type"), o.optString("number"), o.optString("hash"), o.optString("lookup"), o.optBoolean("raw"), o.optString("goal"))
+            CallParams(o.optString("name"), o.optString("type"), o.optString("number"), o.optString("hash"), o.optString("lookup"), o.optBoolean("raw"), o.optString("goal"),
+                o.optInt("simSlot", 0), o.optString("simComp"), o.optString("simId"), o.optString("simCarrier"))
         } catch (_: Exception) { null }
 
         fun hashNumber(number: String): String {
@@ -123,4 +132,5 @@ object MisfirePolicy {
  * @param number شماره‌ای که همین الان با LOOKUP_KEY + hash دوباره پیدا شد
  * @param contact مخاطب حل‌شده (CONTACT_CALL)؛ false = شماره‌ی خام (UNLOCK)
  */
-data class ScheduledCallOp(val smart: Boolean, val number: String, val label: String, val goal: String, val contact: Boolean, val preauthorized: Boolean)
+data class ScheduledCallOp(val smart: Boolean, val number: String, val label: String, val goal: String, val contact: Boolean, val preauthorized: Boolean,
+                           val simAccountComponent: String = "", val simAccountId: String = "")

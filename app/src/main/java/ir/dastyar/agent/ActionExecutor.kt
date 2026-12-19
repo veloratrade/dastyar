@@ -46,8 +46,10 @@ class ActionExecutor(private val service: AgentService) {
         }
         // CallGuard تازه برای همین occurrence (یک شماره‌گیری)
         val guard = CallGuard().also { it.newTask("scheduled") }
-        return if (op.smart) comm.smartCall(op.number, op.goal, 0, authorized, guard, interactive = false, labelOverride = op.label)
-        else comm.placeCall(op.number, 0, authorized, guard, interactive = false, labelOverride = op.label)
+        // ۲.۲۸.۱: سیمی که هنگام زمان‌بندی انتخاب شد (گوشی دوسیم «هر بار بپرس»)
+        val acct = if (op.simAccountId.isNotBlank()) SimProbe.handle(op.simAccountComponent, op.simAccountId) else null
+        return if (op.smart) comm.smartCall(op.number, op.goal, 0, authorized, guard, interactive = false, labelOverride = op.label, account = acct)
+        else comm.placeCall(op.number, 0, authorized, guard, interactive = false, labelOverride = op.label, account = acct)
     }
 
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
@@ -196,7 +198,8 @@ class ActionExecutor(private val service: AgentService) {
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
             "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
-                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls) }
+                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls,
+                    simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }
             "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL
                 calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE

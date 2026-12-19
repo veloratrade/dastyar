@@ -16,7 +16,9 @@ object ScheduledCallPolicy {
         val contacts: Boolean,
         val inCall: Boolean,
         val sim: SimPolicy.Verdict,
-        val locked: Boolean = false
+        val locked: Boolean = false,
+        /** ۲.۲۸.۱: شناسه‌ی PhoneAccount سیم‌های فعال (خالی = نامعلوم، اجازه‌ی وضعیت تلفن نیست) */
+        val simAccounts: Set<String> = emptySet()
     )
 
     sealed class Pre {
@@ -36,6 +38,12 @@ object ScheduledCallPolicy {
         if (!p.callPhone) return Pre.Blocked("CALL_PHONE", "اجازه‌ی «تماس تلفنی» ولورا گرفته شده؛ تماس با ${prm.name} زده نشد.")
         if (!p.contacts) return Pre.Blocked("READ_CONTACTS", "اجازه‌ی «مخاطبین» ولورا گرفته شده؛ تماس با ${prm.name} زده نشد.")
         if (p.inCall) return Pre.Busy("IN_CALL")
+        // ۲.۲۸.۱: سیمِ انتخاب‌شده هنگام زمان‌بندی: همان (اگر هنوز روی گوشی است)؛ نبودِ پیش‌فرض دیگر مانع نیست
+        if (prm.simAccountId.isNotBlank()) {
+            if (p.simAccounts.isNotEmpty() && prm.simAccountId !in p.simAccounts)
+                return Pre.NeedsUser("SIM_GONE", "${prm.simLabel.ifBlank { "سیم‌کارت انتخاب‌شده" }} الان روی گوشی فعال نیست؛ تماس با ${prm.name} خودکار زده نشد. برای زنگ زدن لمس کن.", true)
+            return Pre.Go
+        }
         if (p.sim == SimPolicy.Verdict.NEEDS_USER) return Pre.NeedsUser("NO_DEFAULT_SIM", "سیم‌کارت پیش‌فرض تماس تنظیم نیست؛ تماس با ${prm.name} خودکار زده نشد. برای زنگ زدن لمس کن.", true)
         return Pre.Go
     }

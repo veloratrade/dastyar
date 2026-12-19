@@ -123,8 +123,21 @@ object ContactChoice {
         return parts.joinToString(" ")
     }
 
+    /** ۲.۲۸.۱: نامزدهای اسمِ شبیه (نه چند شماره‌ی یک اسم): «منظورت مامان جونه یا مادربزرگ؟» */
+    const val CANDIDATES_HEAD = "MULTIPLE (similar names): چند مخاطب شبیه این اسم پیدا شد:"
+    fun isCandidates(result: String) = result.startsWith(CANDIDATES_HEAD)
+
+    private fun copula(name: String): String = if (name.endsWith("ه") || name.endsWith("ی") || name.endsWith("ا") || name.endsWith("و")) "$name‌ست" else "${name}ه"
+
     /** (متن، گفتار): «کدوم یوسف؟ اولی موبایل آخرش ۴۱۹، یا دومی …» */
-    fun question(who: String, rows: List<Row>): Pair<String, String> {
+    fun question(who: String, rows: List<Row>, candidates: Boolean = false): Pair<String, String> {
+        if (candidates) {
+            val shown = rows.take(3)
+            val labels = shown.map { r -> if (shown.count { FaText.norm(it.name) == FaText.norm(r.name) } > 1) "${r.name} ${r.type} آخرش ${FaDigits.toFa(r.last)}" else r.name }
+            val spokenL = shown.map { r -> if (shown.count { FaText.norm(it.name) == FaText.norm(r.name) } > 1) "${r.name} ${r.type} آخرش ${FaNumber.spokenDigits(r.last)}" else r.name }
+            if (shown.size == 1) return "منظورت ${copula(labels[0])}؟" to "مَنظورِت ${copula(spokenL[0])}؟"
+            return "منظورت ${copula(labels[0])} یا ${labels.drop(1).joinToString(" یا ")}؟" to "مَنظورِت ${copula(spokenL[0])} یا ${spokenL.drop(1).joinToString(" یا ")}؟"
+        }
         val shown = rows.take(4)
         val head = if (sameNames(shown)) "کدوم شماره‌ی ${shown[0].name}؟" else "کدوم $who؟"
         val ords = listOf("اولی", "دومی", "سومی", "چهارمی")
@@ -177,6 +190,9 @@ object ContactChoice {
             nw.isNotEmpty() && nw.any { w -> words.any { it == VoiceText.normFa(w) } }
         }
         if (nameHits.size == 1) return Pick.Index(nameHits[0].index, "name")
+        // ۲.۲۸.۱: «آره»، «آره همون»، «همون اولی‌ه» (نامزد اول؛ سؤال «منظورت X ـه؟»)
+        if (words.size <= 3 && words.any { it in setOf("آره", "اره", "بله", "آرە", "همون", "همین", "اوهوم", "آهان", "yes", "اوکی") } &&
+            words.none { it in setOf("نه", "نخیر", "خیر", "نچ") }) return Pick.Index(rows[0].index, "yes-first")
         // فقط «نه» (بی انتخاب): زنگ نزن
         if (words.size <= 3 && words.any { it in setOf("نه", "نخیر", "خیر", "نچ", "no", "na", "nah") }) return Pick.Cancel
         return Pick.Unknown

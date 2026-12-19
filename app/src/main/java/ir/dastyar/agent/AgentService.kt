@@ -435,7 +435,19 @@ class AgentService : AccessibilityService() {
                     val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, heard.pcm, wakeTurn) else null
                     var secResult: VoiceSecurityHub.TurnCheck? = null
                     var secDone = false
-                    suspend fun secAwait(): VoiceSecurityHub.TurnCheck? { if (!secDone) { secResult = security.await(secCheck); secDone = true }; return secResult }
+                    suspend fun secAwait(): VoiceSecurityHub.TurnCheck? {
+                        if (!secDone) {
+                            secResult = security.soften(security.await(secCheck), wakeTurn, inSession = !wakeTurn && turns > 0)
+                            secDone = true
+                            // ۲.۲۸.۱: نمونه‌ی ضعیف و نوبت صاحب گوشی تقریباً رد شد: یک بار (هر ۶ ساعت) پیشنهاد ثبت دوباره‌ی صدا
+                            if (secResult?.ev?.softened == true && System.currentTimeMillis() - reenrollSaidAt > 6 * 3600_000L) {
+                                reenrollSaidAt = System.currentTimeMillis()
+                                AudioDiag.log("security", "re-enroll suggested (weak voice profile)")
+                                try { notifyReenroll() } catch (_: Throwable) {}
+                            }
+                        }
+                        return secResult
+                    }
                     /** نوبت کنار گذاشته شد (صدای دیگری یا پخش دوباره)؟ */
                     suspend fun secDropped(): Boolean {
                         val c = secAwait() ?: return false
@@ -746,6 +758,21 @@ class AgentService : AccessibilityService() {
     @Volatile private var endAfterReply = false
     /** ۲.۲۷: آخرین باری که «صدات رو نشناختم» گفته شد */
     @Volatile private var spkRejectSaidAt = 0L
+    @Volatile private var reenrollSaidAt = 0L
+
+    /** ۲.۲۸.۱: نمونه‌ی صدا ضعیف است → اعلان «صدات رو دوباره ثبت کن» (صفحه‌ی ثبت صدا)، بی‌وقفه در گفت‌وگو */
+    private fun notifyReenroll() {
+        val ch = "velora_security"
+        val nm = getSystemService(android.app.NotificationManager::class.java)
+        if (android.os.Build.VERSION.SDK_INT >= 26) nm.createNotificationChannel(android.app.NotificationChannel(ch, "امنیت صدا", android.app.NotificationManager.IMPORTANCE_DEFAULT))
+        val pi = android.app.PendingIntent.getActivity(this, 7301, android.content.Intent(this, VoiceEnrollActivity::class.java).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            android.app.PendingIntent.FLAG_IMMUTABLE or android.app.PendingIntent.FLAG_UPDATE_CURRENT)
+        val n = androidx.core.app.NotificationCompat.Builder(this, ch).setSmallIcon(android.R.drawable.ic_lock_idle_lock)
+            .setContentTitle("صدات رو دوباره ثبت کن")
+            .setContentText("نمونه‌ی صدای ثبت‌شده ضعیفه و ولورا صدات رو گاهی نمی‌شناسه. برای دقت بیشتر دوباره ثبتش کن.")
+            .setContentIntent(pi).setAutoCancel(true).build()
+        try { if (Perms.notif(this)) nm.notify(7301, n) } catch (_: SecurityException) {}
+    }
     /** در این نوبت آهنگ/ویدیو واقعاً پخش شد (فقط وقتی isMusicActive تأیید کند): گفت‌وگو بی‌صدا بسته می‌شود. */
     @Volatile var mediaStarted = false
     /** تماس تلفنی شروع شد: میکروفون آزاد شده و گفت‌وگو بی‌صدا بسته می‌شود؛ پاسخ با صدا خوانده نمی‌شود. */

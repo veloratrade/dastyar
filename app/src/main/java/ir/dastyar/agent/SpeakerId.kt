@@ -197,6 +197,18 @@ class VoiceSecurityHub(private val ctx: Context) {
         } } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
     }
 
+    /** ۲.۲۸.۱: نمونه‌ی صدای فعلی ضعیف است؟ */
+    fun weakProfile(): Boolean = speakerOn() && SpeakerVerify.weak(SpeakerVerify.decode(prefs.voiceprint))
+
+    /** ۲.۲۸.۱: [VoiceTrust.softenWeak] روی نتیجه‌ی بررسی نوبت */
+    fun soften(c: TurnCheck?, wakeTurn: Boolean, inSession: Boolean): TurnCheck? {
+        if (c == null) return null
+        val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
+        if (ev === c.ev) return c
+        AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
+        return TurnCheck(ev, c.print, c.vector)
+    }
+
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */
     fun accept(c: TurnCheck?) {
         if (c == null) { current = VoiceTrust.Evidence(if (speakerOn()) SpeakerVerify.Verdict.UNAVAILABLE else SpeakerVerify.Verdict.OFF); return }

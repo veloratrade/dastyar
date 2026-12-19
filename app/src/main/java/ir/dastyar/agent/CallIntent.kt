@@ -35,7 +35,8 @@ object CallIntent {
 
     fun parse(text: String): Call? {
         // ۲.۲۵.۱: اسم بیدارباشِ تنظیم‌شده (مثلاً «سارا»)، نه فقط «ولورا»
-        val t = lead.replace(n(WakeName.stripLead(n(text))), "").trim()
+        // ۲.۲۸.۱: گفتار روزمره به شکل پایه (CallNorm: «ب»، «یه زنگ به X بزن»، «مامانمو بگیر»، پرکننده‌ها …)
+        val t = lead.replace(n(CallNorm.normalize(n(WakeName.stripLead(n(text)))).text), "").trim()
         if (t.isEmpty()) return null
         toWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
         withWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }

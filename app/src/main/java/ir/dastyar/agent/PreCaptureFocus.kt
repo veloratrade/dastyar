@@ -48,6 +48,19 @@ object OtherPlayback {
 }
 
 /**
+ * ۲.۲۸.۱: پخش برای بیدارباش (منطق خالص). صدای خود ولورا (TTS/Live، گفتار) «پخش اپ دیگر» نیست: وقتی ولورا حرف می‌زند (یا تا
+ * [OtherPlayback.OWN_TAIL_MS] بعدش) همه‌ی پیکربندی‌های گفتاری مال ولوراست و فقط موزیک/بازیِ اپ دیگر حساب می‌شود؛ isMusicActive هم
+ * در آن لحظه معتبر نیست (خود ولورا روشنش می‌کند).
+ */
+object WakePlayback {
+    fun active(configs: List<OtherPlayback.Config>, ownSpeaking: Boolean, musicActive: Boolean): Boolean {
+        val media = configs.filter { it.usage == OtherPlayback.USAGE_MEDIA || it.usage == OtherPlayback.USAGE_GAME || it.usage == OtherPlayback.USAGE_UNKNOWN }
+        if (ownSpeaking) return media.any { it.contentType != OtherPlayback.CONTENT_SPEECH }
+        return musicActive || media.isNotEmpty()
+    }
+}
+
+/**
  * پیش از ضبط: اگر اپ دیگری پخش می‌کند، اول فوکوس موقت (GAIN_TRANSIENT، اگر نشد MAY_DUCK) گرفته و کمی صبر می‌شود تا آن اپ
  * مکث کند یا آرام شود؛ بعد میکروفون باز می‌شود. منطق تصمیم و صبر خالص است ([FocusWait]).
  */
