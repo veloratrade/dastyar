@@ -175,7 +175,7 @@ class OrbView(context: Context) : View(context) {
 
     // ───── گوی جدید ولورا (همان آرت‌ورک داخل اپ: velora_orb) برای همه‌ی گوی‌ها، از جمله گوی شناور بیدارباش
     private val art: android.graphics.drawable.Drawable? = context.getDrawable(R.drawable.velora_orb)?.mutate()
-    private val errFilter = android.graphics.PorterDuffColorFilter(Color.parseColor("#EF4444"), android.graphics.PorterDuff.Mode.MODULATE)
+    private val errFilter = android.graphics.PorterDuffColorFilter(Color.parseColor("#EF4444"), android.graphics.PorterDuff.Mode.SRC_ATOP)
 
     /** حلقه‌ی آرت‌ورک حدود ۰٫۶۵ اندازه‌ی تصویر است؛ طوری قرار می‌گیرد که حلقه روی شعاع گوی بنشیند. */
     private fun drawArt(c: Canvas, cx: Float, cy: Float, r: Float, half: Float, bodyA: Float) {
