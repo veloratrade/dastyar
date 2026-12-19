@@ -24,6 +24,7 @@ import kotlinx.coroutines.launch
 class SettingsActivity : AppCompatActivity() {
     private val prefs get() = DastyarApp.app.prefs
     private lateinit var permsBox: LinearLayout
+    private var swSpeaker: MaterialSwitch? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -222,6 +223,26 @@ class SettingsActivity : AppCompatActivity() {
         wstatus.text = if (prefs.wakeEnabled) (if (WakeWordService.isRunning) "✓ در حال گوش دادن" else "روشن") else "خاموش"
         root.addView(wk)
 
+        // ───── ۲.۲۷: امنیت و تشخیص صدا (#10 #11 #12)
+        root.addView(UiKit.section(this, "امنیت و تشخیص صدا"))
+        val sec = UiKit.card(this)
+        swSpeaker = MaterialSwitch(this).apply {
+            isChecked = prefs.speakerVerify && !SpeakerVerify.decode(prefs.voiceprint).isEmpty
+            setOnCheckedChangeListener { _, b ->
+                if (b && SpeakerVerify.decode(prefs.voiceprint).isEmpty) { isChecked = false; startActivity(Intent(ctx, VoiceEnrollActivity::class.java)); return@setOnCheckedChangeListener }
+                prefs.speakerVerify = b; AudioDiag.log("settings", "speakerVerify=$b")
+            }
+        }
+        sec.addView(UiKit.settingRow(this, "فقط به صدای من جواب بده", "صدای شما یک بار ثبت می‌شود و ولورا به صدای دیگران جواب نمی‌دهد؛ آفلاین، روی همین گوشی", swSpeaker))
+        sec.addView(UiKit.settingRow(this, "ثبت یا آزمایش صدای من", "چهار جمله‌ی کوتاه", null) { startActivity(Intent(ctx, VoiceEnrollActivity::class.java)) })
+        sec.addView(UiKit.divider(this))
+        val swReplay = MaterialSwitch(this).apply { isChecked = prefs.antiReplay; setOnCheckedChangeListener { _, b -> prefs.antiReplay = b; if (!b) ReplayStore.clear(ctx); AudioDiag.log("settings", "antiReplay=$b") } }
+        sec.addView(UiKit.settingRow(this, "ضد پخش صدای ضبط‌شده", "پخش دوباره‌ی ضبطِ یک دستور قبلی شما اجرا نمی‌شود؛ وقتی خود گوشی گفتار پخش می‌کند فقط کارهای ساده انجام می‌شود", swReplay))
+        sec.addView(UiKit.divider(this))
+        val swLock = MaterialSwitch(this).apply { isChecked = prefs.lockStrict; setOnCheckedChangeListener { _, b -> prefs.lockStrict = b; AudioDiag.log("settings", "lockStrict=$b") } }
+        sec.addView(UiKit.settingRow(this, "روی صفحه‌ی قفل هیچ کاری بی باز کردن قفل", "خاموش (پیش‌فرض): ساعت، تایمر، آلارم، آهنگ و تماس با مخاطب بدون باز کردن قفل؛ پیام، تماس با شماره‌ی ناشناس، پرداخت و هر کار روی صفحه فقط بعد از باز کردن قفل", swLock))
+        root.addView(sec)
+
         // ───── تماس و گفت‌وگو
         root.addView(UiKit.section(this, "تماس و گفت‌وگو"))
         val cl = UiKit.card(this)
@@ -345,7 +366,11 @@ class SettingsActivity : AppCompatActivity() {
         for (i in 0 until root.childCount) UiKit.fadeInUp(root.getChildAt(i), minOf(i, 12) * 22L)
     }
 
-    override fun onResume() { super.onResume(); renderPerms() }
+    override fun onResume() {
+        super.onResume(); renderPerms()
+        // ۲.۲۷: بعد از برگشت از «ثبت صدای من»
+        swSpeaker?.let { sw -> val on = prefs.speakerVerify && !SpeakerVerify.decode(prefs.voiceprint).isEmpty; if (sw.isChecked != on) sw.isChecked = on }
+    }
 
     // ───── انتخاب گوی (#3)
     private lateinit var orbPreview: VeloraOrb

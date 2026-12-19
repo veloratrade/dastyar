@@ -201,6 +201,22 @@
             android:name=".OnboardingActivity"
             android:exported="false" />
 
+        <!-- ۲.۲۷ (#11): درخواست باز کردن قفل برای کار حساس؛ (#10) ثبت صدای صاحب گوشی -->
+        <activity
+            android:name=".UnlockActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleTop"
+            android:taskAffinity=""
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.Dastyar.Transparent" />
+
+        <activity
+            android:name=".VoiceEnrollActivity"
+            android:exported="false"
+            android:label="ثبت صدای من" />
+
         <activity
             android:name=".AudioDiagActivity"
             android:exported="false"

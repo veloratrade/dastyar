@@ -32,6 +32,8 @@ class AgentService : AccessibilityService() {
     lateinit var actions: ActionExecutor
     /** فهرست اپ‌ها و نقش‌های سیستمی برای open_app (انتخاب قطعی پکیج) */
     val apps by lazy { AppResolver(this, prefs) }
+    /** ۲.۲۷ (#10 #11 #12): صدای صاحب گوشی، سطوح قفل، ضد پخش دوباره */
+    val security by lazy { VoiceSecurityHub(this) }
     /** متن درخواست فعلی کاربر (برای تشخیص «موزیک خود گوشی» در برابر آنلاین) */
     @Volatile var currentRequest: String = ""
     private lateinit var runner: AgentRunner
@@ -150,6 +152,8 @@ class AgentService : AccessibilityService() {
         if (request.isBlank()) return
         job?.cancel()
         speaker.stop()
+        // ۲.۲۷: تایپ داخل اپ = کاربر روی گوشیِ باز است (بررسی صدا لازم نیست؛ قفل همچنان لحظه‌ی اجرا سنجیده می‌شود)
+        security.typed()
         job = scope.launch { runTask(request, fromApp) }
     }
 
@@ -169,13 +173,18 @@ class AgentService : AccessibilityService() {
         // اپی که کاربر الان در آن است؛ بعد از کار روی اپ دیگر به همین‌جا برمی‌گردد (اجرای کارها در پس‌زمینه)
         val origin = try { if (inApp()) packageName else foregroundPackage() } catch (_: Exception) { null }
         taskTools.clear(); lastTaskSuccess = false; videoPlayed = false
+        // ۲.۲۷ (#11): گوشی قفل است (یا نوبت مشکوک به پخش صدای ضبط‌شده): مدل می‌داند فقط کارهای ساده بی‌باز کردن قفل انجام می‌شود
+        security.beginTask()
+        val secHint = security.hint()
+        if (secHint.isNotEmpty()) AudioDiag.log("security", "task starts restricted (locked=${security.locked()} ${security.current.describe()})")
+        val taskHint = if (secHint.isEmpty()) hint else if (hint.isBlank()) secHint else "$hint\n$secHint"
         taskRunning = true
         notifyRunning(true)
         runOnMain { listeners.toList().forEach { it.onTaskStart(request) } }
         // یک کار (حتی تایپی یا با تأییدهای صوتی) یک «گفت‌وگو»ی صداست؛ صدا وسط کار عوض نمی‌شود
         speaker.beginSession()
         try {
-            runner.run(request, fromApp, hint)
+            runner.run(request, fromApp, taskHint)
             if (TaskGen.isCurrent(myGen, taskGen.get())) returnToOrigin(origin, request)
         } catch (e: CancellationException) {
             throw e
@@ -415,6 +424,29 @@ class AgentService : AccessibilityService() {
                     }
                     reprompts = 0
                     micRetries = 0
+                    // ۲.۲۷ (#10 #12): بررسی امنیتی نوبت (صدای صاحب گوشی، پخش دوباره) هم‌زمان با رونویسی؛ «فقط اسم» بررسی نمی‌شود
+                    // (کوتاه است؛ نوبت دستورِ بعدش بررسی می‌شود)
+                    val wakeTurn = turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm
+                    val nameOnlyTurn = wakeTurn && wakeNameOnly && queuedText == null
+                    val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, heard.pcm, wakeTurn) else null
+                    var secResult: VoiceSecurityHub.TurnCheck? = null
+                    var secDone = false
+                    suspend fun secAwait(): VoiceSecurityHub.TurnCheck? { if (!secDone) { secResult = security.await(secCheck); secDone = true }; return secResult }
+                    /** نوبت کنار گذاشته شد (صدای دیگری یا پخش دوباره)؟ */
+                    suspend fun secDropped(): Boolean {
+                        val c = secAwait() ?: return false
+                        if (!VoiceTrust.drop(c.ev)) return false
+                        val why = VoiceTrust.dropReason(c.ev)
+                        speaker.log("security: turn dropped ($why) ${c.ev.describe()}")
+                        AudioDiag.log("security", "turn dropped: $why (${c.ev.describe()}) wakeTurn=$wakeTurn")
+                        TurnFallback.log(TurnFallback.Drop.NOISE, why)
+                        // صاحب گوشی که اشتباهی رد شد بداند چرا جواب نگرفت (هر ۵ دقیقه حداکثر یک بار؛ پخش دوباره بی‌صدا)
+                        if (wakeTurn && c.ev.speaker == SpeakerVerify.Verdict.REJECTED && System.currentTimeMillis() - spkRejectSaidAt > 5 * 60_000L) {
+                            spkRejectSaidAt = System.currentTimeMillis()
+                            speaker.speak("صِدات رو نِشِناختَم."); awaitSpeechEnd(false)
+                        }
+                        return true
+                    }
                     // ۲.۲۵: بیدارباش با «فقط اسم» (WakeCapture.nameOnly): به‌جای ~۲ ثانیه رونویسی اسم و بعد باز کردن میکروفون،
                     // همین حالا نوبت دستور شروع می‌شود و رونویسیِ اسم (تأیید مرحله‌ی دوم) هم‌زمان انجام می‌شود.
                     if (turns == 0 && fromWake && wakeNameOnly && firstPcm != null && heard.pcm === firstPcm && queuedText == null) {
@@ -439,7 +471,11 @@ class AgentService : AccessibilityService() {
                     // فرمان پخش در همان نفسِ اسم («سارا برو بعدی») وسط موزیک: با متن آفلاین Vosk، بدون Gemini و فوری
                     val voskCmd = if (turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank())
                         WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase)?.takeIf { it.isNotBlank() } else null
-                    if (voskCmd != null && (MediaFocus.held || MediaFocus.musicActive(this@AgentService)) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                    if (voskCmd != null && (MediaFocus.held || MediaFocus.musicActive(this@AgentService))) {
+                        // ۲.۲۷: فرمان پخش محلی هم فقط برای صدای پذیرفته‌شده
+                        if (secDropped()) break
+                        if (tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                    }
                     var sttError: Exception? = null
                     val tStt = System.currentTimeMillis()
                     // Gemini (با فکر کمینه و مدل پشتیبان هم‌زمان) و در صورت وجود، تشخیص فارسی روی خود گوشی؛ اولین جواب معتبر
@@ -472,6 +508,12 @@ class AgentService : AccessibilityService() {
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
+                    // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
+                    if (secDropped()) {
+                        if (wakeTurn) break
+                        if (mediaFollowUp) { releaseFocus(); quietEnd = true; break }
+                        turns++; continue
+                    }
                     if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     if (sttError != null && mediaFollowUp) { speaker.log("session: follow-up over media not transcribed; closing quietly"); releaseFocus(); quietEnd = true; break }
                     if (sttError != null) {
@@ -582,6 +624,8 @@ class AgentService : AccessibilityService() {
                     misses = 0
                     lastActive = System.currentTimeMillis()
                     // «بعدی/قبلی/قطع کن/پخش کن/صدا رو زیاد کن» وسط موزیک: محلی و فوری، بدون Gemini؛ گفت‌وگو بی‌صدا بسته می‌شود
+                    // ۲.۲۷: نوبت پذیرفته شد: شواهدش برای سطح قفل این کار، اثر انگشتش برای ضد پخش دوباره
+                    if (queuedText == null) security.accept(secAwait())
                     if (tryLocalMedia(text)) { if (turnQueue.isEmpty) { quietEnd = true; break } else { turns++; continue } }
                     // جواب به «ادامه‌ی …؟»
                     if (offerOpen) {
@@ -693,6 +737,8 @@ class AgentService : AccessibilityService() {
     }
 
     @Volatile private var endAfterReply = false
+    /** ۲.۲۷: آخرین باری که «صدات رو نشناختم» گفته شد */
+    @Volatile private var spkRejectSaidAt = 0L
     /** در این نوبت آهنگ/ویدیو واقعاً پخش شد (فقط وقتی isMusicActive تأیید کند): گفت‌وگو بی‌صدا بسته می‌شود. */
     @Volatile var mediaStarted = false
     /** تماس تلفنی شروع شد: میکروفون آزاد شده و گفت‌وگو بی‌صدا بسته می‌شود؛ پاسخ با صدا خوانده نمی‌شود. */
@@ -850,7 +896,16 @@ class AgentService : AccessibilityService() {
             replayHeldReply()
             return null
         }
+        // ۲.۲۷ (#10): حرف وسط کار هم فقط از صاحب گوشی (هم‌زمان با رونویسی)
+        val secD = security.check(scope, r.pcm, false)
         val raw = transcribeDuringTask(r)
+        security.await(secD)?.let { c ->
+            if (VoiceTrust.drop(c.ev)) {
+                AudioDiag.log("duplex", "during-task speech dropped: ${VoiceTrust.dropReason(c.ev)} (${c.ev.describe()}) → task continues")
+                replayHeldReply()
+                return null
+            }
+        }
         if (raw == null) {
             // رونویسی نشد: درخواست دور ریخته نمی‌شود؛ صدایش در صف می‌ماند و در نوبت خودش دوباره رونویسی می‌شود
             turnQueue.add(QueuedTurn(null, r, DuplexNote.queued(request)))

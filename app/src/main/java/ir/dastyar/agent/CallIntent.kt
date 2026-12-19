@@ -83,6 +83,11 @@ object CallIntent {
 
     fun reply(call: Call, result: String, rejected: String): Reply? = when {
         result == rejected -> Reply("باشه، زنگ نزدم.", null, speak = false, success = false)
+        // ۲.۲۷ (#11): تماس با شماره‌ی ناشناس (یا با صدای تأییدنشده) روی صفحه‌ی قفل و قفل باز نشد
+        result.startsWith(LockTier.SUSPECT_PREFIX) -> Reply("این دستور وسط پخش صدا از خود گوشی شنیده شد؛ برای امنیت زنگ نزدم. وقتی پخشی نیست دوباره بگو.",
+            "وَسَطِ پَخشِ صِدا شِنیدَم؛ بَرایِ اَمنیَّت زَنگ نَزَدَم. وَقتی پَخشی نیست دوباره بِگو.", success = false)
+        result.startsWith(LockTier.LOCKED_PREFIX) -> Reply("گوشی قفله؛ برای این تماس اول قفل گوشی رو باز کن و دوباره بگو.",
+            "گوشی قُفلِه؛ بَرایِ این تَماس اَوَّل قُفل رو باز کُن و دوباره بِگو.", success = false)
         result.startsWith("SMART_CALL_UNAVAILABLE") -> QuickTurn.fallbackReply(result).let { Reply(it.first, it.second, success = false) }
         result.startsWith(CallGuard.ALREADY_CALLED) -> Reply("تماس همین الان گرفته شده؛ دوباره زنگ نمی‌زنم.", null, success = false)
         result.startsWith(FinishGate.VERIFIED) && call.smart -> Reply("دارم به ${call.who} زنگ می‌زنم و خودم باهاش حرف می‌زنم؛ نتیجه رو بعد از تماس می‌گم.",

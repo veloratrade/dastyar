@@ -262,6 +262,27 @@ class Prefs(context: Context) {
         }
         set(v) = sp.edit().putString("live_model", v).apply()
 
+    // ───── ۲.۲۷ امنیت و تشخیص صدا
+    /** #10: فقط به صدای صاحب گوشی جواب بده (بعد از ثبت صدا روشن می‌شود) */
+    var speakerVerify: Boolean
+        get() = sp.getBoolean("speaker_verify", false)
+        set(v) = sp.edit().putBoolean("speaker_verify", v).apply()
+
+    /** #10: بردارهای صدای ثبت‌شده (SpeakerVerify.encode)؛ رمزگذاری‌شده مثل بقیه‌ی تنظیمات */
+    var voiceprint: String
+        get() = sp.getString("voiceprint", "") ?: ""
+        set(v) = sp.edit().putString("voiceprint", v).apply()
+
+    /** #11: روی صفحه‌ی قفل هیچ کاری بدون باز کردن قفل (پیش‌فرض: کارهای ساده آزاد) */
+    var lockStrict: Boolean
+        get() = sp.getBoolean("lock_strict", false)
+        set(v) = sp.edit().putBoolean("lock_strict", v).apply()
+
+    /** #12: ضد پخش دوباره‌ی صدای ضبط‌شده */
+    var antiReplay: Boolean
+        get() = sp.getBoolean("anti_replay", true)
+        set(v) = sp.edit().putBoolean("anti_replay", v).apply()
+
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
         set(v) = sp.edit().putBoolean("onboarding_done", v).apply()

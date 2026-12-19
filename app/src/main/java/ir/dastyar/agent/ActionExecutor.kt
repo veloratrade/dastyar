@@ -70,6 +70,8 @@ class ActionExecutor(private val service: AgentService) {
         val desc = a.optString("description")
         val modelRisk = SafetyGuard.parseModelRisk(a.optString("risk"))
         lastRisk = SafetyGuard.Risk.NONE
+        // ۲.۲۷ (#11): روی صفحه‌ی قفل فقط کارهای ساده؛ کار حساس اول صفحه‌ی باز کردن قفل (VoiceSecurityHub.gate)
+        service.security.gate(call.name, a)?.let { return it }
 
         fun element(): UiElement? = state.elements.getOrNull(a.optInt("index", -1))
 

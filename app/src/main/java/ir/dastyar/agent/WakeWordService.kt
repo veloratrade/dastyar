@@ -506,6 +506,8 @@ class WakeWordService : Service() {
 
     private fun onWakeStart(music: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
+        // ۲.۲۷ (#12): خود گوشی همین حالا گفتار از بلندگو پخش می‌کند؟ (پیش از آن‌که پخش‌ها برای گوش دادن مکث کنند)
+        if (prefs.antiReplay) WakeEvidence.noteWake(this) else WakeEvidence.deviceSpeechAt = 0L
         // وسط پخش (موزیک یا ویدیوی هر اپی)، صدا «آرام» می‌شود تا دستور بعد از اسم شنیده شود (بعد از گفت‌وگو برمی‌گردد)؛
         // اگر آرام کردن ممکن نشد، پخش موقتاً مکث می‌کند
         // وسط پخش: پخش‌کننده‌ی ولورا (همین الان در حلقه مکث شد) / اپ‌های دیگر با فوکوس موقت مکث می‌کنند تا دستور شنیده شود
