@@ -298,6 +298,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("lock_strict", false)
         set(v) = sp.edit().putBoolean("lock_strict", v).apply()
 
+    /** ۲.۳۰: واژه‌نامه‌ی تلفظ کاربر (JSON نوشته → گفته)؛ فقط متن گفتاری را عوض می‌کند */
+    var pronunciationDict: String
+        get() = sp.getString("pron_dict", "") ?: ""
+        set(v) = sp.edit().putString("pron_dict", v).apply()
+
     /** ۲.۳۰: گفت‌وگوی طبیعی (حافظه‌ی ساختاری، تلفظ، لحن هم‌حال با یک صدای ثابت). پیش‌فرض روشن؛ کلید خاموش برای اطمینان. */
     var naturalTalk: Boolean
         get() = sp.getBoolean("natural_talk", true)

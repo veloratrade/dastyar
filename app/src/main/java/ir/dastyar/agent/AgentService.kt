@@ -1534,6 +1534,7 @@ class AgentService : AccessibilityService() {
 
     /** پایان گفت‌وگو (✕، «پایان گفت‌وگو» در اعلان یا بستن حالت صوتی). */
     fun endVoiceSession(userStopped: Boolean = false) {
+        toneGuard.reset()
         if (sessionActive) {
             sessionActive = false
             sessionJob?.cancel()
@@ -1545,7 +1546,10 @@ class AgentService : AccessibilityService() {
     }
 
     /** پاسخ نهایی: در گفت‌وگو ذخیره، روی گوی نمایش و با صدا خوانده می‌شود. */
-    fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true) {
+    /** ۲.۳۰: نگهبان لحن (یک نمونه برای کل گفت‌وگو؛ پیوستگی و کم بودن خنده) */
+    val toneGuard = ToneGuard()
+
+    fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
         // وسط تماس تلفنی چیزی با صدا خوانده نمی‌شود (روی صدای تماس نیفتد)
         // ۲.۲۴: کاربر وسط کار حرف زد (گفت‌وگوی هم‌زمان): جواب کار قدیمی روی حرفش خوانده نشود
         val doSpeak = speak && !(callPlaced && inPhoneCall()) && !duplexMuted
@@ -1562,7 +1566,15 @@ class AgentService : AccessibilityService() {
         if (doSpeak && prefs.speakReplies) {
             if (!inApp) overlay.showSpeaking(text)
             listeners.toList().forEach { it.onVoiceState("speaking", text) }
-            speaker.speak(speech?.ifBlank { text } ?: text) {
+            var say = speech?.ifBlank { text } ?: text
+            var t: Tone? = null
+            if (prefs.naturalTalk) {
+                // «هاها/(خنده)» در متن گفتاری خوانده نمی‌شود؛ خنده فقط از موتور صدا (لحن amused)
+                val (clean, laughed) = Expressive.scrubTextLaugh(NaturalTalk.trimStock(say))
+                say = clean.ifBlank { say }
+                t = toneGuard.decide(if (laughed && tone == null) Tone.AMUSED else tone, userText)
+            }
+            speaker.speak(say, t) {
                 if (!sessionActive) { overlay.hideAfter(1200); endVoiceSession() }
             }
         } else {

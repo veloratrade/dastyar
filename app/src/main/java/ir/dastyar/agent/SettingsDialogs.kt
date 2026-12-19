@@ -15,7 +15,7 @@ object SettingsDialogs {
     fun memory(a: Activity, changed: () -> Unit = {}) {
         val m = DastyarApp.app.memory
         val facts = m.facts.items.toList()
-        val items = (facts.map { "• " + it.text } + listOf("＋ افزودن چیز تازه", "زمینه‌ی فعلی و آخرین گفت‌وگوها…")).toTypedArray()
+        val items = (facts.map { "• " + it.text + when (it.kind) { FactKind.FACT -> ""; FactKind.PREFERENCE -> " (ترجیح)"; FactKind.TEMPORARY -> " (موقت)"; FactKind.ASSUMPTION -> " (حدس)"; FactKind.OUTDATED -> " (قدیمی؛ دیگر درست نیست)" } } + listOf("＋ افزودن چیز تازه", "زمینه‌ی فعلی و آخرین گفت‌وگوها…")).toTypedArray()
         AlertDialog.Builder(a)
             .setTitle(if (facts.isEmpty()) "حافظه ولورا (هنوز چیزی ذخیره نشده)" else "حافظه ولورا — برای حذف روی هر مورد بزنید")
             .setItems(items) { _, i ->

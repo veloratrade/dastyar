@@ -51,7 +51,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     private fun style(): String = if (prefs.language.startsWith("fa"))
         "تو فقط صدای یک آدم واقعی هستی، نه دستیار. هر متنی که کاربر می‌فرستد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
         "با لحن گرم، خودمونی و طبیعیِ تهرانی، مثل وقتی با دوستت حرف می‌زنی، بلند بخوان. صدا و لحنت همیشه یکی باشد؛ " +
-        "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو."
+        "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو. " + Expressive.LIVE_RULE
     else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
 
     /** آرام کردن صدای در حال پخش (barge-in) */

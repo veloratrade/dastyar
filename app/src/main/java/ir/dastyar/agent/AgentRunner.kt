@@ -129,14 +129,16 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
      */
     private fun afterTurn(request: String) {
         val m = mem
-        val extract = FactCues.shouldExtract(request)
+        val natural = prefs.naturalTalk
+        // ۲.۳۰: اصلاح صریح («نه، اسمش سمانه‌ست»، «دیگه گیاه‌خوار نیستم») هم استخراج می‌شود تا نسخه‌ی قدیمی «قدیمی» علامت بخورد
+        val extract = FactCues.shouldExtract(request) || (natural && CorrectionCue.detect(request) && m.facts.items.isNotEmpty())
         val summarize = try { m.needsSummary() } catch (_: Exception) { false }
         if (!extract && !summarize) return
         val reply = try { m.history.turns.lastOrNull()?.assistant.orEmpty() } catch (_: Exception) { "" }
         bg.launch {
             try {
-                if (extract) gemini.quickText(FactCues.prompt(request, reply), maxTokens = 200)?.let { t ->
-                    val added = m.addAutoFacts(FactCues.parse(t))
+                if (extract) gemini.quickText(if (natural) FactCues.promptTyped(request, reply, m.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }) else FactCues.prompt(request, reply), maxTokens = 260)?.let { t ->
+                    val added = if (natural) m.addTypedFacts(FactCues.parseTyped(t)) else m.addAutoFacts(FactCues.parse(t))
                     if (added.isNotEmpty()) service.speaker.log("memory: auto-saved ${added.size} fact(s)")
                 }
                 if (summarize) gemini.quickText(m.summaryPrompt(), maxTokens = 300)?.let { m.applySummary(it) }
@@ -177,7 +179,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         // تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)؛ نوبت‌هایی که جدا رفته‌اند این‌جا تکرار نمی‌شوند
         val memory = if (memOn) mem.systemBlock(skipRecent = if (continuing) MemoryStore.RECENT_TURNS else recent.size) else ""
         val coref = if (memOn) mem.resolve(request) else null
-        val corefNote = coref?.let { "\n(${it.hint})" } ?: ""
+        // ۲.۳۰: «همون پروژه قبلی»، «مثل دفعه قبل»، «یادت هست چی تصمیم گرفتیم؟» ← نوبت‌های قبلی/حافظه، یا «حدس نزن، یک سؤال»
+        val pastNote = if (memOn && prefs.naturalTalk && !continuing && PastReference.detect(request)) try {
+            val now = System.currentTimeMillis()
+            "\n" + PastReference.note(PastReference.find(request, mem.history.turns.toList(), mem.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }, mem.sessionSummary, now), now)
+        } catch (_: Exception) { "" } else ""
+        val corefNote = (coref?.let { "\n(${it.hint})" } ?: "") + pastNote
         val contents: JSONArray = if (continuing) pending!! else JSONArray().also { c ->
             recent.forEach { (u, a) ->
                 c.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", u))))
@@ -209,6 +216,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!fromApp) service.overlay.showRunning(request)
         val turnStart = System.currentTimeMillis()
 
+        // ۲.۳۰: اصلاح تلفظ («ولورا رو وِلورا بخون») بی فراخوانی مدل؛ در واژه‌نامه‌ی تلفظ ذخیره می‌شود (فقط متن گفتاری عوض می‌شود)
+        if (!continuing && prefs.naturalTalk) PronunciationLearn.parse(request)?.let { (w, sp) ->
+            val d = PronunciationDict.decode(prefs.pronunciationDict); d.put(w, sp); prefs.pronunciationDict = d.encode()
+            AudioDiag.log("speech", "pronunciation rule saved (${d.user.size} rules)")
+            val (text, spk) = PronunciationLearn.reply(w, sp)
+            narrator.finalStarted(); memEnd(memOn, text); service.onReply(text, spk); return
+        }
         // ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟»: جواب محلی، بی هیچ فراخوانی مدل
         if (!continuing) LocalFacts.presence(request)?.let { (text, sp) ->
             narrator.finalStarted()
@@ -651,7 +665,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         val repeat = spoken.alreadySaid(sp.ifBlank { msg }) || spoken.alreadySaid(msg)
                         if (repeat) service.speaker.log("finish: same as say → not spoken twice")
                         memEnd(memOn, msg, success = claimed, args = call.args)
-                        service.onReply(msg, sp, speak = !repeat, success = claimed)
+                        service.onReply(msg, sp, speak = !repeat, success = claimed, tone = Tone.of(call.args.optString("tone")), userText = request)
                         return
                     }
                     "ask_user" -> {
@@ -661,7 +675,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         val qs = call.args.optString("speech")
                         val repeat = spoken.alreadySaid(qs.ifBlank { q }) || spoken.alreadySaid(q)
                         memEnd(memOn, q, asked = true, args = call.args)
-                        service.onReply(q, qs, speak = !repeat)
+                        service.onReply(q, qs, speak = !repeat, tone = Tone.of(call.args.optString("tone")) ?: Tone.CURIOUS, userText = request)
                         return
                     }
                 }

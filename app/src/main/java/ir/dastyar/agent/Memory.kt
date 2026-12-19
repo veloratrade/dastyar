@@ -263,7 +263,10 @@ class ContextState {
 
 /** چیزهای پایداری که کاربر گفته («مامانم اسمش مریمه»، «آهنگ‌ها رو با سامسونگ موزیک پخش کن»). */
 class UserFacts(private val max: Int = 60) {
-    data class Fact(val text: String, val ts: Long)
+    /** ۲.۳۰: هر مورد نوع دارد ([FactKind]): واقعیت / ترجیح / موقت (با انقضا) / حدس / قدیمی. JSON قدیمی (فقط t/ts) = واقعیت. */
+    data class Fact(val text: String, val ts: Long, val kind: FactKind = FactKind.FACT, val expires: Long = 0L) {
+        fun expired(now: Long) = kind == FactKind.TEMPORARY && expires in 1 until now
+    }
     val items = mutableListOf<Fact>()
 
     enum class AddResult { ADDED, UPDATED, EXISTS, REJECTED_SENSITIVE, REJECTED_EMPTY }
@@ -288,18 +291,40 @@ class UserFacts(private val max: Int = 60) {
         return inter / minOf(wa.size, wb.size) >= 0.8 && inter / maxOf(wa.size, wb.size) >= 0.6
     }
 
-    fun add(fact: String, ts: Long): AddResult {
+    fun add(fact: String, ts: Long, kind: FactKind = FactKind.FACT, replaces: String = "", days: Int = 7): AddResult {
         val f = MemText.short(fact.trim(), 200)
         if (f.isBlank()) return AddResult.REJECTED_EMPTY
         if (isSensitive(f)) return AddResult.REJECTED_SENSITIVE
-        val same = items.indexOfFirst { MemText.norm(it.text) == MemText.norm(f) }
-        if (same >= 0) return AddResult.EXISTS
-        val sim = items.indexOfFirst { similar(it.text, f) }
-        if (sim >= 0) { items[sim] = Fact(f, ts); return AddResult.UPDATED }
-        items.add(Fact(f, ts))
-        while (items.size > max) items.removeAt(0)
-        return AddResult.ADDED
+        val k = if (kind == FactKind.OUTDATED) FactKind.FACT else kind
+        val exp = if (k == FactKind.TEMPORARY) ts + days.coerceIn(1, 365) * 86_400_000L else 0L
+        // ۲.۳۰: اصلاح صریح کاربر: نسخه‌ی قدیمی «قدیمی» علامت می‌خورد (پاک نمی‌شود تا اشتباه تکرار نشود)
+        var corrected = false
+        if (replaces.isNotBlank()) {
+            val qn = MemText.norm(replaces)
+            for (i in items.indices) {
+                val it = items[i]
+                if (it.kind != FactKind.OUTDATED && (similar(it.text, replaces) || MemText.norm(it.text).contains(qn) || qn.contains(MemText.norm(it.text)))) {
+                    items[i] = it.copy(kind = FactKind.OUTDATED, ts = ts); corrected = true
+                }
+            }
+            // قدیمی‌ها حداکثر ۱۰ تا
+            val old = items.filter { it.kind == FactKind.OUTDATED }
+            if (old.size > 10) items.removeAll(old.sortedBy { it.ts }.take(old.size - 10).toSet())
+        }
+        val same = items.indexOfFirst { it.kind != FactKind.OUTDATED && MemText.norm(it.text) == MemText.norm(f) }
+        if (same >= 0) {
+            if (items[same].kind != k || exp != 0L) { items[same] = items[same].copy(kind = k, ts = ts, expires = exp); return AddResult.UPDATED }
+            return if (corrected) AddResult.UPDATED else AddResult.EXISTS
+        }
+        val sim = items.indexOfFirst { it.kind != FactKind.OUTDATED && similar(it.text, f) }
+        if (sim >= 0) { items[sim] = Fact(f, ts, k, exp); return AddResult.UPDATED }
+        items.add(Fact(f, ts, k, exp))
+        while (items.size > max) items.removeAt(items.indexOfFirst { it.kind == FactKind.OUTDATED }.takeIf { it >= 0 } ?: 0)
+        return if (corrected) AddResult.UPDATED else AddResult.ADDED
     }
+
+    /** موقت‌های منقضی کنار می‌روند */
+    fun purge(now: Long): Boolean = items.removeAll { it.expired(now) }
 
     /** حذف هر واقعیتی که به [query] مربوط است (شامل کلمه/عبارت). خروجی: موارد حذف‌شده. */
     fun forget(query: String): List<Fact> {
@@ -317,19 +342,31 @@ class UserFacts(private val max: Int = 60) {
     fun removeAt(i: Int) { if (i in items.indices) items.removeAt(i) }
     fun clear() = items.clear()
 
-    fun block(budgetTokens: Int): String {
-        if (items.isEmpty()) return ""
-        val out = ArrayDeque<String>()
+    fun block(budgetTokens: Int, now: Long = System.currentTimeMillis()): String {
+        val live = items.filter { !it.expired(now) }
+        if (live.isEmpty()) return ""
+        val chosen = ArrayList<Fact>()
         var used = 0
-        for (f in items.asReversed()) {
+        // تازه‌ترها اول در بودجه؛ قدیمی‌ها آخر از همه
+        for (f in live.filter { it.kind != FactKind.OUTDATED }.asReversed() + live.filter { it.kind == FactKind.OUTDATED }.asReversed()) {
             val l = "- ${f.text}"
             if (used + MemText.tokens(l) > budgetTokens) break
-            out.addFirst(l); used += MemText.tokens(l)
+            chosen.add(f); used += MemText.tokens(l)
         }
-        return "چیزهایی که کاربر خودش گفته (حافظه‌ی بلندمدت):\n" + out.joinToString("\n")
+        val head = "چیزهایی که کاربر خودش گفته (حافظه‌ی بلندمدت):"
+        // فقط واقعیت‌ها (مثل پیش از ۲.۳۰): همان قالب قدیمی
+        if (chosen.all { it.kind == FactKind.FACT }) return head + "\n" + live.filter { it in chosen }.joinToString("\n") { "- ${it.text}" }
+        val sb = StringBuilder(head)
+        for (k in FactKind.values()) {
+            val g = live.filter { it in chosen && it.kind == k }
+            if (g.isEmpty()) continue
+            sb.append("\n").append(k.fa).append(":")
+            g.forEach { f -> sb.append("\n- ").append(f.text).append(if (k == FactKind.TEMPORARY && f.expires > 0) " (تا ${MemText.age(f.expires, now).let { if (f.expires > now) "حدود " + ((f.expires - now) / 86_400_000L + 1) + " روز دیگر" else it }})" else "") }
+        }
+        return sb.toString()
     }
 
-    fun toJson(): String = JSONArray().apply { items.forEach { put(JSONObject().put("t", it.text).put("ts", it.ts)) } }.toString()
+    fun toJson(): String = JSONArray().apply { items.forEach { put(JSONObject().put("t", it.text).put("ts", it.ts).apply { if (it.kind != FactKind.FACT) put("k", it.kind.id); if (it.expires > 0) put("x", it.expires) }) } }.toString()
 
     companion object {
         fun fromJson(s: String?, max: Int = 60): UserFacts {
@@ -337,7 +374,7 @@ class UserFacts(private val max: Int = 60) {
             if (s.isNullOrBlank()) return u
             try {
                 val a = JSONArray(s)
-                for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("t").isNotBlank()) u.items.add(Fact(it.optString("t"), it.optLong("ts"))) }
+                for (i in 0 until a.length()) a.getJSONObject(i).let { if (it.optString("t").isNotBlank()) u.items.add(Fact(it.optString("t"), it.optLong("ts"), FactKind.of(it.optString("k", "fact")), it.optLong("x", 0L))) }
             } catch (_: Exception) {}
             return u
         }
@@ -641,7 +678,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun systemBlock(skipRecent: Int = 0): String {
         val now = clock()
         val sum = if (sessionSummary.isNotBlank()) "خلاصه‌ی گفت‌وگوهای قبلی:\n$sessionSummary" else ""
-        return listOf(facts.block(FACTS_BUDGET), context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
+        if (facts.purge(now)) save()
+        return listOf(facts.block(FACTS_BUDGET, now), context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
             .filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
@@ -678,6 +716,13 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     }
 
     /** واقعیت‌هایی که خودکار از حرف کاربر درآمد (فقط درباره‌ی خود کاربر و آدم‌هایش؛ حساس‌ها رد می‌شوند). */
+    @Synchronized fun addTypedFacts(list: List<FactCues.Typed>): List<String> {
+        val added = mutableListOf<String>()
+        for (f in list.take(3)) if (facts.add(f.fact, clock(), f.kind, f.replaces, f.days) in setOf(UserFacts.AddResult.ADDED, UserFacts.AddResult.UPDATED)) added.add(f.fact)
+        if (added.isNotEmpty()) save()
+        return added
+    }
+
     @Synchronized fun addAutoFacts(list: List<String>): List<String> {
         val added = mutableListOf<String>()
         for (f in list.take(3)) if (facts.add(f, clock()) in setOf(UserFacts.AddResult.ADDED, UserFacts.AddResult.UPDATED)) added.add(f)
@@ -704,7 +749,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
 
     @Synchronized fun resolve(text: String): Coref.Resolution? = Coref.resolve(text, context, clock())
 
-    @Synchronized fun remember(fact: String): UserFacts.AddResult = facts.add(fact, clock()).also { save() }
+    @Synchronized fun remember(fact: String, kind: FactKind = FactKind.FACT, replaces: String = "", days: Int = 7): UserFacts.AddResult =
+        facts.add(fact, clock(), kind, replaces, days).also { save() }
     @Synchronized fun forget(query: String): List<UserFacts.Fact> {
         val gone = facts.forget(query)
         // اگر درباره‌ی یک شخص بود، از زمینه هم برود
@@ -739,9 +785,10 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
 object MemoryTools {
     private val allWords = setOf("همه", "همه چیز", "همه چی", "همشو", "همه رو", "کل حافظه", "all", "everything")
 
-    fun remember(fact: String, store: MemoryStore = DastyarApp.app.memory, enabled: Boolean = DastyarApp.app.prefs.memoryEnabled): String {
+    fun remember(fact: String, store: MemoryStore = DastyarApp.app.memory, enabled: Boolean = DastyarApp.app.prefs.memoryEnabled,
+                 kind: String = "", replaces: String = "", days: Int = 7): String {
         if (!enabled) return "حافظه‌ی ولورا در تنظیمات خاموش است؛ چیزی ذخیره نشد. به کاربر بگو اگر می‌خواهد از تنظیمات › حافظه ولورا روشنش کند."
-        return when (store.remember(fact)) {
+        return when (store.remember(fact, FactKind.of(kind.ifBlank { "fact" }), replaces, days)) {
             UserFacts.AddResult.ADDED -> "${FinishGate.VERIFIED} در حافظه ذخیره شد: «${MemText.short(fact, 120)}»"
             UserFacts.AddResult.UPDATED -> "${FinishGate.VERIFIED} حافظه به‌روز شد: «${MemText.short(fact, 120)}»"
             UserFacts.AddResult.EXISTS -> "${FinishGate.VERIFIED} این از قبل در حافظه بود."
@@ -778,6 +825,29 @@ object FactCues {
             "Ignore one-off requests, anything about the assistant, temporary things, passwords, codes, card or account numbers. " +
             "Write each fact as one short third-person Persian sentence about «کاربر» (e.g. «مامانِ کاربر اسمش مریمه»). " +
             "Output ONLY a JSON array of strings, [] if none.\n\nUser: \"$user\"\nAssistant replied: \"${MemText.short(assistant, 200)}\""
+
+    /** ۲.۳۰: همان استخراج با نوع (fact/preference/temporary) و اصلاح (replaces) — خروجی آرایه‌ی شیء */
+    fun promptTyped(user: String, assistant: String, known: List<String>): String =
+        "From the user's message below, extract durable facts about the USER or the people in their life. Ignore one-off requests, anything about the assistant, " +
+            "passwords, codes, card or account numbers. Never invent anything the user did not say. Each item: {\"fact\": one short third-person Persian sentence about «کاربر», " +
+            "\"kind\": \"fact\"|\"preference\"|\"temporary\", \"days\": number (only for temporary), \"replaces\": the exact old sentence from KNOWN that this corrects, or \"\"}. " +
+            "Output ONLY a JSON array, [] if none.\n\nKNOWN:\n" + known.takeLast(30).joinToString("\n") { "- $it" } +
+            "\n\nUser: \"$user\"\nAssistant replied: \"${MemText.short(assistant, 200)}\""
+
+    data class Typed(val fact: String, val kind: FactKind, val replaces: String, val days: Int)
+
+    fun parseTyped(text: String): List<Typed> = try {
+        val t = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()
+        val start = t.indexOf('['); val end = t.lastIndexOf(']')
+        if (start < 0 || end <= start) emptyList() else {
+            val a = JSONArray(t.substring(start, end + 1))
+            (0 until a.length()).mapNotNull { i ->
+                val o = a.optJSONObject(i)
+                if (o == null) a.opt(i)?.toString()?.trim()?.takeIf { it.length in 4..200 }?.let { Typed(it, FactKind.FACT, "", 7) }
+                else o.optString("fact").trim().takeIf { it.length in 4..200 }?.let { Typed(it, FactKind.of(o.optString("kind")).let { k -> if (k == FactKind.OUTDATED || k == FactKind.ASSUMPTION) FactKind.FACT else k }, o.optString("replaces").trim(), o.optInt("days", 7)) }
+            }
+        }
+    } catch (_: Exception) { emptyList() }
 
     fun parse(text: String): List<String> = try {
         val t = text.trim().removePrefix("```json").removePrefix("```").removeSuffix("```").trim()

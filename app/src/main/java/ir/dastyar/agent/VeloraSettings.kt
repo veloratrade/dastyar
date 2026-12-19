@@ -71,8 +71,10 @@ class SettingsPainter(val ctx: Context, val accent: VeloraLook.Accent = VeloraLo
 
     /** فاصله‌ی مرکز دیداری تا خط پایه (کسری از اندازه)، از واژه‌های فارسی معمول — همان _baseline_k */
     private fun baselineK(bold: Boolean): Float = kBase.getOrPut(bold) {
-        tp.typeface = VeloraType.of(ctx, bold); tp.textSize = 100f
-        listOf("تنظیمات", "ولورا", "صدای من", "حساب و هوش").map { w -> tp.getTextBounds(w, 0, w.length, bounds); -(bounds.top + bounds.bottom) / 2f / 100f }.average().toFloat()
+        // پِینت جدا: textSize پینت رسم دست نمی‌خورد (دور ۱: اولین متن هر وزن ۱۰۰px کشیده می‌شد)
+        val k = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = VeloraType.of(ctx, bold); textSize = 100f }
+        val b = Rect()
+        listOf("تنظیمات", "ولورا", "صدای من", "حساب و هوش").map { w -> k.getTextBounds(w, 0, w.length, b); -(b.top + b.bottom) / 2f / 100f }.average().toFloat()
     }
 
     fun width(t: String, size: Float, bold: Boolean = false): Float { tp.typeface = VeloraType.of(ctx, bold); tp.textSize = size; return Layout.getDesiredWidth(t, tp) }
@@ -91,7 +93,7 @@ class SettingsPainter(val ctx: Context, val accent: VeloraLook.Accent = VeloraLo
         tp.typeface = VeloraType.of(ctx, bold); tp.textSize = size; tp.color = color
         var w = Layout.getDesiredWidth(t, tp)
         var s = t
-        val room = when (anchor) { A.R -> if (minX >= 0) x - minX else -1f; A.L -> if (maxX >= 0) maxX - x else -1f; A.C -> -1f }
+        val room = when (anchor) { A.R -> if (minX >= 0) x - minX else -1f; A.L -> if (maxX >= 0) maxX - x else -1f; A.C -> if (minX >= 0 && maxX >= 0) maxX - minX else -1f }
         if (room > 0 && w > room) { s = fit(t, room); w = Layout.getDesiredWidth(s, tp) }
         val left = when (anchor) { A.R -> x - w; A.L -> x; A.C -> x - w / 2 }
         val base = cy + baselineK(bold) * size
@@ -256,6 +258,7 @@ class SettingsPainter(val ctx: Context, val accent: VeloraLook.Accent = VeloraLo
         val src = try { VeloraLook.art(ctx, R.drawable.vl_bg_header, accent) } catch (_: Throwable) { return null }
         val h = (w.toFloat() * src.height / src.width).roundToInt()
         val bm = Bitmap.createScaledBitmap(src, w, h, true).copy(Bitmap.Config.ARGB_8888, true)
+        bm.setHasAlpha(true)   // هنر سربرگ مات است؛ بی این، آلفای محو نادیده گرفته می‌شد (دور ۱)
         VeloraLook.boxBlur(bm, 4f * w / 1080f)
         val px = IntArray(w * h); bm.getPixels(px, 0, w, 0, 0, w, h)
         for (y in 0 until h) { val k = Math.pow((1.0 - y.toDouble() / (h - 1)), pow.toDouble()).toFloat() * alphaK
@@ -424,6 +427,10 @@ class SettingsSectionView(ctx: Context, val section: SettingsCatalog.Section, va
     /** مورد برجسته (از جستجو) */
     var highlight: String? = null
 
+    /** برچسب‌های کوتاه نوار گوی (همان پیش‌نمایش؛ اسم کامل در «همه‌ی گوی‌ها») */
+    private val ORB_SHORT = mapOf(OrbCatalog.EMBLEM to "نشان ولورا", "crescent_glass" to "هلال شیشه‌ای", "smoke" to "دود طلایی", "crystal" to "کریستال",
+        "cres_liquidgold" to "طلای مایع", "silk_champagne" to "شامپاینی", "nightsky" to "آسمان شب")
+
     private val ORB_H get() = painter.dp(46f + 48f + 34f + 4f)
 
     override fun paint(c: Canvas) {
@@ -568,8 +575,9 @@ class SettingsSectionView(ctx: Context, val section: SettingsCatalog.Section, va
                 c.drawPath(Path().apply { moveTo(bx - br * .45f, by + br * .02f); lineTo(bx - br * .1f, by + br * .38f); lineTo(bx + br * .5f, by - br * .35f) }, P.p)
             } else P.rrect(c, RectF(cx - D / 2, cyo - D / 2, cx + D / 2, cyo + D / 2), D / 2, null, Color.rgb(92, 80, 58), P.dp(.8f))
             val peek = cx - (D + gap) / 2 < X0 + P.dp(10f)
-            val name = OrbCatalog.byId(o.first).fa
-            if (!peek) P.text(c, name, cx, cyo + D / 2 + P.dp(16f), P.T_SMALL, sel, if (sel) P.goldL else SettingsInk.SUB, SettingsPainter.A.C)
+            val name = ORB_SHORT[o.first] ?: OrbCatalog.byId(o.first).fa
+            if (!peek) P.text(c, name, cx, cyo + D / 2 + P.dp(16f), P.T_SMALL, sel, if (sel) P.goldL else SettingsInk.SUB, SettingsPainter.A.C,
+                minX = cx - (D + gap) / 2 + P.dp(2f), maxX = cx + (D + gap) / 2 - P.dp(2f))
             hit(RectF(cx - (D + gap) / 2, top, cx + (D + gap) / 2, top + stripH), "گوی $name${if (sel) "، انتخاب‌شده" else ""}") { actions.set("voice.orb", o.first) }
         }
         // محو لبه‌ی چپ (۶۴dp)

@@ -129,7 +129,11 @@ object Tools {
         put(fn("say", "یک جمله‌ی خیلی کوتاه و خودمونی که همزمان با انجام کار با صدا گفته می‌شود (مثلاً «باشه، الان تلگرامو باز می‌کنم»). فقط برای کارهای چندمرحله‌ای و فقط یک بار در کل کار؛ برای کار یک‌قدمی (همان اقدام + finish) say نفرست. هرگز همان جمله‌ی finish/ask_user را با say نگو.",
             obj("text" to str("جمله‌ی محاوره‌ای کوتاه، با اِعراب برای کلمه‌های مبهم"), required = listOf("text"))))
         put(fn("remember", "یک واقعیت پایدار درباره‌ی کاربر را در حافظه‌ی بلندمدت ذخیره کن (اسم و نسبت آدم‌ها، ترجیح‌ها، عادت‌ها)، مثلاً «مامانِ کاربر اسمش مریمه» یا «کاربر آهنگ‌ها رو با Samsung Music گوش می‌ده». وقتی کاربر گفت «یادت باشه…» یا خودش چنین چیزی گفت. هرگز رمز، کد، شماره‌ی کارت یا چیز موقت را ذخیره نکن.",
-            obj("fact" to str("یک جمله‌ی کوتاه و کامل سوم‌شخص درباره‌ی کاربر"), required = listOf("fact"))))
+            obj("fact" to str("یک جمله‌ی کوتاه و کامل سوم‌شخص درباره‌ی کاربر"),
+                "kind" to str("نوع: fact (خود کاربر گفته)، preference (ترجیح همیشگی)، temporary (موقت؛ با days)، assumption (حدس خودت)", listOf("fact", "preference", "temporary", "assumption")),
+                "days" to int("فقط برای temporary: چند روز معتبر است"),
+                "replaces" to str("اگر کاربر چیزی قبلی را اصلاح کرد: همان جمله‌ی قدیمیِ حافظه که دیگر درست نیست"),
+                required = listOf("fact"))))
         put(fn("forget", "چیزی را از حافظه‌ی بلندمدت پاک کن، وقتی کاربر گفت «فراموشش کن/یادت نباشه/پاکش کن». برای پاک کردن همه‌ی حافظه fact=«همه».",
             obj("fact" to str("موضوع یا جمله‌ای که باید فراموش شود، یا «همه»"), required = listOf("fact"))))
         put(fn("ask_user", "وقتی اطلاعاتی لازم است که فقط کاربر می‌داند (یا باید رمز/کد را خودش وارد کند)، بپرس و منتظر بمان.",
@@ -139,6 +143,7 @@ object Tools {
                 "topic" to str("اختیاری (حافظه): موضوع/هدف این گفت‌وگو در چند کلمه (مثلاً «هماهنگی شام جمعه با علی»)"),
                 "place" to str("اختیاری (حافظه): مکانی که درباره‌اش حرف زده شد"),
                 "pending_task" to str("اختیاری (حافظه): اگر کار کاربر هنوز تمام نشده، کار باقی‌مانده در چند کلمه (مثلاً «تماس با علی برای شام»)؛ اگر کار تمام شد رشته‌ی خالی"),
+                "tone" to str("لحن گفتن سؤال (۲.۳۰)", Tone.IDS),
                 "confirm_risk" to str("فقط اگر جواب «آره»ی کاربر به همین سؤال یعنی اجازه‌ی یک اقدام حساس (مثلاً «همینو برای علی بفرستم؟»): نوع آن اقدام؛ وگرنه none. با این، برنامه همان اقدام را دوباره نمی‌پرسد.",
                     listOf("none", "payment", "send_message", "call", "share", "security_settings", "delete", "install")),
                 "confirm_target" to str("اختیاری، همراه confirm_risk: متن پیام یا برچسب دکمه‌ای که با «آره» اجازه‌اش داده می‌شود"),
@@ -152,6 +157,7 @@ object Tools {
                 "topic" to str("اختیاری (حافظه): موضوع/هدف این گفت‌وگو در چند کلمه (مثلاً «هماهنگی شام جمعه با علی»)"),
                 "place" to str("اختیاری (حافظه): مکانی که درباره‌اش حرف زده شد"),
                 "pending_task" to str("اختیاری (حافظه): اگر کار کاربر هنوز تمام نشده، کار باقی‌مانده در چند کلمه (مثلاً «تماس با علی برای شام»)؛ اگر کار تمام شد رشته‌ی خالی"),
+                "tone" to str("لحن گفتن جواب (۲.۳۰)", Tone.IDS),
                 "end_conversation" to bool("اگر کاربر خداحافظی کرد یا گفت تمومه/کافیه/قطع کن/دیگه کاری ندارم، true بگذار تا گفت‌وگوی صوتی خودش بسته شود. ولی اگر کاری روی گوشی در جریان است (مثلاً ضبط صدا یا فیلم)، «کافیه/تموم کن» یعنی آن کار را درست تمام و ذخیره کن؛ فقط بعد از دیدن نتیجه‌ی ذخیره روی صفحه true بگذار"),
                 required = listOf("message", "speech", "success"))))
     }
@@ -209,12 +215,14 @@ $SCHEDULE_RULE
 - اگر خداحافظی کرد: finish با end_conversation=true.
 - اگر چیزی پایدار درباره‌ی خودش گفت، remember (همراه finish).
 ${backgroundRules(prefs)}
+${if (prefs.naturalTalk && prefs.language.startsWith("fa")) NaturalTalk.promptBlock() else ""}
 """.trim()
     }
 
     fun systemPrompt(prefs: Prefs, memory: String): String {
         val lang = if (prefs.language.startsWith("fa")) "فارسی" else "English"
-        val diacritic = if (prefs.diacritics && prefs.language.startsWith("fa"))
+        val diacritic = if (prefs.naturalTalk && prefs.language.startsWith("fa")) NaturalTalk.promptBlock()
+        else if (prefs.diacritics && prefs.language.startsWith("fa"))
             """
             - فیلد speech با صدا خوانده می‌شود. آن را **محاوره‌ای و خودمونی** بنویس، مثل یک آدم واقعی که حرف می‌زند، نه متن کتابی یا رسمی
               (مثلاً «باشه، زنگو واسه ساعت هفت گذاشتم.» نه «زنگ هشدار برای ساعت هفت تنظیم گردید.»)، کوتاه و گرم.

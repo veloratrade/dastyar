@@ -183,6 +183,15 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun speak(text: String, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false)
 
     /**
+     * ۲.۳۰: جمله با لحن ([Tone]) و متن گفتاریِ جدا از نمایش ([SpeechPrep]: تلفظ، اعداد، واژه‌های لاتین، واژه‌نامه‌ی کاربر).
+     * گوینده همان گوینده‌ی قفل‌شده‌ی گفت‌وگو می‌ماند؛ فقط حالت گفتن (Live: یادداشت لحن؛ گوشی: زیر و بمی/سرعت).
+     */
+    fun speak(text: String, tone: Tone?, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false, tone = tone)
+
+    /** متن گفتاری (گفت‌وگوی طبیعی روشن): همان متن نمایش با تلفظ درست؛ خطا ⇒ همان متن */
+    private fun spokenForm(t: String): String = if (!prefs.naturalTalk) t else try { SpeechPrep.prepare(t, PronunciationDict.decode(prefs.pronunciationDict)) } catch (_: Exception) { t }
+
+    /**
      * ۲.۲۹.۱: پیش‌نمایش صدا در تنظیمات (انتخاب صدا/«تست صدا»). لاگ ۲.۲۸.۲ (۲۱:۴۱:۵۰، ۲۱:۴۱:۵۶، ۲۱:۴۱:۵۸): «duplicate skipped (47 chars)»
      * — همان جمله‌ی تست با صدای تازه‌انتخاب‌شده دور ریخته می‌شد چون جمله‌ی تست صدای قبلی هنوز پخش می‌شد؛ کاربر صدای قبلی را می‌شنید.
      * حالا پیش‌نمایش جمله‌ی در حال پخش را قطع و از اول با صدای تازه پخش می‌کند، و زمان‌سنج «turn→first audio» را مصرف نمی‌کند
@@ -193,8 +202,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
         speakImpl(text, onDone, force = true)
     }
 
-    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean) {
+    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null) {
         val t = clean(text)
+        val spoken = spokenForm(t)
+        val mood = if (prefs.naturalTalk) tone ?: Tone.NEUTRAL else Tone.NEUTRAL
+        if (mood != Tone.NEUTRAL) log("tone ${mood.id}")
         // همان جمله همین الان در حال پخش است یا تازه گفته شد: دوباره گفته نمی‌شود (SpeechDedupe.kt)
         if (!force && dedupe.shouldSkip(t, System.currentTimeMillis(), isSpeaking)) {
             log("speak: duplicate skipped (${t.length} chars)")
@@ -221,13 +233,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (engine == "live") {
                 // اولین «یه لحظه…» با Live گفته و صدایش برای پخش فوری دفعه‌های بعد نگه داشته می‌شود
                 val cap = if (t == clean(WorkNarrator.ACK)) java.io.ByteArrayOutputStream() else null
-                ok = try { live.speak(t, capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                ok = try { live.speak(if (cap != null) t else Expressive.LIVE.render(spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
                 if (ok && cap != null) saveAck(cap.toByteArray())
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
             }
             // صدای Live وسط گفت‌وگو کنار رفت: یک بار کوتاه گفته می‌شود که صدا عوض شد (نه بی‌صدا، نه بی‌توضیح)
-            var say = t
+            var say = Expressive.PLAIN.render(spoken, mood)
             if (!ok && isActive && engine != startEngine && lock.inSession && primarySpoke && !noticeGiven) {
                 noticeGiven = true
                 say = "صدام یه لحظه قطع شد؛ با این صدا ادامه می‌دم. $t"
@@ -242,7 +254,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                         warnedNoFa = true
                         android.widget.Toast.makeText(appContext, "صدای ولورا پخش نشد (${lastError?.take(80) ?: "اینترنت در دسترس نیست"})؛ گوشی هم صدای فارسی ندارد. جواب‌ها روی صفحه نوشته می‌شوند.", android.widget.Toast.LENGTH_LONG).show()
                     }
-                } else speakSystemAndWait(say)
+                } else speakSystemAndWait(say, mood)
             }
             if (ok && startEngine == "live" && engine == startEngine && lock.inSession) primarySpoke = true
             dedupe.finished(t, System.currentTimeMillis())
@@ -386,10 +398,12 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     fun shutdown() { stop(); tts.shutdown() }
 
-    private suspend fun speakSystemAndWait(text: String) {
+    private suspend fun speakSystemAndWait(text: String, tone: Tone = Tone.NEUTRAL) {
         if (!sysReady) return
         applyLanguage()
         pickSystemVoice()
+        // ۲.۳۰: صدای گوشی خنده ندارد؛ فقط زیر و بمی/سرعت کمی با لحن (همان صدای قفل‌شده)
+        try { tts.setPitch(tone.pitch); tts.setSpeechRate(profile().rate * tone.rate) } catch (_: Exception) {}
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
         tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)

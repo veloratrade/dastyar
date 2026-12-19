@@ -228,7 +228,7 @@ class ActionExecutor(private val service: AgentService) {
             "edit_task" -> sched.edit(a)
             "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
-            "remember" -> MemoryTools.remember(a.optString("fact"))
+            "remember" -> MemoryTools.remember(a.optString("fact"), kind = a.optString("kind"), replaces = a.optString("replaces"), days = a.optInt("days", 7))
             "forget" -> MemoryTools.forget(a.optString("fact"))
             "wait" -> { val s = a.optLong("seconds", 2).coerceIn(1, 10) * 1000; service.waitForUiIdle(600, s, needEvent = true); "صبر کردم." }
             else -> "خطا: تابع ناشناخته ${call.name}"
