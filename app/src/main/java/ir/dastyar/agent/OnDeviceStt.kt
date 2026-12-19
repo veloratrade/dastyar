@@ -24,6 +24,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 object SttPolicy {
     /** اگر مدل اول تا این زمان جواب نداد، مدل دوم هم‌زمان امتحان می‌شود */
     const val HEDGE_MS = 3500L
+
+    /**
+     * ۲.۲۷.۱: سقف کل رونویسی Gemini (اصلی + پشتیبان) برای [audioMs] صدا: ۹ ثانیه + نصف طول صدا، حداکثر ۱۵ ثانیه.
+     * (رونویسی عادی روی این گوشی ۱٫۲ تا ۳٫۳ ثانیه است؛ بیشتر از این یعنی اتصال گیر کرده، نه صدای طولانی.)
+     */
+    fun deadlineMs(audioMs: Long): Long = (9000L + audioMs.coerceAtLeast(0) / 2).coerceAtMost(15_000L)
     const val MAX_TOKENS = 400
     /** پایان گفتار برای تشخیص روی گوشی */
     const val SILENCE_COMPLETE_MS = 700

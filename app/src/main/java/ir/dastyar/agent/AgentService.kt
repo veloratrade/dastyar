@@ -293,7 +293,10 @@ class AgentService : AccessibilityService() {
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false, wakeNameOnly: Boolean = false): Boolean {
         if (sessionActive) return true
-        turnQueue.dropStale().takeIf { it > 0 }?.let { speaker.log("queue: dropped $it stale request(s) (>10 min)") }
+        if (EnrollGuard.active()) { speaker.log("session: refused (voice enrollment screen is open)"); MediaFocus.release(this); return false }
+        // ۲.۲۷.۱: لاگ ۲.۲۷.۰: درخواستِ صف‌شده‌ی ۱۷:۰۷:۵۲ (گفت‌وگوی قبلی) ساعت ۱۷:۰۹:۵۶ وسط گفت‌وگوی تازه‌ی «آهنگ بذار» اجرا شد
+        // و سؤال بله/نه روی آهنگ پرسید. صف مال همان گفت‌وگویی است که در آن گفته شد؛ گفت‌وگوی تازه با صف خالی شروع می‌شود.
+        QueuePolicy.onSessionStart(turnQueue).takeIf { it > 0 }?.let { speaker.log("queue: dropped $it request(s) left from the previous conversation") }
         // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس). پخش موزیک هرگز «تماس» نیست (AudioModePolicy).
         if (prefs.callAwareMic && CallMonitor.inCall()) {
             speaker.log("session: refused (in call: ${CallMonitor.line})")
@@ -389,7 +392,8 @@ class AgentService : AccessibilityService() {
                                 else if (turns > 0 && MediaFocus.state == ListenHold.State.OWN_PAUSED) minOf(5000L, remaining).coerceAtLeast(3000L)
                                 else minOf(9000L, remaining).coerceAtLeast(3000L),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
-                            onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
+                            // ۲.۲۷.۱: آهنگ خود ولورا هنوز پخش می‌شود (مثلاً بعد از «آهنگ بذار»): همین که کاربر شروع کرد مکث، مثل نوبت روی موزیک
+                            onSpeechStart = { runOnMain { if (LocalPlayer.isPlaying()) MediaFocus.duck(this@AgentService); setVoice("listening", "دارم گوش می‌دم…") } }
                         )
                     } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
                         // اندروید میکروفونِ پس‌زمینه را بی‌صدا کرده (بعد از رفتن دستیار به اپ دیگر): یک بار دوباره نگهش دار و باز گوش بده
@@ -541,9 +545,12 @@ class AgentService : AccessibilityService() {
                     val verifyWhy = if (verifyWake) WakeMatcher.verifyReason(rawText, prefs.wakePhrase) else null
                     if (verifyWake) AudioDiag.log("wake", "second-stage ${if (verifyWhy == null) "ok" else "failed: $verifyWhy"} (${rawText.length} chars, ${heard.pcm.size / 32}ms audio) text=«$rawText» vosk=«$firstVosk»")
                     if (verifyWake && verifyWhy != null) {
-                        when (WakeVerify.decide(wakeMusic, rawText)) {
+                        val voskAfter = WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase).orEmpty()
+                        val wv = WakeVerify.decideWithVosk(wakeMusic, rawText, voskAfter)
+                        if (!wakeMusic && wv != WakeVerify.Decision.REJECT) AudioDiag.log("wake", "second-stage: name missing but transcript matches vosk command «$voskAfter» → ${wv.name.lowercase()}")
+                        when (wv) {
                             // وسط موزیک رونویسی اسم را اغلب نمی‌نویسد (آهنگ روی صدا): دیگر بی‌صدا دور ریخته نمی‌شود؛ دستور اجرا می‌شود
-                            WakeVerify.Decision.ACCEPT -> speaker.log("wake: second-stage skipped (music)")
+                            WakeVerify.Decision.ACCEPT -> speaker.log("wake: second-stage skipped (${if (wakeMusic) "music" else "vosk command matches transcript"})")
                             // وسط موزیک چیزی شنیده نشد: «بله؟» بشنود و دوباره گوش بدهد (نه سکوت)
                             WakeVerify.Decision.ASK_AGAIN -> {
                                 sayFallback(TurnFallback.NAME_ONLY, "بَله؟ نَشنیدَم، دوبارِه بِگو.", TurnFallback.Drop.WAKE_REJECTED)
@@ -861,6 +868,14 @@ class AgentService : AccessibilityService() {
             }
             when (duplex.captured(r.voicedMs, task?.isActive == true)) {
                 DuplexMachine.Effect.ROUTE -> {
+                    // ۲.۲۷.۱: لاگ ۲.۲۷.۰ (۱۶:۵۹:۴۴، ۱۷:۰۵:۱۵، ۱۷:۱۱:۱۰…): «no vosk words in 3000ms … routed as next turn» وسط آهنگ؛
+                    // رونویسیِ آهنگ («God save the Queen») نوبت کاربر شد. بی هیچ کلمه‌ی Vosk روی پخش = موزیک، نه حرف
+                    val mediaAudible = LocalPlayer.isPlaying() || try { MediaFocus.otherAudible(this@AgentService) } catch (_: Throwable) { false }
+                    if (DuringTaskGate.routeIsNoise(r.voskWords, mediaAudible)) {
+                        AudioDiag.log("duplex", "interrupt over playback has no vosk words (${r.voicedMs}ms voiced) → music, not routed")
+                        TurnFallback.log(TurnFallback.Drop.NOISE, "music-barge")
+                        duplexMuted = false; duplex.reset(); continue
+                    }
                     speaker.log("duplex: interrupt routed as next turn (${r.voicedMs}ms voiced)")
                     return r
                 }
@@ -1047,7 +1062,7 @@ class AgentService : AccessibilityService() {
                 },
                 onOnset = { if (duplex.onset(System.currentTimeMillis()) == DuplexMachine.Effect.DUCK) runOnMain { speaker.duck(true) } },
                 onCancel = { if (duplex.cancelOnset() == DuplexMachine.Effect.UNDUCK) runOnMain { speaker.duck(false) } },
-                playbackRef = { OutputLevel.refRms() },
+                playbackRef = { BargeRef.combine(OutputLevel.refRms(), EchoReference.levelNow()) },
                 needAec = onSpeaker && speaker.isSpeaking,
                 gate = gate,
                 onSpeaker = onSpeaker,
@@ -1075,7 +1090,7 @@ class AgentService : AccessibilityService() {
                 },
                 onOnset = { runOnMain { speaker.duck(true) } },
                 onCancel = { runOnMain { speaker.duck(false) } },
-                playbackRef = { OutputLevel.refRms() },
+                playbackRef = { BargeRef.combine(OutputLevel.refRms(), EchoReference.levelNow()) },
                 needAec = onSpeaker,
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
             )?.also { it.spokenAtBarge = spokenNow }
@@ -1205,11 +1220,13 @@ class AgentService : AccessibilityService() {
         coroutineContext[Job]?.invokeOnCompletion { exclusiveCapture.decrementAndGet() }
         WakeWordService.pause()
         // آهنگی که هم‌زمان پخش می‌شود (پخش‌کننده‌ی ولورا یا اپ دیگر) برای شنیدن «آره/نه» مکث شود؛ داخل گفت‌وگو نگه‌داشتنِ خود گفت‌وگو هست
-        val heldHere = !sessionActive && !MediaFocus.held && (LocalPlayer.isPlaying() || MediaFocus.playbackActive(this@AgentService))
+        // ۲.۲۷.۱: آهنگ خود ولورا وسط گفت‌وگو هم برای «بله/نه» مکث می‌کند. لاگ ۲.۲۷.۰ (۱۷:۱۰:۰۱ و ۱۷:۱۰:۱۸): تأیید روی آهنگ پخش‌شونده
+        // ۶٫۹ و ۸ ثانیه ضبط شد («level drop over playback»)، متن آهنگ «نه» حساب شد و بار دوم رونویسی خالی بود.
+        val heldHere = !MediaFocus.held && (LocalPlayer.isPlaying() || (!sessionActive && MediaFocus.playbackActive(this@AgentService)))
         if (heldHere) AudioDiag.log("confirm", "hold playback: ${MediaFocus.hold(this@AgentService)}")
         coroutineContext[Job]?.invokeOnCompletion {
             // ۲.۲۴: فوکوسی که ضبط خودش پیش از گوش دادن گرفت (prepareCapture) هم رها شود
-            if (heldHere || MediaFocus.held) runOnMain { if (!sessionActive) MediaFocus.release(this@AgentService) }
+            if (heldHere || MediaFocus.held) runOnMain { if (!sessionActive || heldHere) MediaFocus.release(this@AgentService) }
             if (!sessionActive) WakeWordService.resume(this@AgentService)
         }
         var answered = false

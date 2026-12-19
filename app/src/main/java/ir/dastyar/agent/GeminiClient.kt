@@ -417,7 +417,13 @@ class GeminiClient(private val prefs: Prefs) {
                     }
                 }
             }
-            try { done.await() } finally { jobs.forEach { it.cancel() } }
+            // ۲.۲۷.۱: سقف کل رونویسی. لاگ ۲.۲۷.۰: «stt 46270ms» (۱۷:۰۶:۳۹) و «stt 54888ms» (۱۷:۲۰:۰۱) — هر دو درخواست (اصلی و
+            // پشتیبان) روی شبکه گیر کردند و فقط callTimeout شصت‌ثانیه‌ای OkHttp آن‌ها را بست؛ کاربر یک دقیقه بی‌جواب ماند
+            // (۱۷:۰۸:۲۷ و ۱۷:۱۵:۴۱ نوبت بی‌هیچ رونویسی رها شد). حالا بعد از SttPolicy.deadlineMs خطای «پاسخی نیامد» → مسیر خطای گفتار.
+            val limit = SttPolicy.deadlineMs((wav.size - 44).coerceAtLeast(0) / 32L)
+            try {
+                withTimeoutOrNull(limit) { done.await() } ?: throw GeminiException("تشخیص گفتار: پاسخی در ${limit / 1000} ثانیه نیامد (اتصال کند)")
+            } finally { jobs.forEach { it.cancel() } }
         }
     }
 

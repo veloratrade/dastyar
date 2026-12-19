@@ -186,6 +186,8 @@ class WakeWordService : Service() {
 
     private fun resumeListening() {
         val r = rec ?: return
+        // ۲.۲۷.۱: صفحه‌ی ثبت صدا باز است (EnrollGuard): جمله‌های ثبت با اسم بیدارباش‌اند و نباید گفت‌وگو شروع کنند
+        if (EnrollGuard.active()) { if (lastArm != null) { lastArm = null; AudioDiag.log("wake", "not listening: voice enrollment in progress") }; return }
         val agent = AgentService.instance
         // تصمیم در WakeArm (با تست): پخش موزیک هرگز مانع گوش دادن نیست
         val d = WakeArm.decide(WakeArm.State(

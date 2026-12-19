@@ -144,15 +144,17 @@ class Speaker(context: Context, private val prefs: Prefs) {
     /** ۲.۲۴: صدای فعلی PCM خودمان است (Live) و مرجع حذف پژواک گفت‌وگوی هم‌زمان در دست است */
     fun streamsPcm(): Boolean = try { currentEngine() == "live" } catch (_: Exception) { false }
 
-    private fun lockFallback(failed: String, why: String): String {
-        val next = lock.failed(failed) ?: "system"
-        log("voice locked to $next (${if (lock.inSession) "until end of conversation" else "for ${FALLBACK_COOLDOWN_MS / 60_000} min"}): $why")
+    private fun lockFallback(failed: String, why: String, hard: Boolean = false): String {
+        val next = lock.failed(failed, if (hard) VoiceLock.HARD_FAIL_MS else 0L) ?: "system"
+        log("voice locked to $next (${if (lock.inSession) "until end of conversation" else "for ${FALLBACK_COOLDOWN_MS / 60_000} min"}" +
+            "${if (hard) "; hard failure → new conversations skip Live for ${VoiceLock.HARD_FAIL_MS / 1000}s" else ""}): $why")
         return next
     }
 
     /** شروع گفت‌وگوی صوتی یا یک کار: از این‌جا تا endSession متناظر صدا عوض نمی‌شود (تودرتو شمرده می‌شود). */
     fun beginSession() {
         if (lock.begin()) {
+            if (lock.hardLocked) log("voice: Live failed hard moments ago (403/offline) → this conversation starts on the phone voice")
             sessionProfile = snapshot()
             sessionSystemVoice = null
             warnedNoFa = false
@@ -209,7 +211,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 ok = try { live.speak(t, capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
                 if (ok && cap != null) saveAck(cap.toByteArray())
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
-                if (!ok && isActive) engine = lockFallback("live", "live failed")
+                if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
             }
             // صدای Live وسط گفت‌وگو کنار رفت: یک بار کوتاه گفته می‌شود که صدا عوض شد (نه بی‌صدا، نه بی‌توضیح)
             var say = t
