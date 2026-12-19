@@ -297,5 +297,9 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
 
     private fun enabled(): Boolean = try { DastyarApp.app.prefs.ownAec } catch (_: Throwable) { true }
 
-    fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms resyncs=${stream.resyncs} transfers=${stream.aec.transfers}"
+    /** ERLE هموارشده‌ی همین ضبط (dB) */
+    val erleDb: Double get() = stream.erleDb
+
+    fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms resyncs=${stream.resyncs} transfers=${stream.aec.transfers}" +
+        (if (stream.divergenceResets > 0 || stream.passthroughBlocks > 0) " diverged=${stream.passthroughBlocks}blk resets=${stream.divergenceResets}" else "")
 }

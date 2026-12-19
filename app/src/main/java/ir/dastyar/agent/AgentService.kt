@@ -281,7 +281,7 @@ class AgentService : AccessibilityService() {
     }
 
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
-    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false): Boolean {
+    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false, wakeNameOnly: Boolean = false): Boolean {
         if (sessionActive) return true
         turnQueue.dropStale().takeIf { it > 0 }?.let { speaker.log("queue: dropped $it stale request(s) (>10 min)") }
         // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس). پخش موزیک هرگز «تماس» نیست (AudioModePolicy).
@@ -328,6 +328,8 @@ class AgentService : AccessibilityService() {
             var mediaFollowUp = false
             // ۲.۲۴: جواب قبلی ولورا یک سؤال بله/نه بود (ReplyQuestion): نوبت بعد مسیر تأیید ([confirm]) دارد
             var replyQ: String? = null
+            // ۲.۲۵: فقط اسم گفته شد: تأیید مرحله‌ی دوم (رونویسی اسم) هم‌زمان با ضبط دستور اجرا می‌شود، نه پیش از آن
+            var nameCheck: kotlinx.coroutines.Deferred<String?>? = null
             try {
                 while (sessionActive) {
                     // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
@@ -410,6 +412,23 @@ class AgentService : AccessibilityService() {
                     }
                     reprompts = 0
                     micRetries = 0
+                    // ۲.۲۵: بیدارباش با «فقط اسم» (WakeCapture.nameOnly): به‌جای ~۲ ثانیه رونویسی اسم و بعد باز کردن میکروفون،
+                    // همین حالا نوبت دستور شروع می‌شود و رونویسیِ اسم (تأیید مرحله‌ی دوم) هم‌زمان انجام می‌شود.
+                    if (turns == 0 && fromWake && wakeNameOnly && firstPcm != null && heard.pcm === firstPcm && queuedText == null) {
+                        val namePcm: ByteArray = firstPcm
+                        nameCheck = if (prefs.wakeVerify) async {
+                            try { gemini.transcribe(AudioCapture.wav(namePcm), prefs.wakePhrase) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        } else null
+                        AudioDiag.log("wake", "name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (${namePcm.size / 32}ms)")
+                        TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
+                        if (offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
+                        if (prefs.wakeSound != "none") {
+                            setVoice("listening", "بفرمایید…")
+                            val ms = Sounds.wake(this@AgentService)
+                            delay(ms + 120L)
+                        } else sayFallback(TurnFallback.NAME_ONLY, "بَله؟", TurnFallback.Drop.NAME_ONLY)
+                        turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
+                    }
                     SpeechLatency.mark("turn")
                     setVoice("thinking", "دارم می‌فهمم چی گفتی…")
                     // نوبت اولِ بیدارباش: تأیید دوم با متن دقیق (اسم باید واقعاً به‌صورت کلمه‌ی کامل گفته شده باشد)
@@ -454,7 +473,22 @@ class AgentService : AccessibilityService() {
                         if (verifyWake || TurnFallback.shouldEndAfter(misses)) break
                         turns++; continue
                     }
-                    if (verifyWake && !WakeMatcher.verifyTranscript(rawText, prefs.wakePhrase)) {
+                    // ۲.۲۵: نتیجه‌ی تأیید هم‌زمانِ «فقط اسم» (نوبت قبل) پیش از اجرای دستور
+                    val pendingName = nameCheck
+                    if (pendingName != null) {
+                        nameCheck = null
+                        val nameText = try { withTimeoutOrNull(4000) { pendingName.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                        val why = if (nameText == null) null else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
+                        AudioDiag.log("wake", "second-stage (name only, parallel): ${if (nameText == null) "no transcript → accepted" else if (why == null) "ok" else "failed: $why"} text=«${nameText ?: ""}»")
+                        if (nameText != null && why != null && WakeVerify.decide(wakeMusic, nameText) == WakeVerify.Decision.REJECT) {
+                            speaker.log("wake: second-stage rejected (name only: $why)")
+                            TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
+                            break
+                        }
+                    }
+                    val verifyWhy = if (verifyWake) WakeMatcher.verifyReason(rawText, prefs.wakePhrase) else null
+                    if (verifyWake) AudioDiag.log("wake", "second-stage ${if (verifyWhy == null) "ok" else "failed: $verifyWhy"} (${rawText.length} chars, ${heard.pcm.size / 32}ms audio) text=«$rawText» vosk=«$firstVosk»")
+                    if (verifyWake && verifyWhy != null) {
                         when (WakeVerify.decide(wakeMusic, rawText)) {
                             // وسط موزیک رونویسی اسم را اغلب نمی‌نویسد (آهنگ روی صدا): دیگر بی‌صدا دور ریخته نمی‌شود؛ دستور اجرا می‌شود
                             WakeVerify.Decision.ACCEPT -> speaker.log("wake: second-stage skipped (music)")
@@ -465,7 +499,7 @@ class AgentService : AccessibilityService() {
                             }
                             WakeVerify.Decision.REJECT -> {
                                 // بیدار شدن بی‌جا (کلمه‌ی هم‌آوا یا صدای دیگر): چیزی اجرا نمی‌شود؛ با صدای پایان
-                                speaker.log("wake: second-stage rejected")
+                                speaker.log("wake: second-stage rejected ($verifyWhy)")
                                 TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                                 break
                             }
@@ -492,9 +526,12 @@ class AgentService : AccessibilityService() {
                     if (mediaFollowUp) {
                         mediaFollowUp = false
                         val playbackNow = MediaFocus.held || MediaFocus.playbackActive(this@AgentService)
-                        val ok = FollowUpPolicy.accept(text0, playbackNow, MediaCommands.parse(text0) != null, MediaCommands.parseSong(text0) != null,
-                            wakeSaid = rawText.isNotBlank() && text0 != rawText, snr = heard.snr)
-                        speaker.log("session: follow-up over media accepted=$ok (snr=${"%.1f".format(heard.snr)})")
+                        val mc = MediaCommands.parse(text0) != null; val sr = MediaCommands.parseSong(text0) != null
+                        val ok = FollowUpPolicy.accept(text0, playbackNow, mc, sr,
+                            wakeSaid = rawText.isNotBlank() && text0 != rawText, snr = heard.snr, erleDb = heard.erleDb, rawSnr = heard.rawSnr)
+                        val why = FollowUpPolicy.reason(text0, playbackNow, mc, sr, rawText.isNotBlank() && text0 != rawText, heard.snr, heard.erleDb, heard.rawSnr)
+                        speaker.log("session: follow-up over media accepted=$ok (snr=${"%.1f".format(heard.snr)} rawSnr=${"%.1f".format(heard.rawSnr)} ERLE=${if (heard.erleDb.isNaN()) "—" else "%.1f".format(heard.erleDb)}dB, $why)")
+                        AudioDiag.log("turn", "follow-up over media accepted=$ok ($why) text=«$text0»")
                         if (!ok) { releaseFocus(); quietEnd = true; break }
                     }
                     var text = text0
@@ -534,7 +571,8 @@ class AgentService : AccessibilityService() {
                     if (answeredQ != null) {
                         replyQ = null
                         val verdict = VoiceText.yesNoVerdict(text)
-                        AudioDiag.log("confirm", "reply-question answer verdict=${verdict ?: "unclear→model"} (${text.length} chars)")
+                        AudioDiag.log("confirm", "reply-question answer verdict=${verdict ?: "unclear→model"} (${text.length} chars) text=«$text» norm=«${VoiceText.normFa(text)}»" +
+                            (if (verdict == null && text.length <= 16) " codepoints=${VoiceText.codepoints(text)}" else ""))
                         hint = (if (hint.isBlank()) "" else "$hint\n") + ReplyQuestion.hint(answeredQ, verdict)
                     }
                     when (VoiceText.classifyTurn(text, runner.hasPendingQuestion || answeredQ != null, taskInProgress)) {
@@ -612,6 +650,7 @@ class AgentService : AccessibilityService() {
                     }
                 }
             } finally {
+                nameCheck?.cancel()
                 finishSession()
             }
         }

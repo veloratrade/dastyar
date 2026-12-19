@@ -224,7 +224,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val aboutScreen = !continuing && RequestRoute.aboutScreen(request)
         var firstTaskLook = true
         val quickSystem by lazy { Tools.quickPrompt(prefs, memory) }
-        service.speaker.log("route: ${mode.name.lowercase()}")
+        AckTiming.markRoute()
+        service.speaker.log("route: ${mode.name.lowercase()} (${if (continuing) "continuing task" else RequestRoute.why(request)})")
         // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
         if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
@@ -281,7 +282,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
                 // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
-                delay(if (step == 1) 250 else 1000)
+                delay(if (step == 1) AckTiming.FIRST_STEP_DELAY_MS else 1000)
                 if (!quick && narrate && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
                 while (true) {
                     delay(1000)
@@ -308,7 +309,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val calls = turn.calls
             // مسیر سریع ولی مدل صفحه می‌خواهد: همین نوبت، بی‌سؤال، با صفحه و ابزارهای کامل ادامه
             if (quick && calls.any { it.name == "escalate" || it.name !in Tools.QUICK_TOOLS }) {
-                service.speaker.log("route: quick → task (${calls.joinToString(",") { it.name }})")
+                service.speaker.log("route: quick → task (${calls.joinToString(",") { it.name }}: model asked for the screen)")
+                AckTiming.markRoute()
                 while (contents.length() > stepStart) contents.remove(contents.length() - 1)
                 firstUserText = stepUserText
                 mode = RequestRoute.Mode.TASK
@@ -490,7 +492,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 QuickTurn.Next.TASK -> {
                     val why = results.firstOrNull { it.first.name in quickHandoff }?.first?.name ?: results.lastOrNull()?.second?.substringBefore(':')?.take(40) ?: "?"
-                    service.speaker.log("route: quick → task (follow-up: $why)")
+                    // ۲.۲۵: کدام ابزار و چه نتیجه‌ای کار را به مسیر صفحه برد (عیب‌یابی «چرا اپ موزیک باز شد»)
+                    service.speaker.log("route: quick → task (follow-up: $why) ${RouteLog.detail(results.map { it.first.name to it.second })}")
+                    AckTiming.markRoute()
                     mode = RequestRoute.Mode.TASK
                     ModelHistory.forOtherModel(contents)
                 }

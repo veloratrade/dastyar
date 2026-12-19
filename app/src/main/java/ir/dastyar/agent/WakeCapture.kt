@@ -28,7 +28,12 @@ class WakeCapture(
      */
     private val adaptive: Boolean = false,
     private val music: Boolean = false,
-    private val learnedPause: Int = 0
+    private val learnedPause: Int = 0,
+    /**
+     * ۲.۲۵: اسم با «نتیجه‌ی نهایی» Vosk پیدا شد، یعنی کاربر جمله را همین الان تمام کرده (Vosk بعد از سکوت جمله را می‌بندد).
+     * دستورِ همان نفس دیگر منتظر ۷۰۰ میلی‌ثانیه‌ی تازه نمی‌ماند (۴۵۰)، و صدای بوق بیدارباش در [ignoreMs] اول «حرف» حساب نمی‌شود.
+     */
+    private val finalHit: Boolean = false
 ) {
     var thr: Double = thr
         private set
@@ -44,8 +49,14 @@ class WakeCapture(
     var voicedMs = 0
         private set
 
+    /** چرا تمام شد: silence / grace (بعد از اسم حرفی نیامد) / max؛ خالی یعنی هنوز تمام نشده */
+    var endReason = ""
+        private set
+    /** فقط اسم گفته شد و بعدش هیچ حرفی شروع نشد (ضبط با مهلت تمام شد) */
+    val nameOnly get() = endReason == "grace" && !commandStarted
+
     /** سکوت لازم برای پایان، همین حالا */
-    fun endSilenceNow(): Int = if (!adaptive) endSilenceMs else WakeEos.endSilence(voicedMs, commandInline, music, learnedPause, endSilenceMs)
+    fun endSilenceNow(): Int = if (!adaptive) endSilenceMs else WakeEos.endSilence(voicedMs, commandInline, music, learnedPause, endSilenceMs, finalHit)
 
     /** یک قاب (به طول frameMs) را می‌خورد؛ true یعنی ضبط تمام است. */
     fun feed(level: Double, frameMs: Int = 100): Boolean {
@@ -54,17 +65,20 @@ class WakeCapture(
             calMin = minOf(calMin, level)
             if (capMs + frameMs > calToMs) thr = maxOf(minThr, minOf(thr, calMin * 1.8))
         }
-        val loud = level > thr
+        // بوق بیدارباش (چند صد میلی‌ثانیه‌ی اول) بعد از جمله‌ی تمام‌شده حرف کاربر نیست
+        val masked = finalHit && commandInline && capMs <= ignoreMs
+        val loud = !masked && level > thr
         if (loud) silence = 0 else silence += frameMs
         if (loud && commandStarted) voicedMs += frameMs
         if (!commandStarted && capMs > ignoreMs) {
             loudRun = if (loud) loudRun + frameMs else 0
             if (loudRun >= 200) commandStarted = true
         }
-        if (capMs >= maxMs) return true
+        if (capMs >= maxMs) { endReason = "max"; return true }
         val end = endSilenceNow()
-        return if (commandStarted) silence >= end && capMs >= end
-        else capMs >= graceMs
+        val done = if (commandStarted) silence >= end && capMs >= end else capMs >= graceMs
+        if (done) endReason = if (commandStarted) "silence" else "grace"
+        return done
     }
 
     companion object {
@@ -73,10 +87,10 @@ class WakeCapture(
          * روی موزیک: آستانه‌ی اولیه ۰٫۹ × موزیک (آهنگ همان لحظه آرام می‌شود)، کالیبراسیون دوباره بعد از آرام شدن،
          * سکوت پایان ۱٫۵ ثانیه و مهلت شروع دستور ۵ ثانیه.
          */
-        fun forWake(preNoise: Double, commandInline: Boolean, music: Boolean, learnedPause: Int = EndOfSpeech.learnedPause): WakeCapture =
-            if (!music) WakeCapture(maxOf(preNoise * 2.5, 300.0), commandInline, adaptive = true, learnedPause = learnedPause)
+        fun forWake(preNoise: Double, commandInline: Boolean, music: Boolean, learnedPause: Int = EndOfSpeech.learnedPause, finalHit: Boolean = false): WakeCapture =
+            if (!music) WakeCapture(maxOf(preNoise * 2.5, 300.0), commandInline, adaptive = true, learnedPause = learnedPause, finalHit = finalHit)
             else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 5000, endSilenceMs = 1500, calFromMs = 100, calToMs = 500,
-                adaptive = true, music = true, learnedPause = learnedPause)
+                adaptive = true, music = true, learnedPause = learnedPause, finalHit = finalHit)
     }
 }
 
@@ -89,7 +103,16 @@ class WakeCapture(
  *  - کسی که در نوبت‌های قبل مکث‌های بلند کرده (EndOfSpeech.learnedPause): دست‌کم مکث خودش + ۲۵۰.
  */
 object WakeEos {
-    fun endSilence(voicedMs: Int, commandInline: Boolean, music: Boolean, learnedPause: Int, capMs: Int): Int {
+    /** ۲.۲۵: دستورِ همان نفس با نتیجه‌ی نهایی Vosk (جمله همین الان تمام شد) و بی حرف تازه بعد از اسم */
+    const val FINAL_INLINE_MS = 450
+    /** سقف یادگیری مکث برای همان حالت (مکث‌های بلندِ نوبت‌های قبل این پایان را ۱٫۲ ثانیه نکند) */
+    const val FINAL_INLINE_CAP_MS = 700
+
+    fun endSilence(voicedMs: Int, commandInline: Boolean, music: Boolean, learnedPause: Int, capMs: Int, finalHit: Boolean = false): Int {
+        if (finalHit && commandInline && voicedMs == 0) {
+            val learned = if (learnedPause > 0) minOf(learnedPause + 250, FINAL_INLINE_CAP_MS) else 0
+            return maxOf(FINAL_INLINE_MS + (if (music) 300 else 0), learned).coerceAtMost(capMs)
+        }
         val base = when {
             commandInline && voicedMs == 0 -> 700
             voicedMs < 700 -> 750
@@ -98,6 +121,53 @@ object WakeEos {
         } + (if (music) 300 else 0)
         val adapt = if (learnedPause > 0) learnedPause + 250 else 0
         return maxOf(base, adapt).coerceAtMost(capMs)
+    }
+}
+
+/**
+ * ۲.۲۵: چند ثانیه‌ی پیش از اسم که همراه دستور به رونویسی می‌رود (منطق خالص، با تست).
+ *
+ * تا ۲.۲۴ بیرون از موزیک تا ۱۵ ثانیه‌ی پیش از اسم (از پایان جمله‌ی قبلی Vosk) فرستاده می‌شد؛ در لاگ دستگاه «command capture
+ * done: 9000ms» برای دستور ۴ نویسه‌ای ~۵٫۵ ثانیه‌اش سکوت/صدای پیشین بود: رونویسی کندتر (۲٫۱ به‌جای ۱٫۲ ثانیه) و حرف‌های قبلی
+ * متن را به‌هم می‌ریخت (تأیید مرحله‌ی دوم رد می‌شد). حالا فقط آخرین «بخش صحبت» (همان جمله‌ی اسم) با [PAD_FRAMES] حاشیه نگه
+ * داشته می‌شود: از آخر به عقب، سکوت پایانی رد می‌شود، بعد تا [GAP_FRAMES] قاب آرام پشت‌سرهم جزو همان بخش است.
+ */
+object WakeLead {
+    const val PAD_FRAMES = 5
+    const val GAP_FRAMES = 6
+    const val MIN_FRAMES = 15
+    const val MAX_FRAMES = 50
+
+    /** آستانه‌ی «صحبت» برای برش: دو برابر کف صدا (دست‌کم ۱۵۰) */
+    fun threshold(noise: Double): Double = maxOf(noise * 2.0, 150.0)
+
+    /**
+     * چند قاب ۱۰۰ میلی‌ثانیه‌ای آخر نگه داشته شود. [levels] سطح RMS قاب‌های پیش از اسم (قدیمی → تازه).
+     * روی موزیک همان سهم قبلی ([musicFrames]) تا متن آهنگ رونویسی نشود.
+     */
+    fun keepFrames(levels: List<Double>, noise: Double, music: Boolean, musicFrames: Int = 33): Int {
+        if (levels.isEmpty()) return 0
+        if (music) return minOf(levels.size, musicFrames)
+        val thr = threshold(noise)
+        var i = levels.size - 1
+        while (i >= 0 && levels[i] <= thr) i--
+        if (i < 0) return minOf(levels.size, MIN_FRAMES)
+        var start = i
+        var quiet = 0
+        var j = i
+        while (j >= 0) {
+            if (levels[j] > thr) { start = j; quiet = 0 } else if (++quiet > GAP_FRAMES) break
+            j--
+        }
+        return (levels.size - start + PAD_FRAMES).coerceIn(MIN_FRAMES, MAX_FRAMES).coerceAtMost(levels.size)
+    }
+
+    fun rms(frame: ByteArray): Double {
+        val n = frame.size / 2
+        if (n == 0) return 0.0
+        var sum = 0.0
+        for (k in 0 until n) { val v = (frame[2 * k].toInt() and 0xff) or (frame[2 * k + 1].toInt() shl 8); sum += v.toDouble() * v }
+        return kotlin.math.sqrt(sum / n)
     }
 }
 

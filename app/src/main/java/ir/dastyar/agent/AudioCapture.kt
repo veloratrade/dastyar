@@ -23,7 +23,11 @@ object AudioCapture {
 
     /** @param voicedMs میلی‌ثانیه‌های «بلند» (صحبت) در ضبط؛ برای تشخیص «صحبت واقعی ولی رونویسی خالی» از نویز */
     /** @param snr میانگین بلندی قاب‌های صحبت نسبت به کف نویز (روی موزیک: صدای آهنگ)؛ ۰ = نامعلوم. برای FollowUpPolicy */
-    class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0)
+    /**
+     * ۲.۲۵: [erleDb] حذف پژواک خود ولورا در پایان ضبط (NaN = AEC خودمان روشن نبود)؛ [rawSnr] نسبت صدای خامِ (پیش از AEC)
+     * قاب‌های شروع حرف به کف خامِ پیش از آن (۰ = نامعلوم). FollowUpPolicy وقتی AEC همگرا نشده به این‌ها تکیه می‌کند.
+     */
+    class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0, val erleDb: Double = Double.NaN, val rawSnr: Double = 0.0)
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
     class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
@@ -44,11 +48,13 @@ object AudioCapture {
         while (bargeOpen && w < maxMs) { kotlinx.coroutines.delay(20); w += 20 }
     }
 
+    @Volatile private var bargeOpenFailLoggedAt = 0L
+
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
 
     /** نتیجه‌ی یک تلاش ضبط با یک منبع */
-    private class Attempt(val result: Result?, val dead: Boolean)
+    private class Attempt(val result: Result?, val dead: Boolean, val low: Boolean = false, val lowP90: Double = 0.0)
 
     /**
      * @param waitForSpeechMs اگر در این مدت کسی حرف نزد، null برمی‌گردد.
@@ -75,7 +81,9 @@ object AudioCapture {
         // ۲.۲۴: پخش اپ دیگر پیش از ضبط تشخیص داده می‌شود (سهم صدای خود ولورا کم می‌شود) و اول فوکوس موقت گرفته و کمی صبر می‌شود
         // تا آن اپ مکث/آرام شود؛ بعد میکروفون باز می‌شود (MediaFocus.prepareCapture)
         val otherAudible = !ownPlaying && try { MediaFocus.prepareCapture(DastyarApp.app, "turn") } catch (_: Throwable) { false }
-        val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs)
+        // ۲.۲۵: اپ دیگر را همین گفت‌وگو مکث کرده (فوکوس موقت): VOICE_RECOGNITION اول (MicPolicy.forTurn)
+        val otherPausedByUs = otherAudible && MediaFocus.state == ListenHold.State.OTHER_PAUSED
+        val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs, otherPausedByUs)
         AudioDiag.log("turn", "capture start ownPlaying=$ownPlaying otherAudible=$otherAudible held=${MediaFocus.state} " +
             "sources=${plan.sources.joinToString("/") { MicPolicy.name(it) }} aec=${plan.ownAec} wait=${waitForSpeechMs}ms max=${plan.maxMs}ms")
         // OwnCapture پیش از باز کردن میکروفون: تغییر حالت صدایی که همین ضبط می‌سازد «تماس» حساب نشود
@@ -91,7 +99,14 @@ object AudioCapture {
                 if (mic == null) { AudioDiag.log("turn", "${MicPolicy.name(src)} would not open"); idx++; continue }
                 AudioDiag.micSource = mic.describe()
                 try { DastyarApp.app.speaker.log("capture: ${mic.describe()} ownPlaying=$ownPlaying otherAudible=$otherAudible") } catch (_: Throwable) {}
-                val a = try { captureWith(mic, plan, waitForSpeechMs, endSilenceMs, onLevel, onSpeechStart) } finally { mic.release() }
+                // ۲.۲۵: VOICE_COMMUNICATION (پردازش سنگین گوشی) که کفش نزدیک صفر است (نه صفر دیجیتال) رها می‌شود، فقط وقتی منبع دیگری مانده.
+                // منبع در فهرست «مرده» نمی‌رود (حلقه‌ی بیدارباش روی پخش اپ‌های دیگر همچنان VOICE_COMMUNICATION را اول می‌خواهد).
+                val lowCheck = src == MicPolicy.VOICE_COMMUNICATION && idx < plan.sources.size - 1
+                val a = try { captureWith(mic, plan, waitForSpeechMs, endSilenceMs, onLevel, onSpeechStart, lowCheck, ownPlaying) } finally { mic.release() }
+                if (a.low) {
+                    AudioDiag.log("turn", "${MicPolicy.name(src)} near-silent within 500ms (p90 rms=${"%.1f".format(a.lowP90)}) → trying next source")
+                    idx++; continue
+                }
                 if (a.dead) {
                     MicPolicy.markDead(src)
                     AudioDiag.log("turn", "${MicPolicy.name(src)} delivered only silence for 1s → trying next source")
@@ -110,7 +125,7 @@ object AudioCapture {
 
     private suspend fun captureWith(
         mic: MicSession, plan: TurnAudio.Plan, waitForSpeechMs: Long, endSilenceMs: Long,
-        onLevel: (Float) -> Unit, onSpeechStart: () -> Unit
+        onLevel: (Float) -> Unit, onSpeechStart: () -> Unit, lowCheck: Boolean = false, ownPlayingAtStart: Boolean = false
     ): Attempt = coroutineScope {
         val rec = mic.rec
         val frame = RATE / 50
@@ -132,6 +147,17 @@ object AudioCapture {
         var readErrors = 0
         var voicedSum = 0.0; var voicedN = 0
         var endReason = "timeout"
+        // ۲.۲۵: منبع کم‌صدا (کف نزدیک صفر) در ۵۰۰ میلی‌ثانیه‌ی اول
+        val low = if (lowCheck) LowSignalDetector() else null
+        // ۲.۲۵: SNR از قاب‌های بلندِ پنجره‌ی شروع هم (قبلاً فقط بعد از شروع؛ حرف کوتاه snr=۰ «نامعلوم» می‌گرفت)
+        val onsetLoud = ArrayDeque<Double>()
+        // صدای خام (پیش از AEC): کف پیش از شروع و قاب‌های شروع حرف
+        val rawPre = ArrayDeque<Double>()
+        val rawOnset = ArrayDeque<Double>()
+        var rawSnr = 0.0
+        var onsetRms = 0.0
+        // پخش‌کننده‌ی ولورا وسط حرف کاربر مکث کرد: پایان حرف با آستانه‌ی اتاق ساکت (PausedPlaybackGate)
+        var pausedThr = 0.0
         AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
@@ -151,7 +177,10 @@ object AudioCapture {
                 // میکروفون مرده با سیگنال خام سنجیده می‌شود (قبل از AEC)
                 var raw = 0.0
                 for (i in 0 until n) raw += buf[i].toDouble() * buf[i]
-                if (!speaking && dead.feed(sqrt(raw / n), 20) == SilentCaptureDetector.Verdict.DEAD) return@coroutineScope Attempt(null, true)
+                val rawRms = sqrt(raw / n)
+                if (!speaking && dead.feed(rawRms, 20) == SilentCaptureDetector.Verdict.DEAD) return@coroutineScope Attempt(null, true)
+                if (!speaking && low?.feed(rawRms, 20) == LowSignalDetector.Verdict.LOW) return@coroutineScope Attempt(null, false, low = true, lowP90 = low?.p90 ?: 0.0)
+                if (!speaking) { rawOnset.addLast(rawRms); if (rawOnset.size > 10) rawPre.addLast(rawOnset.removeFirst()); if (rawPre.size > 50) rawPre.removeFirst() }
                 aec?.process(buf, n)
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
@@ -160,8 +189,11 @@ object AudioCapture {
                 val bytes = ByteArray(n * 2)
                 for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
 
-                val loud = gate.feed(rms, speaking)
-                onLevel(((rms / (gate.threshold() * 3)).toFloat()).coerceIn(0f, 1f))
+                val gateLoud = gate.feed(rms, speaking)
+                // بعد از مکث پخش وسط حرف: آستانه‌ی اتاق ساکت (نه آستانه‌ی آهنگ)
+                val loud = if (pausedThr > 0) rms > pausedThr else gateLoud
+                onLevel(((rms / ((if (pausedThr > 0) pausedThr else gate.threshold()) * 3)).toFloat()).coerceIn(0f, 1f))
+                if (!speaking) { if (gateLoud) onsetLoud.addLast(rms) else onsetLoud.addLast(-1.0); if (onsetLoud.size > 10) onsetLoud.removeFirst() }
 
                 if (!speaking) {
                     // اندروید میکروفون را بی‌صدا کرده (فقط صفر می‌رسد): به گفت‌وگو خبر بده تا دوباره نگهش دارد
@@ -170,17 +202,30 @@ object AudioCapture {
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
                     if (onset.feed(loud)) {
                         speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear()
+                        for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
+                        onsetRms = onsetLoud.filter { it > 0 }.let { if (it.isEmpty()) rms else it.average() }
+                        val rawFloor = if (rawPre.size >= 5) rawPre.sorted()[rawPre.size / 4] else 0.0
+                        val rawOn = rawOnset.sorted().let { if (it.isEmpty()) 0.0 else it[(it.size * 3) / 4] }
+                        rawSnr = if (rawFloor > 1.0) rawOn / rawFloor else 0.0
                         AudioDiag.vad = "speech"
                         AudioDiag.log("turn", "speech onset at ${elapsed}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} rms=${rms.toInt()} prior=${prior.toInt()})")
                     }
                     if (elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} peak=${dead.peak.toInt()})"); return@coroutineScope Attempt(null, false) }
                 } else {
                     out.write(bytes)
-                    if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20; voicedSum += rms; voicedN++ } else silenceMs += 20
+                    // ۲.۲۵: پخش‌کننده‌ی ولورا برای شنیدن همین حرف مکث کرد → کف صدا دیگر آهنگ نیست
+                    if (pausedThr == 0.0 && ownPlayingAtStart && plan.playbackSafeEnd && elapsed % 100 == 0L && !LocalPlayer.isPlaying()) {
+                        val pn = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
+                        pausedThr = PausedPlaybackGate.threshold(pn, onsetRms)
+                        AudioDiag.log("turn", "own playback paused mid-speech → end-of-speech threshold ${pausedThr.toInt()} (was ${gate.threshold().toInt()}, onset rms=${onsetRms.toInt()})")
+                    }
+                    val loudNow = if (pausedThr > 0) rms > pausedThr else loud
+                    // SNR فقط با قاب‌های پیش از مکث پخش (نسبت به کف آهنگ معنی دارد)
+                    if (loudNow) { silenceMs = 0; speechMs += 20; voicedMs += 20; if (pausedThr == 0.0) { voicedSum += rms; voicedN++ } } else silenceMs += 20
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
-                    if (playbackEnd != null && playbackEnd.feed(rms, loud, 20)) { endReason = "level drop over playback"; break }
+                    if (pausedThr == 0.0 && playbackEnd != null && playbackEnd.feed(rms, loudNow, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
-                    if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }
+                    if (eos != null) { if (eos.feed(loudNow, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }
                     else {
                         val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
                         if (silenceMs >= needed) { endReason = "silence"; break }
@@ -197,8 +242,10 @@ object AudioCapture {
             AudioDiag.vad = "—"
         }
         val snr = if (voicedN > 0 && gate.floor > 0) (voicedSum / voicedN) / gate.floor else 0.0
-        AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)}${if (aec != null) " aec=" + aec.summary() else ""}")
-        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr), false)
+        val erle = if (aec != null && aec.used) aec.erleDb else Double.NaN
+        AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
+            "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
+        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr), false)
     }
 
     /**
@@ -229,12 +276,18 @@ object AudioCapture {
         val frame = RATE / 50
         val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
-        if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); return@withContext null }
+        if (rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec.release()
+            // ۲.۲۵: قبلاً بی‌صدا null می‌داد و حلقه‌ی گفت‌وگوی هم‌زمان هر ۶۰ میلی‌ثانیه دوباره امتحان می‌کرد (هیچ ردی در لاگ نبود)
+            val now = System.currentTimeMillis()
+            if (now - bargeOpenFailLoggedAt > 5000) { bargeOpenFailLoggedAt = now; AudioDiag.log("barge-vad", "VOICE_COMMUNICATION would not open (mic busy?) → no barge-in this time") }
+            return@withContext null
+        }
         val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         if (needAec && aec == null && playbackRef() < 0) { rec.release(); return@withContext null }
         val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         // رد صدای خود ولورا با مرجع پخش (OwnVoiceGate)؛ روی بلندگو حاشیه‌ی بیشتر
-        val det = if (gate != null) OwnVoiceGate(needMs = gate.needMs, onsetMs = gate.onsetMs, echoMargin = gate.echoMargin, strictWhenNoRef = gate.strictWhenNoRef)
+        val det = if (gate != null) OwnVoiceGate(needMs = gate.needMs, onsetMs = gate.onsetMs, minAbs = gate.minAbs, echoMargin = gate.echoMargin, strictWhenNoRef = gate.strictWhenNoRef)
             else OwnVoiceGate(echoMargin = if (needAec) (if (aec != null) 2.2 else 3.0) else 1.5, strictWhenNoRef = needAec)
         val eos = EndOfSpeech(prior = EndOfSpeech.learnedPause)
         val pre = ArrayDeque<ByteArray>()   // ۴۰۰ میلی‌ثانیه‌ی قبل از تأیید (شروع حرف کاربر)
@@ -248,12 +301,19 @@ object AudioCapture {
         // ۲.۲۴: پژواک صدای خود ولورا با PCM همان TTS (NLMS)، علاوه بر AEC گوشی
         val ttsAec = OwnAecTap(rec, "barge-tts", TtsEchoReference)
         var voiced = 0L
+        // ۲.۲۵: آمار و رخدادهای VAD (هر ۲ ثانیه یک خط، حداکثر ۳۰ رخداد در هر باز شدن)
+        val stats = BargeStats()
+        var events = 0
+        val tag = if (gate != null) "barge-vad" else "barge"
+        val endWhy = "assistant stopped speaking"
+        AudioDiag.log(tag, "listening (VOICE_COMMUNICATION aec=${aec != null} ns=${ns != null}) needMs=${det.needMs} onsetMs=${det.onsetMs} minAbs=${det.minAbs.toInt()} " +
+            "margin=${"%.1f".format(gate?.echoMargin ?: 0.0)} strictNoRef=${gate?.strictWhenNoRef}")
         OwnCapture.begin()
         bargeOpen = true
         try {
             rec.startRecording()
             while (isActive) {
-                if (!triggered && !stillSpeaking()) return@withContext null
+                if (!triggered && !stillSpeaking()) { AudioDiag.log(tag, "end: $endWhy, ${stats.summary()}"); return@withContext null }
                 val n = rec.read(buf, 0, frame)
                 if (n <= 0) {
                     // مثل record(): خطای خواندن هم زمان را جلو می‌برد تا حلقه بی‌پایان نشود
@@ -273,16 +333,24 @@ object AudioCapture {
                 for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
                 if (!triggered) {
                     pre.addLast(bytes); if (pre.size > 20) pre.removeFirst()
-                    when (det.feed(rms, playbackRef())) {
-                        OwnVoiceGate.Event.ONSET -> onOnset()
-                        OwnVoiceGate.Event.CANCEL -> onCancel()
+                    val ref = playbackRef()
+                    val thrNow = det.threshold(ref)
+                    val erleNow = if (ttsAec.used) ttsAec.erleDb else if (ownAec.used) ownAec.erleDb else null
+                    if (stats.feed(rms, ref, thrNow)) AudioDiag.log(tag, "stats ${stats.window(det.coupling(), det.floor(), erleNow)}")
+                    val ev = det.feed(rms, ref)
+                    if (ev != OwnVoiceGate.Event.NONE && events++ < 30)
+                        AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} run=${det.runMs}ms" +
+                            " coupling=${"%.2f".format(det.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""}")
+                    when (ev) {
+                        OwnVoiceGate.Event.ONSET -> { stats.onsets++; onOnset() }
+                        OwnVoiceGate.Event.CANCEL -> { stats.cancels++; onCancel() }
                         OwnVoiceGate.Event.CONFIRMED -> {
                             triggered = true
                             onBargeIn()
                             pre.forEach { out.write(it) }; pre.clear()
                             eos.feed(true, det.runMs)
                             voiced = det.runMs.toLong()
-                            if (ttsAec.used) AudioDiag.log("barge", "confirmed with TTS AEC ${ttsAec.summary()}")
+                            AudioDiag.log(tag, "decision: barge-in confirmed after ${det.runMs}ms (${stats.summary()})${if (ttsAec.used) " TTS AEC ${ttsAec.summary()}" else ""}")
                         }
                         OwnVoiceGate.Event.NONE -> {}
                     }

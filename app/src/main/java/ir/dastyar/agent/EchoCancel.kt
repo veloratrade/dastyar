@@ -477,9 +477,33 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             refCursor += block
             aec.process(micB, refB, linB)
             if (suppress) res.process(linB, aec.echoOut, aec.leak, resB) else System.arraycopy(linB, 0, resB, 0, block)
+            guardDivergence()
             if (outLen + block <= outFifo.size) { System.arraycopy(resB, 0, outFifo, outLen, block); outLen += block }
             track()
         }
+    }
+
+    /** بلوک‌هایی که خروجی AEC از ورودی بلندتر بود و خود میکروفون جایش رفت */
+    var passthroughBlocks = 0
+        private set
+    /** بازنشانی فیلتر به‌خاطر واگرایی پیوسته */
+    var divergenceResets = 0
+        private set
+    private var divergedRun = 0
+
+    /**
+     * ۲.۲۵: محافظ واگرایی. حذف پژواک فقط می‌تواند انرژی کم کند؛ خروجیِ بلندتر از میکروفون یعنی فیلتر غلط است (لاگ ۱۲:۱۹:۰۷:
+     * ERLE≈−۱۰ dB). آن بلوک خودِ میکروفون می‌رود (هرگز بدتر از بی‌AEC نیست) و اگر [DIVERGE_BLOCKS] بلوک پشت‌سرهم ادامه داشت
+     * فیلتر و سرکوب از نو شروع می‌کنند.
+     */
+    private fun guardDivergence() {
+        var eo = 0.0; var em = 0.0
+        for (k in 0 until block) { eo += resB[k] * resB[k]; em += micB[k] * micB[k] }
+        if (em > block * 100.0 && eo > em * DIVERGE_RATIO) {
+            System.arraycopy(micB, 0, resB, 0, block)
+            passthroughBlocks++
+            if (++divergedRun >= DIVERGE_BLOCKS) { aec.reset(); res.reset(); divergenceResets++; divergedRun = 0; erleDb = 0.0 }
+        } else divergedRun = 0
     }
 
     private fun alignRef(nanos: Long) {
@@ -533,5 +557,9 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         const val TOLERANCE = 320
         /** لرزش مُهر زمانی که نادیده گرفته می‌شود (نمونه) */
         const val RESYNC = 96
+        /** خروجی بیش از ~۱ dB بلندتر از ورودی = واگرا */
+        const val DIVERGE_RATIO = 1.26
+        /** ۸ بلوک (۱۲۸ میلی‌ثانیه) واگرایی پیوسته → بازنشانی */
+        const val DIVERGE_BLOCKS = 8
     }
 }

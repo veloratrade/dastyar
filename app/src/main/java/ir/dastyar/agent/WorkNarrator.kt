@@ -64,3 +64,21 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
         }
     }
 }
+
+/**
+ * ۲.۲۵: زمان‌سنجی «یه لحظه…» (منطق خالص، با تست): از تصمیم مسیر (route) تا شروع واقعی صدای محلی.
+ * هدف: کمتر از ~۳۰۰ میلی‌ثانیه بعد از route (قدم اول با تأخیر [FIRST_STEP_DELAY_MS] شروع می‌شود).
+ */
+object AckTiming {
+    const val FIRST_STEP_DELAY_MS = 100L
+    @Volatile var routeAt = 0L
+
+    fun markRoute(now: Long = System.currentTimeMillis()) { routeAt = now }
+
+    fun sinceRoute(now: Long): Long = if (routeAt > 0 && now >= routeAt && now - routeAt < 120_000) now - routeAt else -1
+
+    fun startedLine(now: Long, requestedAt: Long): String {
+        val r = sinceRoute(now)
+        return "latency: ack local first audio ${now - requestedAt}ms after request" + (if (r >= 0) ", ${r}ms after route decision" else "")
+    }
+}

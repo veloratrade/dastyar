@@ -37,8 +37,11 @@ object MicPolicy {
      * (صدای تمیز و خطی برای رونویسی و برای AEC خودمان). فقط وقتی اپ دیگری هنوز شنیده می‌شود (فوکوس را نادیده گرفت یا فقط آرام شد)
      * VOICE_COMMUNICATION اول است (AEC سخت‌افزاری، اگر برای موزیک مرجع داشته باشد). بقیه پشتیبان‌اند (میکروفون مرده/باز نشد).
      */
-    fun forTurn(otherAudible: Boolean): List<Int> =
-        ordered(if (otherAudible) listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC) else listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION))
+    fun forTurn(otherAudible: Boolean, otherPausedByUs: Boolean = false): List<Int> =
+        ordered(if (otherAudible && !otherPausedByUs) listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC) else listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION))
+    // ۲.۲۵: وقتی همین گفت‌وگو فوکوس موقت گرفته و اپ دیگر را مکث کرده (OTHER_PAUSED)، «otherAudible» اغلب فقط پیکربندی پخشِ
+    // هنوز-باز همان اپِ مکث‌شده است؛ VOICE_COMMUNICATION روی SM-A266B در این حالت تقریباً صفر داد (noise=3 peak=9، لاگ ۱۲:۱۹:۳۰).
+    // پس آن‌جا هم VOICE_RECOGNITION اول است؛ [LowSignalDetector] اگر منبعی کفِ نزدیک صفر داد، زود (۵۰۰ میلی‌ثانیه) منبع بعدی را امتحان می‌کند.
 
     /** سازگاری: playback = اپ دیگری شنیده می‌شود */
     fun sources(playback: Boolean): List<Int> = forTurn(playback)
@@ -172,11 +175,11 @@ object TurnAudio {
     data class Plan(val sources: List<Int>, val ownAec: Boolean, val trustPrior: Boolean, val playbackSafeEnd: Boolean, val maxMs: Long)
     const val PLAYBACK_MAX_MS = 12_000L
 
-    fun plan(ownPlaying: Boolean, ownRefLive: Boolean, otherAudible: Boolean, maxMs: Long): Plan {
+    fun plan(ownPlaying: Boolean, ownRefLive: Boolean, otherAudible: Boolean, maxMs: Long, otherPausedByUs: Boolean = false): Plan {
         val aec = ownPlaying && ownRefLive
         val audible = ownPlaying || otherAudible
         return Plan(
-            sources = MicPolicy.forTurn(otherAudible && !ownPlaying),
+            sources = MicPolicy.forTurn(otherAudible && !ownPlaying, otherPausedByUs),
             ownAec = aec,
             trustPrior = !audible,
             playbackSafeEnd = audible,
@@ -237,11 +240,94 @@ object FollowUpPolicy {
     const val MAX_MS = 10_000L
     const val CLOSE_TALK_SNR = 4.0
 
-    fun accept(text: String, playback: Boolean, mediaCommand: Boolean, songRequest: Boolean, wakeSaid: Boolean, snr: Double): Boolean = when {
-        text.isBlank() -> false
-        mediaCommand || songRequest -> true
-        !playback -> true
-        wakeSaid -> true
-        else -> snr >= CLOSE_TALK_SNR
+    /** ERLE کمتر از این یعنی AEC هنوز همگرا نشده (یا واگرا شده): SNR بعد از AEC معتبر نیست */
+    const val AEC_CONVERGED_DB = 3.0
+    /** نسبت صدای خام (پیش از AEC) شروع حرف به کف خام: کمتر از این یعنی تغییری در صدا نبود (همان آهنگ) */
+    const val RAW_ONSET_MIN = 1.25
+
+    /**
+     * SNR بعد از AEC قابل اعتماد است؟ ۲.۲۵: در لاگ ۱۲:۱۵:۵۷ ضبط ۴۶۰ میلی‌ثانیه بعد از شروع گوش دادن شروع شد (AEC همگرا نشده،
+     * ERLE≈۰) و snr=۰٫۰ («نامعلوم»: هیچ قاب بلندی بعد از شروع شمرده نشده بود) حرف ۱۵ نویسه‌ای کاربر را رد کرد.
+     */
+    fun snrTrusted(snr: Double, erleDb: Double): Boolean = snr > 0.0 && (erleDb.isNaN() || erleDb >= AEC_CONVERGED_DB)
+
+    fun accept(text: String, playback: Boolean, mediaCommand: Boolean, songRequest: Boolean, wakeSaid: Boolean, snr: Double,
+               erleDb: Double = Double.NaN, rawSnr: Double = 0.0): Boolean =
+        reason(text, playback, mediaCommand, songRequest, wakeSaid, snr, erleDb, rawSnr).startsWith("accept")
+
+    /** تصمیم با دلیل (برای لاگ): «accept: …» یا «reject: …» */
+    fun reason(text: String, playback: Boolean, mediaCommand: Boolean, songRequest: Boolean, wakeSaid: Boolean, snr: Double,
+               erleDb: Double = Double.NaN, rawSnr: Double = 0.0): String = when {
+        text.isBlank() -> "reject: empty"
+        mediaCommand || songRequest -> "accept: media command"
+        !playback -> "accept: no playback"
+        wakeSaid -> "accept: name said"
+        snrTrusted(snr, erleDb) -> if (snr >= CLOSE_TALK_SNR) "accept: close talk snr" else "reject: far/lyrics snr"
+        // SNR بعد از AEC نامعلوم/نامعتبر: صدای خامِ شروع حرف + شبیه درخواست بودن متن
+        rawSnr > 0.0 && rawSnr < RAW_ONSET_MIN -> "reject: aec not converged, no raw onset"
+        plausibleRequest(text) -> "accept: aec not converged, request-like text"
+        else -> "reject: aec not converged, not request-like"
+    }
+
+    private val verbEnd = setOf("کن", "کنید", "کنین", "بکن", "بذار", "بزار", "بزن", "بده", "بگو", "بخون", "برو", "بفرست", "بیار", "ببند", "بپرس",
+        "بگیر", "بنویس", "بشه", "کنم", "بدم", "بزنم", "بذارم", "نکن", "نزن", "نذار", "بذارش", "بزنش", "بکنش", "بخونش", "پخش", "قطع")
+    private val questionWords = setOf("چی", "چیه", "چند", "چنده", "کی", "کجا", "کجاست", "چطور", "چطوری", "چرا", "ایا", "آیا", "کدوم", "کدام", "چه", "چقدر")
+    private val cueWords = setOf("آهنگ", "اهنگ", "موزیک", "صدا", "صداش", "ولوم", "بعدی", "قبلی", "بلند", "بلندتر", "آروم", "اروم", "آرومتر", "زیاد", "کم",
+        "تایمر", "هشدار", "زنگ", "پیام", "ساعت", "هوا", "لطفا", "ولورا", "velora", "stop", "next", "pause")
+
+    /** متن شبیه درخواست از دستیار است (فعل امری، پرسش، کلمه‌ی پخش/دستیار) و نه یک تکه شعر بلند؟ */
+    fun plausibleRequest(text: String): Boolean {
+        val raw = text.trim()
+        val n = VoiceText.normFa(raw)
+        if (n.isEmpty()) return false
+        val words = n.split(' ').filter { it.isNotBlank() }
+        if (words.size > 12) return false
+        if (raw.endsWith("؟") || raw.endsWith("?")) return true
+        return words.any { it in verbEnd || it in questionWords || it in cueWords } || words.last().let { it.endsWith("کن") || it.endsWith("بده") }
+    }
+}
+
+/**
+ * ۲.۲۵: منبع میکروفونی که «زنده» است ولی تقریباً هیچ صدایی نمی‌دهد (منطق خالص، با تست).
+ *
+ * [SilentCaptureDetector] فقط صفر دیجیتال (کمتر از ۴) را مرده می‌داند؛ روی SM-A266B، VOICE_COMMUNICATION وقتی اپ دیگری مکث شده
+ * بود کف ۳ و قله‌ی ۹ داد (۹ ثانیه کر ماند). اگر در [windowMs] اول صدک ۹۰ سطح زیر [lowRms] بماند، منبع «کم‌صدا» است و
+ * منبع بعدی امتحان می‌شود (فقط پیش از شروع حرف؛ صدای اتاق ساکت با VOICE_RECOGNITION معمولاً ۵۰ تا ۲۰۰ است).
+ */
+class LowSignalDetector(private val windowMs: Int = 500, private val lowRms: Double = 12.0) {
+    enum class Verdict { PENDING, OK, LOW }
+    private val levels = ArrayList<Double>()
+    private var ms = 0
+    var verdict = Verdict.PENDING
+        private set
+    var p90 = 0.0
+        private set
+
+    fun feed(rms: Double, frameMs: Int): Verdict {
+        if (verdict != Verdict.PENDING) return verdict
+        ms += frameMs
+        levels.add(rms)
+        if (ms >= windowMs) {
+            val s = levels.sorted()
+            p90 = s[((s.size - 1) * 0.9).toInt()]
+            verdict = if (p90 < lowRms) Verdict.LOW else Verdict.OK
+        }
+        return verdict
+    }
+}
+
+/**
+ * ۲.۲۵: آستانه‌ی پایان حرف بعد از مکث پخش‌کننده‌ی ولورا وسط حرف کاربر (منطق خالص، با تست).
+ *
+ * ضبط روی آهنگ با کف صدای آهنگ (مثلاً ۲۰۰۰) کالیبره می‌شود؛ همین که کاربر شروع کرد پخش‌کننده مکث می‌کند و بقیه‌ی حرف
+ * کاربر زیر آستانه‌ی «آهنگ» (۵۰۰۰+) می‌افتد → «سکوت» → ضبط بعد از ~۷۰۰ میلی‌ثانیه بریده می‌شد (لاگ ۱۲:۱۵:۵۷: ۱۲۰۰ میلی‌ثانیه
+ * صدا، voiced=100ms). بعد از مکث، آستانه به سطح اتاق ساکت برمی‌گردد: نویز نوبت قبل × ۲٫۶ (اگر تازه است) یا ۴۰۰، و هرگز
+ * بالاتر از ۰٫۳ × سطح شروع حرف خود گوینده.
+ */
+object PausedPlaybackGate {
+    fun threshold(priorNoise: Double, onsetRms: Double, minThr: Double = 320.0): Double {
+        val room = if (priorNoise > 0) maxOf(priorNoise * 2.6, minThr) else 400.0
+        val cap = if (onsetRms > 0) maxOf(onsetRms * 0.3, minThr) else room
+        return minOf(room, cap)
     }
 }

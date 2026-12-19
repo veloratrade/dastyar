@@ -92,13 +92,35 @@ object WakeMatcher {
      * مرحله‌ی ۲: متن دقیق (رونویسی آنلاین) باید خود کلمه را داشته باشد، به‌صورت کلمه(های) کامل و پشت سر هم.
      * «و لورا»، «فلورا»، «ولوراها» یا «لورا» قبول نیست. برای پیش‌فرض، «Velora» لاتین هم قبول است.
      */
-    fun verifyTranscript(text: String, phrase: String): Boolean {
+    fun verifyTranscript(text: String, phrase: String): Boolean = verifyReason(text, phrase) == null
+
+    /**
+     * ۲.۲۵: پسوندهای خطابی که رونویسی گاهی به اسم می‌چسباند («ولوراجان»، «ولورای عزیز» → «ولورای»).
+     * فقط برای خود اسم پیش‌فرض و املاهای غیرواژه‌ی آن ([VELORA_SPELLINGS])؛ «لورا»/«فلورا» همچنان رد می‌شوند.
+     */
+    private val ADDRESS_SUFFIXES = listOf("جان", "جون", "ی", "یی", "ه", "خانم", "خانوم")
+
+    /**
+     * دلیل رد شدن مرحله‌ی ۲ (null یعنی قبول). برای لاگ «عیب‌یابی صدا»: empty / split (اسم چندتکه نوشته شده، مثل «و لورا») /
+     * similar (کلمه‌ی هم‌آوا مثل «لورا»، «فلورا») / absent.
+     * ۲.۲۵: املاهای غیرواژه‌ی Vosk («ولوورا»، «ولیورا»…) و اسم با پسوند خطابی هم وقتی یک کلمه‌ی کامل‌اند پذیرفته می‌شوند
+     * (دستورِ همان نفس اغلب «ولوراجان آهنگ بذار» یا «ولیورا …» رونویسی می‌شد و بی‌صدا رد می‌شد).
+     */
+    fun verifyReason(text: String, phrase: String): String? {
         val t = tokens(text)
+        if (t.isEmpty()) return "empty transcript"
         val accepted = mutableListOf(tokens(phrase))
         if (isDefault(phrase)) { accepted.add(listOf(DEFAULT_PHRASE)); accepted.add(listOf(DEFAULT_LATIN)) }
-        return accepted.filter { it.isNotEmpty() }.any { p ->
+        val exact = accepted.filter { it.isNotEmpty() }.any { p ->
             (0..t.size - p.size).any { i -> p.indices.all { j -> t[i + j] == p[j] } }
         }
+        if (exact) return null
+        val single = spotTargets(phrase)
+        if (single.isNotEmpty() && t.any { w -> w in single || single.any { n -> w.startsWith(n) && w.removePrefix(n) in ADDRESS_SUFFIXES } }) return null
+        if (containsJoined(text, single)) return "split (name written as several words)"
+        val similar = setOf("لورا", "فلورا", "ولو", "ولی", "لاورا", "laura", "flora")
+        if (t.any { it in similar }) return "similar word (${t.first { it in similar }}) instead of the name"
+        return "name absent from transcript"
     }
 
     /**

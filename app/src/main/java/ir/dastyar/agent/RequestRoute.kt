@@ -47,6 +47,22 @@ object RequestRoute {
         return if (words <= 8 && !app) Mode.QUICK else Mode.TASK
     }
 
+    /** ۲.۲۵: چرا [classify] این مسیر را داد (برای لاگ «route: …»؛ همان ترتیب قاعده‌ها) */
+    fun why(text: String): String {
+        val t = n(text)
+        if (t.isEmpty()) return "empty → quick"
+        if (screenRef.containsMatchIn(t)) return "refers to the screen"
+        val words = t.split(' ').size
+        val inApp = inAppVerb.containsMatchIn(t)
+        val app = appNames.containsMatchIn(t)
+        if (multiStep.containsMatchIn(t)) return "multi-step wording"
+        if (app && (inApp || Regex("پیام|بفرست|بنویس|بگو").containsMatchIn(t))) return "message/in-app action in a named app"
+        if (deviceCmd.containsMatchIn(t) && !inApp && words <= 14) return "device command ($words words)"
+        if (inApp) return "in-app verb"
+        if (chat.containsMatchIn(t) && words <= 16) return "chat/question ($words words)"
+        return if (words <= 8 && !app) "short ($words words)" else if (app) "names an app" else "long request ($words words)"
+    }
+
     /** کار درباره‌ی همین صفحه است؟ (اسکرین‌شات از همان قدم اول) */
     fun aboutScreen(text: String): Boolean = screenRef.containsMatchIn(n(text))
 }
@@ -222,6 +238,12 @@ object ModelHistory {
  * مسیر سریع دقیقاً یک فراخوانی مدل است (منطق خالص، با تست): بعد از اجرای ابزارهای همان یک نوبت،
  * یا جواب محلی و پایان، یا رفتن به مسیر کار (با صفحه)؛ هرگز «قدم دوم سریع».
  */
+/** ۲.۲۵: خلاصه‌ی نتیجه‌ی ابزارهای مسیر سریع برای لاگ «route: quick → task» (منطق خالص، با تست) */
+object RouteLog {
+    fun detail(results: List<Pair<String, String>>): String =
+        results.joinToString("; ", prefix = "[", postfix = "]") { (name, res) -> "$name → ${res.replace('\n', ' ').take(90)}" }
+}
+
 object QuickTurn {
     enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, CALL_SENT, TASK }
 

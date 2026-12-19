@@ -79,6 +79,49 @@ class OwnVoiceGate(
 }
 
 /**
+ * ۲.۲۵: آمار VAD قطع حرف ولورا برای «عیب‌یابی صدا» (منطق خالص، با تست): هر [everyFrames] قاب یک خط با صدک‌های میکروفون
+ * (بعد از AEC)، مرجع پخش و آستانه، و در پایان بیشترین نسبت میکروفون به آستانه. تا ۲.۲۴ هیچ خطی نبود و معلوم نبود چرا قطع
+ * حرف هیچ‌وقت فعال نمی‌شود.
+ */
+class BargeStats(private val everyFrames: Int = 100) {
+    private val mic = ArrayList<Double>()
+    private val refs = ArrayList<Double>()
+    private val thrs = ArrayList<Double>()
+    var frames = 0
+        private set
+    var maxMic = 0.0
+        private set
+    /** بیشترین میکروفون ÷ آستانه (۱ یا بیشتر یعنی دست‌کم یک قاب «بلند» بود) */
+    var maxRatio = 0.0
+        private set
+    var onsets = 0
+    var cancels = 0
+
+    /** true یعنی وقت یک خط آمار است ([window]) */
+    fun feed(micRms: Double, ref: Double, thr: Double): Boolean {
+        frames++
+        mic.add(micRms); thrs.add(thr)
+        if (ref >= 0) refs.add(ref)
+        if (micRms > maxMic) maxMic = micRms
+        if (thr > 0) maxRatio = maxOf(maxRatio, micRms / thr)
+        return frames % everyFrames == 0
+    }
+
+    private fun pct(l: List<Double>, p: Double): Double = if (l.isEmpty()) -1.0 else l.sorted()[((l.size - 1) * p).toInt()]
+
+    /** خط آمار پنجره‌ی اخیر و پاک کردن آن */
+    fun window(coupling: Double, floor: Double, erleDb: Double?): String {
+        val line = "mic p50=${pct(mic, 0.5).toInt()} p90=${pct(mic, 0.9).toInt()} max=${pct(mic, 1.0).toInt()} " +
+            "ref p50=${pct(refs, 0.5).toInt()} thr p50=${pct(thrs, 0.5).toInt()} coupling=${"%.2f".format(coupling)} floor=${floor.toInt()}" +
+            (if (erleDb != null) " ERLE=${"%.1f".format(erleDb)}dB" else "")
+        mic.clear(); refs.clear(); thrs.clear()
+        return line
+    }
+
+    fun summary(): String = "frames=$frames maxMic=${maxMic.toInt()} maxMic/thr=${"%.2f".format(maxRatio)} onsets=$onsets cancels=$cancels"
+}
+
+/**
  * پایان صحبت تطبیقی: معمولاً ۷۰۰ تا ۹۰۰ میلی‌ثانیه سکوت (جواب سریع)، ولی اگر کاربر وسط همین جمله
  * (یا در نوبت‌های قبل) مکث کرده و بعد ادامه داده، صبر به اندازه‌ی مکث‌های خودش بیشتر می‌شود (تا [capMs]) تا وسط حرفش قطع نشود.
  */
