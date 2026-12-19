@@ -257,10 +257,12 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         hint = "از ولورا بپرسید..."; typeface = VeloraType.bold(ctx)
         setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(t.color)
         background = null; setPadding(0, 0, 0, 0); includeFontPadding = false
-        maxLines = 2; setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false
+        maxLines = 2
         gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         textDirection = View.TEXT_DIRECTION_ANY_RTL
         imeOptions = EditorInfo.IME_ACTION_SEND; inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+        // بعد از inputType (که تک‌خطی و اسکرول افقی را برمی‌گرداند): شکستن خط، با همان دکمه‌ی «ارسال» کیبورد
+        setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false; maxLines = 2
         setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { cb.send(); true } else false }
         inputLayer.add(this, "input", 400f, 1488f, t.x + 4, 1584f)
     }

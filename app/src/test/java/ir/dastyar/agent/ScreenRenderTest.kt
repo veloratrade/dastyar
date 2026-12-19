@@ -100,25 +100,9 @@ class ScreenRenderTest {
         val m = main(a)
         m.input.setText("برام آهنگ آروم بذار"); m.inputText(true)
         shoot(a, m.root, "main_typing.png")
-        // تشخیص: ویژگی‌های EditText و رسم جداگانه‌اش (رنگ متن در نما تیره دیده شد)
-        val e = m.input
-        val info = StringBuilder()
-        fun dump(tag: String, x: android.widget.EditText) {
-            info.append("$tag text='${x.text}' size=${x.textSize} color=${Integer.toHexString(x.currentTextColor)} hint=${Integer.toHexString(x.currentHintTextColor)} ")
-            info.append("shadowR=${x.shadowRadius} shadowC=${Integer.toHexString(x.shadowColor)} alpha=${x.alpha} enabled=${x.isEnabled} w=${x.width} h=${x.height} ")
-            info.append("layoutW=${x.layout?.width} lines=${x.layout?.lineCount} lineLeft=${x.layout?.getLineLeft(0)} lineRight=${x.layout?.getLineRight(0)} scrollX=${x.scrollX} scrollY=${x.scrollY} ")
-            info.append("hFade=${x.isHorizontalFadingEdgeEnabled} vFade=${x.isVerticalFadingEdgeEnabled} gravity=${x.gravity} layer=${x.layerType} bg=${x.background} fg=${x.foreground} paintAlpha=${x.paint.alpha} paintColor=${Integer.toHexString(x.paint.color)}\n")
-        }
-        dump("main", e)
-        val solo = Bitmap.createBitmap(e.width.coerceAtLeast(1), e.height.coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-        Canvas(solo).also { it.drawColor(Color.BLACK); e.draw(it) }
-        out("diag_main_input.png").outputStream().use { solo.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        val plain = android.widget.EditText(a).apply { setText("سلام دنیا"); setTextColor(Color.WHITE); textSize = 20f; background = null }
-        plain.measure(View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(120, View.MeasureSpec.EXACTLY)); plain.layout(0, 0, 600, 120)
-        dump("plain", plain)
-        val pb = Bitmap.createBitmap(600, 120, Bitmap.Config.ARGB_8888); Canvas(pb).also { it.drawColor(Color.BLACK); plain.draw(it) }
-        out("diag_plain_input.png").outputStream().use { pb.compress(Bitmap.CompressFormat.PNG, 100, it) }
-        out("diag_input.txt").writeText(info.toString())
+        // متن باید داخل کادر چیده شده باشد (نه اسکرول افقی در عرض ۱۰۴۸۵۷۶ — اشکالی که در نمای دور ۳ دیده شد)
+        assert((m.input.layout?.width ?: 0) <= m.input.width) { "input layout is horizontally scrolling: ${m.input.layout?.width}" }
+
     }
 
     @Test fun mainListening() {

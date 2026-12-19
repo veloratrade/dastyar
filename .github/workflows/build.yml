@@ -120,6 +120,5 @@ jobs:
             out/personalize.png
             out/chat_rose.png
             out/main_typing.png
-            out/diag_*
           if-no-files-found: error
           retention-days: 14

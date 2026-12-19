@@ -336,10 +336,12 @@ class VeloraChatScreen(
         hint = "از ولورا بپرسید..."; typeface = VeloraType.medium(ctx)
         setTextColor(cream); setHintTextColor(Color.rgb(150, 146, 140))
         background = null; setPadding(0, 0, 0, 0); includeFontPadding = false
-        maxLines = 3; setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false
+        maxLines = 3
         gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         textDirection = View.TEXT_DIRECTION_ANY_RTL
         imeOptions = EditorInfo.IME_ACTION_SEND; inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
+        // بعد از inputType (که تک‌خطی و اسکرول افقی را برمی‌گرداند): شکستن خط، با همان دکمه‌ی «ارسال» کیبورد
+        setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false; maxLines = 3
         setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { cb.send(); true } else false }
         isEnabled = !preview; isFocusable = !preview
     }

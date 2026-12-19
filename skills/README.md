@@ -111,8 +111,11 @@ Always report honestly what was compromised; if you loop more than twice on one 
   so renders only come from CI. Local `compileDebugKotlin` / `testDebugUnitTest` work if a JDK 17 + SDK are installed,
   but the sandbox home (`~/tools`, `~/.gradle`) can be wiped between sessions, and `assembleRelease` locally ran out of
   memory (7 GB). Plan on CI (~6 min per push) and batch fixes per round.
-- **Single-line EditText hint rendered dark and high** in the Robolectric render (horizontal fading edge / state colours).
-  Hints are now `InkText` overlays (same ink placement as `compose.text`); the EditText hint is transparent (kept for TalkBack).
+- **EditText text/hint invisible in the render (rounds 1–3):** setting `inputType` *after* `setHorizontallyScrolling(false)`
+  silently turns the field back into a horizontally-scrolling single line (layout width 1 048 576, text far off-screen;
+  only a dark smear was visible). Always configure `inputType` first, then `setHorizontallyScrolling(false)` / `maxLines`.
+  `ScreenRenderTest.mainTyping` asserts the layout fits the field. Hints are `InkText` overlays (same ink placement as
+  `compose.text`); the EditText hint is transparent (kept for TalkBack).
 - `TextUtils.ellipsize` did not shorten Latin-in-RTL strings in the render; `InkText.fitWidth` drops 2 chars + «…» like compose.
 - `RenderEffect` blur is hardware-only (API 31+) and absent from software/Robolectric drawing. The orb backdrop is a
   ¼-scale snapshot of the content blurred in Kotlin (`VeloraLook.boxBlur`) — identical on every API level and in CI.
