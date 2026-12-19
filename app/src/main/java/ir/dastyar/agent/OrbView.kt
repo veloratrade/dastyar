@@ -119,12 +119,7 @@ class OrbView(context: Context) : View(context) {
         if (r < 1f) return
         val bodyA = 1f - 0.85f * morph
 
-        if (luxe) drawLuxe(c, cx, cy, r, half, bodyA) else {
-            // هاله‌ی گرم
-            val glowR = (r * (1.35f + (if (mode == Mode.SPEAKING) speakLevel * 0.25f else 0f))).coerceAtMost(half)
-            paint.shader = RadialGradient(cx, cy, glowR, intArrayOf(withAlpha(colors()[0], (if (brand) 0.45f else 0.33f) * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, glowR, paint)
-        }
+        if (luxe) drawLuxe(c, cx, cy, r, half, bodyA) else drawArt(c, cx, cy, r, half, bodyA)
 
         // موج‌های صدای میکروفون (گوش دادن)
         if (mode == Mode.LISTENING && bodyA > 0.05f) {
@@ -145,20 +140,6 @@ class OrbView(context: Context) : View(context) {
                 ring.color = withAlpha(if (k == 0) goldL else gold, (0.55f - k * 0.15f) * (0.4f + level) * bodyA)
                 c.drawPath(wave, ring)
             }
-        }
-
-        if (!luxe) {
-            // بدنه‌ی چرخان
-            c.save()
-            c.rotate((t * (if (mode == Mode.THINKING) 25f else 40f)) % 360f, cx, cy)
-            paint.shader = SweepGradient(cx, cy, colors(), null)
-            paint.alpha = (255 * bodyA).toInt()
-            c.drawCircle(cx, cy, r, paint)
-            c.restore()
-            paint.alpha = 255
-            // درخشش مرکز
-            paint.shader = RadialGradient(cx - r * 0.25f, cy - r * 0.3f, r, intArrayOf(withAlpha(Color.WHITE, 0.4f * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r, paint)
         }
 
         // درخشش پیشرفت (کار در اپ‌ها)
@@ -190,6 +171,32 @@ class OrbView(context: Context) : View(context) {
 
         // نشان «V» طلایی لوگو
         if (morph > 0.01f) drawV(c, cx, cy, baseR * (0.85f + 0.15f * morph), morph)
+    }
+
+    // ───── گوی جدید ولورا (همان آرت‌ورک داخل اپ: velora_orb) برای همه‌ی گوی‌ها، از جمله گوی شناور بیدارباش
+    private val art: android.graphics.drawable.Drawable? = context.getDrawable(R.drawable.velora_orb)?.mutate()
+    private val errFilter = android.graphics.PorterDuffColorFilter(Color.parseColor("#EF4444"), android.graphics.PorterDuff.Mode.MODULATE)
+
+    /** حلقه‌ی آرت‌ورک حدود ۰٫۶۵ اندازه‌ی تصویر است؛ طوری قرار می‌گیرد که حلقه روی شعاع گوی بنشیند. */
+    private fun drawArt(c: Canvas, cx: Float, cy: Float, r: Float, half: Float, bodyA: Float) {
+        val d = art ?: return
+        val ah = (r / 0.654f).coerceAtMost(half * 1.15f)
+        c.save()
+        c.translate(cx, cy)
+        val spin = when (mode) {
+            Mode.THINKING -> (t * 60f) % 360f
+            Mode.WORKING -> (t * 90f) % 360f
+            Mode.IDLE -> if (ambient) 4f * sin(t * 1.2f) else 0f
+            else -> 4f * sin(t * 1.5f)
+        }
+        c.rotate(spin)
+        d.setBounds(-ah.toInt(), -ah.toInt(), ah.toInt(), ah.toInt())
+        d.colorFilter = if (mode == Mode.ERROR) errFilter else null
+        val idleDim = if (mode == Mode.IDLE && !ambient && !brand) 0.75f else 1f
+        val speakBoost = if (mode == Mode.SPEAKING) 0.85f + 0.15f * speakLevel else 1f
+        d.alpha = (255 * bodyA * idleDim * speakBoost).toInt().coerceIn(0, 255)
+        d.draw(c)
+        c.restore()
     }
 
     // ───── گوی لوکس
