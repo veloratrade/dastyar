@@ -226,6 +226,13 @@ ap = np.clip((ap - 16 / 255) / (1 - 16 / 255), 0, 1) * st
 cv2.imwrite(os.path.join(OUT, "vl_pill.png"), np.dstack([Cp, ap[..., None] * 255]).astype(np.uint8))
 # VELORA wordmark alone (chat header)
 L.append(save_layer("vl_wordmark", O, DARK, (346, 176, 544, 216), feather=4))
+# the slice keeps the dark backdrop around the letters as near-opaque black, which shows as a box on photo
+# backgrounds: keep only the lit letters + glow (alpha follows brightness)
+_wm = os.path.join(OUT, "vl_wordmark.png")
+_a = cv2.imread(_wm, cv2.IMREAD_UNCHANGED).astype(np.float32)
+_lum = _a[..., :3].max(-1)
+_a[..., 3] *= np.clip((_lum - 18) / 80, 0, 1)
+cv2.imwrite(_wm, _a.clip(0, 255).astype(np.uint8))
 # brand emblem (sharper source, branding/velora-logo.png) for header variant B
 logo = cv2.imread(os.path.join(ROOT, "branding/velora-logo.png")).astype(np.float32)
 circle = logo[20:925, 150:1105]

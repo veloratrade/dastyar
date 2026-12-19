@@ -12,3 +12,13 @@ The user's mockups are the pixel spec (`main_mockup.png`, `chat_mockup.jpg`, top
   The app's layout will read the same numbers.
 * `compose.py` — composite preview of both screens from the same assets, positions and Vazirmatn fonts.
   `preview/` holds the composites (NOT device renders).
+
+## Fit-to-one-screen, orb, personalisation (Dec 19, preview stage)
+
+* `fit.json` — the layout numbers for the no-scroll main screen (bands, gaps, scale s ≤ 0.90, floor 0.75, 11 sp text
+  floor), the header (emblem **variant B**, «ولورا» top-right without logo) and the orb transition (header emblem →
+  centre orb on wake and back: sizes, positions, 360/320 ms FastOutSlowIn, halo/arc motion).
+* `fit.py` — renders `out/preview/fit/main_fit_{2400,2160,1920}.png`, `main_fit_listening.png`,
+  `chat_fit_{2400,2160}.png` inside a phone frame with status + 3-button nav bar; `solve()` is the maths the app must use.
+* `personalize.py` + `../personalize/` — personalisation previews and spec.
+* `vl_wordmark.png` alpha now follows brightness (the old slice had a near-black box that showed on photo backgrounds).

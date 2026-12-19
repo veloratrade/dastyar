@@ -335,6 +335,10 @@
   "send": 70,
   "radius": 52,
   "weight": "medium",
-  "pill_glow_y": 11
+  "pill_glow_y": 11,
+  "header_pull_up": 44,
+  "emblem_b_over_a": 1.03,
+  "list_gap_above_composer": 24,
+  "list_fade": 40
  }
 }

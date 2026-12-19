@@ -1,0 +1,150 @@
+{
+ "_doc": "Velora personalisation («شخصی‌سازی») defaults and options. Persist later in DataStore (Preferences) under the keys in SPEC.md. Preview: design/mockup-slicer/personalize.py",
+ "defaults": {
+  "chat_bg": "default",
+  "photo_uri": null,
+  "blur_pct": 40,
+  "dim_pct": 55,
+  "bubble_pct": 85,
+  "accent": "gold"
+ },
+ "chat_bg": {
+  "default": {
+   "label": "پیش‌فرض",
+   "asset": "vl_chat_art"
+  },
+  "presets": {
+   "night_gold": {
+    "label": "شب طلایی",
+    "kind": "radial",
+    "from": [
+     58,
+     40,
+     14
+    ],
+    "to": [
+     4,
+     3,
+     2
+    ]
+   },
+   "midnight": {
+    "label": "نیمه‌شب",
+    "kind": "linear",
+    "from": [
+     14,
+     22,
+     48
+    ],
+    "to": [
+     2,
+     3,
+     8
+    ]
+   },
+   "emerald": {
+    "label": "زمرد تیره",
+    "kind": "linear",
+    "from": [
+     8,
+     44,
+     32
+    ],
+    "to": [
+     2,
+     6,
+     5
+    ]
+   },
+   "burgundy": {
+    "label": "آلبالویی",
+    "kind": "radial",
+    "from": [
+     70,
+     14,
+     26
+    ],
+    "to": [
+     6,
+     2,
+     3
+    ]
+   },
+   "graphite": {
+    "label": "گرافیت",
+    "kind": "solid",
+    "from": [
+     26,
+     26,
+     28
+    ],
+    "to": [
+     26,
+     26,
+     28
+    ]
+   },
+   "black": {
+    "label": "مشکی",
+    "kind": "solid",
+    "from": [
+     0,
+     0,
+     0
+    ],
+    "to": [
+     0,
+     0,
+     0
+    ]
+   }
+  },
+  "photo": {
+   "label": "عکس من",
+   "source": "Photo Picker (ActivityResultContracts.PickVisualMedia, no storage permission); copied into app files, downscaled to 1440 px long side",
+   "blur_max_dp": 30,
+   "dim_range": [
+    0,
+    85
+   ],
+   "vignette": "top 18 % and bottom 15 % darkened up to 45/50 % so header and composer stay readable"
+  }
+ },
+ "accents": {
+  "gold": {
+   "label": "طلایی",
+   "hue": 36,
+   "sat_mul": 1.0,
+   "val_mul": 1.0
+  },
+  "rose": {
+   "label": "رزگلد",
+   "hue": 8,
+   "sat_mul": 0.62,
+   "val_mul": 1.02
+  },
+  "platinum": {
+   "label": "پلاتینی",
+   "hue": 215,
+   "sat_mul": 0.07,
+   "val_mul": 1.06
+  },
+  "emerald": {
+   "label": "زمردی",
+   "hue": 150,
+   "sat_mul": 0.85,
+   "val_mul": 0.92
+  },
+  "sapphire": {
+   "label": "یاقوتی",
+   "hue": 218,
+   "sat_mul": 0.85,
+   "val_mul": 1.0
+  }
+ },
+ "_accent_doc": "Accent = hue remap of the gold family (hue 22–50°, sat > 0.12) on every gold asset (rims, icons, mic ring, emblem, orb halo, chat art); creams/whites/greens untouched. In the app: a ColorMatrix/RuntimeShader per accent applied to the vl_* bitmaps once and cached, plus accent colours for vector strokes.",
+ "layout": {
+  "preview_h": 520,
+  "tile_h": 232
+ }
+}

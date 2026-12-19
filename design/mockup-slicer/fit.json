@@ -1,0 +1,173 @@
+{
+ "_doc": "Velora 2.29.2 fit-to-one-screen layout numbers (main screen + chat). Units: 'mockup px' = px of the 887x1774 mockup (u = screenWidthPx/887); dp where named. Read by fit.py (preview) and, after approval, by the Compose layout. See README.md#fit.",
+ "main": {
+  "s_max": 0.9,
+  "s_min": 0.75,
+  "pad_top_dp": 4,
+  "pad_bottom_dp": 6,
+  "bands": [
+   [
+    "header",
+    0,
+    240
+   ],
+   [
+    "status",
+    262,
+    312
+   ],
+   [
+    "answer",
+    325,
+    510
+   ],
+   [
+    "result",
+    522,
+    570
+   ],
+   [
+    "cards",
+    596,
+    1200
+   ],
+   [
+    "buttons",
+    1212,
+    1432
+   ],
+   [
+    "input",
+    1436,
+    1632
+   ]
+  ],
+  "gaps": [
+   {
+    "between": "header-status",
+    "min": 22,
+    "w": 1.0
+   },
+   {
+    "between": "status-answer",
+    "min": 13,
+    "w": 0.8
+   },
+   {
+    "between": "answer-result",
+    "min": 12,
+    "w": 0.8
+   },
+   {
+    "between": "result-cards",
+    "min": 26,
+    "w": 1.2
+   },
+   {
+    "between": "cards-buttons",
+    "min": 12,
+    "w": 1.0
+   },
+   {
+    "between": "buttons-input",
+    "min": 4,
+    "w": 0.8
+   }
+  ],
+  "header": {
+   "emblem": "vl_emblem_brand (variant B, cut from branding/velora-logo.png)",
+   "emblem_w": 150,
+   "emblem_cx": 445,
+   "emblem_cy": 96,
+   "wordmark_px": [
+    421,
+    214,
+    241,
+    49
+   ],
+   "title": {
+    "text": "ولورا",
+    "weight": "bold",
+    "size": 46,
+    "color": [
+     243,
+     202,
+     93
+    ],
+    "anchor": "right",
+    "x": 855,
+    "cy": 82,
+    "glow": 3
+   }
+  },
+  "bg": {
+   "header": [
+    0,
+    240
+   ],
+   "mid_end": 1440,
+   "swoosh": [
+    1600,
+    1774
+   ]
+  },
+  "min_text_sp": 11,
+  "_min_text_doc": "no text below 11 sp after scaling: font = max(mockupSize*u*s, 11 sp); long values ellipsize at their maxw"
+ },
+ "orb": {
+  "_doc": "Wake (button / mic / hotword): the header emblem itself flies to the screen centre and grows into the orb; on finish it shrinks back into the header. No separate orb view.",
+  "rest": {
+   "cx_mock": 445,
+   "cy_mock": 96,
+   "d_mock": 150,
+   "note": "header spot, scaled by s like the rest of the header"
+  },
+  "listen_d_frac_w": 0.56,
+  "listen_d_frac_zone": 0.5,
+  "listen_cy_frac": 0.42,
+  "_listen_doc": "d = min(0.62*screenW, 0.50*(inputTop - statusBarBottom)); centre x = screenW/2, y = statusBarBottom + 0.42*(inputTop - statusBarBottom)",
+  "emblem_over_ring": 1.0,
+  "arc_r_frac": 0.935,
+  "scrim": 0.72,
+  "scrim_doc": "content above the input bar (header included) blurred 12 dp (RenderEffect, API 31+; scrim only below) and dimmed by a 72 % black scrim; the input bar stays live (wave follows the mic)",
+  "status_size_mock": 34,
+  "status_gap_mock": 40,
+  "status_dot_mock": 10,
+  "partial_size_mock": 30,
+  "transition": {
+   "enter_ms": 360,
+   "exit_ms": 320,
+   "easing": "FastOutSlowIn = cubic-bezier(0.4, 0.0, 0.2, 1.0)",
+   "props": "centre (x,y) and diameter tween rest->listen together (one Animatable 0..1 lerping all three); scrim alpha 0->0.60; header status pill fades out in the first 120 ms, the orb's status «گوش می‌دم…» fades in during the last 160 ms of enter",
+   "exit_trigger": "interaction finished (reply spoken / cancelled / timeout) -> reverse with exit_ms",
+   "interrupt": "a new wake during exit reverses from the current value (no jump)"
+  },
+  "listening_motion": {
+   "halo_breath_ms": 1600,
+   "halo_scale": [
+    0.96,
+    1.06
+   ],
+   "halo_alpha": [
+    0.35,
+    0.75
+   ],
+   "halo_follows_mic_level": true,
+   "arc_turn_ms": 2400,
+   "arc_sweep_deg": 110,
+   "arc_color": [
+    255,
+    238,
+    180
+   ],
+   "thinking": "arc speeds up to 1200 ms/turn, halo stops breathing",
+   "speaking": "halo pulses with TTS output level"
+  },
+  "blur_dp": 12
+ },
+ "screens_checked": {
+  "status_dp": 24,
+  "nav_dp_3button": 48,
+  "note": "3-button nav (48 dp) is the worst case; gesture nav (~16-24 dp) leaves more room. Insets come from WindowInsets.systemBars at runtime, never constants."
+ }
+}

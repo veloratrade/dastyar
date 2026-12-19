@@ -288,26 +288,41 @@ def soft_glow(img, im, pos, radius, alpha=.6):
     img.alpha_composite(Image.fromarray(a))
 
 
-def chat_screen(msgs, height=2160, variant="A"):
+def chat_screen(msgs, height=2160, variant="A", emblem="A", bg=None, bubble_alpha=218, top_inset=0, bottom_inset=0):
+    """emblem: 'A' mockup cut, 'B' branding/velora-logo.png cut (user's choice, Dec 19).
+    bg: None = default gold profile art, or an RGBA image already sized to the screen (personalisation).
+    bubble_alpha: glass body opacity 0..255 (personalisation slider).
+    top_inset/bottom_inset: status/nav bar px; the list is bottom-anchored between header and composer, older
+    messages scroll away under a fade below the header (the composer is always visible)."""
     Wd = 1080
     img = Image.new("RGBA", (Wd, height), (3, 3, 3, 255))
     # background art: luminous line-art profile, right-upper, as in the mockup
-    bg = Image.open(os.path.join(D, "vl_chat_art.webp")).convert("RGBA")
-    k = Wd / bg.size[0]
-    bg = bg.resize((Wd, round(bg.size[1] * k)), Image.LANCZOS)
-    img.alpha_composite(bg, (0, 0))
+    T = max(0, top_inset - SPEC["chat"].get("header_pull_up", 0)) if top_inset else 0
+    if bg is None:
+        bg = Image.open(os.path.join(D, "vl_chat_art.webp")).convert("RGBA")
+        k = Wd / bg.size[0]
+        bg = bg.resize((Wd, round(bg.size[1] * k)), Image.LANCZOS)
+        img.alpha_composite(bg, (0, T))
+    else:
+        img.alpha_composite(bg, (0, 0))
     cs = SPEC["chat"]
+    header = Image.new("RGBA", img.size)
     # header
-    em = layer("vl_emblem"); kk = cs["emblem_d"] / 146
+    if emblem == "B":
+        em = layer("vl_emblem_brand"); kk = cs["emblem_d"] * cs.get("emblem_b_over_a", 1.03) / em.size[0]
+    else:
+        em = layer("vl_emblem"); kk = cs["emblem_d"] / 146
     em = em.resize((round(em.size[0] * kk), round(em.size[1] * kk)), Image.LANCZOS)
-    img.alpha_composite(em, (round(Wd / 2 - em.size[0] / 2), round(cs["emblem_cy"] - em.size[1] / 2)))
+    header.alpha_composite(em, (round(Wd / 2 - em.size[0] / 2), round(T + cs["emblem_cy"] - em.size[1] / 2)))
     wm = layer("vl_wordmark"); kk = cs["wordmark_w"] / wm.size[0]
     wm = wm.resize((round(wm.size[0] * kk), round(wm.size[1] * kk)), Image.LANCZOS)
-    img.alpha_composite(wm, (round(Wd / 2 - wm.size[0] / 2), round(cs["wordmark_cy"] - wm.size[1] / 2)))
-    mi = icon_menu(cs["icon"]); soft_glow(img, mi, (cs["menu_x"], cs["icon_y"]), 6); img.alpha_composite(mi, (cs["menu_x"], cs["icon_y"]))
+    header.alpha_composite(wm, (round(Wd / 2 - wm.size[0] / 2), round(T + cs["wordmark_cy"] - wm.size[1] / 2)))
+    mi = icon_menu(cs["icon"]); soft_glow(header, mi, (cs["menu_x"], T + cs["icon_y"]), 6); header.alpha_composite(mi, (cs["menu_x"], T + cs["icon_y"]))
     ge = gear_from_button(); ge = ge.resize((cs["icon"] + 6, cs["icon"] + 6), Image.LANCZOS)
-    img.alpha_composite(ge, (Wd - cs["menu_x"] - ge.size[0], cs["icon_y"] - 3))
-    # messages
+    header.alpha_composite(ge, (Wd - cs["menu_x"] - ge.size[0], T + cs["icon_y"] - 3))
+    # messages are drawn on their own tall layer, then bottom-anchored and clipped
+    screen_img = img
+    img = Image.new("RGBA", (Wd, 6000))
     y = cs["list_top"]
     f = font(cs.get("weight", "medium"), cs["font"])
     av = cs["avatar"]
@@ -333,7 +348,7 @@ def chat_screen(msgs, height=2160, variant="A"):
         else:
             ax = Wd - cs["side"] - av; bx = ax - cs["gap"] - bw
         body = Image.new("RGBA", img.size)
-        ImageDraw.Draw(body).rounded_rectangle([bx + 3, y + 3, bx + bw - 3, y + bh - 3], radius=min(bh / 2, cs["radius"]), fill=(26, 21, 15, 218))
+        ImageDraw.Draw(body).rounded_rectangle([bx + 3, y + 3, bx + bw - 3, y + bh - 3], radius=min(bh / 2, cs["radius"]), fill=(26, 21, 15, bubble_alpha))
         # glass sheen on the upper half
         sheen = Image.new("RGBA", img.size)
         ImageDraw.Draw(sheen).rounded_rectangle([bx + 6, y + 5, bx + bw - 6, y + bh * .5], radius=min(bh / 2, cs["radius"]) - 4, fill=(255, 236, 190, 16))
@@ -361,12 +376,28 @@ def chat_screen(msgs, height=2160, variant="A"):
             d.line([(sx, ty + 6), (sx, ty + ic - 6)], fill=(120, 96, 50, 255), width=2)
             img.alpha_composite(icon_volume(ic), (round(sx + 22), round(ty)))
         y += max(bh, cs["row_min"]) + cs["row_gap"]
+    list_end = y - cs["row_gap"]
+    msgs_layer = img; img = screen_img
     # composer: the main screen's glass capsule, hollow mic ring, live wave, hint, send
     cap = layer("vl_capsule")
     kk = cs["cap_w"] / (816 * S)
     cap = cap.resize((round(cap.size[0] * kk), round(cap.size[1] * kk)), Image.LANCZOS)
     cx0 = Wd / 2 - cap.size[0] / 2
-    cy0 = height - cs["cap_bottom"] - cap.size[1]
+    cy0 = height - bottom_inset - cs["cap_bottom"] - cap.size[1]
+    # place the list: bottom-anchored above the composer, clipped under the header with a fade
+    list_bot = cy0 - cs.get("list_gap_above_composer", 24)
+    list_top = T + cs["list_top"]
+    shift = list_bot - list_end  # always bottom-anchored (newest message just above the composer)
+    lay = Image.new("RGBA", img.size)
+    lay.alpha_composite(msgs_layer.crop((0, max(0, -shift), Wd, max(0, -shift) + height - max(0, shift))), (0, max(0, shift)))
+    a = np.array(lay); fade = np.ones(height, np.float32)
+    clip_top = list_top - cs.get("list_fade", 40)
+    fade[:max(0, clip_top)] = 0
+    fade[max(0, clip_top):list_top] = np.linspace(0, 1, list_top - max(0, clip_top))
+    fade[list_bot:] = 0
+    a[..., 3] = (a[..., 3] * fade[:, None]).astype(np.uint8)
+    img.alpha_composite(Image.fromarray(a))
+    img.alpha_composite(header)
     body = Image.new("RGBA", img.size)
     ih = 154 * S * kk
     ImageDraw.Draw(body).rounded_rectangle([cx0 + 20 * S * kk, cy0 + 16 * S * kk, cx0 + cap.size[0] - 20 * S * kk, cy0 + 16 * S * kk + ih], radius=ih / 2, fill=(8, 7, 6, 225))
