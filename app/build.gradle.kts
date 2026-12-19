@@ -53,7 +53,17 @@ android {
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
     // تست‌های واحد JVM (منطق خالص: SafetyGuard، بله/نه، کلمه‌های توقف، دامنه‌ی تأیید، تطبیق اپ، تشخیص موزیک محلی…)
-    testOptions { unitTests.isReturnDefaultValues = true }
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+        // ۲.۲۹.۱: نمای صفحه‌ها با Robolectric (گرافیک بومی) — فقط با VELORA_SHOT=1 اجرا می‌شود (ScreenRenderTest)
+        unitTests.isIncludeAndroidResources = true
+        unitTests.all {
+            it.environment("VELORA_SHOT", System.getenv("VELORA_SHOT") ?: "")
+            it.maxHeapSize = "2g"
+            // بی VELORA_SHOT=1 کلاس نما اصلاً بارگذاری نمی‌شود (Robolectric چیزی دانلود نمی‌کند؛ تست‌های CI مثل قبل)
+            if (System.getenv("VELORA_SHOT") != "1") it.exclude("**/ScreenRenderTest*")
+        }
+    }
 }
 
 ksp {
@@ -79,4 +89,6 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     // org.json واقعی برای تست خواندن نتیجه‌ی Vosk (نسخه‌ی اندروید در تست JVM فقط stub است)
     testImplementation("org.json:json:20231013")
+    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("androidx.test:core:1.6.1")
 }

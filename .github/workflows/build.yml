@@ -65,6 +65,23 @@ jobs:
           path: Velora-${{ env.VER }}.apk
           retention-days: 14
 
+      # ۲.۲۹.۱: نمای صفحه‌ی اصلی و گفت‌وگو (Robolectric، گرافیک بومی؛ فقط لینوکس x86_64). جلوی ساخت APK را نمی‌گیرد.
+      - name: Render screens (Robolectric)
+        continue-on-error: true
+        env:
+          VELORA_SHOT: "1"
+        run: ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
+
+      - name: Upload screen renders
+        if: always()
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velora-${{ env.VER }}-screens
+          path: out/*.png
+          if-no-files-found: ignore
+          retention-days: 14
+
       # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند
       - name: Publish release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')

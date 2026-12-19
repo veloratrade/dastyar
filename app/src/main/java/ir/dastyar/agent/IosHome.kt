@@ -58,86 +58,119 @@ object IosHome {
         val clockTime: TextView, val clockDate: TextView,
         val weatherTemp: TextView, val weatherLabel: TextView, val weatherIcon: TextView,
         val alarmText: TextView,
-        val musicTitle: TextView, val musicBtn: ImageView, val musicCard: View
+        val musicTitle: TextView, val musicBtn: ImageView, val musicCard: View,
+        /** ۲.۲۹.۱: هنرهای زمینه‌ی کارت‌ها و خط دوم آهنگ */
+        val weatherArt: LuxeHome.ArtView? = null, val musicArt: LuxeHome.ArtView? = null, val clockArt: LuxeHome.ArtView? = null,
+        val musicSub: TextView? = null
     )
 
+    /** ۲.۲۹.۱: عنوان کارت طلایی: آیکون + برچسب (در فارسی آیکون سمت راست) */
     private fun cardTitle(ctx: Context, icon: Int, t: String) = UiKit.row(ctx).apply {
-        addView(UiKit.icon(ctx, icon, 16, UiKit.PRIMARY2).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(ctx, 6) })
-        addView(UiKit.text(ctx, t, 12f, UiKit.MUTED))
+        addView(UiKit.icon(ctx, icon, 20, UiKit.PRIMARY2).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(ctx, 8) })
+        addView(UiKit.text(ctx, t, 14f, UiKit.PRIMARY2, true))
     }
 
-    private fun card(ctx: Context): LinearLayout = UiKit.column(ctx, 14).apply {
-        background = UiKit.ripple(glass(ctx))
-        minimumHeight = dp(ctx, 104)
-        isClickable = true; isFocusable = true
+    /** کارت: قاب با هاله (Glow) ← شیشه با لبه‌ی طلایی ← هنر زمینه ← محتوا */
+    private class Card(val frame: android.widget.FrameLayout, val content: LinearLayout)
+
+    private fun card(ctx: Context, art: LuxeHome.ArtView?): Card {
+        val frame = android.widget.FrameLayout(ctx).apply {
+            background = LuxeHome.Glow(ctx)
+            setPadding(dp(ctx, 4), dp(ctx, 4), dp(ctx, 4), dp(ctx, 4))
+            isClickable = true; isFocusable = true
+            setLayerType(View.LAYER_TYPE_SOFTWARE, null)
+        }
+        val inner = android.widget.FrameLayout(ctx).apply {
+            background = LuxeHome.GlassCard(ctx)
+            foreground = android.graphics.drawable.RippleDrawable(ColorStateList.valueOf(UiKit.c("#33F5D27A")), null,
+                GradientDrawable().apply { cornerRadius = dp(ctx, 22).toFloat(); setColor(Color.WHITE) })
+            clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(ctx, 22).toFloat()) }
+            }
+            minimumHeight = dp(ctx, 118)
+        }
+        if (art != null) inner.addView(art, android.widget.FrameLayout.LayoutParams(-1, -1))
+        val content = UiKit.column(ctx).apply { setPadding(dp(ctx, 16), dp(ctx, 14), dp(ctx, 16), dp(ctx, 14)) }
+        inner.addView(content, android.widget.FrameLayout.LayoutParams(-1, -1))
+        frame.addView(inner, android.widget.FrameLayout.LayoutParams(-1, -1))
+        UiKit.pressScale(frame, 0.97f)
+        return Card(frame, content)
     }
+
+    private fun spacer(ctx: Context) = View(ctx).apply { layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
 
     /** شبکه‌ی ۲×۲ ابزارک‌ها + ردیف میان‌برها. */
     fun widgets(ctx: Context, onWeather: () -> Unit, onWeatherLong: () -> Unit, onAlarm: () -> Unit, onMusic: () -> Unit,
                 onMusicToggle: () -> Unit, onShortcut: (HomeWidgets.Shortcut) -> Unit): Widgets {
-        val root = UiKit.column(ctx).apply { setPadding(dp(ctx, 14), dp(ctx, 14), dp(ctx, 14), 0) }
+        val root = UiKit.column(ctx).apply { setPadding(dp(ctx, 12), dp(ctx, 8), dp(ctx, 12), 0) }
+        val small = ctx.resources.configuration.screenWidthDp < 360
+        val cardH = dp(ctx, if (small) 132 else 146)
         fun pair(a: View, b: View) = UiKit.row(ctx).apply {
             gravity = Gravity.TOP
-            addView(a, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(ctx, 6) })
-            addView(b, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { marginStart = dp(ctx, 6) })
+            addView(a, LinearLayout.LayoutParams(0, cardH, 1f))
+            addView(b, LinearLayout.LayoutParams(0, cardH, 1f))
+        }
+        val big = if (small) 30f else 36f
+        // هوا (در فارسی سمت راست: اولین فرزند ردیف RTL)
+        val wArt = LuxeHome.ArtView(ctx, LuxeHome.Art.WEATHER)
+        val wIcon = UiKit.text(ctx, "", 1f).apply { visibility = View.GONE }
+        val wTemp = UiKit.text(ctx, "—", big, UiKit.TEXT, true).apply { includeFontPadding = false }
+        val wLabel = UiKit.text(ctx, "", 13f, UiKit.TEXT).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; alpha = .9f }
+        val weather = card(ctx, wArt).apply {
+            content.addView(cardTitle(ctx, R.drawable.ic_sun, "هوا"))
+            content.addView(spacer(ctx)); content.addView(wTemp); content.addView(spacer(ctx)); content.addView(wLabel); content.addView(wIcon)
+            frame.contentDescription = "هوا؛ برای پرسیدن از ولورا بزنید، برای تغییر شهر نگه دارید"
+            frame.setOnClickListener { onWeather() }
+            frame.setOnLongClickListener { onWeatherLong(); true }
         }
         // ساعت
-        val clockTime = UiKit.text(ctx, "", 30f, UiKit.TEXT, true).apply { includeFontPadding = false }
-        val clockDate = UiKit.text(ctx, "", 12f, UiKit.MUTED).apply { maxLines = 1 }
-        val clock = card(ctx).apply {
-            addView(cardTitle(ctx, R.drawable.ic_info, "ساعت"))
-            addView(clockTime.apply { setPadding(0, dp(ctx, 8), 0, 0) }); addView(clockDate)
-            isClickable = false
+        val cArt = LuxeHome.ArtView(ctx, LuxeHome.Art.CLOCK)
+        val clockTime = UiKit.text(ctx, "", big + 2f, UiKit.TEXT, true).apply { includeFontPadding = false }
+        val clockDate = UiKit.text(ctx, "", 13f, UiKit.TEXT).apply { maxLines = 1; alpha = .9f }
+        val clock = card(ctx, cArt).apply {
+            content.addView(cardTitle(ctx, R.drawable.ic_clock, "ساعت"))
+            content.addView(spacer(ctx)); content.addView(clockTime); content.addView(spacer(ctx)); content.addView(clockDate)
+            frame.isClickable = false
+            frame.contentDescription = "ساعت"
         }
-        // هوا
-        val wIcon = UiKit.text(ctx, "", 22f)
-        val wTemp = UiKit.text(ctx, "—", 28f, UiKit.TEXT, true).apply { includeFontPadding = false }
-        val wLabel = UiKit.text(ctx, "", 12f, UiKit.MUTED).apply { maxLines = 1 }
-        val weather = card(ctx).apply {
-            addView(cardTitle(ctx, R.drawable.ic_sparkle, "هوا"))
-            addView(UiKit.row(ctx).apply {
-                setPadding(0, dp(ctx, 6), 0, 0)
-                addView(wTemp, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)); addView(wIcon)
-            })
-            addView(wLabel)
-            contentDescription = "هوا؛ برای پرسیدن از ولورا بزنید، برای تغییر شهر نگه دارید"
-            setOnClickListener { onWeather() }
-            setOnLongClickListener { onWeatherLong(); true }
-        }
-        root.addView(pair(clock, weather))
-        // زنگ بعدی
-        val alarmText = UiKit.text(ctx, "", 17f, UiKit.TEXT, true).apply { maxLines = 1; setPadding(0, dp(ctx, 10), 0, 0) }
-        val alarm = card(ctx).apply {
-            addView(cardTitle(ctx, R.drawable.ic_alarm, "زنگ بعدی")); addView(alarmText)
-            contentDescription = "زنگ بعدی"
-            setOnClickListener { onAlarm() }
-        }
-        // آهنگ در حال پخش
-        val musicTitle = UiKit.text(ctx, "", 14f, UiKit.TEXT, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        root.addView(pair(weather.frame, clock.frame))
+        // در حال پخش
+        val mArt = LuxeHome.ArtView(ctx, LuxeHome.Art.MUSIC)
+        val musicTitle = UiKit.text(ctx, "", 15f, UiKit.TEXT, true).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val musicSub = UiKit.text(ctx, "", 12f, UiKit.MUTED).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
         val musicBtn = ImageView(ctx).apply {
             setImageResource(R.drawable.ic_music)
             imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.ON_PRIMARY))
-            val p = dp(ctx, 8); setPadding(p, p, p, p)
-            background = UiKit.ripple(GradientDrawable(GradientDrawable.Orientation.TL_BR,
-                intArrayOf(UiKit.c(UiKit.PRIMARY2), UiKit.c(UiKit.PRIMARY), UiKit.c(UiKit.GOLD_DARK))).apply { shape = GradientDrawable.OVAL })
+            val p = dp(ctx, 10); setPadding(p, p, p, p)
+            background = LuxeHome.goldDisc(ctx)
             contentDescription = "پخش / توقف"
             isClickable = true
             setOnClickListener { onMusicToggle() }
         }
-        val music = card(ctx).apply {
-            addView(cardTitle(ctx, R.drawable.ic_music, "در حال پخش"))
-            addView(UiKit.row(ctx).apply {
+        val music = card(ctx, mArt).apply {
+            content.addView(cardTitle(ctx, R.drawable.ic_music, "در حال پخش"))
+            content.addView(UiKit.row(ctx).apply {
+                gravity = Gravity.CENTER_VERTICAL
                 setPadding(0, dp(ctx, 8), 0, 0)
-                addView(musicTitle, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(musicBtn, LinearLayout.LayoutParams(dp(ctx, 38), dp(ctx, 38)).apply { marginStart = dp(ctx, 6) })
+                addView(UiKit.column(ctx).apply { addView(musicTitle); addView(musicSub) }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(musicBtn, LinearLayout.LayoutParams(dp(ctx, 48), dp(ctx, 48)).apply { marginStart = dp(ctx, 6) })
             })
-            contentDescription = "آهنگ در حال پخش"
-            setOnClickListener { onMusic() }
+            frame.contentDescription = "آهنگ در حال پخش"
+            frame.setOnClickListener { onMusic() }
         }
-        root.addView(pair(alarm, music).apply { (layoutParams as? LinearLayout.LayoutParams)?.topMargin = dp(ctx, 12) },
-            LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(ctx, 12) })
-        // میان‌برها
-        val sc = UiKit.row(ctx).apply { gravity = Gravity.CENTER; setPadding(0, dp(ctx, 18), 0, dp(ctx, 4)) }
+        // زنگ بعدی
+        val aArt = LuxeHome.ArtView(ctx, LuxeHome.Art.ALARM)
+        val alarmText = UiKit.text(ctx, "", if (small) 20f else 24f, UiKit.TEXT, true).apply { maxLines = 1; includeFontPadding = false }
+        val alarm = card(ctx, aArt).apply {
+            content.addView(cardTitle(ctx, R.drawable.ic_alarm, "زنگ بعدی"))
+            content.addView(spacer(ctx)); content.addView(alarmText); content.addView(spacer(ctx)); content.addView(spacer(ctx))
+            frame.contentDescription = "زنگ بعدی"
+            frame.setOnClickListener { onAlarm() }
+        }
+        root.addView(pair(music.frame, alarm.frame), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(ctx, 4) })
+        // میان‌برها: تماس، آهنگ، زنگ، پیام (در فارسی از راست)
+        val sc = UiKit.row(ctx).apply { gravity = Gravity.CENTER; setPadding(0, dp(ctx, 14), 0, dp(ctx, 4)) }
         HomeWidgets.Shortcut.values().forEach { s ->
             val icon = when (s) {
                 HomeWidgets.Shortcut.CALL -> R.drawable.ic_phone
@@ -145,25 +178,24 @@ object IosHome {
                 HomeWidgets.Shortcut.ALARM -> R.drawable.ic_alarm
                 HomeWidgets.Shortcut.MESSAGE -> R.drawable.ic_chat
             }
+            val size = if (small) 60 else 70
             sc.addView(UiKit.column(ctx).apply {
                 gravity = Gravity.CENTER_HORIZONTAL
                 isClickable = true; isFocusable = true; contentDescription = s.fa
                 addView(ImageView(ctx).apply {
                     setImageResource(icon); imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2))
-                    val p = dp(ctx, 15); setPadding(p, p, p, p)
-                    background = GradientDrawable().apply {
-                        shape = GradientDrawable.OVAL; colors = intArrayOf(UiKit.c("#2BFFFFFF"), UiKit.c("#12FFFFFF"))
-                        setStroke(dp(ctx, 1), UiKit.c("#2EFFFFFF"))
-                    }
+                    val p = dp(ctx, if (small) 18 else 21); setPadding(p, p, p, p)
+                    background = LuxeHome.roundButtonBg(ctx)
+                    setLayerType(View.LAYER_TYPE_SOFTWARE, null)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                }, LinearLayout.LayoutParams(dp(ctx, 56), dp(ctx, 56)))
-                addView(UiKit.text(ctx, s.fa, 12f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, dp(ctx, 6), 0, 0) })
+                }, LinearLayout.LayoutParams(dp(ctx, size), dp(ctx, size)))
+                addView(UiKit.text(ctx, s.fa, 14f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER; setPadding(0, dp(ctx, 4), 0, 0) })
                 setOnClickListener { onShortcut(s) }
                 UiKit.pressScale(this, 0.92f)
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         }
         root.addView(sc, LinearLayout.LayoutParams(-1, -2))
-        return Widgets(root, clockTime, clockDate, wTemp, wLabel, wIcon, alarmText, musicTitle, musicBtn, music)
+        return Widgets(root, clockTime, clockDate, wTemp, wLabel, wIcon, alarmText, musicTitle, musicBtn, music.frame, wArt, mArt, cArt, musicSub)
     }
 
     /** «شنبه ۲۸ آذر» با تقویم خورشیدی (ICU، اندروید ۷+) */
@@ -180,6 +212,8 @@ object IosHome {
         val next = try { ctx.getSystemService(AlarmManager::class.java)?.nextAlarmClock?.triggerTime } catch (_: Throwable) { null }
         w.alarmText.text = HomeWidgets.alarmLabel(now, next)
         w.alarmText.setTextColor(UiKit.c(if (next == null) UiKit.MUTED else UiKit.TEXT))
+        w.alarmText.textSize = if (next == null) 15f else if (ctx.resources.configuration.screenWidthDp < 360) 20f else 24f
+        w.clockArt?.invalidate()
     }
 
     fun nowPlaying(ctx: Context): HomeWidgets.NowPlaying? {
@@ -189,8 +223,12 @@ object IosHome {
 
     fun refreshMusic(ctx: Context, w: Widgets) {
         val np = nowPlaying(ctx)
-        w.musicTitle.text = np?.title ?: "چیزی پخش نمی‌شود"
+        val full = np?.title ?: "چیزی پخش نمی‌شود"
+        // «عنوان – خواننده» در دو خط (عنوان‌ها با TrackTitle از «???» پاک شده‌اند)
+        w.musicTitle.text = full.substringBefore(" – ")
+        w.musicSub?.let { it.text = if (np != null && full.contains(" – ")) full.substringAfter(" – ") else if (np == null) "برای پخش بزنید" else ""; it.visibility = if (it.text.isNullOrBlank()) View.GONE else View.VISIBLE }
         w.musicTitle.setTextColor(UiKit.c(if (np == null) UiKit.MUTED else UiKit.TEXT))
+        w.musicArt?.playing = np?.playing == true
         w.musicBtn.setImageResource(if (np?.playing == true) R.drawable.ic_stop else R.drawable.ic_music)
         w.musicBtn.contentDescription = if (np?.playing == true) "توقف پخش" else "پخش آهنگ"
     }
@@ -210,9 +248,10 @@ object IosHome {
     }
 
     fun showWeather(w: Widgets, wx: HomeWidgets.Weather?, city: String) {
-        if (wx == null) { w.weatherTemp.text = "—"; w.weatherIcon.text = ""; w.weatherLabel.text = city; return }
+        if (wx == null) { w.weatherTemp.text = "—"; w.weatherIcon.text = ""; w.weatherLabel.text = city; w.weatherArt?.sky = LuxeHome.skyOf(null, null); return }
         w.weatherTemp.text = wx.tempFa; w.weatherIcon.text = wx.icon
-        w.weatherLabel.text = "${wx.label} · $city"
+        w.weatherLabel.text = "${wx.label} - $city"
+        w.weatherArt?.sky = LuxeHome.skyOf(wx.code, wx.isDay)
     }
 
     private val http by lazy { okhttp3.OkHttpClient.Builder().callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build() }
