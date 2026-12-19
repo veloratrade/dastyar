@@ -268,8 +268,21 @@ object AudioCapture {
         /** RMS پخشِ همین لحظه‌ی ولورا (مرجع رد صدای خودش)، ‎-1 نامعلوم */
         playbackRef: () -> Double = { -1.0 },
         /** ۲.۲۴ گفت‌وگوی هم‌زمان: پارامترهای VAD (null = همان رفتار قدیمی barge-in بعد از جواب) */
-        gate: DuplexPolicy.Gate? = null
+        gate: DuplexPolicy.Gate? = null,
+        /** ۲.۲۵.۱: برای انتخاب منبع گفت‌وگوی هم‌زمان ([BargeMic]) */
+        onSpeaker: Boolean = true,
+        haveRef: Boolean = false
+    ): Result? {
+        if (gate != null) return duplexListen(stillSpeaking, onBargeIn, needAec, maxMs, onLevel, onOnset, onCancel, playbackRef, gate, onSpeaker, haveRef)
+        return legacyBargeIn(stillSpeaking, onBargeIn, needAec, endSilenceMs, maxMs, onLevel, onOnset, onCancel, playbackRef)
+    }
+
+    @SuppressLint("MissingPermission")
+    private suspend fun legacyBargeIn(
+        stillSpeaking: () -> Boolean, onBargeIn: () -> Unit, needAec: Boolean, endSilenceMs: Long, maxMs: Long,
+        onLevel: (Float) -> Unit, onOnset: () -> Unit, onCancel: () -> Unit, playbackRef: () -> Double
     ): Result? = withContext(Dispatchers.IO) {
+        val gate: DuplexPolicy.Gate? = null
         // روی بلندگو بدون AEC فقط وقتی مرجع پخش (PCM) در دست است گوش می‌دهیم
         if (needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -367,6 +380,123 @@ object AudioCapture {
             OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
+        }
+        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced)
+    }
+
+    /**
+     * ۲.۲۵.۱ گفت‌وگوی هم‌زمان: منبع از [BargeMic] (با مرجع PCM: VOICE_RECOGNITION/MIC بدون AEC/NS گوشی + NLMS خودمان)،
+     * تشخیص با قاعده‌ی پنجره‌ای [BargeVad] روی ته‌مانده‌ی بعد از NLMS. همه‌ی تصمیم‌ها در «عیب‌یابی صدا» (barge-vad).
+     * Gemini Live این‌جا فقط TTS است (متن → صدا، بی‌میکروفون)، پس VAD/وقفه‌ی خود Live در دسترس نیست؛ فرستادن میکروفون خام
+     * به Live پژواک ولورا را هم به آن می‌داد.
+     */
+    @SuppressLint("MissingPermission")
+    private suspend fun duplexListen(
+        stillSpeaking: () -> Boolean, onBargeIn: () -> Unit, needAec: Boolean, maxMs: Long,
+        onLevel: (Float) -> Unit, onOnset: () -> Unit, onCancel: () -> Unit, playbackRef: () -> Double,
+        gate: DuplexPolicy.Gate, onSpeaker: Boolean, haveRef: Boolean
+    ): Result? = withContext(Dispatchers.IO) {
+        val ownAecPref = try { DastyarApp.app.prefs.ownAec } catch (_: Throwable) { true }
+        val plan = BargeMic.plan(onSpeaker, haveRef, ownAecPref)
+        if (plan.platformEffects && needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
+        val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+        val frame = RATE / 50
+        // منبع‌هایی که روی این گوشی فقط صفر دادند ته صف (MicPolicy)؛ جلوه‌ها بعد از باز شدن، بسته به منبع
+        val session = MicSession.open(MicPolicy.ordered(plan.sources), RATE, maxOf(minBuf, frame * 2 * 10), agc = false, ns = false, aec = false)
+        if (session == null) {
+            val now = System.currentTimeMillis()
+            if (now - bargeOpenFailLoggedAt > 5000) { bargeOpenFailLoggedAt = now; AudioDiag.log("barge-vad", "no barge mic would open (${plan.sources.joinToString("/") { BargeMic.name(it) }}; mic busy?) → no barge-in this time") }
+            return@withContext null
+        }
+        val rec = session.rec
+        val src = session.source
+        val fx = plan.effectsFor(src)
+        val aec = if (fx && AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        val ns = if (fx && NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        if (fx && needAec && aec == null && playbackRef() < 0) { session.release(); return@withContext null }
+        val vad = BargeVad(minAbs = BargeMic.minAbs(src, onSpeaker), strictWhenNoRef = gate.strictWhenNoRef)
+        val eos = EndOfSpeech(prior = EndOfSpeech.learnedPause)
+        val pre = ArrayDeque<ByteArray>()
+        val out = ByteArrayOutputStream()
+        val buf = ShortArray(frame)
+        var triggered = false
+        var afterMs = 0L; var readErrors = 0; var zeroFrames = 0
+        val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
+        val ownAec = OwnAecTap(rec, "barge")
+        val ttsAec = OwnAecTap(rec, "barge-tts", TtsEchoReference)
+        var voiced = 0L
+        val stats = BargeStats()
+        var events = 0
+        var onsetAt = 0L
+        val tag = "barge-vad"
+        AudioDiag.log(tag, "listening (${BargeMic.name(src)} aec=${aec != null} ns=${ns != null} ownNLMS=${ownAecPref}) rule=${vad.needVoicedMs}ms voiced in ${vad.windowMs}ms " +
+            "onset=${vad.onsetVoicedMs}ms hangover=${vad.hangoverMs}ms minAbs=${vad.minAbs.toInt()} echoK=${"%.1f".format(vad.echoK)} — ${plan.why}; gemini-live VAD n/a (TTS-only session)")
+        OwnCapture.begin()
+        bargeOpen = true
+        try {
+            rec.startRecording()
+            while (isActive) {
+                if (!triggered && !stillSpeaking()) { AudioDiag.log(tag, "end: assistant stopped speaking, ${stats.summary()}"); return@withContext null }
+                val n = rec.read(buf, 0, frame)
+                if (n <= 0) {
+                    if (n < 0 && ++readErrors >= 25) break
+                    if (triggered) { afterMs += 20; if (afterMs > maxMs) break }
+                    kotlinx.coroutines.delay(20)
+                    continue
+                }
+                readErrors = 0
+                var rawSum = 0.0
+                for (i in 0 until n) rawSum += buf[i].toDouble() * buf[i]
+                val raw = sqrt(rawSum / n)
+                // منبعی که فقط صفر می‌دهد (اندروید بی‌صدایش کرده): دفعه‌ی بعد منبع دیگر
+                if (raw < 1.0) { if (++zeroFrames == 50 && src != BargeMic.VOICE_COMMUNICATION) { MicPolicy.markDead(src); AudioDiag.log(tag, "${BargeMic.name(src)} gives digital silence → next source next time"); break } } else zeroFrames = 0
+                ownAec.process(buf, n)
+                ttsAec.process(buf, n)
+                var sum = 0.0
+                for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
+                val rms = sqrt(sum / n)
+                val bytes = ByteArray(n * 2)
+                for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
+                if (!triggered) {
+                    pre.addLast(bytes); if (pre.size > 20) pre.removeFirst()
+                    val ref = playbackRef()
+                    val thrNow = vad.threshold(ref)
+                    val erleNow = if (ttsAec.used) ttsAec.erleDb else if (ownAec.used) ownAec.erleDb else null
+                    if (stats.feed(rms, ref, thrNow)) AudioDiag.log(tag, "stats ${stats.window(vad.coupling(), vad.floor(), erleNow)} raw=${raw.toInt()} echoRatio=${"%.2f".format(vad.echoRatio())}")
+                    val f = BargeVad.Frame(rms, raw, ref, BargeVad.zcr(buf, n), ttsAec.used || ownAec.used)
+                    val ev = vad.feed(f)
+                    if (ev != BargeVad.Event.NONE && events++ < 30)
+                        AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} raw=${raw.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} voiced=${vad.voicedMs}ms/${vad.windowMs}ms " +
+                            "zcr=${"%.2f".format(f.zcr)} coupling=${"%.2f".format(vad.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""}" +
+                            (if (ev == BargeVad.Event.CANCEL) " (no voiced frame for ${vad.hangoverMs}ms; last reject=${vad.lastReject})" else ""))
+                    when (ev) {
+                        BargeVad.Event.ONSET -> { stats.onsets++; onsetAt = System.currentTimeMillis() - vad.sinceOnsetMs; onOnset() }
+                        BargeVad.Event.CANCEL -> { stats.cancels++; onCancel() }
+                        BargeVad.Event.CONFIRMED -> {
+                            triggered = true
+                            onBargeIn()
+                            pre.forEach { out.write(it) }; pre.clear()
+                            eos.feed(true, vad.voicedMs)
+                            voiced = vad.voicedMs.toLong()
+                            val lat = if (onsetAt > 0) System.currentTimeMillis() - onsetAt else -1
+                            AudioDiag.log(tag, "decision: barge-in confirmed (${vad.voicedMs}ms voiced within ${vad.windowMs}ms, ${lat}ms after speech onset) on ${BargeMic.name(src)} " +
+                                "(${stats.summary()})${if (ttsAec.used) " TTS AEC ${ttsAec.summary()}" else ""}")
+                        }
+                        BargeVad.Event.NONE -> {}
+                    }
+                } else {
+                    out.write(bytes); afterMs += 20
+                    onLevel(((rms / (endThr * 3)).toFloat()).coerceIn(0f, 1f))
+                    if (rms > endThr) voiced += 20
+                    if (eos.feed(rms > endThr, 20) && afterMs >= 600) { EndOfSpeech.learn(eos.longestResumedPause); break }
+                    if (afterMs > maxMs) break
+                }
+            }
+        } finally {
+            bargeOpen = false
+            OwnCapture.end()
+            ns?.release(); aec?.release()
+            session.release()
         }
         if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced)
     }

@@ -26,7 +26,7 @@ object VoiceText {
     private fun inSet(w: String, set: Set<String>) = w in set || squeeze(w) in set
 
     /** «نه»ی قطعی: هر جا بیاید جواب «نه» است. */
-    private val noWords = setOf("نه", "نخیر", "نهخیر", "نخیرم", "خیر", "نچ", "نوچ", "نع", "ولش", "بیخیال", "کنسل", "وایسا", "no", "nope", "nah", "cancel", "stop", "dont", "not")
+    private val noWords = setOf("نه", "نخیر", "نهخیر", "نخیرم", "خیر", "نچ", "نوچ", "نع", "ولش", "بیخیال", "کنسل", "وایسا", "no", "nope", "nah", "cancel", "stop", "dont", "not", "na", "nakhir", "kheyr", "kheir", "nach")
     /** «اصلا/هرگز/صبر» فقط وقتی «نه»اند که هیچ کلمه‌ی «آره»/فعل امری در جمله نباشد («اره اصلا بفرست» = آره). */
     private val softNoWords = setOf("اصلا", "هرگز", "صبر")
     /** عبارت‌های تأکیدی که فعل منفی دارند ولی معنی‌شان «زودتر انجام بده» است. */
@@ -38,7 +38,9 @@ object VoiceText {
         "بزنگ", "بزنگش", "بزنید", "بزنیدش", "بکنید", "بدید", "بدین", "بگیرید", "بفرستید", "بفرستین", "بفرستیدش", "آرررره", "ارررره", "بعله", "بلی",
         // ۲.۲۵: جواب‌های کوتاهِ رایج دیگر
         "آها", "اها", "آهان", "اهان", "چشم", "قبول", "قبوله", "البته", "دقیقا", "صددرصد", "آرههه", "اوهوم", "اوکیه", "باشهه",
-        "yes", "ok", "okay", "sure", "yeah", "yep", "yup", "go")
+        "yes", "ok", "okay", "sure", "yeah", "yep", "yup", "go",
+        // ۲.۲۵.۱: آوانویسی لاتین رونویسی («bale»، «areh»)
+        "bale", "baleh", "bali", "balle", "are", "areh", "aareh", "aare", "ari", "chashm", "bashe", "hatman", "doroste")
     private val yesPhrases = listOf("انجام بده", "انجامش بده", "مشکلی نیست", "مشکل نداره", "بزن بریم", "بزن بره", "بفرست بره", "اره دیگه", "آره دیگه", "انجام بدید", "انجامش بدید", "زنگ بزنید", "تماس بگیرید", "بله لطفا", "آره لطفا", "اره لطفا", "بله حتما", "go ahead")
 
     /**
@@ -88,7 +90,7 @@ object VoiceText {
                 n.endsWith(" $w") -> n.removeSuffix(" $w")
                 else -> return@any false
             }.split(' ').filter { it.isNotBlank() }
-            restWords.isNotEmpty() && restWords.all { it in softWords }
+            restWords.isNotEmpty() && restWords.all { it in softWords || WakeName.isName(it) }
         }
     }
 
@@ -98,7 +100,7 @@ object VoiceText {
         return listOf("خداحافظ", "خدافظ", "خدانگهدار", "bye", "goodbye").any { w ->
             if (n == w) return@any true
             val rest = when { n.startsWith("$w ") -> n.removePrefix("$w "); n.endsWith(" $w") -> n.removeSuffix(" $w"); else -> return@any false }
-            rest.split(' ').filter { it.isNotBlank() }.all { it in softWords }
+            rest.split(' ').filter { it.isNotBlank() }.all { it in softWords || WakeName.isName(it) }
         }
     }
 
@@ -111,7 +113,7 @@ object VoiceText {
         return c.any { w ->
             if (n == w || n == "نه $w") return@any true
             val rest = when { n.startsWith("$w ") -> n.removePrefix("$w "); n.endsWith(" $w") -> n.removeSuffix(" $w"); else -> return@any false }
-            rest.split(' ').filter { it.isNotBlank() }.let { r -> r.isNotEmpty() && r.all { it in softWords || it == "نه" } }
+            rest.split(' ').filter { it.isNotBlank() }.let { r -> r.isNotEmpty() && r.all { it in softWords || it == "نه" || WakeName.isName(it) } }
         } || n == "نه"
     }
 

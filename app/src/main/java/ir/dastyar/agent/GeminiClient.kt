@@ -342,7 +342,7 @@ class GeminiClient(private val prefs: Prefs) {
         val key = prefs.apiKey
         if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
         val prompt = "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
-            "Output only the transcript, nothing else. If there is no clear speech, output an empty string." +
+            "Output only the transcript, nothing else. If there is no clear speech, output an empty string." + SttScript.PROMPT_RULE +
             (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
                 "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else "")
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)

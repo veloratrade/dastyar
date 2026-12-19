@@ -73,12 +73,23 @@ object AckTiming {
     const val FIRST_STEP_DELAY_MS = 100L
     @Volatile var routeAt = 0L
 
-    fun markRoute(now: Long = System.currentTimeMillis()) { routeAt = now }
+    /**
+     * ۲.۲۵.۱: شروع قدمِ همین کار. لاگ ۲.۲۵ (۱۲:۵۸:۵۵) «27226ms after route decision» نشان می‌داد: ack در قدم ۲، بعد از تأیید
+     * صوتی و ۹ ثانیه انتظار شروع تماس، گفته شد و زمان از route ِ قدم ۱ حساب شده بود. حالا از شروع همان قدم هم گزارش می‌شود.
+     */
+    @Volatile var stepAt = 0L
+    @Volatile var step = 0
+
+    fun markRoute(now: Long = System.currentTimeMillis()) { routeAt = now; stepAt = 0L; step = 0 }
+
+    fun markStep(n: Int, now: Long = System.currentTimeMillis()) { step = n; stepAt = now }
 
     fun sinceRoute(now: Long): Long = if (routeAt > 0 && now >= routeAt && now - routeAt < 120_000) now - routeAt else -1
 
     fun startedLine(now: Long, requestedAt: Long): String {
         val r = sinceRoute(now)
-        return "latency: ack local first audio ${now - requestedAt}ms after request" + (if (r >= 0) ", ${r}ms after route decision" else "")
+        val s = if (stepAt > 0 && now >= stepAt && now - stepAt < 120_000) now - stepAt else -1
+        return "latency: ack local first audio ${now - requestedAt}ms after request" +
+            (if (s >= 0) ", ${s}ms after step $step started" else "") + (if (r >= 0) ", ${r}ms after route decision" else "")
     }
 }

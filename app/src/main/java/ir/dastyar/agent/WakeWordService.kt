@@ -283,6 +283,7 @@ class WakeWordService : Service() {
                 var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 var wakeMusic = false
                 var preRollMs = 0; var preRollAvailMs = 0
+                val afterFinals = ArrayList<String>()
                 var hitFinal = false; var hitInline = false
                 // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
                 var pgate: PlaybackWakeGate? = null
@@ -373,7 +374,11 @@ class WakeWordService : Service() {
                             val noise = rms.sorted().let { it[it.size / 4] }
                             // ۲.۲۵: فقط همان جمله‌ی اسم (نه تا ۱۵ ثانیه‌ی پیش از آن) همراه دستور فرستاده می‌شود (WakeLead)
                             val all = lead.toList() + utter.toList()
-                            val keepN = WakeLead.keepFrames(all.map { WakeLead.rms(it) }, noise, music, WakeArm.leadFrames(true) + 3)
+                            // ۲.۲۵.۱: اسم تنها در جمله‌ی نهایی → فقط خود اسم (نه ۲٫۴ ثانیه)
+                            val altsHit = WakeMatcher.parseAlternatives(json)
+                            val nameOnlyUtt = final && !WakeMatcher.hasWordsAfterWake(altsHit, prefs.wakePhrase)
+                            val keepN = if (nameOnlyUtt) WakeLead.keepFramesTight(all.map { WakeLead.rms(it) }, noise, music, true)
+                                else WakeLead.keepFrames(all.map { WakeLead.rms(it) }, noise, music, WakeArm.leadFrames(true) + 3)
                             all.takeLast(keepN).forEach { cap.write(it) }
                             preRollMs = keepN * 100; preRollAvailMs = all.size * 100
                             hitFinal = final
@@ -387,6 +392,7 @@ class WakeWordService : Service() {
                             wakeMusic = music
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
                             if (!final) try { r.reset() } catch (_: Throwable) {}
+                            afterFinals.clear()
                             main.post { onWakeStart(music) }
                         } else if (final) {
                             // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
@@ -402,11 +408,16 @@ class WakeWordService : Service() {
                         }
                     } else {
                         cap.write(bytes)
-                        try { r.acceptWaveForm(buf, n) } catch (_: Throwable) {}
+                        // ۲.۲۵.۱: کلمه‌های تازه‌ی Vosk بعد از اسم = حرف (حتی وقتی انرژی روی VOICE_COMMUNICATION + NS زیر آستانه است)
+                        val fin = try { r.acceptWaveForm(buf, n) } catch (_: Throwable) { false }
+                        if (fin) { try { WakeMatcher.parseAlternatives(r.result).firstOrNull()?.first?.takeIf { it.isNotBlank() }?.let { afterFinals.add(it) } } catch (_: Throwable) {} }
+                        val partialWords = if (fin) 0 else try { WakeMatcher.parsePartial(r.partialResult).split(' ').count { it.isNotBlank() } } catch (_: Throwable) { 0 }
+                        wc?.words(afterFinals.sumOf { it.split(' ').count { w -> w.isNotBlank() } } + partialWords)
                         // بعد از اسم: اگر دستور در همان نفس بود یا بعد از بوق شروع شد، با ۱٫۲ ثانیه سکوت تمام؛ اگر حرفی نزد، بعد از مهلت
                         if (wc?.feed(level, (n * 1000 / 16000).coerceAtLeast(1)) != false) {
                             val pcm = cap.toByteArray()
-                            val after = try { WakeMatcher.parseAlternatives(r.finalResult).firstOrNull()?.first.orEmpty() } catch (_: Throwable) { "" }
+                            val tail = try { WakeMatcher.parseAlternatives(r.finalResult).firstOrNull()?.first.orEmpty() } catch (_: Throwable) { "" }
+                            val after = (afterFinals + tail).filter { it.isNotBlank() }.joinToString(" ")
                             val voskText = (wakeText + " " + after).trim()
                             loopRun = false
                             val wm = wakeMusic
@@ -415,7 +426,7 @@ class WakeWordService : Service() {
                             val nameOnly = w != null && w.nameOnly && !hitInline && after.isBlank()
                             AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms, after hit ${w?.capMs ?: 0}ms) " +
                                 "end=${w?.endReason} endSilence=${w?.endSilenceNow()}ms voiced=${w?.voicedMs}ms thr=${w?.thr?.toInt()} final=$hitFinal inline=$hitInline " +
-                                "nameOnly=$nameOnly, inline words after name=${after.isNotBlank()}")
+                                "nameOnly=$nameOnly, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
                             main.post { onWakeDone(pcm, voskText, wm, nameOnly) }
                             break
                         }

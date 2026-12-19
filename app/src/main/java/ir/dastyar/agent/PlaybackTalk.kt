@@ -283,7 +283,7 @@ object FollowUpPolicy {
         val words = n.split(' ').filter { it.isNotBlank() }
         if (words.size > 12) return false
         if (raw.endsWith("؟") || raw.endsWith("?")) return true
-        return words.any { it in verbEnd || it in questionWords || it in cueWords } || words.last().let { it.endsWith("کن") || it.endsWith("بده") }
+        return words.any { it in verbEnd || it in questionWords || it in cueWords || WakeName.isName(it) } || words.last().let { it.endsWith("کن") || it.endsWith("بده") }
     }
 }
 

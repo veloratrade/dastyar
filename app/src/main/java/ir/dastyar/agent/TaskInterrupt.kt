@@ -58,7 +58,7 @@ object TaskInterrupt {
             var hit = false
             for (p in cancelPhrases) if (rest.contains(" $p ")) { rest = rest.replace(" $p ", " "); hit = true }
             val left = rest.split(' ').filter { it.isNotBlank() }
-            if (hit && left.all { it in cancelFillers }) return Verdict(Decision.CANCEL, "local", cancelAll = words.any { it in allWords })
+            if (hit && left.all { it in cancelFillers || WakeName.isName(it) }) return Verdict(Decision.CANCEL, "local", cancelAll = words.any { it in allWords })
         }
         if (correctionCues.any { (" $n ").contains(" $it ") } || words.firstOrNull() == "نه") return null
         // «هم» به‌عنوان کلمه («یه تلگرام رو هم نگاه کن»)، «بعدش/بعد …» یا «در ضمن»: درخواست تازه، بعد از کار جاری

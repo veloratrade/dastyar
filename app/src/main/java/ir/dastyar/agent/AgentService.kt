@@ -160,6 +160,7 @@ class AgentService : AccessibilityService() {
     private suspend fun runTask(request: String, fromApp: Boolean, hint: String = "") {
         val myGen = taskGen.incrementAndGet()
         currentFromApp = fromApp
+        WakeName.phrase = prefs.wakePhrase.ifBlank { WakeMatcher.DEFAULT_PHRASE }
         DastyarApp.app.chat.add("user", request)
         // تا آخر کار میکروفون در دسترس بماند (برای تأیید صوتی وقتی دستیار داخل اپ دیگری است)
         val holdMic = !sessionActive && !WakeWordService.isRunning
@@ -294,6 +295,8 @@ class AgentService : AccessibilityService() {
         sessionActive = true
         endAfterReply = false
         voiceSessionActive = true
+        // ۲.۲۵.۱: اسمِ تنظیم‌شده (مثلاً «سارا») برای پارسرهای محلی (تماس، پخش، توقف)، نه «ولورا»ی ثابت
+        WakeName.phrase = prefs.wakePhrase.ifBlank { WakeMatcher.DEFAULT_PHRASE }
         speaker.stop()
         speaker.beginSession()
         WakeWordService.pause()
@@ -450,15 +453,22 @@ class AgentService : AccessibilityService() {
                             if (first == 1) {
                                 localRes = local.await()
                                 if (SttPolicy.acceptOnDevice(localRes?.first, localRes?.second ?: -1f)) { cloud.cancel(); return@coroutineScope SttOutcome(localRes!!.first.trim(), "on-device", null) }
-                            } else local.cancel()
+                            } else if (cloud.await().getOrNull()?.let { SttScript.strayLatin(it).isNotEmpty() } != true) local.cancel()
                         }
                         val r = cloud.await()
-                        r.getOrNull()?.let { return@coroutineScope SttOutcome(it, gemini.lastSttPath.ifBlank { "gemini" }, null) }
+                        r.getOrNull()?.let { g ->
+                            // ۲.۲۵.۱: آوانویسی لاتین؟ متن روی گوشی (اگر در راه است) تا ۸۰۰ میلی‌ثانیه جایگزین ممکن است
+                            var alt = localRes?.first?.trim().orEmpty()
+                            if (alt.isBlank() && local != null && local.isActive && SttScript.strayLatin(g).isNotEmpty())
+                                alt = withTimeoutOrNull(800) { local.await() }?.first?.trim().orEmpty()
+                            local?.cancel()
+                            return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt)
+                        }
                         // Gemini خطا داد ولی گوشی چیزی فهمیده بود
                         localRes?.first?.takeIf { it.isNotBlank() }?.let { return@coroutineScope SttOutcome(it.trim(), "on-device (gemini failed)", null) }
                         SttOutcome("", "gemini", r.exceptionOrNull() as? Exception ?: Exception("stt"))
                     }
-                    val rawText = stt.text
+                    var rawText = stt.text
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
@@ -504,6 +514,20 @@ class AgentService : AccessibilityService() {
                                 break
                             }
                         }
+                    }
+                    // ۲.۲۵.۱: Gemini فارسی را لاتین نوشت («سارا hang bizzar»)؟ متن فارسیِ Vosk (نوبت بیدارباش) یا روی گوشی جایگزین؛ وگرنه یک بار دوباره
+                    if (sttError == null && SttScript.strayLatin(rawText).isNotEmpty()) {
+                        val alt = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank()) firstVosk else stt.alt
+                        val (fixed, why) = SttScript.choose(rawText, alt)
+                        if (why != null) {
+                            AudioDiag.log("stt", "script fix: «$rawText» → «$fixed» ($why)")
+                            rawText = fixed
+                        } else if (SttScript.needsReask(rawText)) {
+                            val again = try { withTimeoutOrNull(4000) { gemini.transcribe(AudioCapture.wav(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val ok = again != null && again.isNotBlank() && SttScript.strayLatin(again).isEmpty()
+                            AudioDiag.log("stt", "script fix: latin «$rawText», re-asked → ${if (ok) "«$again»" else "still latin/failed, kept"}")
+                            if (ok) rawText = again!!
+                        } else AudioDiag.log("stt", "latin words kept (${SttScript.strayLatin(rawText).joinToString(",")}; no persian alternative)")
                     }
                     // اسم دستیار را از اول جمله بردار (کاربرها برای دستور دوم هم اغلب اول اسم را می‌گویند)؛
                     // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «ولورا» را دستور حساب کنی
@@ -936,7 +960,7 @@ class AgentService : AccessibilityService() {
                     // تا پایان این نوبت روایت و جواب کار قدیمی با صدا گفته نمی‌شود
                     duplexMuted = true
                     runOnMain { setVoice("listening", "دارم گوش می‌دم…") }
-                    speaker.log("duplex: user speech confirmed (${gate.needMs}ms sustained) → ${if (wasSpeaking) "voice stopped at ${(frac * 100).toInt()}%" else "listening during task"}" +
+                    speaker.log("duplex: user speech confirmed (windowed VAD) → ${if (wasSpeaking) "voice stopped at ${(frac * 100).toInt()}%" else "listening during task"}" +
                         " cut=${duplex.cutLatencyMs()}ms")
                 },
                 onOnset = { if (duplex.onset(System.currentTimeMillis()) == DuplexMachine.Effect.DUCK) runOnMain { speaker.duck(true) } },
@@ -944,6 +968,8 @@ class AgentService : AccessibilityService() {
                 playbackRef = { OutputLevel.refRms() },
                 needAec = onSpeaker && speaker.isSpeaking,
                 gate = gate,
+                onSpeaker = onSpeaker,
+                haveRef = speaker.streamsPcm(),
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
             )
         } catch (e: CancellationException) { throw e } catch (e: Exception) { AudioDiag.log("duplex", "capture error: ${e.message?.take(80)}"); delay(300); null }
@@ -1137,9 +1163,14 @@ class AgentService : AccessibilityService() {
                 val t = stt.text
                 if (t.isBlank()) { ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }; attempt++; continue }
                 runOnMain { setVoice("thinking", t) }
-                val verdict = VoiceText.yesNoVerdict(t)
-                    ?: try { gemini.classifyYesNo(question, t) } catch (e: CancellationException) { throw e } catch (_: Exception) { "unclear" }
-                AudioDiag.log("confirm", "verdict=$verdict (${t.length} chars via ${stt.path})")
+                // ۲.۲۵.۱: اول محلی (متن Gemini، بعد متن روی گوشی)، Gemini فقط برای جواب‌های واقعاً آزاد
+                val local = ConfirmLocal.verdict(t, stt.alt)
+                val src: String
+                val verdict = if (local != null) { src = local.source; local.verdict }
+                    else if (ConfirmLocal.skipModel(t)) { src = "local:short-question"; "unclear" }
+                    else { src = "gemini"; try { gemini.classifyYesNo(question, t) } catch (e: CancellationException) { throw e } catch (_: Exception) { "unclear" } }
+                AudioDiag.log("confirm", "verdict=$verdict by $src (${t.length} chars via ${stt.path})" +
+                    (if (verdict != "yes" && verdict != "no") " ${ConfirmLocal.describe(t)}${if (stt.alt.isNotBlank()) " alt=«${stt.alt}»" else ""}" else ""))
                 when (verdict) {
                     "yes" -> { answered = true; onAnswer(true); return@launch }
                     "no" -> { answered = true; onAnswer(false); return@launch }
@@ -1171,7 +1202,13 @@ class AgentService : AccessibilityService() {
         }
         val c = cloud.await()
         val ct = c.getOrNull()?.trim().orEmpty()
-        if (ct.isNotBlank()) { local?.cancel(); return@coroutineScope SttOutcome(ct, gemini.lastSttPath.ifBlank { "gemini" }, null) }
+        if (ct.isNotBlank()) {
+            // ۲.۲۵.۱: جواب Gemini محلی فهمیده نمی‌شود؟ متن روی گوشی (حداکثر ۶۰۰ میلی‌ثانیه) جایگزین تصمیم محلی
+            if (localText.isBlank() && local != null && VoiceText.yesNoVerdict(ct) == null)
+                localText = withTimeoutOrNull(600) { local.await() }?.first?.trim().orEmpty()
+            local?.cancel()
+            return@coroutineScope SttOutcome(ct, gemini.lastSttPath.ifBlank { "gemini" }, null, localText)
+        }
         if (localText.isBlank() && local != null) localText = local.await()?.first?.trim().orEmpty()
         if (localText.isNotBlank()) return@coroutineScope SttOutcome(localText, "on-device (gemini ${if (c.isFailure) "failed" else "empty"})", null)
         SttOutcome("", "gemini", c.exceptionOrNull() as? Exception)
@@ -1362,4 +1399,4 @@ class AgentService : AccessibilityService() {
 }
 
 /** نتیجه‌ی رونویسی یک نوبت: متن، مسیر (برای گزارش صدا) و خطا */
-private class SttOutcome(val text: String, val path: String, val error: Exception?)
+private class SttOutcome(val text: String, val path: String, val error: Exception?, val alt: String = "")

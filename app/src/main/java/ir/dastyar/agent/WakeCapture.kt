@@ -49,6 +49,26 @@ class WakeCapture(
     var voicedMs = 0
         private set
 
+    /**
+     * ۲.۲۵.۱: کلمه‌های Vosk بعد از اسم. لاگ ۲.۲۵ (۱۲:۵۹:۳۸): «سارا … آهنگ بذار» روی VOICE_COMMUNICATION + NS آن‌قدر آرام بود
+     * که انرژی هرگز از آستانه‌ی ۳۰۰ رد نشد (voiced=0ms) و ضبط تا پایان مهلت ۳٫۵ ثانیه‌ای (end=grace) ماند. حالا هر کلمه‌ی تازه‌ی
+     * Vosk هم «شروع دستور» است و وقتی انرژی حرف را نمی‌بیند، [WORD_IDLE_MS] بعد از آخرین کلمه‌ی تازه ضبط تمام می‌شود.
+     */
+    private var words = 0
+    var lastWordAt = -1
+        private set
+    var startedByWords = false
+        private set
+
+    /** تعداد کلمه‌های شنیده‌شده بعد از اسم تا الان (نتیجه‌ی ناتمام + نهایی‌های قبلی) */
+    fun words(count: Int) {
+        if (count > words) {
+            lastWordAt = capMs
+            if (!commandStarted) { commandStarted = true; startedByWords = true }
+        }
+        words = maxOf(words, count)
+    }
+
     /** چرا تمام شد: silence / grace (بعد از اسم حرفی نیامد) / max؛ خالی یعنی هنوز تمام نشده */
     var endReason = ""
         private set
@@ -76,12 +96,21 @@ class WakeCapture(
         }
         if (capMs >= maxMs) { endReason = "max"; return true }
         val end = endSilenceNow()
-        val done = if (commandStarted) silence >= end && capMs >= end else capMs >= graceMs
-        if (done) endReason = if (commandStarted) "silence" else "grace"
+        // حرف را فقط Vosk دید (انرژی زیر آستانه): پایان با سکوتِ کلمه‌ها
+        val wordsOnly = commandStarted && lastWordAt >= 0 && voicedMs < 300
+        val done = when {
+            wordsOnly -> capMs - lastWordAt >= WORD_IDLE_MS && silence >= minOf(end, WORD_IDLE_MS)
+            commandStarted -> silence >= end && capMs >= end && (lastWordAt < 0 || capMs - lastWordAt >= minOf(end, WORD_IDLE_MS) || silence >= end + 400)
+            else -> capMs >= graceMs
+        }
+        if (done) endReason = if (wordsOnly) "words-idle" else if (commandStarted) "silence" else "grace"
         return done
     }
 
     companion object {
+        /** سکوت کلمه‌های Vosk (بی کلمه‌ی تازه) که پایان دستور است وقتی انرژی حرف را نمی‌بیند */
+        const val WORD_IDLE_MS = 700
+
         /**
          * WakeCapture مناسب لحظه‌ی بیدار شدن. [preNoise] سطح صدای ۳ ثانیه‌ی پیش از اسم (روی موزیک = صدای آهنگ).
          * روی موزیک: آستانه‌ی اولیه ۰٫۹ × موزیک (آهنگ همان لحظه آرام می‌شود)، کالیبراسیون دوباره بعد از آرام شدن،
@@ -160,6 +189,32 @@ object WakeLead {
             j--
         }
         return (levels.size - start + PAD_FRAMES).coerceIn(MIN_FRAMES, MAX_FRAMES).coerceAtMost(levels.size)
+    }
+
+    /**
+     * ۲.۲۵.۱: اسم با نتیجه‌ی نهایی و بی کلمه‌ای بعدش در همان جمله (دستور بعد از اسم می‌آید): فقط خود اسم لازم است.
+     * لاگ ۲.۲۵: «pre-roll 2400ms» برای «سارا» تنها. حاشیه [TIGHT_PAD] و سقف [TIGHT_MAX] قاب؛ آستانه نسبت به کف (منبع
+     * VOICE_COMMUNICATION + NS خیلی آرام است، پس کمینه‌ی مطلق پایین‌تر).
+     */
+    const val TIGHT_PAD = 2
+    const val TIGHT_MAX = 14
+    const val TIGHT_MIN = 6
+
+    fun keepFramesTight(levels: List<Double>, noise: Double, music: Boolean, nameOnlyUtterance: Boolean): Int {
+        if (!nameOnlyUtterance || music) return keepFrames(levels, noise, music)
+        if (levels.isEmpty()) return 0
+        val thr = maxOf(noise * 2.5, 60.0)
+        var i = levels.size - 1
+        while (i >= 0 && levels[i] <= thr) i--
+        if (i < 0) return minOf(levels.size, TIGHT_MAX)
+        var start = i
+        var quiet = 0
+        var j = i
+        while (j >= 0) {
+            if (levels[j] > thr) { start = j; quiet = 0 } else if (++quiet > 3) break
+            j--
+        }
+        return (levels.size - start + TIGHT_PAD).coerceIn(TIGHT_MIN, TIGHT_MAX).coerceAtMost(levels.size)
     }
 
     fun rms(frame: ByteArray): Double {
