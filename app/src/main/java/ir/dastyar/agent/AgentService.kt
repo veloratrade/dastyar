@@ -1318,6 +1318,8 @@ class AgentService : AccessibilityService() {
         lastInterruption = null
         lastTaskSuccess = success
         DastyarApp.app.chat.add("assistant", text)
+        // ۲.۲۶ (#9): صدای امضا وقتی کاری (با اقدام واقعی) با موفقیت تمام شد
+        if (Earcon.playDone(prefs.taskDoneSound, prefs.wakeSound, success, taskRunning, taskTools.isNotEmpty(), callPlaced && inPhoneCall())) Sounds.done(this)
         runOnMain { listeners.toList().forEach { it.onReply(text); it.onTaskResult(text, success) } }
         val inApp = inApp()
         if (doSpeak && prefs.speakReplies) {

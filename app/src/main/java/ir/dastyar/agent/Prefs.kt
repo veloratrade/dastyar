@@ -238,8 +238,13 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("wake_screen_off", v).apply()
 
     var wakeSound: String
-        get() = sp.getString("wake_sound", "pro") ?: "pro"
+        get() = sp.getString("wake_sound", Earcon.SIGNATURE) ?: Earcon.SIGNATURE
         set(v) = sp.edit().putString("wake_sound", v).apply()
+
+    /** ۲.۲۶ (#9): صدای امضا وقتی کاری تمام شد */
+    var taskDoneSound: Boolean
+        get() = sp.getBoolean("task_done_sound", true)
+        set(v) = sp.edit().putBoolean("task_done_sound", v).apply()
 
     var wakeVibrate: Boolean
         get() = sp.getBoolean("wake_vibrate", true)

@@ -197,6 +197,9 @@ class SettingsActivity : AppCompatActivity() {
         wk.addView(sndRow)
         val swVib = MaterialSwitch(this).apply { isChecked = prefs.wakeVibrate; setOnCheckedChangeListener { _, b -> prefs.wakeVibrate = b } }
         wk.addView(UiKit.settingRow(this, "لرزش کوتاه موقع بیدار شدن", null, swVib))
+        // ۲.۲۶ (#9): صدای امضای ولورا در پایان کار
+        val swDone = MaterialSwitch(this).apply { isChecked = prefs.taskDoneSound; setOnCheckedChangeListener { _, b -> prefs.taskDoneSound = b; if (b) Sounds.done(ctx) } }
+        wk.addView(UiKit.settingRow(this, "صدای امضا در پایان کار", "نت کوتاه ولورا وقتی کاری انجام شد", swDone))
         wk.addView(phrase)
         wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
             prefs.wakePhrase = phrase.text.toString()
