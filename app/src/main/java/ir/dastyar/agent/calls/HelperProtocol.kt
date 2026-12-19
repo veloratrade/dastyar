@@ -57,9 +57,12 @@ object HelperProtocol {
         require(port in 1024..65535)
         require(tokenHex.matches(Regex("^[0-9a-f]{32,128}$")))
         require(pkg.matches(Regex("^[A-Za-z0-9._]+$")))
-        return "pkill -f velora_helper >/dev/null 2>&1; " +
+        return "pkill -x velora_helper >/dev/null 2>&1; " +
             "pm grant $pkg android.permission.WRITE_SECURE_SETTINGS >/dev/null 2>&1; " +
-            "CLASSPATH='$apkPath' setsid app_process /system/bin --nice-name=velora_helper $mainClass $port $tokenHex $appUid " +
-            "</dev/null >/data/local/tmp/velora_helper.log 2>&1 & echo VELORA_LAUNCHED"
+            "CLASSPATH='$apkPath' nohup setsid app_process /system/bin --nice-name=velora_helper $mainClass $port $tokenHex $appUid " +
+            "</dev/null >/data/local/tmp/velora_helper.log 2>&1 & " +
+            // پیش از بستن نشست adb صبر می‌کند تا فرایند واقعاً جدا و بالا آمده باشد
+            "sleep 2; if pidof velora_helper >/dev/null 2>&1; then echo VELORA_LAUNCHED; " +
+            "else echo NOPROC; tail -n 3 /data/local/tmp/velora_helper.log 2>&1; fi"
     }
 }

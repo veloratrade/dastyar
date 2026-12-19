@@ -22,7 +22,7 @@ import androidx.core.app.ActivityCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
-/** صفحه‌ی گفت‌وگو، شبیه ChatGPT. */
+/** صفحه‌ی گفت‌وگو. */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private val app get() = DastyarApp.app
@@ -43,13 +43,17 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     // حالت صوتی
     private lateinit var voiceLayer: FrameLayout
-    private lateinit var bigOrb: OrbView
+    private lateinit var bigOrb: VeloraOrb
+    private lateinit var homeOrb: VeloraOrb
+    private lateinit var selectPage: (Int) -> Unit
+    private var page = 0
     private lateinit var voiceStatus: TextView
     private var voiceMode = false
 
     private val chatListener: () -> Unit = { runOnUiThread { renderMessages() } }
     private val speakListener: (Boolean) -> Unit = { s ->
         runOnUiThread {
+            homeOrb.mode = if (s) OrbView.Mode.SPEAKING else OrbView.Mode.IDLE
             if (voiceMode) {
                 bigOrb.mode = if (s) OrbView.Mode.SPEAKING else OrbView.Mode.IDLE
 
@@ -83,7 +87,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         titleCol.addView(UiKit.text(this, "ولورا", 18f, isBold = true))
         val st = UiKit.row(this)
         statusDot = View(this).apply {
-            background = UiKit.rounded(UiKit.SUCCESS, 4, ctx)
+            background = UiKit.rounded(UiKit.PRIMARY2, 4, ctx)
             layoutParams = LinearLayout.LayoutParams(dp(7), dp(7)).apply { marginEnd = dp(6) }
         }
         statusText = UiKit.text(this, "آماده", 11f, UiKit.MUTED)
@@ -91,7 +95,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         titleCol.addView(st)
         titleRow.addView(titleCol)
         top.addView(titleRow)
-        top.addView(UiKit.iconButton(this, R.drawable.ic_edit, "گفت‌وگوی جدید") { confirmNewChat() })
+        top.addView(UiKit.iconButton(this, R.drawable.ic_edit, "گفت‌وگوی جدید") { selectPage(1); if (app.chat.messages.isNotEmpty()) confirmNewChat() })
         root.addView(top)
         root.addView(View(this).apply { setBackgroundColor(UiKit.c("#1FD4AF37")); layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1) })
 
@@ -112,6 +116,12 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             addView(list)
             layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f)
         }
+        val home = ScrollView(this).apply {
+            isFillViewport = true
+            addView(homeContent())
+            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
+        }
+        root.addView(home)
         root.addView(scroll)
 
         // ───── نوار نوشتن: متن | میکروفون دیکته | (خالی: دکمه‌ی طلایی حالت صوتی / متن: ارسال)
@@ -155,6 +165,24 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         actionBox.addView(sendBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER))
         composer.addView(actionBox)
         root.addView(composer)
+        val dockHost = UiKit.column(this)
+        root.addView(dockHost)
+        selectPage = { index ->
+            if (index == 2) openSettings() else {
+                page = index
+                home.visibility = if (index == 0) View.VISIBLE else View.GONE
+                scroll.visibility = if (index == 1) View.VISIBLE else View.GONE
+                composer.visibility = scroll.visibility
+                if (index == 0) {
+                    input.clearFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
+                } else scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+                dockHost.removeAllViews()
+                dockHost.addView(UiKit.dock(ctx, index) { selectPage(it) })
+                UiKit.fadeInUp(if (index == 0) home else scroll)
+            }
+        }
+        selectPage(savedInstanceState?.getInt("page") ?: intent.getIntExtra("velora_tab", 0).coerceIn(0,1))
         updateAction()
 
         // ───── لایه‌ی حالت صوتی (با باز شدن دایره‌ای از دکمه‌ی طلایی)
@@ -163,13 +191,13 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 intArrayOf(UiKit.c("#FA0A0907"), UiKit.c("#FA16120A"), UiKit.c("#FA0A0907")))
             visibility = View.GONE; isClickable = true
         }
-        bigOrb = OrbView(this).apply {
-            brand = true; contentDescription = "گوی ولورا؛ برای قطع صدا یا شروع دوباره بزنید"; isClickable = true
+        bigOrb = VeloraOrb(this).apply {
+            contentDescription = "گوی ولورا؛ برای قطع صدا یا شروع دوباره بزنید"; isClickable = true
             setOnClickListener { voiceListen() }
         }
-        voiceLayer.addView(bigOrb, FrameLayout.LayoutParams(dp(260), dp(260), Gravity.CENTER).apply { bottomMargin = dp(60) })
+        voiceLayer.addView(bigOrb, FrameLayout.LayoutParams(dp(300), dp(300), Gravity.CENTER).apply { bottomMargin = dp(60) })
         voiceStatus = UiKit.text(this, "", 16f, UiKit.TEXT).apply { gravity = Gravity.CENTER; setPadding(dp(30), 0, dp(30), 0) }
-        voiceLayer.addView(voiceStatus, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = dp(190) })
+        voiceLayer.addView(voiceStatus, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER).apply { topMargin = dp(270) })
         val close = UiKit.iconButton(this, R.drawable.ic_close, "بستن حالت صوتی") { closeVoiceMode() }
         voiceLayer.addView(close, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(48) })
         frame.addView(voiceLayer, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -180,8 +208,14 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         if (intent?.getBooleanExtra("voice", false) == true) openVoiceMode()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putInt("page", page)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
+        if (::selectPage.isInitialized && intent?.hasExtra("velora_tab") == true) selectPage(intent.getIntExtra("velora_tab", 0).coerceIn(0,1))
         if (intent?.getBooleanExtra("voice", false) == true) openVoiceMode()
     }
 
@@ -214,7 +248,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private fun openSettings() {
         startActivity(Intent(this, SettingsActivity::class.java))
-        @Suppress("DEPRECATION") overridePendingTransition(R.anim.screen_enter, R.anim.screen_hold)
+        @Suppress("DEPRECATION") overridePendingTransition(if (UiKit.reducedMotion(this)) 0 else R.anim.screen_enter, if (UiKit.reducedMotion(this)) 0 else R.anim.screen_hold)
     }
 
     /** خالی: دکمه‌ی طلایی حالت صوتی؛ با متن: دکمه‌ی ارسال (جابه‌جایی نرم). */
@@ -233,7 +267,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private fun renderMessages() {
         if (!::list.isInitialized) return
-        list.removeAllViews(); liveRow = null
+        list.removeAllViews(); liveRow = null; list.gravity = Gravity.TOP or Gravity.START
         val msgs = app.chat.messages
         if (msgs.isEmpty()) { renderedCount = 0; renderEmpty(); return }
         // فقط پیام‌های تازه با حرکت وارد می‌شوند
@@ -245,13 +279,26 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     private fun renderEmpty() {
+        list.gravity = Gravity.CENTER
+        list.addView(UiKit.logoBadge(this, 54))
+        list.addView(UiKit.text(this, "چطور می‌تونم کمکت کنم؟", 20f, isBold = true))
+        list.addView(UiKit.text(this, "پیام بنویس یا روی دکمهٔ صدا بزن", 14f, UiKit.MUTED))
+    }
+
+    private fun homeContent(): LinearLayout {
         val ctx = this
-        val box = UiKit.column(this).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 36), 0, 0) }
-        // لوگوی بزرگ = دکمه‌ی حالت صوتی
-        val hero = GoldVoiceButton(this).apply { setOnClickListener { openVoiceMode(this) } }
-        box.addView(hero, LinearLayout.LayoutParams(UiKit.dp(ctx, 120), UiKit.dp(ctx, 120)).apply { gravity = Gravity.CENTER_HORIZONTAL })
-        box.addView(UiKit.text(this, "سلام، من ولورا هستم", 22f, isBold = true).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 16), 0, UiKit.dp(ctx, 4)) })
-        box.addView(UiKit.text(this, "برای حرف زدن روی نشان طلایی بزن، یا بنویس.", 14f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, 0, 0, UiKit.dp(ctx, 22)) })
+        val dp = { n: Int -> UiKit.dp(ctx, n) }
+        val box = UiKit.column(ctx, 12).apply { gravity = Gravity.CENTER }
+        homeOrb = VeloraOrb(ctx).apply {
+            contentDescription = "شروع گفت‌وگوی صوتی با ولورا"
+            setOnClickListener { openVoiceMode(this) }
+        }
+        val edge = dp((resources.configuration.screenHeightDp * .41f).toInt().coerceIn(210, 350))
+        box.addView(homeOrb, LinearLayout.LayoutParams(edge, edge))
+        box.addView(UiKit.text(ctx, "بگو: ولورا", 32f, UiKit.PRIMARY2, true))
+        box.addView(UiKit.text(ctx, "برای شروع گفت‌وگو روی گوی بزن", 15f, UiKit.MUTED).apply {
+            gravity = Gravity.CENTER; setPadding(0, dp(4), 0, dp(22))
+        })
         val ideas = listOf(
             R.drawable.ic_alarm to "فردا ساعت هفت صبح زنگ بذار",
             R.drawable.ic_chat to "آخرین پیام تلگرامم رو بخون",
@@ -262,23 +309,23 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         ideas.chunked(2).forEach { pair ->
             val r = UiKit.row(this)
             pair.forEach { (ic, t) ->
-                val cardView = UiKit.column(this, 14).apply {
+                val cardView = UiKit.row(ctx).apply {
+                    setPadding(dp(10),dp(8),dp(10),dp(8))
                     background = UiKit.ripple(UiKit.rounded(UiKit.SURFACE, 18, ctx, UiKit.STROKE))
-                    minimumHeight = UiKit.dp(ctx, 96)
+                    minimumHeight = dp(62)
                     addView(UiKit.icon(ctx, ic, 22, UiKit.PRIMARY))
-                    addView(UiKit.text(ctx, t, 13f, UiKit.TEXT).apply { setPadding(0, UiKit.dp(ctx, 8), 0, 0) })
+                    addView(UiKit.text(ctx, t, 13f, UiKit.TEXT).apply { setPadding(0, 0, dp(8), 0) })
                     layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 5), UiKit.dp(ctx, 5), UiKit.dp(ctx, 5), UiKit.dp(ctx, 5)) }
                     isClickable = true; contentDescription = t
                     UiKit.pressScale(this, 0.97f)
-                    setOnClickListener { input.setText(t); send() }
+                    setOnClickListener { selectPage(1); input.setText(t); send() }
                 }
                 r.addView(cardView)
                 UiKit.fadeInUp(cardView, 80L + 50L * k++)
             }
             box.addView(r)
         }
-        list.addView(box)
-        UiKit.fadeInUp(hero)
+        return box
     }
 
     private fun addBubble(m: ChatMessage, animate: Boolean = false) {
@@ -308,7 +355,13 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 background = UiKit.rounded(UiKit.SURFACE, 18, ctx, UiKit.STROKE)
                 setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 10), UiKit.dp(ctx, 6), UiKit.dp(ctx, 2))
             }
-            col.addView(UiKit.text(this, m.text, 15f).apply { setTextIsSelectable(true) })
+            val result = Regex("^(?:✓\\s*)?انجام شد(?:[.،:! —–-]+|$)").find(m.text.trimStart())
+            if (result != null) {
+                col.background = UiKit.rounded("#211B0E", 18, ctx, "#76602A")
+                col.addView(UiKit.text(ctx, "✓ انجام شد", 14f, UiKit.PRIMARY2, true))
+            }
+            val body = if (result != null) m.text.trimStart().drop(result.value.length) else m.text
+            if (body.isNotBlank()) col.addView(UiKit.text(this, body, 15f).apply { setTextIsSelectable(true) })
             val tools = UiKit.row(this).apply { gravity = Gravity.END }
             tools.addView(UiKit.iconButton(this, R.drawable.ic_volume, "خواندن با صدا", filled = false, tint = UiKit.MUTED) { app.speaker.speak(m.text) })
             tools.addView(UiKit.iconButton(this, R.drawable.ic_copy, "کپی متن", filled = false, tint = UiKit.MUTED) {
@@ -326,7 +379,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         if (liveRow == null) {
             val ctx = this
             liveRow = UiKit.row(this).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
-            liveRow!!.addView(OrbView(this).apply { mode = OrbView.Mode.THINKING }, LinearLayout.LayoutParams(UiKit.dp(ctx, 30), UiKit.dp(ctx, 30)).apply { marginEnd = UiKit.dp(ctx, 10) })
+            liveRow!!.addView(OrbView(this).apply { static = UiKit.reducedMotion(ctx); mode = OrbView.Mode.THINKING }, LinearLayout.LayoutParams(UiKit.dp(ctx, 30), UiKit.dp(ctx, 30)).apply { marginEnd = UiKit.dp(ctx, 10) })
             liveText = UiKit.text(this, text, 14f, UiKit.MUTED)
             liveRow!!.addView(liveText)
             list.addView(liveRow)
@@ -336,7 +389,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     private fun setRunning(r: Boolean) {
-        statusDot.background = UiKit.rounded(if (r) UiKit.PRIMARY else UiKit.SUCCESS, 4, this)
+        homeOrb.mode = if (r) OrbView.Mode.THINKING else OrbView.Mode.IDLE
+        statusDot.background = UiKit.rounded(if (r) UiKit.PRIMARY else UiKit.PRIMARY2, 4, this)
         statusText.text = if (r) "در حال کار" else "آماده"
         if (!r) { liveRow?.let { list.removeView(it) }; liveRow = null }
     }
@@ -455,7 +509,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (voiceMode) closeVoiceMode() else super.onBackPressed() }
+    override fun onBackPressed() { if (voiceMode) closeVoiceMode() else if (page == 1) selectPage(0) else super.onBackPressed() }
 
     // ───── رویدادهای سرویس
     override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { a11yBanner.visibility = if (connected) View.GONE else View.VISIBLE } }

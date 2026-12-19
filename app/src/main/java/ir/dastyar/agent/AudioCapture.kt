@@ -13,7 +13,7 @@ import java.io.ByteArrayOutputStream
 import kotlin.math.sqrt
 
 /**
- * ضبط با تشخیص پایان صحبت (VAD) — مثل حالت صوتی ChatGPT:
+ * ضبط با تشخیص پایان صحبت (VAD):
  * تا وقتی حرف می‌زنید ضبط ادامه دارد و مکث‌های کوتاه وسط جمله قطعش نمی‌کند؛
  * بعد از حدود ۱٫۵ ثانیه سکوت، پایان صحبت تشخیص داده می‌شود.
  */
@@ -50,12 +50,12 @@ object AudioCapture {
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50 // ۲۰ میلی‌ثانیه
         // اگر موزیک در حال پخش است، منبع «تماس» با حذف پژواک استفاده شود تا صدای آهنگ دستور حساب نشود
-        // 2.16: صدای خود ولورا که همین الان تمام شد «موزیک» حساب نشود؛ وگرنه نوبت بعد با VOICE_COMMUNICATION (صدای ضعیف‌تر
+        // صدای خود ولورا که همین الان تمام شد «موزیک» حساب نشود؛ وگرنه نوبت بعد با VOICE_COMMUNICATION (صدای ضعیف‌تر
         // و پردازش سنگین) ضبط می‌شد و حرف کاربر از آستانه رد نمی‌شد
         val musicOn = System.currentTimeMillis() - ownPlaybackEndedAt > 1500 &&
             try { DastyarApp.app.getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
         val src = if (musicOn) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
-        // 2.16: میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
+        // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
         fun open(): AudioRecord? {
             val r = try { AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10)) } catch (_: Exception) { null }
             if (r != null && r.state != AudioRecord.STATE_INITIALIZED) { r.release(); return null }
@@ -76,12 +76,13 @@ object AudioCapture {
         val onset = SpeechOnset()
         val eos = if (endSilenceMs < 0) EndOfSpeech(prior = EndOfSpeech.learnedPause) else null
         var readErrors = 0
+        OwnCapture.begin()
         try {
             rec.startRecording()
             while (isActive) {
                 val n = rec.read(buf, 0, frame)
                 if (n <= 0) {
-                    // قبلاً اینجا بی‌پایان می‌چرخید (elapsed جلو نمی‌رفت) و گفت‌وگو گیر می‌کرد
+                    // خطای خواندن: elapsed جلو می‌رود تا حلقه بی‌پایان نشود
                     if (n < 0 && ++readErrors >= 25) throw Exception("میکروفون قطع شد ($n)")
                     elapsed += 20
                     if (!speaking && elapsed > waitForSpeechMs) return@withContext null
@@ -103,13 +104,13 @@ object AudioCapture {
                     // اندروید میکروفون را بی‌صدا کرده (فقط صفر می‌رسد): به گفت‌وگو خبر بده تا دوباره نگهش دارد
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
-                    // 2.16: پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
+                    // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
                     if (onset.feed(loud)) { speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
                     if (elapsed > waitForSpeechMs) return@withContext null
                 } else {
                     out.write(bytes)
                     if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20 } else silenceMs += 20
-                    // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ 2.17: پایان تطبیقی (EndOfSpeech)
+                    // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
                     if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); break } }
                     else {
                         val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
@@ -119,9 +120,10 @@ object AudioCapture {
                 }
             }
         } finally {
+            OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
-            // 2.16: با سقف رشد (NoisePrior)؛ قبلاً نویز می‌توانست نوبت‌به‌نوبت دو برابر شود و بعد از چند نوبت دیگر چیزی شنیده نمی‌شد
+            // نویز برای نوبت بعد، با سقف رشد (NoisePrior)
             if (gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
                 val prev = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
                 lastNoise = NoisePrior.next(prev, gate.floor); lastNoiseAt = System.currentTimeMillis()
@@ -131,7 +133,7 @@ object AudioCapture {
     }
 
     /**
-     * Barge-in (2.15): وقتی دستیار حرف می‌زند، با VOICE_COMMUNICATION + حذف پژواک گوش می‌دهد.
+     * Barge-in: وقتی دستیار حرف می‌زند، با VOICE_COMMUNICATION + حذف پژواک گوش می‌دهد.
      * اگر صحبت کاربر تأیید شد، onBargeIn صدا زده می‌شود (صدای دستیار فوراً قطع می‌شود) و همین ضبط تا پایان حرف کاربر ادامه پیدا می‌کند.
      * null یعنی دستیار حرفش را تمام کرد و کسی وسطش حرف نزد (یا AEC/میکروفون در دسترس نبود).
      * @param needAec اگر true و گوشی AEC نداشته باشد، اصلاً گوش نمی‌دهد (روی بلندگو بدون AEC امن نیست).
@@ -144,13 +146,13 @@ object AudioCapture {
         endSilenceMs: Long = 1300,
         maxMs: Long = 30000,
         onLevel: (Float) -> Unit = {},
-        /** 2.17: شروع احتمالی حرف کاربر (صدای ولورا فوراً آرام شود) / لغو آن (صدا برگردد) */
+        /** شروع احتمالی حرف کاربر (صدای ولورا فوراً آرام شود) / لغو آن (صدا برگردد) */
         onOnset: () -> Unit = {},
         onCancel: () -> Unit = {},
-        /** 2.17: RMS پخشِ همین لحظه‌ی ولورا (مرجع رد صدای خودش)، ‎-1 نامعلوم */
+        /** RMS پخشِ همین لحظه‌ی ولورا (مرجع رد صدای خودش)، ‎-1 نامعلوم */
         playbackRef: () -> Double = { -1.0 }
     ): Result? = withContext(Dispatchers.IO) {
-        // 2.17: روی بلندگو بدون AEC فقط وقتی مرجع پخش (PCM) در دست است گوش می‌دهیم
+        // روی بلندگو بدون AEC فقط وقتی مرجع پخش (PCM) در دست است گوش می‌دهیم
         if (needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50
@@ -160,22 +162,30 @@ object AudioCapture {
         val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         if (needAec && aec == null && playbackRef() < 0) { rec.release(); return@withContext null }
         val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
-        // 2.17: رد صدای خود ولورا با مرجع پخش (OwnVoiceGate)؛ روی بلندگو حاشیه‌ی بیشتر
+        // رد صدای خود ولورا با مرجع پخش (OwnVoiceGate)؛ روی بلندگو حاشیه‌ی بیشتر
         val det = OwnVoiceGate(echoMargin = if (needAec) (if (aec != null) 2.2 else 3.0) else 1.5, strictWhenNoRef = needAec)
         val eos = EndOfSpeech(prior = EndOfSpeech.learnedPause)
         val pre = ArrayDeque<ByteArray>()   // ۴۰۰ میلی‌ثانیه‌ی قبل از تأیید (شروع حرف کاربر)
         val out = ByteArrayOutputStream()
         val buf = ShortArray(frame)
         var triggered = false
-        var silenceMs = 0L; var afterMs = 0L
+        var silenceMs = 0L; var afterMs = 0L; var readErrors = 0
         // بعد از قطع صدای دستیار، پایان حرف با سطح نویز نوبت قبل سنجیده می‌شود
         val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
+        OwnCapture.begin()
         try {
             rec.startRecording()
             while (isActive) {
                 if (!triggered && !stillSpeaking()) return@withContext null
                 val n = rec.read(buf, 0, frame)
-                if (n <= 0) { kotlinx.coroutines.delay(20); continue }
+                if (n <= 0) {
+                    // مثل record(): خطای خواندن هم زمان را جلو می‌برد تا حلقه بی‌پایان نشود
+                    if (n < 0 && ++readErrors >= 25) break
+                    if (triggered) { afterMs += 20; if (afterMs > maxMs) break }
+                    kotlinx.coroutines.delay(20)
+                    continue
+                }
+                readErrors = 0
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 val rms = sqrt(sum / n)
@@ -203,6 +213,7 @@ object AudioCapture {
                 }
             }
         } finally {
+            OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
         }
@@ -218,4 +229,14 @@ object AudioCapture {
         o.write("data".toByteArray()); i32(pcm.size); o.write(pcm)
         return o.toByteArray()
     }
+}
+
+
+/** ضبط‌های در جریانِ خود ولورا (بیدارباش، نوبت گفت‌وگو، barge-in) برای AudioModePolicy */
+object OwnCapture {
+    private var count = 0
+    @Volatile var since = 0L
+        private set
+    @Synchronized fun begin() { if (count++ == 0) since = System.currentTimeMillis() }
+    @Synchronized fun end() { if (count > 0 && --count == 0) since = 0L }
 }

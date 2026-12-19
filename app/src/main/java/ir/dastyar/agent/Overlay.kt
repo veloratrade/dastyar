@@ -16,14 +16,17 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * گوی شناور: در حالت بیکار هیچ چیز روی صفحه نیست.
- * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک کارت کوچک با گوی از پایین بالا می‌آید.
+ * کارت شناور: در حالت بیکار هیچ چیز روی صفحه نیست.
+ * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک کارت کوچک (متن و ✕) از پایین بالا می‌آید.
+ * گوی فقط یکی است (OrbStage): بزرگ وسط صفحه یا کوچک و کشیدنی.
  */
 class Overlay(private val service: AgentService) {
     private val wm = service.getSystemService(WindowManager::class.java)
     private var root: FrameLayout? = null
     private lateinit var card: LinearLayout
-    private lateinit var orb: OrbView
+    /** حالت گوی؛ به گوی واحد (OrbStage) هم فرستاده می‌شود */
+    private var orbMode: OrbView.Mode = OrbView.Mode.IDLE
+        set(v) { field = v; stageOrNull()?.setMode(v) }
     private lateinit var title: TextView
     private lateinit var status: TextView
     private lateinit var stopBtn: TextView
@@ -33,9 +36,9 @@ class Overlay(private val service: AgentService) {
     private var shown = false
     private val hideRunnable = Runnable { hideNow() }
 
-    /** 2.15: گوی بزرگ وسط صفحه هنگام بیدار شدن و گوش دادن (OrbStage). تپ روی آن = بستن گفت‌وگو، مثل ✕. */
+    /** گوی واحد (OrbStage): تپ = بزرگ ↔ کوچک، لمس طولانی = توقف، مثل ✕. */
     private val stage by lazy {
-        OrbStage(service, raiseCard = { raiseCard() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
+        OrbStage(service, service.prefs, raiseCard = { raiseCard() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
     }
     private var stageMade = false
     private fun stageOrNull(): OrbStage? = if (stageMade) stage else null
@@ -73,7 +76,6 @@ class Overlay(private val service: AgentService) {
             elevation = dp(12).toFloat()
         }
         val row = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        orb = OrbView(service).apply { layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)) }
         val texts = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(10), 0, dp(10), 0)
@@ -87,15 +89,8 @@ class Overlay(private val service: AgentService) {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
             layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
             setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
-            visibility = View.GONE
         }
-        // ✕ وقتی دستیار فکر می‌کند یا کار می‌کند همیشه دیده می‌شود؛ در بقیه‌ی حالت‌ها با تپ روی گوی (چند ثانیه)
-        val hideStop = Runnable { if (!busyMode()) stopBtn.visibility = View.GONE }
-        orb.setOnClickListener {
-            stopBtn.visibility = View.VISIBLE
-            stopBtn.removeCallbacks(hideStop); stopBtn.postDelayed(hideStop, 4000)
-        }
-        row.addView(orb); row.addView(texts); row.addView(stopBtn)
+        row.addView(texts); row.addView(stopBtn)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
         // تأیید با صداست؛ اگر صدایی شنیده نشد یا کار از داخل اپ (تایپ) بود، این دو دکمه هم ظاهر می‌شوند
         confirmRow.addView(chip("انجام بده", "#D4AF37", "#1A1405") { confirmDeferred?.complete(true) })
@@ -130,6 +125,9 @@ class Overlay(private val service: AgentService) {
 
     private fun showCard() {
         val r = root ?: return
+        // گوی واحد: اگر بزرگ نیست، کوچک کنار کارت
+        stageMade = true
+        stage.showMini(orbMode)
         r.removeCallbacks(hideRunnable)
         if (!shown) {
             shown = true
@@ -149,56 +147,54 @@ class Overlay(private val service: AgentService) {
         if (force) confirmDeferred?.complete(false)
         stageOrNull()?.hide()
         card.animate().translationY(dp(140).toFloat()).alpha(0f).setDuration(260).withEndAction {
-            r.visibility = View.GONE; shown = false; orb.mode = OrbView.Mode.IDLE
+            r.visibility = View.GONE; shown = false; orbMode = OrbView.Mode.IDLE
         }.start()
     }
 
     fun hideAfter(ms: Long) = ui { root?.removeCallbacks(hideRunnable); root?.postDelayed(hideRunnable, ms) }
 
-    private fun busyMode() = ::orb.isInitialized && (orb.mode == OrbView.Mode.THINKING || orb.mode == OrbView.Mode.WORKING)
+    private fun busyMode() = orbMode == OrbView.Mode.THINKING || orbMode == OrbView.Mode.WORKING
 
     /** ✕ در حالت فکر کردن/کار کردن همیشه دیده شود (مخصوصاً وقتی تشخیص گفتار کار نمی‌کند). */
     private fun syncStop() { if (busyMode()) stopBtn.visibility = View.VISIBLE }
 
     fun showListening(text: String) = ui {
         val fresh = !shown
-        showCard(); orb.mode = OrbView.Mode.LISTENING
-        title.text = "گوش می‌دهم…"; status.text = text
-        // گوی وسط صفحه: بیدار شدن تازه با «V» و ذره‌ها؛ نوبت بعدی گفت‌وگو فقط ورود نرم
+        // گوی بزرگ وسط صفحه: بیدار شدن تازه با «V» و ذره‌ها؛ نوبت بعدی گفت‌وگو فقط ورود نرم (از کوچک: بزرگ شدن)
         stageMade = true
         stage.enter(burst = fresh)
+        orbMode = OrbView.Mode.LISTENING
+        showCard()
+        title.text = "گوش می‌دهم…"; status.text = text
     }
 
-    fun setLevel(level: Float) = service.runOnMain { if (root != null) orb.level = level; stageOrNull()?.setLevel(level) }
+    fun setLevel(level: Float) = service.runOnMain { stageOrNull()?.setLevel(level) }
 
     fun showRunning(request: String) = ui {
-        stageOrNull()?.setMode(OrbView.Mode.THINKING)
-        showCard(); orb.mode = OrbView.Mode.THINKING
+        orbMode = OrbView.Mode.THINKING; showCard()
         title.text = request.take(60); status.text = "در حال فکر کردن…"
         syncStop()
     }
 
-    /** 2.16: دیگر «قدم N» نشان داده نمی‌شود؛ عنوان همان درخواست کاربر می‌ماند (showRunning). */
+    /** دیگر «قدم N» نشان داده نمی‌شود؛ عنوان همان درخواست کاربر می‌ماند (showRunning). */
     @Suppress("UNUSED_PARAMETER") fun setStep(step: Int, max: Int) {}
 
     fun setStatus(text: String) = ui {
         status.text = text
-        if (service.isRunning) orb.mode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
-        // در حال کار روی اپ‌ها: گوی وسط کنار می‌رود و تاریکی برداشته می‌شود
-        if (orb.mode == OrbView.Mode.WORKING) stageOrNull()?.dock()
+        if (service.isRunning) orbMode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+        // در حال کار روی اپ‌ها: گوی کوچک می‌شود و تاریکی برداشته می‌شود
+        if (orbMode == OrbView.Mode.WORKING) stageOrNull()?.dock()
         syncStop()
     }
 
     fun showSpeaking(text: String) = ui {
-        showCard(); orb.mode = OrbView.Mode.SPEAKING
-        stageOrNull()?.setMode(OrbView.Mode.SPEAKING)
+        orbMode = OrbView.Mode.SPEAKING; showCard()
         title.text = "ولورا"; status.text = text
     }
 
     fun showDone(message: String, success: Boolean) = ui {
+        orbMode = if (success) OrbView.Mode.SPEAKING else OrbView.Mode.ERROR
         showCard()
-        orb.mode = if (success) OrbView.Mode.SPEAKING else OrbView.Mode.ERROR
-        stageOrNull()?.setMode(orb.mode)
         title.text = if (success) "انجام شد" else "نشد"
         status.text = message
         confirmRow.visibility = View.GONE
@@ -206,13 +202,12 @@ class Overlay(private val service: AgentService) {
     }
 
     fun showQuestion(q: String) = ui {
-        showCard(); orb.mode = OrbView.Mode.SPEAKING
+        orbMode = OrbView.Mode.SPEAKING; showCard()
         title.text = "یک سؤال"; status.text = q
     }
 
     fun showError(msg: String) = ui {
-        showCard(); orb.mode = OrbView.Mode.ERROR
-        stageOrNull()?.setMode(OrbView.Mode.ERROR)
+        orbMode = OrbView.Mode.ERROR; showCard()
         title.text = "خطا"; status.text = msg
         confirmRow.visibility = View.GONE
         root?.postDelayed(hideRunnable, 5000)
@@ -227,12 +222,13 @@ class Overlay(private val service: AgentService) {
         val fromApp = service.currentFromApp
         // گوی و صدا؛ اگر کار از داخل اپ (تایپ) بود، دکمه‌ها از همان اول هم هستند
         ui {
-            showCard(); orb.mode = OrbView.Mode.LISTENING
-            title.text = if (fromApp) "تأیید لازم است" else ""
-            status.text = if (fromApp) text else ""
-            confirmRow.visibility = if (fromApp) View.VISIBLE else View.GONE
+            orbMode = OrbView.Mode.LISTENING; showCard()
+            // دکمه‌های آره/نه از همان اول (نه بعد از سه بار پرسیدن با صدا)
+            title.text = "تأیید لازم است"
+            status.text = text
+            confirmRow.visibility = View.VISIBLE
         }
-        if (fromApp) setTouchable(true)
+        setTouchable(true)
         DastyarApp.app.speaker.speak(question)
         val voiceJob = service.listenYesNo(question) { ans ->
             if (d.isCompleted) return@listenYesNo
@@ -244,7 +240,7 @@ class Overlay(private val service: AgentService) {
                     confirmRow.visibility = View.VISIBLE
                 }
                 setTouchable(true)
-                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ اَگه می‌خوای، دُکمه رو بِزَن.")
+                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
             }
         }
         val got = withTimeoutOrNull(90_000) { d.await() }

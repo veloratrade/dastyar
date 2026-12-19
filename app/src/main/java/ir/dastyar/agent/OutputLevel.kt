@@ -1,14 +1,14 @@
 package ir.dastyar.agent
 
 /**
- * سطح صدای خروجیِ دستیار برای گوی (2.15): گوی هنگام حرف زدن با «همان صدایی که الان از بلندگو پخش می‌شود» می‌تپد.
+ * سطح صدای خروجیِ دستیار برای گوی: گوی هنگام حرف زدن با «همان صدایی که الان از بلندگو پخش می‌شود» می‌تپد.
  * PCM هر تکه قبل از نوشتن در AudioTrack به قاب‌های ۲۰ میلی‌ثانیه‌ای تبدیل و سطحش ذخیره می‌شود؛ گوی با موقعیت
  * واقعی پخش (playbackHeadPosition یا currentPosition) سطح همان لحظه را می‌خواند، پس تپش با صدا هم‌زمان است.
  * وقتی PCM در دست نیست (MP3 مایکروسافت یا موتور گوشی) ‎-1 برمی‌گرداند و گوی تپش نرمِ خودش را دارد.
  */
 object OutputLevel {
     private val levels = ArrayList<Float>()
-    /** 2.17: RMS خطی هر قاب (مرجع پخش برای رد صدای خود ولورا در barge-in) */
+    /** RMS خطی هر قاب (مرجع پخش برای رد صدای خود ولورا در barge-in) */
     private val rmsList = ArrayList<Double>()
     @Volatile private var rate = 24000
     @Volatile private var frameSamples = 480
@@ -41,7 +41,7 @@ object OutputLevel {
     private fun pos(): Long? = try { head?.invoke() } catch (_: Exception) { null }
 
     /**
-     * 2.17: RMS پخشِ «همین حالا» برای مقایسه با میکروفون؛ بیشینه‌ی چند قاب اخیر (تأخیر خروجی/اتاق ~۱۰۰ تا ۲۰۰ میلی‌ثانیه). ‎-1 یعنی نامعلوم.
+     * RMS پخشِ «همین حالا» برای مقایسه با میکروفون؛ بیشینه‌ی چند قاب اخیر (تأخیر خروجی/اتاق ~۱۰۰ تا ۲۰۰ میلی‌ثانیه). ‎-1 یعنی نامعلوم.
      */
     fun refRms(backFrames: Int = 10, aheadFrames: Int = 2): Double {
         val p = pos() ?: return -1.0

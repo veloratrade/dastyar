@@ -8,7 +8,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2.17: حافظه‌ی پایدار، حل ضمیر بعد از قطع گفت‌وگو، بودجه‌ی خلاصه، فراموش کردن/پاک کردن. */
+/** حافظه‌ی پایدار، حل ضمیر بعد از قطع گفت‌وگو، بودجه‌ی خلاصه، فراموش کردن/پاک کردن. */
 class MemoryTest {
     /** شبیه EncryptedSharedPreferences: همان نگاشت بعد از «کشته شدن» اپ زنده می‌ماند. */
     private class DiskKV : MemKV {

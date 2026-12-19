@@ -13,22 +13,38 @@ object VoiceText {
         .replace(Regex("[\\p{Punct}،؟!.«»]"), " ")
         .replace(Regex("\\s+"), " ").trim().lowercase()
 
-    private val noWords = setOf("نه", "نخیر", "نچ", "اصلا", "هرگز", "ولش", "بیخیال", "کنسل", "صبر", "وایسا", "no", "nope", "cancel", "stop", "dont", "not")
+    /** «نه»ی قطعی: هر جا بیاید جواب «نه» است. */
+    private val noWords = setOf("نه", "نخیر", "نچ", "ولش", "بیخیال", "کنسل", "وایسا", "no", "nope", "cancel", "stop", "dont", "not")
+    /** «اصلا/هرگز/صبر» فقط وقتی «نه»اند که هیچ کلمه‌ی «آره»/فعل امری در جمله نباشد («اره اصلا بفرست» = آره). */
+    private val softNoWords = setOf("اصلا", "هرگز", "صبر")
+    /** عبارت‌های تأکیدی که فعل منفی دارند ولی معنی‌شان «زودتر انجام بده» است. */
+    private val urgeYes = listOf("صبر نکن", "معطل نکن", "معطلش نکن", "دست دست نکن", "لفتش نده", "شک نکن", "تردید نکن", "نگران نباش")
     private val negVerb = Regex("^(نکن|نده|نفرست|نزن|نخر|نپرداز|نریز|نکنید|ندید|نفرستید|نفرستش|نکنش|ندش|نزنش|نمی.*|نمیخوا.*|نخواستم|نخوام|نباشه|نذار|نگذار|نرو|نگیر)$")
-    private val yesWords = setOf("آره", "اره", "آرره", "بله", "آری", "باشه", "بفرست", "بفرستش", "همینه", "درسته", "اوکی", "حتما", "اوهوم",
-        "بزن", "بکن", "بده", "بگیر", "بزنش", "بگیرش", "yes", "ok", "okay", "sure", "yeah", "yep")
+    private val yesWords = setOf("آره", "اره", "آرره", "ارره", "بله", "آری", "باشه", "بفرست", "بفرستش", "همینه", "درسته", "اوکی", "اوکیه", "اکی", "حتما", "اوهوم",
+        "بزن", "بکن", "بده", "بگیر", "بزنش", "بگیرش", "بکنش", "بدش", "برو", "بفرما", "بفرمایید", "حله", "ردیفه", "ردیف", "یس", "خوبه", "عالیه", "موافقم", "صحیحه", "اوهوم",
+        "yes", "ok", "okay", "sure", "yeah", "yep", "yup", "go")
+    private val yesPhrases = listOf("انجام بده", "انجامش بده", "مشکلی نیست", "مشکل نداره", "بزن بریم", "بزن بره", "بفرست بره", "اره دیگه", "آره دیگه", "go ahead")
 
     /**
      * جواب بله/نه از روی کلمه‌ها؛ null یعنی مبهم (به مدل سپرده می‌شود).
      * «نه» و هر فعل منفی (نده، نکن، نفرست، نمی‌خوام…) همیشه اول بررسی می‌شود، پس «انجام نده» هرگز «بله» نیست.
+     * «برو، حله، اوکیه، ردیفه، یس، مشکلی نیست…» بله‌اند؛ «آره، صبر نکن بفرست» دیگر «نه» نیست.
      */
     fun yesNoVerdict(heard: String): String? {
-        val n = normFa(heard)
+        var n = normFa(heard)
+        if (n.isEmpty()) return null
+        // «صبر نکن/معطل نکن» تأکید بر انجام است: پیش از بررسی فعل منفی برداشته می‌شود
+        var urged = false
+        for (u in urgeYes.map { normFa(it) }) if ((" $n ").contains(" $u ")) { n = (" $n ").replace(" $u ", " ").trim(); urged = true }
         val words = n.split(' ').filter { it.isNotBlank() }
-        if (words.isEmpty()) return null
+        if (words.isEmpty()) return if (urged) "yes" else null
         if (words.any { it in noWords || negVerb.matches(it) } || n.contains("دست نگه دار")) return "no"
-        if (words.any { it in yesWords } || n.contains("انجام بده") || n.contains("انجامش بده")) return "yes"
-        return null
+        val yes = urged || words.any { it in yesWords } || yesPhrases.any { (" $n ").contains(" ${normFa(it)} ") }
+        if (words.any { it in softNoWords } && !yes) return "no"
+        // «بله؟» / «آره؟» کوتاهِ پرسشی یعنی «چی؟/بفرمایید؟»، نه تأیید: مبهم است و به مدل/دکمه سپرده می‌شود
+        val raw = heard.trim()
+        if ((raw.endsWith("؟") || raw.endsWith("?")) && words.size <= 2) return null
+        return if (yes) "yes" else null
     }
 
     val stopWords = listOf("بسه", "کافیه", "تمومه", "تموم شد", "تموم کن", "تمومش کن", "خداحافظ", "خدافظ", "خدانگهدار", "ممنون کافیه", "مرسی کافیه", "مرسی", "ممنون", "فعلا",
@@ -42,9 +58,8 @@ object VoiceText {
         stopWords).map { normFa(it) }.toSet()
 
     /**
-     * 2.16 — ریشه‌ی «شنید ولی انجام نداد»: قبلاً هر جمله‌ی کوتاهی که با یک کلمه‌ی توقف شروع/تمام می‌شد گفت‌وگو را می‌بست؛
-     * «قطع کن آهنگو»، «بیخیال اون، یه آهنگ بذار»، «خاموش کن چراغ قوه رو» به‌جای اجرا با «باشه، هر وقت کار داشتی صدام کن» تمام می‌شد.
-     * حالا پیشوند/پسوند فقط وقتی توقف است که بقیه‌ی جمله کلمه‌های بی‌اثر (دیگه، لطفاً، مرسی…) باشد.
+     * پیشوند/پسوند توقف فقط وقتی جمله را «توقف» می‌کند که بقیه‌ی جمله کلمه‌های بی‌اثر (دیگه، لطفاً، مرسی…) باشد؛
+     * پس «قطع کن آهنگو» یا «بیخیال اون، یه آهنگ بذار» دستور حساب می‌شوند، نه پایان گفت‌وگو.
      */
     fun isStop(t: String): Boolean {
         val n = normFa(t)
@@ -61,9 +76,14 @@ object VoiceText {
         }
     }
 
+    /** خداحافظی فقط وقتی که بقیه‌ی جمله کلمه‌های بی‌اثر باشد؛ «خداحافظ ولی اول آهنگ رو قطع کن» یک دستور است و دور ریخته نمی‌شود. */
     fun isGoodbye(t: String): Boolean {
         val n = normFa(t)
-        return listOf("خداحافظ", "خدافظ", "خدانگهدار", "bye", "goodbye").any { n == it || n.startsWith("$it ") || n.endsWith(" $it") }
+        return listOf("خداحافظ", "خدافظ", "خدانگهدار", "bye", "goodbye").any { w ->
+            if (n == w) return@any true
+            val rest = when { n.startsWith("$w ") -> n.removePrefix("$w "); n.endsWith(" $w") -> n.removeSuffix(" $w"); else -> return@any false }
+            rest.split(' ').filter { it.isNotBlank() }.all { it in softWords }
+        }
     }
 
     /** لغو صریح کار در جریان (نه «برو» که در جواب سؤال یعنی «انجامش بده»). */
@@ -71,7 +91,7 @@ object VoiceText {
         val n = normFa(t)
         if (n.length > 25) return false
         val c = listOf("کنسل", "ولش کن", "ولش", "بیخیال", "بیخیالش", "نمیخوام", "نمیخواد", "لازم نیست", "بسه", "کافیه", "cancel", "never mind", "forget it")
-        // 2.16: «بیخیال اون، یه آهنگ بذار» درخواست تازه است، نه فقط لغو (قبلاً دور ریخته می‌شد)
+        // «بیخیال اون، یه آهنگ بذار» درخواست تازه است، نه فقط لغو
         return c.any { w ->
             if (n == w || n == "نه $w") return@any true
             val rest = when { n.startsWith("$w ") -> n.removePrefix("$w "); n.endsWith(" $w") -> n.removeSuffix(" $w"); else -> return@any false }
@@ -99,15 +119,15 @@ object VoiceText {
     }
 
     private val fillers = setOf("سلام", "هی", "اهای", "ای", "خب", "hey", "hi", "ok", "okay")
-    private fun nw(x: String) = x.replace('ي', 'ی').replace('ك', 'ک').replace("آ", "ا")
-        .replace(Regex("[\\u064B-\\u065F\\u200c\\p{Punct}،؟!.]"), "").lowercase()
+    // یکسان‌سازی مشترک (FaText): کشیده و نویسه‌های جهت هم حذف می‌شوند، مثل WakeMatcher («ولـورا» = «ولورا»)
+    private fun nw(x: String) = FaText.base(x).replace("آ", "ا")
+        .replace(Regex("[\\u200c\\p{Punct}،؟!.]"), "")
 
     /**
      * «سارا، آهنگ فلان رو پخش کن» → «آهنگ فلان رو پخش کن». اسم فقط وقتی برداشته می‌شود که قبلش فقط کلمه‌های پرکننده باشد.
      *
-     * 2.16 — ریشه‌ی «دستور را خورد»: قبلاً هر کلمه‌ی ۳+ حرفی که با سه حرف اول اسم شروع می‌شد «اسم» حساب می‌شد؛
-     * برای «ولورا» یعنی «ولوم رو زیاد کن» → «رو زیاد کن» و «ولو کن…» → اول جمله بریده می‌شد و مدل دستور ناقص می‌گرفت.
-     * حالا فقط تطبیق کامل کلمه (بعد از یکسان‌سازی) یا شکل‌های چندتکه‌ی همان اسم («ولو را»، «و لورا») که WakeMatcher می‌شناسد.
+     * فقط تطبیق کامل کلمه (بعد از یکسان‌سازی) یا شکل‌های چندتکه‌ی همان اسم («ولو را»، «و لورا») که WakeMatcher می‌شناسد؛
+     * پس «ولوم رو زیاد کن» دست نمی‌خورد.
      */
     fun stripWake(t: String, wakePhrase: String): String {
         val phrase = wakePhrase.trim()

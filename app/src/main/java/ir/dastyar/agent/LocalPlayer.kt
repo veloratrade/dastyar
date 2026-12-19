@@ -30,7 +30,7 @@ object LocalPlayer {
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setOnAudioFocusChangeListener { c ->
             when (c) {
                 AudioManager.AUDIOFOCUS_LOSS -> pause()
-                // 2.17: فقط پخشی که به‌خاطر فوکوس مکث کرده بود بعداً ادامه پیدا می‌کند؛ «قطع کن»ِ کاربر با برگشتن فوکوس لغو نمی‌شود
+                // فقط پخشی که به‌خاطر فوکوس مکث کرده بود بعداً ادامه پیدا می‌کند؛ «قطع کن»ِ کاربر با برگشتن فوکوس لغو نمی‌شود
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying()) { pause(); pausedByFocus = true }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> try { mp?.setVolume(0.25f, 0.25f) } catch (_: Exception) {}
                 AudioManager.AUDIOFOCUS_GAIN -> { try { mp?.setVolume(1f, 1f) } catch (_: Exception) {}; if (pausedByFocus) resume() }

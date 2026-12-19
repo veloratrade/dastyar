@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 2.16: شبیه‌سازی زمانیِ گفت‌وگو (نوبت ۱ ← جواب Live ← نوبت ۲ … تا ۲۵ نوبت) با مدل AudioTrack در حالت STREAM.
+ * شبیه‌سازی زمانیِ گفت‌وگو (نوبت ۱ ← جواب Live ← نوبت ۲ … تا ۲۵ نوبت) با مدل AudioTrack در حالت STREAM.
  * مدل AudioTrack طبق مستند رسمی: بعد از play() یا بعد از underrun، پخش فقط وقتی (دوباره) شروع می‌شود که صف به حداقل
  * وابسته به دستگاه برسد. این‌جا بدترین حالت (حداقل = بافر ۱ ثانیه، اندروید قبل از ۱۲) شبیه‌سازی می‌شود.
  */
@@ -43,12 +43,12 @@ class SessionTurnsTest {
         }
         // turnComplete رسید
         if (!fixed) {
-            // 2.15 (LiveTts): while (playing && head < frames && waited < 30000)
+            // منطق ساده‌ی بدون PlaybackWait: while (playing && head < frames && waited < 30000)
             var waited = 0
             while (tr.head < total && waited < 30000) { tr.tick(now, 40); now += 40; waited += 40 }
             return now to tr.lastMoveAt
         }
-        tr.write(rate.toLong())          // 2.16: سکوت به اندازه‌ی بافر
+        tr.write(rate.toLong())          // سکوت به اندازه‌ی بافر
         val w = PlaybackWait(total, rate, now, tr.head)
         while (!w.done(now, tr.head)) { tr.tick(now, 40); now += 40 }
         return now to now

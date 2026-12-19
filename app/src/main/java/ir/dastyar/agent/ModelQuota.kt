@@ -1,0 +1,122 @@
+package ir.dastyar.agent
+
+import org.json.JSONObject
+import java.time.Instant
+import java.time.ZoneId
+
+/**
+ * سهمیه و در دسترس بودن مدل‌ها (منطق خالص، با تست).
+ * سهمیه‌ی رایگان روزانه نیمه‌شب به وقت اقیانوس آرام (America/Los_Angeles) نو می‌شود؛ مدلی که 429 روزانه، خطای 5xx یا بی‌پاسخی
+ * (بیش از [TIMEOUT_S] ثانیه) داد تا آن موقع کنار می‌رود.
+ * مدل‌های Live (صدا) جدا هستند و این‌جا نمی‌آیند.
+ */
+object ModelQuota {
+
+    const val K_EXHAUSTED = "quota_exhausted"
+    /** سقف انتظار هر درخواست مدل */
+    const val TIMEOUT_S = 20L
+    const val K_USAGE = "quota_usage"
+    const val TODAY_TEXT = "سهمیه‌ی رایگان امروز Gemini تموم شد؛ فردا دوباره در خدمتم."
+    const val TODAY_SPEECH = "سَهمیه‌یِ رایگانِ اِمروز تَموم شُد؛ فَردا دوبارِه دَر خِدمَتَم."
+
+    private val PT: ZoneId = ZoneId.of("America/Los_Angeles")
+
+    fun chain(primary: String, fallbacks: List<String>): List<String> = (listOf(primary.trim()) + fallbacks).filter { it.isNotBlank() }.distinct()
+
+    /** زنجیره‌ی کار: مدل انتخابی ← 3.5-flash-lite ← 3.1-flash-lite */
+    fun taskChain(primary: String) = chain(primary, Prefs.TASK_FALLBACKS)
+    /** زنجیره‌ی سریع: مدل انتخابی ← 3.1-flash-lite ← flash-lite-latest */
+    fun quickChain(primary: String) = chain(primary, Prefs.QUICK_FALLBACKS)
+
+    fun pacificDay(nowMs: Long): String = Instant.ofEpochMilli(nowMs).atZone(PT).toLocalDate().toString()
+
+    /** سقف دقیقه‌ای (با کمی صبر رفع می‌شود)، نه روزانه */
+    fun isPerMinute(body: String): Boolean = body.contains("PerMinute", ignoreCase = true) && !body.contains("PerDay", ignoreCase = true)
+
+    fun isQuotaError(code: Int, body: String): Boolean = code == 429 || (code in 400..499 && body.contains("RESOURCE_EXHAUSTED"))
+
+    /** مدل‌هایی که امروز (PT) تمام شده‌اند */
+    fun exhausted(json: String?, today: String): Set<String> = try {
+        val o = JSONObject(json ?: "{}")
+        o.keys().asSequence().filter { o.optString(it) == today }.toSet()
+    } catch (_: Exception) { emptySet() }
+
+    /** ثبت تمام شدن؛ روزهای قبل پاک می‌شوند */
+    fun markExhausted(json: String?, model: String, today: String): String {
+        val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val o = JSONObject()
+        old.keys().forEach { k -> if (old.optString(k) == today) o.put(k, today) }
+        return o.put(model, today).toString()
+    }
+
+    fun available(chain: List<String>, exhausted: Set<String>): List<String> = chain.filter { it !in exhausted }
+
+    // ───── کنار گذاشتن کوتاه (نه تا نیمه‌شب) برای خطای گذرا
+    // قبلاً یک بی‌پاسخی ۲۰ ثانیه‌ای یا یک 503 مدل اصلی کار (gemini-4-helium) را تا نیمه‌شب PT کنار می‌گذاشت و همه‌ی کارها روی مدل lite می‌رفت.
+    const val K_COOLDOWN = "quota_cooldown"
+    const val COOLDOWN_TIMEOUT_MS = 10 * 60_000L
+    const val COOLDOWN_5XX_MS = 5 * 60_000L
+    const val COOLDOWN_QUOTA_MS = 3 * 60_000L
+
+    fun isPerDay(body: String): Boolean = body.contains("PerDay", ignoreCase = true)
+
+    // ───── پاک کردن کنارگذاشته‌ها با به‌روزرسانی برنامه
+    // کنارگذاشته‌های ذخیره‌شده با منطق نسخه‌های قبل (مثلاً «تا نیمه‌شب» برای بی‌پاسخی) بعد از نصب نسخه‌ی تازه معتبر نیستند.
+    const val K_APP_VERSION = "quota_app_version"
+
+    fun upgraded(storedVersion: String?, currentVersion: Int): Boolean = storedVersion != currentVersion.toString()
+
+    /** @return true اگر کنارگذاشته‌ها پاک شدند */
+    fun resetOnUpgrade(kv: MemKV, currentVersion: Int): Boolean {
+        if (!upgraded(kv.get(K_APP_VERSION), currentVersion)) return false
+        kv.put(K_EXHAUSTED, "{}"); kv.put(K_COOLDOWN, "{}"); kv.put(K_APP_VERSION, currentVersion.toString())
+        return true
+    }
+
+    /** چرا مدل کنار گذاشته می‌شود و تا کی. null یعنی کنار نمی‌رود (مثلاً خطای تنظیمات/درخواست). */
+    enum class Skip { DAY, COOLDOWN }
+    fun skipFor(code: Int, body: String, timeout: Boolean): Pair<Skip, Long>? = when {
+        timeout -> Skip.COOLDOWN to COOLDOWN_TIMEOUT_MS
+        // فقط سقف روزانه‌ی صریح تا نیمه‌شب؛ 429 بی‌نشانه چند دقیقه
+        isQuotaError(code, body) && isPerDay(body) -> Skip.DAY to 0L
+        isQuotaError(code, body) && !isPerMinute(body) -> Skip.COOLDOWN to COOLDOWN_QUOTA_MS
+        code == 404 -> Skip.DAY to 0L
+        code >= 500 -> Skip.COOLDOWN to COOLDOWN_5XX_MS
+        else -> null
+    }
+
+    /** مدل‌هایی که الان در دوره‌ی کنار گذاشتن کوتاه‌اند */
+    fun cooling(json: String?, nowMs: Long): Set<String> = try {
+        val o = JSONObject(json ?: "{}")
+        o.keys().asSequence().filter { o.optLong(it) > nowMs }.toSet()
+    } catch (_: Exception) { emptySet() }
+
+    /** ثبت کنار گذاشتن کوتاه تا [untilMs]؛ موارد منقضی پاک می‌شوند */
+    fun markCooldown(json: String?, model: String, untilMs: Long, nowMs: Long): String {
+        val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val o = JSONObject()
+        old.keys().forEach { k -> if (old.optLong(k) > nowMs) o.put(k, old.optLong(k)) }
+        return o.put(model, untilMs).toString()
+    }
+
+    fun clearCooldown(json: String?, model: String): String {
+        val o = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        o.remove(model); return o.toString()
+    }
+
+    /** شمارش فراخوانی‌های امروز به تفکیک مدل */
+    fun addUsage(json: String?, today: String, model: String): String {
+        val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val day = if (old.optString("day") == today) old.optJSONObject("calls") ?: JSONObject() else JSONObject()
+        day.put(model, day.optInt(model, 0) + 1)
+        return JSONObject().put("day", today).put("calls", day).toString()
+    }
+
+    fun usageLine(json: String?, today: String): String {
+        val o = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val c = if (o.optString("day") == today) o.optJSONObject("calls") else null
+        if (c == null || c.length() == 0) return "calls today (PT $today): 0"
+        val parts = c.keys().asSequence().sorted().map { "$it=${c.optInt(it)}" }.toList()
+        return "calls today (PT $today): " + parts.joinToString(", ") + " (total ${parts.sumOf { it.substringAfter('=').toInt() }})"
+    }
+}

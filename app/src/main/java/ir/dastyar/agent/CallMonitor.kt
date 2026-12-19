@@ -14,7 +14,7 @@ import kotlinx.coroutines.delay
 import java.util.concurrent.CopyOnWriteArraySet
 
 /**
- * آگاهی از تماس تلفنی (2.15):
+ * آگاهی از تماس تلفنی:
  *  - حالت صدای گوشی (AudioManager.mode) بدون هیچ اجازه‌ای: اندروید ۱۲+ با شنونده، پایین‌تر با بررسی هر ۱ ثانیه.
  *  - وضعیت خط (TelephonyCallback / PhoneStateListener) فقط اگر کاربر اجازه‌ی اختیاری «وضعیت تلفن» را داده باشد.
  * وقتی تماسی (تلفنی یا VoIP مثل واتساپ) شروع می‌شود، بیدارباش و گفت‌وگوی صوتی میکروفون را رها می‌کنند و بعد از پایان تماس برمی‌گردند.
@@ -60,8 +60,14 @@ object CallMonitor {
     /** حالت صدا: زنگ، تماس، تماس اینترنتی، غربالگری… (هر چیزی جز عادی). */
     fun audioModeInCall(): Boolean = try {
         val m = am()?.mode ?: AudioManager.MODE_NORMAL
-        m != AudioManager.MODE_NORMAL && m >= AudioManager.MODE_RINGTONE
+        val now = System.currentTimeMillis()
+        if (m != lastMode) { lastMode = m; modeChangedAt = now; log("audio mode → $m (own capture ${if (OwnCapture.since > 0) "${now - OwnCapture.since}ms" else "off"})") }
+        AudioModePolicy.isCall(m, modeChangedAt, OwnCapture.since)
     } catch (_: Exception) { false }
+
+    @Volatile private var lastMode = AudioManager.MODE_NORMAL
+    @Volatile private var modeChangedAt = 0L
+    private fun log(m: String) { try { DastyarApp.app.speaker.log(m) } catch (_: Throwable) {} }
 
     private fun audioModeIsCall(): Boolean = try { am()?.mode == AudioManager.MODE_IN_CALL } catch (_: Exception) { false }
 
@@ -143,7 +149,10 @@ object CallMonitor {
         }
     }
 
-    private fun fire(inCall: Boolean) { listeners.forEach { l -> try { l(inCall) } catch (_: Throwable) {} } }
+    private fun fire(inCall: Boolean) {
+        log("call monitor: in call=$inCall (line=$line, mode=$lastMode)")
+        listeners.forEach { l -> try { l(inCall) } catch (_: Throwable) {} }
+    }
 
     private fun finishTracked() {
         val t = tracked ?: return

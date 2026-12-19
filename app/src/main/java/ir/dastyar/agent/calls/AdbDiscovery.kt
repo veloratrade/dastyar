@@ -18,6 +18,18 @@ object AdbDiscovery {
         NetworkInterface.getNetworkInterfaces().toList().flatMap { it.inetAddresses.toList() }.toSet()
     } catch (_: Exception) { emptySet() }
 
+    /**
+     * میزبانی که به آن وصل می‌شویم (منطق خالص، با تست واحد). توکن helper در launchCommand هرگز نباید به میزبان دیگری روی شبکه برسد:
+     * فقط loopback یا یکی از نشانی‌های خود گوشی پذیرفته می‌شود. اگر نشانی‌های خود گوشی خوانده نشد، فقط 127.0.0.1
+     *. null = این سرویس مال گوشی دیگری است.
+     */
+    internal fun acceptHost(h: InetAddress, mine: Set<InetAddress>): String? = when {
+        h.isLoopbackAddress -> "127.0.0.1"
+        h in mine -> if (h is Inet4Address) h.hostAddress ?: "127.0.0.1" else "127.0.0.1"
+        mine.isEmpty() -> "127.0.0.1"
+        else -> null
+    }
+
     /** (host, port) سرویس روی خود این گوشی، یا null تا پایان مهلت. */
     @Suppress("DEPRECATION")
     suspend fun find(ctx: Context, type: String, timeoutMs: Long): Pair<String, Int>? {
@@ -36,10 +48,7 @@ object AdbDiscovery {
                         override fun onResolveFailed(si: NsdServiceInfo?, e: Int) {}
                         override fun onServiceResolved(si: NsdServiceInfo) {
                             val h = si.host ?: return
-                            if (mine.isEmpty() || h in mine || h.isLoopbackAddress) {
-                                val host = if (h is Inet4Address) h.hostAddress ?: "127.0.0.1" else "127.0.0.1"
-                                result.complete(host to si.port)
-                            }
+                            acceptHost(h, mine)?.let { result.complete(it to si.port) }
                         }
                     })
                 } catch (_: Exception) {}

@@ -37,7 +37,7 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(top)
 
         // ───── مجوزها (صفحه‌ی فعال‌سازی این‌جا منتقل شده)
-        root.addView(UiKit.section(this, "مجوزها"))
+        root.addView(UiKit.section(this, "راه‌اندازی و مجوزها"))
         permsBox = UiKit.card(this)
         root.addView(permsBox)
 
@@ -52,17 +52,30 @@ class SettingsActivity : AppCompatActivity() {
             setTextColor(UiKit.c(UiKit.TEXT)); background = UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
             setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 12), UiKit.dp(ctx, 14), UiKit.dp(ctx, 12))
             textDirection = View.TEXT_DIRECTION_LTR
-            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS))
+            setAdapter(object : ArrayAdapter<String>(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_MODELS) {
+                override fun getView(position: Int, convertView: View?, parent: ViewGroup): View =
+                    super.getView(position, convertView, parent).also { v -> (v as? TextView)?.text = Prefs.modelLabel(getItem(position).orEmpty()) }
+            })
             setOnClickListener { showDropDown() }
         }
         ai.addView(model)
+        ai.addView(UiKit.text(this, "مدل پاسخ سریع (گپ، سؤال، دستور یک‌قدمی)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+        val quickModel = AutoCompleteTextView(this).apply {
+            setText(prefs.quickModel); threshold = 0; textSize = 15f; typeface = UiKit.font(ctx)
+            setTextColor(UiKit.c(UiKit.TEXT)); background = UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
+            setPadding(UiKit.dp(ctx, 14), UiKit.dp(ctx, 12), UiKit.dp(ctx, 14), UiKit.dp(ctx, 12))
+            textDirection = View.TEXT_DIRECTION_LTR
+            setAdapter(ArrayAdapter(ctx, android.R.layout.simple_dropdown_item_1line, Prefs.SUGGESTED_QUICK_MODELS))
+            setOnClickListener { showDropDown() }
+        }
+        ai.addView(quickModel)
         ai.addView(UiKit.text(this, "سرعت پاسخ", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
         val speedRow = UiKit.row(this)
         val speeds = listOf("off" to "خیلی سریع", "low" to "سریع", "medium" to "متعادل", "high" to "دقیق")
         val speedViews = mutableListOf<TextView>()
         fun paintSpeeds() = speedViews.forEachIndexed { i, v ->
             val sel = speeds[i].first == prefs.thinking
-            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, "#C49D38") else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
         }
         speeds.forEach { (k, label) ->
@@ -79,7 +92,8 @@ class SettingsActivity : AppCompatActivity() {
         ai.addView(UiKit.text(this, "پراکسی", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) }); ai.addView(base)
         val result = UiKit.text(this, "", 12f, UiKit.MUTED)
         ai.addView(UiKit.secondaryButton(this, "تست اتصال") {
-            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString(), quickModel.text.toString())
+            renderPerms()
             result.text = "در حال تست…"
             lifecycleScope.launch {
                 result.text = try {
@@ -98,41 +112,18 @@ class SettingsActivity : AppCompatActivity() {
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
         vc.addView(UiKit.divider(this))
-        val swLive = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "live" }
-        vc.addView(UiKit.settingRow(this, "صدای انسانی (Gemini Live)", "طبیعی و خودمونی، رایگان و بدون سقف روزانه", swLive))
-        vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "گوینده‌ی ساده‌ی مایکروسافت (اگر صدای انسانی وصل نشد)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
-        val edgeRow = UiKit.row(this)
-        val edgeViews = mutableListOf<Pair<String, TextView>>()
-        fun paintEdge() = edgeViews.forEach { (k, v) ->
-            val sel = k == prefs.edgeVoice && prefs.ttsEngine == "edge"
-            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
-            v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
-        }
-        lateinit var swGem: MaterialSwitch
-        EdgeTts.VOICES.forEach { (k, label) ->
-            val v = UiKit.text(this, label, 13f, isBold = true).apply {
-                gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 9), 0, UiKit.dp(ctx, 9))
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply { setMargins(UiKit.dp(ctx, 3), UiKit.dp(ctx, 6), UiKit.dp(ctx, 3), UiKit.dp(ctx, 6)) }
-                setOnClickListener { prefs.edgeVoice = k; prefs.ttsEngine = "edge"; swGem.isChecked = false; swLive.isChecked = false; paintEdge(); testVoice() }
-            }
-            edgeViews.add(k to v); edgeRow.addView(v)
-        }
-        vc.addView(edgeRow)
-        swGem = MaterialSwitch(this).apply { isChecked = prefs.ttsEngine == "gemini"; setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "gemini"; swLive.isChecked = false } else if (prefs.ttsEngine == "gemini") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() } }
-        swLive.setOnCheckedChangeListener { _, b -> if (b) { prefs.ttsEngine = "live"; swGem.isChecked = false } else if (prefs.ttsEngine == "live") prefs.ttsEngine = "edge"; DastyarApp.app.speaker.resetEngine(); paintEdge() }
-        paintEdge()
-        vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.settingRow(this, "صدای Gemini TTS", "در طرح رایگان فقط ۱۰ بار در روز", swGem))
+        // صدای ولورا فقط Gemini Live (بدون سقف روزانه در طرح رایگان)؛ Gemini TTS و گوینده‌ی مایکروسافت حذف شدند.
+        // اگر Live وصل نشد، همان گفت‌وگو با صدای آفلاین گوشی ادامه می‌یابد و گفت‌وگوی بعد دوباره Live.
+        vc.addView(UiKit.text(this, "صدای انسانی Gemini Live (رایگان و بدون سقف روزانه)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val swDia = MaterialSwitch(this).apply { isChecked = prefs.diacritics; setOnCheckedChangeListener { _, b -> prefs.diacritics = b } }
         vc.addView(UiKit.divider(this))
         vc.addView(UiKit.settingRow(this, "اعراب‌گذاری کامل", "برای تلفظ دقیق کلمات", swDia))
         vc.addView(UiKit.divider(this))
-        vc.addView(UiKit.text(this, "صدای گوینده‌ی Gemini (برای صدای انسانی هم)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
+        vc.addView(UiKit.text(this, "گوینده‌ی ولورا (در همه‌ی گفت‌وگوها ثابت می‌ماند)", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
         val voiceViews = mutableListOf<Pair<String, TextView>>()
         fun paintVoices() = voiceViews.forEach { (name, v) ->
             val sel = name == prefs.ttsVoice
-            v.background = if (sel) UiKit.gradient(ctx, 14, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
+            v.background = if (sel) UiKit.gradient(ctx, 14, UiKit.PRIMARY2, UiKit.PRIMARY, "#C49D38") else UiKit.rounded(UiKit.SURFACE2, 14, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
         }
         for ((title, list) in listOf("صدای زن" to Prefs.VOICES_FEMALE, "صدای مرد" to Prefs.VOICES_MALE)) {
@@ -183,7 +174,7 @@ class SettingsActivity : AppCompatActivity() {
         val sndViews = mutableListOf<Pair<String, TextView>>()
         fun paintSnd() = sndViews.forEach { (k, v) ->
             val sel = k == prefs.wakeSound
-            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, "#C49D38") else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
         }
         Sounds.WAKE.forEach { (k, label) ->
@@ -220,7 +211,7 @@ class SettingsActivity : AppCompatActivity() {
         wstatus.text = if (prefs.wakeEnabled) (if (WakeWordService.isRunning) "✓ در حال گوش دادن" else "روشن") else "خاموش"
         root.addView(wk)
 
-        // ───── تماس و گفت‌وگو (2.15)
+        // ───── تماس و گفت‌وگو
         root.addView(UiKit.section(this, "تماس و گفت‌وگو"))
         val cl = UiKit.card(this)
         val swCall = MaterialSwitch(this).apply { isChecked = prefs.callAwareMic; setOnCheckedChangeListener { _, b -> prefs.callAwareMic = b } }
@@ -231,7 +222,7 @@ class SettingsActivity : AppCompatActivity() {
         val biViews = mutableListOf<Pair<String, TextView>>()
         fun paintBi() = biViews.forEach { (k, v) ->
             val sel = k == prefs.bargeIn
-            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, UiKit.GOLD_DARK) else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
+            v.background = if (sel) UiKit.gradient(ctx, 12, UiKit.PRIMARY2, UiKit.PRIMARY, "#C49D38") else UiKit.rounded(UiKit.SURFACE2, 12, ctx, UiKit.STROKE)
             v.setTextColor(UiKit.c(if (sel) UiKit.ON_PRIMARY else UiKit.TEXT))
         }
         listOf("on" to "همیشه", "auto" to "فقط هدفون", "off" to "خاموش").forEach { (k, label) ->
@@ -255,10 +246,11 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(UiKit.section(this, "ایجنت"))
         val ag = UiKit.card(this)
         val swShot = MaterialSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
-        ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "فقط وقتی لازم است فرستاده می‌شود", swShot))
+        ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "وقتی صفحه عوض شد فرستاده می‌شود (فیلد رمز هرگز)", swShot))
         ag.addView(UiKit.divider(this))
-        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.speakSteps; setOnCheckedChangeListener { _, b -> prefs.speakSteps = b } }
-        ag.addView(UiKit.settingRow(this, "گفتن هر اقدام با صدا", null, swSteps))
+        // به‌جای «گفتن هر اقدام»: گزارش کوتاه و طبیعی با صدا (یه لحظه…، دارم واتساپ رو باز می‌کنم…) با فاصله و بی‌تکرار (WorkNarrator)
+        val swSteps = MaterialSwitch(this).apply { isChecked = prefs.narrateWork; setOnCheckedChangeListener { _, b -> prefs.narrateWork = b } }
+        ag.addView(UiKit.settingRow(this, "گزارش صوتی کارها", "وسط کار با صدا می‌گوید دارد چه می‌کند", swSteps))
         ag.addView(UiKit.divider(this))
         val stepsLabel = UiKit.text(this, "حداکثر اقدام برای هر کار: ${prefs.maxSteps}", 14f)
         ag.addView(stepsLabel.apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) })
@@ -275,7 +267,7 @@ class SettingsActivity : AppCompatActivity() {
         ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
         root.addView(ag)
 
-        // ───── 2.17: حافظه ولورا
+        // ───── حافظه ولورا
         root.addView(UiKit.section(this, "حافظه ولورا"))
         val mm = UiKit.card(this)
         val swMem = MaterialSwitch(this).apply { isChecked = prefs.memoryEnabled; setOnCheckedChangeListener { _, b -> prefs.memoryEnabled = b } }
@@ -309,12 +301,21 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         root.addView(UiKit.primaryButton(this, "ذخیره") {
-            saveAi(key.text.toString(), model.text.toString(), base.text.toString())
+            saveAi(key.text.toString(), model.text.toString(), base.text.toString(), quickModel.text.toString())
             Toast.makeText(ctx, "ذخیره شد", Toast.LENGTH_SHORT).show(); finish()
         })
         root.addView(UiKit.text(this, "ولورا ${BuildConfig.VERSION_NAME}", 12f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(ctx, 16), 0, UiKit.dp(ctx, 24)) })
 
-        setContentView(ScrollView(this).apply { setBackgroundColor(UiKit.c(UiKit.BG)); addView(root) })
+        val content = ScrollView(this).apply { addView(root) }
+        val shell = UiKit.column(ctx)
+        shell.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
+        shell.addView(UiKit.dock(ctx, 2) { index ->
+            if (index == 2) content.scrollTo(0, 0) else {
+                startActivity(Intent(ctx, MainActivity::class.java).putExtra("velora_tab", index))
+                finish()
+            }
+        })
+        setContentView(shell)
         // کارت‌ها پشت سر هم نرم وارد می‌شوند
         for (i in 0 until root.childCount) UiKit.fadeInUp(root.getChildAt(i), minOf(i, 12) * 22L)
     }
@@ -323,7 +324,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun finish() {
         super.finish()
-        @Suppress("DEPRECATION") overridePendingTransition(R.anim.screen_hold, R.anim.screen_exit)
+        @Suppress("DEPRECATION") overridePendingTransition(if (UiKit.reducedMotion(this)) 0 else R.anim.screen_hold, if (UiKit.reducedMotion(this)) 0 else R.anim.screen_exit)
     }
 
     private lateinit var memSummary: TextView
@@ -390,13 +391,25 @@ class SettingsActivity : AppCompatActivity() {
     private fun renderPerms() {
         val ctx = this
         permsBox.removeAllViews()
+        val overlay = android.provider.Settings.canDrawOverlays(this)
+        val hasKey = prefs.apiKey.isNotBlank()
+        val ready = listOf(Perms.a11y(this), overlay, Perms.mic(this) && Perms.notif(this), hasKey).count { it }
+        permsBox.addView(UiKit.text(ctx, "${"۰۱۲۳۴"[ready]} از ۴ گام کامل شده", 15f, UiKit.PRIMARY2, true))
+        permsBox.addView(ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 4; progress = ready
+            progressTintList = android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY))
+        })
         fun item(title: String, ok: Boolean, action: () -> Unit) {
             permsBox.addView(UiKit.settingRow(this, title, null, UiKit.pill(ctx, if (ok) "✓ فعال" else "فعال‌سازی", ok)) { if (!ok) action() })
         }
         item("کنترل صفحه (دسترس‌پذیری)", Perms.a11y(this)) { Perms.openA11y(this) }
         permsBox.addView(UiKit.divider(this))
+        item("نمایش روی برنامه‌ها (اختیاری)", overlay) { UiKit.overlaySettings(ctx) }
+        permsBox.addView(UiKit.divider(this))
         item("میکروفون و اعلان", Perms.mic(this) && Perms.notif(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 4) }
         permsBox.addView(UiKit.divider(this))
+        permsBox.addView(UiKit.settingRow(ctx, "کلید Gemini", "در بخش هوش مصنوعی", UiKit.pill(ctx, if (hasKey) "✓ ذخیره شده" else "وارد نشده", hasKey)))
+        permsBox.addView(UiKit.section(ctx, "سایر دسترسی‌ها"))
         // فایل‌ها: برای پیدا کردن و فرستادن PDF/اسناد (اندروید ۱۱+ فقط با «دسترسی به همه‌ی فایل‌ها»)
         val filesOk = if (android.os.Build.VERSION.SDK_INT >= 30) android.os.Environment.isExternalStorageManager()
             else HelperActivity.has(this, android.Manifest.permission.READ_EXTERNAL_STORAGE)
@@ -424,9 +437,9 @@ class SettingsActivity : AppCompatActivity() {
         CallMonitor.refreshTelephony()
     }
 
-    private fun saveAi(key: String, model: String, base: String) {
+    private fun saveAi(key: String, model: String, base: String, quick: String) {
         key.trim().takeIf { it.isNotEmpty() }?.let { prefs.apiKey = it }
-        prefs.model = model; prefs.baseUrl = base
+        prefs.model = model; prefs.quickModel = quick; prefs.baseUrl = base
     }
 
     private fun testVoice() {
@@ -434,8 +447,7 @@ class SettingsActivity : AppCompatActivity() {
         sp.resetEngine()
         val s = if (prefs.language.startsWith("fa")) "سَلام! مَن وِلورا هَستَم. هَر کاری داشتی، بِگو." else "Hi! I'm Velora."
         sp.speak(s) {
-            val err = sp.lastError
-            Toast.makeText(this, if (prefs.ttsEngine == "gemini" && err != null) "صدای Gemini کار نکرد: ${err.take(140)}" else "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
         }
     }
 

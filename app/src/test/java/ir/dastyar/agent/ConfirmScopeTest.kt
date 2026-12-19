@@ -12,7 +12,9 @@ class ConfirmScopeTest {
         s.approve(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("فردا میام")))
         assertFalse(s.consume(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("پول رو بفرست"))))
         assertTrue(s.consume(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("فردا  میام"))))
-        assertFalse("one-shot", s.consume(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("فردا میام"))))
+        // یک تلاش دوباره‌ی همان ارسال در همان کار دوباره نمی‌پرسد (حداکثر ۲ بار)، بعدش دوباره می‌پرسد
+        assertTrue("retry", s.consume(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("فردا میام"))))
+        assertFalse("max uses", s.consume(ConfirmScope.Key(Risk.SEND_MESSAGE, tg, ConfirmScope.draftTarget("فردا میام"))))
     }
     @Test fun otherAppOrRiskNotCovered() {
         val s = ConfirmScope(); s.newTask(1)

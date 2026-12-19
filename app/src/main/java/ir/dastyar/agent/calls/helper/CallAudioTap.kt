@@ -14,7 +14,7 @@ import java.util.concurrent.TimeUnit
  *   isPstnCallAudioInterceptable()، getCallDownlinkExtractionAudioRecord(AudioFormat)، getCallUplinkInjectionAudioTrack(AudioFormat)
  * (مجوز CALL_AUDIO_INTERCEPTION که کاربر shell دارد). چون این متدها در SDK عمومی نیستند با reflection صدا زده می‌شوند.
  *
- * مالکیت (الگوی 2.16): AudioTrack فقط مال یک ترد نویسنده است، با write غیرمسدود؛ ترد دیگر هرگز وسط write آن را آزاد نمی‌کند.
+ * مالکیت (همان الگوی TrackWriter): AudioTrack فقط مال یک ترد نویسنده است، با write غیرمسدود؛ ترد دیگر هرگز وسط write آن را آزاد نمی‌کند.
  */
 class CallAudioTap(private val ctx: Context?, private val onDown: (ByteArray) -> Unit, private val onEvent: (JSONObject) -> Unit) {
     @Volatile private var running = false

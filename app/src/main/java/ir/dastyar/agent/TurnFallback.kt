@@ -1,7 +1,7 @@
 package ir.dastyar.agent
 
 /**
- * 2.16: «هیچ نوبتی بی‌صدا گم نشود» (منطق خالص، با تست واحد).
+ * «هیچ نوبتی بی‌صدا گم نشود» (منطق خالص، با تست واحد).
  *
  * هر جا یک نوبت کاربر دور ریخته می‌شود یا اقدام شکست می‌خورد، به‌جای سکوت یک جمله‌ی کوتاه گفته و نوشته می‌شود.
  * دلیل دور ریختن فقط در نسخه‌ی debug در logcat ثبت می‌شود و هرگز متن گفته‌شده‌ی کاربر را ندارد.
@@ -44,6 +44,7 @@ object TurnFallback {
         return when {
             m.contains("کلید api") || m.contains("api key") || m.contains("api_key") ->
                 "کلید API تنظیم نشده؛ از تنظیمات واردش کن." to "کِلیدِ اِی‌پی‌آی تَنظیم نَشُده؛ اَز تَنظیمات واردِش کُن."
+            m.contains("سهمیه‌ی رایگان امروز") -> ModelQuota.TODAY_TEXT to ModelQuota.TODAY_SPEECH
             m.contains("سهمیه") || m.contains("429") || m.contains("quota") || m.contains("resource_exhausted") ->
                 "سهمیه‌ی Gemini فعلاً تموم شده؛ کمی بعد دوباره بگو." to "سَهمیه‌یِ جِمینای فِعلاً تَموم شُده؛ کَمی بَعد دوبارِه بِگو."
             m.contains("اتصال") || m.contains("timeout") || m.contains("timed out") || m.contains("unable to resolve") ||
@@ -59,7 +60,7 @@ object TurnFallback {
 
     /**
      * رونویسی‌هایی که در واقع «چیزی گفته نشد» هستند: «""»، «[silence]»، «(نامفهوم)»، «...»، «empty string».
-     * قبلاً این‌ها یا دستور حساب می‌شدند (مدل گیج می‌شد و کاری نمی‌کرد) یا بی‌صدا رد می‌شدند.
+     * این‌ها نه دستور حساب می‌شوند و نه بی‌صدا رد می‌شوند.
      */
     fun cleanTranscript(raw: String): String {
         var t = raw.trim().trim('"', '\'', '«', '»', '“', '”', '`').trim()

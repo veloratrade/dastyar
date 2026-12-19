@@ -18,7 +18,7 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * گوی متحرک ولورا (2.15: رنگ‌های برند طلایی روی مشکی).
+ * گوی متحرک ولورا (رنگ‌های برند طلایی روی مشکی).
  * هر حالت حرکت خودش را دارد:
  *  - گوش دادن: نفس کشیدن + موج‌هایی که با بلندی صدای میکروفون تکان می‌خورند؛
  *  - فکر کردن: حلقه‌ی چرخان و ذره‌های طلایی که آرام دور گوی می‌چرخند؛
@@ -34,6 +34,17 @@ class OrbView(context: Context) : View(context) {
 
     /** گوی بزرگ وسط صفحه: هاله‌ی پررنگ‌تر. */
     var brand = false
+
+    /**
+     * گوی «لوکس» صفحه‌ی خانه: کره‌ی طلایی شفاف با رشته‌های نور (همان زبان طراحی ویترین ولورا).
+     * فقط گوی داخل اپ این را روشن می‌کند؛ گوی شناور روی برنامه‌ها همان طراحی قبلی را دارد.
+     */
+    var luxe = false
+        set(v) { field = v; invalidate() }
+
+    /** حالت آرام (بیدارباش روشن، منتظر «ولورا»): گوی در IDLE هم آهسته نفس می‌کشد. */
+    var ambient = false
+        set(v) { field = v; updateAnim(); invalidate() }
 
     /** گوی ثابت (مثلاً آواتار پیام‌ها) هرگز انیمیشن ندارد تا باتری مصرف نشود. */
     var static = false
@@ -61,7 +72,7 @@ class OrbView(context: Context) : View(context) {
 
     /** انیمیشن فقط وقتی دیده می‌شود و فعال است. */
     private fun updateAnim() {
-        val run = visibleNow && !static && mode != Mode.IDLE && isAttachedToWindow
+        val run = visibleNow && !static && (mode != Mode.IDLE || ambient) && isAttachedToWindow && !(luxe && UiKit.reducedMotion(context))
         if (run && !anim.isStarted) anim.start()
         if (!run && anim.isStarted) anim.cancel()
     }
@@ -101,17 +112,19 @@ class OrbView(context: Context) : View(context) {
             Mode.SPEAKING -> 0.96f + speakLevel * 0.14f
             Mode.THINKING -> 1f + 0.02f * sin(t * 3f)
             Mode.WORKING -> 1f + 0.015f * sin(t * 4f)
-            else -> 1f
+            else -> if (ambient) 1f + 0.0175f * (1f - cos(t * 1.57f)) else 1f
         }
         val morph = vMorph
         val r = baseR * pulse * (1f - 0.25f * morph)
         if (r < 1f) return
         val bodyA = 1f - 0.85f * morph
 
-        // هاله‌ی گرم
-        val glowR = (r * (1.35f + (if (mode == Mode.SPEAKING) speakLevel * 0.25f else 0f))).coerceAtMost(half)
-        paint.shader = RadialGradient(cx, cy, glowR, intArrayOf(withAlpha(colors()[0], (if (brand) 0.45f else 0.33f) * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, glowR, paint)
+        if (luxe) drawLuxe(c, cx, cy, r, half, bodyA) else {
+            // هاله‌ی گرم
+            val glowR = (r * (1.35f + (if (mode == Mode.SPEAKING) speakLevel * 0.25f else 0f))).coerceAtMost(half)
+            paint.shader = RadialGradient(cx, cy, glowR, intArrayOf(withAlpha(colors()[0], (if (brand) 0.45f else 0.33f) * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, glowR, paint)
+        }
 
         // موج‌های صدای میکروفون (گوش دادن)
         if (mode == Mode.LISTENING && bodyA > 0.05f) {
@@ -134,17 +147,19 @@ class OrbView(context: Context) : View(context) {
             }
         }
 
-        // بدنه‌ی چرخان
-        c.save()
-        c.rotate((t * (if (mode == Mode.THINKING) 25f else 40f)) % 360f, cx, cy)
-        paint.shader = SweepGradient(cx, cy, colors(), null)
-        paint.alpha = (255 * bodyA).toInt()
-        c.drawCircle(cx, cy, r, paint)
-        c.restore()
-        paint.alpha = 255
-        // درخشش مرکز
-        paint.shader = RadialGradient(cx - r * 0.25f, cy - r * 0.3f, r, intArrayOf(withAlpha(Color.WHITE, 0.4f * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, paint)
+        if (!luxe) {
+            // بدنه‌ی چرخان
+            c.save()
+            c.rotate((t * (if (mode == Mode.THINKING) 25f else 40f)) % 360f, cx, cy)
+            paint.shader = SweepGradient(cx, cy, colors(), null)
+            paint.alpha = (255 * bodyA).toInt()
+            c.drawCircle(cx, cy, r, paint)
+            c.restore()
+            paint.alpha = 255
+            // درخشش مرکز
+            paint.shader = RadialGradient(cx - r * 0.25f, cy - r * 0.3f, r, intArrayOf(withAlpha(Color.WHITE, 0.4f * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, paint)
+        }
 
         // درخشش پیشرفت (کار در اپ‌ها)
         if (mode == Mode.WORKING && bodyA > 0.05f) {
@@ -175,6 +190,87 @@ class OrbView(context: Context) : View(context) {
 
         // نشان «V» طلایی لوگو
         if (morph > 0.01f) drawV(c, cx, cy, baseR * (0.85f + 0.15f * morph), morph)
+    }
+
+    // ───── گوی لوکس
+    private var sphere: android.graphics.Bitmap? = null
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val dimFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply {
+        setSaturation(0.55f); postConcat(android.graphics.ColorMatrix().apply { setScale(0.68f, 0.68f, 0.68f, 1f) })
+    })
+    private val dst = android.graphics.RectF()
+
+    /** کره با گرادیان شعاعی، رشته‌های نور (screen) و ذره‌های ریز؛ یک بار برای هر اندازه ساخته می‌شود. */
+    private fun sphereFor(r: Int): android.graphics.Bitmap {
+        sphere?.let { if (it.width == r * 2) return it }
+        val size = (r * 2).coerceAtLeast(2)
+        val b = android.graphics.Bitmap.createBitmap(size, size, android.graphics.Bitmap.Config.ARGB_8888)
+        val k = Canvas(b)
+        val s = size.toFloat()
+        val clip = Path().apply { addCircle(s / 2, s / 2, s / 2, Path.Direction.CW) }
+        k.clipPath(clip)
+        val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        p.shader = RadialGradient(s * 0.3f, s * 0.18f, s * 0.95f, intArrayOf(col("#FFF9CC"), col("#F7D475"), col("#D79523"), col("#925206"), col("#512703"), col("#FFBD30")),
+            floatArrayOf(0f, 0.24f, 0.48f, 0.69f, 0.86f, 1f), Shader.TileMode.CLAMP)
+        k.drawRect(0f, 0f, s, s, p)
+        p.shader = null
+        p.xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.SCREEN)
+        p.style = Paint.Style.STROKE
+        val rnd = java.util.Random(7)
+        val path = Path()
+        val sc = s / 500f
+        for (n in 0 until 300) {
+            val a = n / 300f
+            path.reset(); path.moveTo(-5 * sc, (150 + a * 325) * sc)
+            path.cubicTo(150 * sc, (580 - a * 440) * sc, 360 * sc, (390 + a * 100) * sc, 510 * sc, (85 + 235 * a) * sc)
+            p.color = Color.argb((255 * (0.025f + rnd.nextFloat() * 0.14f)).toInt(), 255, 184, 51)
+            p.strokeWidth = (rnd.nextFloat() * 1.7f * sc).coerceAtLeast(0.4f)
+            k.drawPath(path, p)
+        }
+        p.strokeWidth = sc
+        for (n in 0 until 80) {
+            k.save(); k.rotate(30f + n * 0.17f, 250 * sc, 242 * sc)
+            p.color = Color.argb(12, 255, 208, 92)
+            k.drawOval(250 * sc - (175 + n * 0.57f) * sc, 242 * sc - (248 - n * 0.16f) * sc, 250 * sc + (175 + n * 0.57f) * sc, 242 * sc + (248 - n * 0.16f) * sc, p)
+            k.restore()
+        }
+        p.style = Paint.Style.FILL
+        for (i in 0 until (2400 * sc * sc).toInt().coerceIn(400, 6000)) {
+            val x = rnd.nextFloat() * s; val y = rnd.nextFloat() * s
+            val rr = (Math.pow(rnd.nextDouble(), 6.0).toFloat() * 1.6f + 0.18f) * sc * 1.4f
+            p.color = Color.argb((255 * rnd.nextFloat() * 0.8f).toInt(), 255, 227, 140)
+            k.drawRect(x, y, x + rr, y + rr, p)
+        }
+        sphere?.recycle()
+        sphere = b
+        return b
+    }
+
+    private fun drawLuxe(c: Canvas, cx: Float, cy: Float, r: Float, half: Float, bodyA: Float) {
+        val idleDim = mode == Mode.IDLE && !ambient
+        // هاله‌ی بیرونی (0 0 32px #ffa60066، 0 0 85px #d4af3740)
+        val glowR = (r * 1.6f).coerceAtMost(half)
+        val boost = if (mode == Mode.SPEAKING) speakLevel * 0.25f else if (mode == Mode.LISTENING) level * 0.2f else 0f
+        paint.shader = RadialGradient(cx, cy, glowR, intArrayOf(withAlpha(col("#FFA600"), (0.42f + boost) * bodyA * (if (idleDim) 0.4f else 1f)), withAlpha(gold, 0.22f * bodyA), Color.TRANSPARENT),
+            floatArrayOf(r / glowR * 0.92f, (r / glowR + 1f) / 2f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, glowR, paint)
+        paint.shader = null
+        val bmp = sphereFor((min(width, height) * 0.5f * 0.72f).toInt().coerceAtLeast(8))
+        dst.set(cx - r, cy - r, cx + r, cy + r)
+        bmpPaint.alpha = (255 * bodyA).toInt()
+        bmpPaint.colorFilter = if (idleDim) dimFilter else null
+        c.save()
+        c.rotate(if (static) 0f else (t * (if (mode == Mode.THINKING || mode == Mode.WORKING) 30f else 4f)) % 360f, cx, cy)
+        c.drawBitmap(bmp, null, dst, bmpPaint)
+        c.restore()
+        // برق بالای کره و لبه‌ی روشن داخلی (inset 0 0 4px 2px #fff5c4)
+        paint.shader = RadialGradient(cx - r * 0.36f, cy - r * 0.68f, r * 0.75f, intArrayOf(withAlpha(col("#FFF9CB"), 0.47f * bodyA), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, paint)
+        paint.shader = RadialGradient(cx, cy, r, intArrayOf(Color.TRANSPARENT, withAlpha(col("#FFDF75"), 0.35f * bodyA), withAlpha(col("#FFF5C4"), 0.7f * bodyA)),
+            floatArrayOf(0.82f, 0.95f, 1f), Shader.TileMode.CLAMP)
+        c.drawCircle(cx, cy, r, paint)
+        if (mode == Mode.ERROR) { paint.shader = null; paint.color = withAlpha(col("#EF4444"), 0.45f * bodyA); c.drawCircle(cx, cy, r, paint) }
+        paint.shader = null
     }
 
     private fun drawV(c: Canvas, cx: Float, cy: Float, s: Float, a: Float) {

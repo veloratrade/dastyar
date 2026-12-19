@@ -77,7 +77,7 @@ class CallsLogicTest {
     @Test fun launchCommandRejectsInjection() {
         val tok = "ab".repeat(32)
         val ok = HelperProtocol.launchCommand("/data/app/~~x==/ir.dastyar.agent-1/base.apk", "a.B", 30000, tok, 10123, "ir.dastyar.agent")
-        assertTrue(ok.contains("--nice-name=velora_helper")); assertTrue(ok.endsWith("echo VELORA_LAUNCHED"))
+        assertTrue(ok.contains("--nice-name=velora_helper")); assertTrue(ok.contains("echo VELORA_LAUNCHED")); assertTrue(ok.contains("pidof velora_helper"))
         for (bad in listOf("/data/app/x;rm -rf /.apk", "/data/app/x'.apk", "relative.apk"))
             try { HelperProtocol.launchCommand(bad, "a.B", 30000, tok, 1, "p"); fail(bad) } catch (_: IllegalArgumentException) {}
         try { HelperProtocol.launchCommand("/a/b.apk", "a.B", 30000, "x; reboot", 1, "p"); fail() } catch (_: IllegalArgumentException) {}

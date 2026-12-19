@@ -6,7 +6,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * 2.17: لحظه‌ی بیدار شدن وسط موزیک، موزیک قطع نمی‌شود بلکه «آرام» می‌شود (GAIN_TRANSIENT_MAY_DUCK) تا دستور شنیده شود؛
+ * لحظه‌ی بیدار شدن وسط موزیک، موزیک قطع نمی‌شود بلکه «آرام» می‌شود (GAIN_TRANSIENT_MAY_DUCK) تا دستور شنیده شود؛
  * بعد از پایان گفت‌وگو صدا برمی‌گردد. چون پخش‌کننده‌ها با duck مکث نمی‌کنند، «بعدی/قطع کن» بعد از رها کردن فوکوس
  * دوباره خودبه‌خود پخش را از سر نمی‌گیرد.
  */
@@ -21,15 +21,46 @@ object MediaFocus {
         LocalPlayer.isPlaying() || ctx.getSystemService(AudioManager::class.java).isMusicActive
     } catch (_: Exception) { false }.also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
 
+    /**
+     * پخش در هر اپی (نه فقط STREAM_MUSIC): ویدیوی اینستاگرام/یوتیوب و بازی هم حساب می‌شود. صدای خود ولورا حساب نمی‌شود.
+     */
+    fun playbackActive(ctx: Context): Boolean {
+        if (musicActive(ctx)) return true
+        return try {
+            if (DastyarApp.app.speaker.isSpeaking) return false
+            ctx.getSystemService(AudioManager::class.java).activePlaybackConfigurations.any {
+                val u = it.audioAttributes.usage
+                u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME || u == AudioAttributes.USAGE_UNKNOWN
+            }.also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
+        } catch (_: Throwable) { false }
+    }
+
+    private fun log(m: String) { try { DastyarApp.app.speaker.log(m) } catch (_: Throwable) {} }
+
+    /** تغییر فوکوس فقط ثبت می‌شود؛ هیچ چیزی (گوش دادن، نشست صدا، گفت‌وگو) با از دست رفتن فوکوس بسته نمی‌شود. */
+    private val listener = AudioManager.OnAudioFocusChangeListener { c -> log("focus: assistant focus change $c (nothing torn down)") }
+
+    private fun request(ctx: Context, gain: Int): AudioFocusRequest? = try {
+        val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
+        val r = AudioFocusRequest.Builder(gain).setAudioAttributes(attrs).setOnAudioFocusChangeListener(listener).build()
+        if (ctx.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) r else null
+    } catch (_: Exception) { null }
+
     @Synchronized fun duck(ctx: Context): Boolean {
         if (held) return true
-        return try {
-            val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_ASSISTANT).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build()
-            val r = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setOnAudioFocusChangeListener { }.build()
-            held = ctx.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
-            if (held) req = r
-            held
-        } catch (_: Exception) { false }
+        val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+        held = r != null
+        if (held) req = r
+        return held
+    }
+
+    /** آرام کردن پخش؛ اگر پذیرفته نشد، مکث موقت (GAIN_TRANSIENT). خروجی برای گزارش. */
+    @Synchronized fun duckOrPause(ctx: Context): String {
+        if (held) return "already held"
+        if (duck(ctx)) return "duck granted"
+        val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) ?: return "duck and pause denied"
+        req = r; held = true
+        return "duck denied → transient pause"
     }
 
     @Synchronized fun release(ctx: Context) {

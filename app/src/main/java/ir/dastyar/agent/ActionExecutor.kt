@@ -22,14 +22,32 @@ class ActionExecutor(private val service: AgentService) {
     val comm = CommActions(service)
     val music = MusicActions(service)
 
+    /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
+    val calls = CallGuard()
+
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long) { scope.newTask(id); music.lastVerified = null }
+    fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
 
     /** ریسکی که آخرین اقدام برایش بررسی شد (برای گزارش اقدام‌ها). */
     @Volatile var lastRisk: SafetyGuard.Risk = SafetyGuard.Risk.NONE
         private set
 
-    private fun elTarget(e: UiElement) = ConfirmScope.elementTarget(e.label, e.node.viewIdResourceName, e.bounds.left, e.bounds.top, e.bounds.right, e.bounds.bottom)
+    private fun elTarget(e: UiElement) = ConfirmScope.elementTarget(e.label, e.node.viewIdResourceName)
+
+    /**
+     * کاربر به سؤال خود مدل (ask_user) «آره» گفت و سؤال درباره‌ی یک اقدام حساس بود: همان اقدام در همین کار دوباره پرسیده نمی‌شود.
+     * برای پرداخت/حذف/نصب/تنظیم امنیتی فقط با هدف مشخص (confirm_target)؛ برای پیام/تماس/اشتراک، بدون هدف یعنی «همان یک اقدام».
+     */
+    fun approveFromQuestion(risk: SafetyGuard.Risk, target: String?) {
+        if (risk == SafetyGuard.Risk.NONE) return
+        val t = ConfirmScope.questionTarget(target)
+        val broadOk = risk == SafetyGuard.Risk.SEND_MESSAGE || risk == SafetyGuard.Risk.CALL || risk == SafetyGuard.Risk.SHARE_FILE
+        if (t == ConfirmScope.ANY && !broadOk) return
+        // تماس: «آره» به سؤال مدل همان یک تماسِ این کار را تأیید می‌کند، هر هدفی که مدل نوشته باشد
+        // (برچسب «علی» با کلید شماره/هدف تماس جور درنمی‌آمد و برنامه دوباره می‌پرسید).
+        val target = if (risk == SafetyGuard.Risk.CALL) ConfirmScope.ANY else t
+        scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, target), uses = 1)
+    }
 
     private fun draftOf(state: ScreenState): String? =
         state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
@@ -61,6 +79,8 @@ class ActionExecutor(private val service: AgentService) {
                 if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 // ردیف‌های لیست (مثل یک چت در تلگرام) متن بلند دارند و دکمه‌ی ارسال/پرداخت نیستند؛
                 // استثنا فقط برای ردیف‌های غیر دکمه بدون شناسه‌ی ارسال/پرداخت. برچسب دکمه‌ها با هر طولی بررسی می‌شود.
+                // تماس فقط با place_call / smart_call؛ دکمه‌ی تماسِ شماره‌گیر با تپ زده نمی‌شود
+                if (DialerPolicy.blocksTap(state.packageName, e.label + " " + (e.node.viewIdResourceName ?: ""))) return DialerPolicy.REFUSAL
                 val isRow = SafetyGuard.isListRow(e.label, e.role, e.node.className?.toString(), e.node.viewIdResourceName)
                 val text = if (isRow) "" else e.label + " " + (e.node.viewIdResourceName ?: "")
                 val mRisk = if (isRow && modelRisk == SafetyGuard.Risk.SEND_MESSAGE) SafetyGuard.Risk.NONE else modelRisk
@@ -79,6 +99,7 @@ class ActionExecutor(private val service: AgentService) {
                 val y = a.optInt("y") * state.screenH / 1000f
                 // تپ مختصاتی هم از بررسی خودکار رد نمی‌شود: المانِ زیر نقطه (مثلاً دکمه‌ی «ارسال» یا «پرداخت») بررسی می‌شود
                 val under = labelUnder(state, x, y)
+                if (DialerPolicy.blocksTapXy(state.packageName, under)) return DialerPolicy.REFUSAL
                 val auto = SafetyGuard.detect(under, state.packageName)
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
@@ -91,7 +112,8 @@ class ActionExecutor(private val service: AgentService) {
                 if (afterChange && !stillValid(e, state)) return ActionExecutorTexts.STALE
                 if (e.isPassword || e.node.isPassword) return "رد شد: نوشتن در فیلد رمز مجاز نیست. با ask_user از کاربر بخواه خودش وارد کند."
                 val submit = a.optBoolean("submit", false)
-                val auto = if (submit) SafetyGuard.detect("", state.packageName, SafetyGuard.isMessagingApp(state.packageName)) else SafetyGuard.Risk.NONE
+                // ارسال با Enter در هر اپی تأیید می‌خواهد (نه فقط پیام‌رسان‌های شناخته‌شده)، به‌جز فیلد جست‌وجو/نوار نشانی
+                val auto = if (submit) SafetyGuard.submitRisk(state.packageName, e.node.viewIdResourceName, e.node.hintText?.toString(), e.label) else SafetyGuard.Risk.NONE
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val text = a.optString("text")
                 if (!confirm(risk, state.packageName, ConfirmScope.draftTarget(text), desc, text)) return REJECTED
@@ -146,12 +168,16 @@ class ActionExecutor(private val service: AgentService) {
             "find_file" -> files.findFile(a.optString("query"), a.optString("extension"), a.optString("kind"), a.optInt("days", 0), a.optInt("limit", 5))
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
-            "place_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect) }
-            "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL; comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect) }
+            "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
+                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls) }
+            "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL
+                calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
+            "set_alarm" -> setAlarm(a)
+            "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"))
             "forget" -> MemoryTools.forget(a.optString("fact"))
@@ -194,8 +220,11 @@ class ActionExecutor(private val service: AgentService) {
     private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null): Boolean {
         lastRisk = risk
         if (risk == SafetyGuard.Risk.NONE) return true
-        // فقط همین اقدام روی همین هدف که همین الان در همین کار تأیید شده (یک بار مصرف)
-        if (scope.consume(ConfirmScope.Key(risk, pkg, target))) return true
+        val key = ConfirmScope.Key(risk, pkg, target)
+        // همین اقدام روی همین هدف که در همین کار تأیید شده (تا دو بار؛ تلاش دوباره دوباره نمی‌پرسد)
+        if (scope.consume(key)) return true
+        // کاربر همین را در همین کار رد کرده: دوباره پرسیده نمی‌شود
+        if (scope.isRejected(key)) return false
         val text = buildString {
             append("تأیید لازم است (").append(risk.fa).append(")\n")
             append(desc.ifBlank { "اقدام حساس" })
@@ -211,7 +240,9 @@ class ActionExecutor(private val service: AgentService) {
             SafetyGuard.Risk.SETTINGS_SECURITY -> "این تَنظیمِ اَمنیتی رو عَوَض کُنَم؟"
             else -> "اَنجامِش بِدَم؟"
         }
-        return service.overlay.askConfirmation(text, spoken)
+        val ok = service.overlay.askConfirmation(text, spoken)
+        if (ok) ConfirmScope.leftoverUses(risk).let { if (it > 0) scope.approve(key, uses = it) } else scope.reject(key)
+        return ok
     }
 
     /** متن و شناسه‌ی المان‌های کوچکِ زیر یک نقطه (برای بررسی امنیتی tap_xy و swipe). ردیف‌های بلند لیست حساب نمی‌شوند. */
@@ -227,11 +258,19 @@ class ActionExecutor(private val service: AgentService) {
             .trim()
     }
 
+    /**
+     * والد قابل‌لمس، تا تپ روی یک متن کل کارت/ردیف (یا هدفی دیگر) را نزند: فقط تا [TapTarget.MAX_DEPTH] سطح و فقط والدی که خیلی بزرگ‌تر از خود المان نیست؛ وگرنه لمس روی مرکز خود المان.
+     */
     private fun clickableAncestor(n: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val own = Rect(); n.getBoundsInScreen(own)
+        val ownArea = own.width().toLong() * own.height()
         var cur: AccessibilityNodeInfo? = n
         var d = 0
-        while (cur != null && d < 8) {
-            if (cur.isClickable) return cur
+        while (cur != null && d <= TapTarget.MAX_DEPTH) {
+            if (cur.isClickable) {
+                val b = Rect(); cur.getBoundsInScreen(b)
+                return if (TapTarget.acceptAncestor(ownArea, b.width().toLong() * b.height(), d)) cur else null
+            }
             cur = cur.parent; d++
         }
         return null
@@ -355,6 +394,35 @@ class ActionExecutor(private val service: AgentService) {
     private fun start(i: Intent): Boolean = try {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true
     } catch (_: Exception) { false }
+
+    /** آلارم/تایمر با Intent برنامه‌ی ساعت (EXTRA_SKIP_UI: بدون باز ماندن صفحه‌ی ساعت) */
+    private fun setAlarm(a: org.json.JSONObject): String {
+        val label = a.optString("label")
+        if (a.optString("kind") == "timer") {
+            val sec = a.optInt("seconds", 0)
+            if (sec <= 0) return "خطا: مدت تایمر مشخص نیست."
+            val i = Intent(android.provider.AlarmClock.ACTION_SET_TIMER)
+                .putExtra(android.provider.AlarmClock.EXTRA_LENGTH, sec)
+                .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+            if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+            return if (start(i)) "${FinishGate.VERIFIED} تایمر $sec ثانیه‌ای گذاشته شد." else "خطا: برنامه‌ی ساعت تایمر را نپذیرفت."
+        }
+        val h = a.optInt("hour", -1); val m = a.optInt("minute", 0)
+        if (h !in 0..23 || m !in 0..59) return "خطا: ساعت آلارم مشخص نیست."
+        val i = Intent(android.provider.AlarmClock.ACTION_SET_ALARM)
+            .putExtra(android.provider.AlarmClock.EXTRA_HOUR, h)
+            .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, m)
+            .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
+        if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
+        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
+    }
+
+    private fun flashlight(on: Boolean): String = try {
+        val cm = service.getSystemService(android.hardware.camera2.CameraManager::class.java)
+        val id = cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true }
+        if (id == null) "خطا: این گوشی چراغ‌قوه ندارد."
+        else { cm.setTorchMode(id, on); "${FinishGate.VERIFIED} چراغ‌قوه ${if (on) "روشن" else "خاموش"} شد." }
+    } catch (e: Exception) { "خطا: چراغ‌قوه در دسترس نیست (${e.message})." }
 
     private fun openUrl(url: String): String {
         val u = if (url.startsWith("http")) url else "https://www.google.com/search?q=" + java.net.URLEncoder.encode(url, "UTF-8")

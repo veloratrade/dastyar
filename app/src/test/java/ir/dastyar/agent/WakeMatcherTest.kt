@@ -6,7 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * بیدارباش دقیق (2.15). مثال‌های مرحله‌ی ۱ حدس‌های واقعی Vosk (مدل کوچک فارسی ۰٫۴۲) برای صدای ساختگی (Edge TTS) هستند.
+ * بیدارباش دقیق. مثال‌های مرحله‌ی ۱ حدس‌های واقعی Vosk (مدل کوچک فارسی ۰٫۴۲) برای صدای ساختگی (Edge TTS) هستند.
  */
 class WakeMatcherTest {
     private val p = WakeMatcher.DEFAULT_PHRASE
@@ -67,7 +67,7 @@ class WakeMatcherTest {
     }
 
     @Test fun spotNeverMatchesAcrossPartsOfWords() {
-        // قبلاً فاصله‌ها حذف می‌شد و «...و» + «لورا...» از وسط کلمه‌ها هم می‌خورد
+        // تکه‌هایی از وسط دو کلمه‌ی کنار هم («...و» + «لورا...») نباید بیدار کنند
         assertFalse(WakeMatcher.spot(a("برو لوراهم" to 190.0), p, 100))
         assertFalse(WakeMatcher.spot(a("ولوراها" to 190.0), p, 100))
         assertFalse(WakeMatcher.spot(a("خوب و لورای" to 190.0), p, 100))

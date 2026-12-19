@@ -3,7 +3,6 @@ package ir.dastyar.agent
 import android.graphics.Rect
 import android.os.Build
 import android.view.accessibility.AccessibilityNodeInfo
-import android.view.accessibility.AccessibilityWindowInfo
 
 data class UiElement(
     val index: Int,
@@ -38,16 +37,18 @@ object ScreenReader {
     /** روی ترد پس‌زمینه صدا زده می‌شود (AgentService.readScreen)، نه ترد اصلی. */
     fun read(service: AgentService, screenW: Int, screenH: Int): ScreenState {
         val roots = mutableListOf<AccessibilityNodeInfo>()
+        var keyboard = false
         try {
-            service.windows
-                .sortedByDescending { it.layer }
-                .forEach { w ->
-                    val r = w.root ?: return@forEach
-                    if (r.packageName?.toString() == service.packageName) return@forEach
-                    // کیبورد را هم نگه می‌داریم چون گاهی لازم است، ولی اپ خودمان نه
-                    if (w.type == AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) return@forEach
-                    roots.add(r)
-                }
+            // اول اپ فعال، بعد بقیه؛ کیبورد و پنجره‌ی خودمان فهرست نمی‌شوند (WindowOrder)
+            // تا سهمیه‌ی المان‌ها صرف کیبورد/نوار وضعیت نشود و شماره‌ها با باز شدن کیبورد جابه‌جا نشوند.
+            val ws = service.windows.mapNotNull { w ->
+                val r = w.root ?: return@mapNotNull null
+                val own = r.packageName?.toString() == service.packageName
+                Triple(w, r, WindowOrder.W(w.type, w.layer, w.isActive, own))
+            }
+            keyboard = WindowOrder.keyboardOpen(ws.map { it.third })
+            val order = WindowOrder.order(ws.map { it.third })
+            order.forEach { o -> ws.firstOrNull { it.third === o }?.let { roots.add(it.second) } }
         } catch (_: Exception) { }
         if (roots.isEmpty()) service.rootInActiveWindow?.let {
             if (it.packageName?.toString() != service.packageName) roots.add(it)
@@ -106,12 +107,13 @@ object ScreenReader {
         val sb = StringBuilder()
         sb.append("اپ فعال: ").append(activePkg).append('\n')
         sb.append("اندازه‌ی صفحه: ${screenW}x$screenH — مختصات به مقیاس ۰ تا ۱۰۰۰ داده شده‌اند.\n")
+        if (keyboard) sb.append("(کیبورد باز است؛ کلیدهایش فهرست نشده‌اند. برای نوشتن type_text و برای Enter/جستجو submit=true بزن.)\n")
         sb.append("المان‌ها:\n")
         for (e in out) {
             val cx = e.bounds.centerX() * 1000 / screenW.coerceAtLeast(1)
             val cy = e.bounds.centerY() * 1000 / screenH.coerceAtLeast(1)
             sb.append('[').append(e.index).append("] ").append(e.role)
-            if (e.label.isNotBlank()) sb.append(" «").append(e.label).append('»')
+            if (e.label.isNotBlank()) sb.append(" «").append(TextMask.maskSensitive(e.label)).append('»')
             val flags = mutableListOf<String>()
             if (e.clickable) flags.add("clickable")
             if (e.editable) flags.add("editable")
@@ -125,7 +127,8 @@ object ScreenReader {
         }
         if (out.isEmpty()) sb.append("(هیچ المانی خوانده نشد؛ از اسکرین‌شات و tap_xy استفاده کن)\n")
         val snap = ScreenSnap(activePkg, out.map { e ->
-            ScreenSnap.Item(e.role, e.label, e.node.isChecked, e.editable,
+            // برچسب‌ها در خلاصه‌ی تغییر صفحه هم به مدل می‌روند، پس کد یک‌بارمصرف/کارت/شبا ماسک می‌شود
+            ScreenSnap.Item(e.role, TextMask.maskSensitive(e.label), e.node.isChecked, e.editable,
                 if (e.editable && !e.isPassword && !e.node.isShowingHintText) e.node.text?.toString().orEmpty() else "")
         })
         return ScreenState(activePkg, out, sb.toString(), hasPassword, screenW, screenH, snap)
@@ -138,11 +141,24 @@ object ScreenReader {
         if (parts.isEmpty() && n.isEditable) {
             n.hintText?.toString()?.trim()?.takeIf { it.isNotEmpty() }?.let { parts.add("راهنما: $it") }
         }
+        // دکمه‌ی فقط‌آیکون: برچسب از متن/توضیح بچه‌ها (تا دو سطح)، تا مدل حدس نزند
+        if (parts.isEmpty() && n.isClickable) childLabel(n, 0)?.let { parts.add(it) }
         if (parts.isEmpty()) {
             n.viewIdResourceName?.substringAfter(":id/")?.takeIf { it.isNotEmpty() && (n.isClickable || n.isEditable) }
                 ?.let { parts.add("#$it") }
         }
         return parts.joinToString(" | ").replace('\n', ' ')
+    }
+
+    private fun childLabel(n: AccessibilityNodeInfo, depth: Int): String? {
+        if (depth >= 2) return null
+        for (i in 0 until minOf(n.childCount, 6)) {
+            val c = try { n.getChild(i) } catch (_: Exception) { null } ?: continue
+            val t = (c.contentDescription?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: c.text?.toString()?.trim()?.takeIf { it.isNotEmpty() })
+            val r = t ?: childLabel(c, depth + 1)
+            if (r != null) return r.take(MAX_LABEL)
+        }
+        return null
     }
 
     private fun roleOf(n: AccessibilityNodeInfo): String {

@@ -26,14 +26,26 @@ class Prefs(context: Context) {
 
     var model: String
         get() {
-            // مهاجرت: مدل پیش‌فرض قبلی کند بود (حدود ۶ ثانیه در هر قدم)
-            if (!sp.getBoolean("model_v3", false)) {
-                if (sp.getString("model", null) in setOf(null, "gemini-3.8-flash")) sp.edit().putString("model", DEFAULT_MODEL).apply()
-                sp.edit().putBoolean("model_v3", true).apply()
+            // مهاجرت قبلی (model_v3) همه را به مدل lite برده بود و ایجنت روی کوچک‌ترین مدل «گیج» می‌زد؛
+            // یک بار برعکس می‌شود: کسی که روی lite پیش‌فرض بود به مدل قوی‌تر برمی‌گردد (بعداً از تنظیمات قابل انتخاب است).
+            // یک بار: مدل‌هایی با سهمیه‌ی رایگان بسیار کم، بی‌پاسخ یا حذف‌شده ← پیش‌فرض (بعداً دستی قابل انتخاب‌اند)
+            if (!sp.getBoolean("model_v6", false)) {
+                val cur = sp.getString("model", null)
+                if (cur == null || migrateModel(cur)) sp.edit().putString("model", DEFAULT_MODEL).apply()
+                sp.edit().putBoolean("model_v3", true).putBoolean("model_v4", true).putBoolean("model_v6", true).apply()
             }
             return sp.getString("model", DEFAULT_MODEL) ?: DEFAULT_MODEL
         }
         set(v) = sp.edit().putString("model", v.trim().ifEmpty { DEFAULT_MODEL }).apply()
+
+    /** مدل مسیر سریع (گپ، سؤال، دستور یک‌قدمی) و کارهای کوچک (گفتار به متن، بله/نه) */
+    var quickModel: String
+        get() {
+            val v = sp.getString("quick_model", null)
+            if (v == null || migrateModel(v)) return DEFAULT_QUICK_MODEL
+            return v
+        }
+        set(v) = sp.edit().putString("quick_model", v.trim().ifEmpty { DEFAULT_QUICK_MODEL }).apply()
 
     var baseUrl: String
         get() = sp.getString("base_url", DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
@@ -51,6 +63,11 @@ class Prefs(context: Context) {
     var speakReplies: Boolean
         get() = sp.getBoolean("speak_replies", true)
         set(v) = sp.edit().putBoolean("speak_replies", v).apply()
+
+    /** «گزارش صوتی کارها»: وسط کار، جمله‌های کوتاه با صدا (فقط صدا، نه متن روی صفحه) */
+    var narrateWork: Boolean
+        get() = sp.getBoolean("narrate_work", true)
+        set(v) = sp.edit().putBoolean("narrate_work", v).apply()
 
     var speakSteps: Boolean
         get() = sp.getBoolean("speak_steps", false)
@@ -79,20 +96,28 @@ class Prefs(context: Context) {
         }
         set(v) = sp.edit().putString("thinking", v).apply()
 
+    /** شماره‌ی thinkingConfig پذیرفته‌شده در زنجیره‌ی ThinkingPolicy برای هر مدل و سطح (۰ = اولی) */
+    fun thinkingAccepted(key: String): Int = sp.getInt(key, 0)
+    fun setThinkingAccepted(key: String, index: Int) = sp.edit().putInt(key, index).apply()
+
+    /** جای گوی کوچک: لبه (۰ چپ، ۱ راست) و y پنجره (-۱ = پیش‌فرض) */
+    var orbMiniSide: Int
+        get() = sp.getInt("orb_mini_side", 1)
+        set(v) = sp.edit().putInt("orb_mini_side", v).apply()
+    var orbMiniY: Int
+        get() = sp.getInt("orb_mini_y", -1)
+        set(v) = sp.edit().putInt("orb_mini_y", v).apply()
+
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String
         get() {
-            // مهاجرت: Gemini TTS در طرح رایگان فقط ۱۰ بار در روز است؛ پیش‌فرض صدای رایگان و نامحدود
-            // مهاجرت: پیش‌فرض صدای انسانی Gemini Live (بدون سقف روزانه در طرح رایگان)
-            if (!sp.getBoolean("tts_v3", false)) { sp.edit().putString("tts_engine", "live").putBoolean("tts_v3", true).apply() }
-            return sp.getString("tts_engine", "live") ?: "live"
+            // صدای ولورا فقط Gemini Live (دو مدل صدای بومی که در طرح رایگان سقف روزانه ندارند). Gemini TTS (۱۰ بار در روز)
+            // و گوینده‌ی مایکروسافت (Edge) حذف شدند؛ «gemini»/«edge» یک بار به «live» منتقل می‌شوند. آخرین چاره فقط صدای آفلاین گوشی.
+            if (!sp.getBoolean("tts_v4", false)) sp.edit().putString("tts_engine", "live").remove("edge_voice").remove("tts_model").putBoolean("tts_v4", true).putBoolean("tts_v3", true).apply()
+            return VoiceLock.speechEngine(sp.getString("tts_engine", "live") ?: "live")
         }
-        set(v) = sp.edit().putString("tts_engine", v).apply()
-
-    var ttsModel: String
-        get() = sp.getString("tts_model", DEFAULT_TTS_MODEL) ?: DEFAULT_TTS_MODEL
-        set(v) = sp.edit().putString("tts_model", v.trim().ifEmpty { DEFAULT_TTS_MODEL }).apply()
+        set(v) = sp.edit().putString("tts_engine", VoiceLock.speechEngine(v)).apply()
 
     var ttsVoice: String
         get() {
@@ -109,7 +134,7 @@ class Prefs(context: Context) {
 
     var wakePhrase: String
         get() {
-            // 2.15: اسم تازه «ولورا». کسی که هنوز پیش‌فرض قدیمی («سلام دستیار») را دارد منتقل می‌شود؛ کلمه‌ی دلخواه کاربر دست نمی‌خورد.
+            // اسم تازه «ولورا». کسی که هنوز پیش‌فرض قدیمی («سلام دستیار») را دارد منتقل می‌شود؛ کلمه‌ی دلخواه کاربر دست نمی‌خورد.
             if (!sp.getBoolean("wake_v215", false)) {
                 val cur = sp.getString("wake_phrase", null)
                 if (cur == null || cur.trim() == WakeMatcher.OLD_DEFAULT_PHRASE) sp.edit().putString("wake_phrase", WakeMatcher.DEFAULT_PHRASE).apply()
@@ -124,7 +149,7 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("wake_verify", true)
         set(v) = sp.edit().putBoolean("wake_verify", v).apply()
 
-    // ───── تماس و میکروفون (2.15)
+    // ───── تماس و میکروفون
     /** وسط تماس تلفنی/اینترنتی، بیدارباش و گفت‌وگوی صوتی میکروفون را رها کنند. */
     var callAwareMic: Boolean
         get() = sp.getBoolean("call_aware_mic", true)
@@ -140,7 +165,7 @@ class Prefs(context: Context) {
      * on (همیشه، با حذف پژواک؛ آزمایشی چون روی بلندگو ممکن است صدای خود دستیار را حرف کاربر بگیرد).
      */
     var bargeIn: String
-        // 2.17: پیش‌فرض «همیشه» (روی بلندگو هم، با رد صدای خود ولورا: AEC + مرجع پخش، OwnVoiceGate)
+        // پیش‌فرض «همیشه» (روی بلندگو هم، با رد صدای خود ولورا: AEC + مرجع پخش، OwnVoiceGate)
         get() = sp.getString("barge_in", "on") ?: "on"
         set(v) = sp.edit().putString("barge_in", v).apply()
 
@@ -164,18 +189,15 @@ class Prefs(context: Context) {
 
     var liveModel: String
         get() {
-            // 2.15: مدل پایدار فعلی Live؛ پیش‌فرض قدیمی منتقل می‌شود (مدل‌های قبلی پشتیبان می‌مانند)
-            if (!sp.getBoolean("live_v215", false)) {
-                if (sp.getString("live_model", null) in setOf(null, "gemini-3.8-live")) sp.edit().putString("live_model", DEFAULT_LIVE_MODEL).apply()
-                sp.edit().putBoolean("live_v215", true).apply()
+            // مدل پایدار فعلی Live؛ پیش‌فرض قدیمی منتقل می‌شود (مدل‌های قبلی پشتیبان می‌مانند)
+            // فقط مدل‌های Live بدون سقف روزانه (LIVE_FALLBACKS)؛ gemini-live-1 / gemini-3.8-live و هر مدل دیگر به gemini-4-live منتقل می‌شود
+            val cur = sp.getString("live_model", null)
+            if (!sp.getBoolean("live_v218", false) || cur !in LIVE_FALLBACKS) {
+                sp.edit().putString("live_model", liveModelFor(cur)).putBoolean("live_v215", true).putBoolean("live_v218", true).apply()
             }
-            return sp.getString("live_model", DEFAULT_LIVE_MODEL) ?: DEFAULT_LIVE_MODEL
+            return liveModelFor(sp.getString("live_model", DEFAULT_LIVE_MODEL))
         }
         set(v) = sp.edit().putString("live_model", v).apply()
-
-    var edgeVoice: String
-        get() = sp.getString("edge_voice", "fa-IR-DilaraNeural") ?: "fa-IR-DilaraNeural"
-        set(v) = sp.edit().putString("edge_voice", v).apply()
 
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)
@@ -185,13 +207,13 @@ class Prefs(context: Context) {
         get() = sp.getString("chat_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("chat_json", v).apply()
 
-    /** 2.17: حافظه‌ی ولورا روشن است؟ (تنظیمات › حافظه ولورا) */
+    /** حافظه‌ی ولورا روشن است؟ (تنظیمات › حافظه ولورا) */
     var memoryEnabled: Boolean
         get() = sp.getBoolean("memory_enabled", true)
         set(v) = sp.edit().putBoolean("memory_enabled", v).apply()
 
     /**
-     * 2.17: ذخیره‌ی حافظه داخل همین فایل رمزگذاری‌شده (EncryptedSharedPreferences: کلید و مقدار با AES-256، کلید اصلی در Android Keystore).
+     * ذخیره‌ی حافظه داخل همین فایل رمزگذاری‌شده (EncryptedSharedPreferences: کلید و مقدار با AES-256، کلید اصلی در Android Keystore).
      * commit (نه apply) تا اگر اپ همان لحظه بسته/کشته شد، نوبت آخر از دست نرود.
      */
     fun memKV(): MemKV = object : MemKV {
@@ -222,13 +244,40 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("action_log", v).apply()
 
     companion object {
-        /** سریع‌ترین مدل با function calling (زیر یک ثانیه در تست) */
-        const val DEFAULT_MODEL = "gemini-3.1-flash-lite"
-        const val DEFAULT_TTS_MODEL = "gemini-3.8-flash-lite-tts"
-        /** مدل پایدار Gemini Live (دسامبر ۲۰۲۶، پشتیبانی از فارسی) */
-        const val DEFAULT_LIVE_MODEL = "gemini-live-1"
-        /** پشتیبان‌ها به ترتیب، اگر مدل اصلی در دسترس نبود */
-        val LIVE_FALLBACKS = listOf("gemini-live-1", "gemini-3.8-live", "gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest")
+        /** مدل پیش‌فرض کار چندمرحله‌ای (فکر low) */
+        const val DEFAULT_MODEL = "gemini-4-helium"
+        /** مدل پیش‌فرض مسیر سریع */
+        const val DEFAULT_QUICK_MODEL = "gemini-3.5-flash-lite"
+        /** مدل سبک کارهای کوچک */
+        const val LITE_MODEL = DEFAULT_QUICK_MODEL
+        /** پیش‌فرض ۲.۱۸.۳ و قبل از آن؛ در طرح رایگان فقط حدود ۲۰ درخواست در روز */
+        const val OLD_DEFAULT_MODEL = "gemini-3.8-flash"
+        /** جایگزین‌ها بعد از مدل انتخابی (429، خطای سرور یا بی‌پاسخی) */
+        val TASK_FALLBACKS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite")
+        val QUICK_FALLBACKS = listOf("gemini-3.1-flash-lite", "gemini-flash-lite-latest")
+        /** سهمیه‌ی رایگان روزانه‌ی بسیار کم (فقط با انتخاب دستی) */
+        val LIMITED_MODELS = setOf("gemini-3.8-flash")
+
+        /**
+         * مدل ذخیره‌شده‌ای که به پیش‌فرض منتقل می‌شود: سهمیه‌ی بسیار کم (3.8-flash، 4-neon، 4-carbon)، بی‌پاسخ (3.5-flash، 4-hydrogen)،
+         * خطای سرور (3.7-flash) یا در دسترس نبودن (4-argon، 2.x).
+         */
+        fun migrateModel(stored: String): Boolean {
+            val m = stored.trim().lowercase()
+            return m in setOf("gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.6-flash", "gemini-3.5-flash",
+                "gemini-4-neon", "gemini-4-carbon", "gemini-4-hydrogen", "gemini-4-argon") || m.startsWith("gemini-2.") || m.startsWith("gemini-1.")
+        }
+
+        /** برچسب فهرست مدل‌ها در تنظیمات */
+        fun modelLabel(id: String): String = if (id in LIMITED_MODELS) "$id — محدود (≈۲۰ درخواست در روز)" else id
+        /**
+         * صدای ولورا فقط Live. اصلی gemini-4-live (در طرح رایگان بدون سقف RPM/RPD)، بعد دو مدل صدای بومی 2.8.
+         * gemini-live-1 (فقط ۲۰ بار در روز در طرح رایگان) و gemini-3.8-live دیگر استفاده نمی‌شوند.
+         */
+        const val DEFAULT_LIVE_MODEL = "gemini-4-live"
+        val LIVE_FALLBACKS = listOf("gemini-4-live", "gemini-3.1-flash-live-preview", "gemini-2.5-flash-native-audio-latest")
+        /** مدل Live مجاز برای مقدار ذخیره‌شده (مهاجرت) */
+        fun liveModelFor(stored: String?): String = if (stored in LIVE_FALLBACKS) stored!! else DEFAULT_LIVE_MODEL
         val VOICES_FEMALE = listOf("Leda" to "لِدا · جوان", "Sulafat" to "سولافات · گرم", "Aoede" to "آئده · راحت", "Kore" to "کوره · محکم",
             "Zephyr" to "زفیر · شاد", "Despina" to "دسپینا · نرم", "Achernar" to "آخرنار · لطیف", "Laomedeia" to "لائومدیا · پرانرژی",
             "Vindemiatrix" to "ویندمیاتریکس · مهربان", "Callirrhoe" to "کالیروئه · آرام", "Autonoe" to "آتونوئه · روشن",
@@ -241,12 +290,12 @@ class Prefs(context: Context) {
         fun isFemale(v: String) = VOICES_FEMALE.any { it.first == v }
         const val DEFAULT_BASE_URL = "https://generativelanguage.googleapis.com"
         val SUGGESTED_MODELS = listOf(
+            "gemini-4-helium",
+            "gemini-3.5-flash-lite",
             "gemini-3.1-flash-lite",
             "gemini-flash-lite-latest",
-            "gemini-3.8-flash",
-            "gemini-3.5-flash-lite",
-            "gemini-4-hydrogen",
-            "gemini-3.6-flash"
+            "gemini-3.8-flash"
         )
+        val SUGGESTED_QUICK_MODELS = listOf("gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest")
     }
 }

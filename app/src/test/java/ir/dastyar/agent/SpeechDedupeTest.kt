@@ -4,7 +4,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** 2.16: «هر جمله را دو بار می‌گوید» — بازسازی لاگ واقعی 2.15 (20:57:50 و 20:58:15). */
+/** یک جمله در یک نوبت فقط یک بار گفته می‌شود. */
 class SpeechDedupeTest {
     /** شبیه‌سازی مسیر AgentRunner: [say(x), اقدام, finish(speech=x)] در یک نوبت. */
     private fun speaksForTurn(sayText: String, finishMsg: String, finishSpeech: String, fixed: Boolean): Int {
@@ -21,7 +21,7 @@ class SpeechDedupeTest {
 
     @Test fun sayThenFinishSameText_reproducesDoubleSpeak_andFixSpeaksOnce() {
         val x = "باشه، زنگو گذاشتم واسه هفت صبح."
-        assertTrue(speaksForTurn(x, x, "", fixed = false) == 2)           // 2.15: دو بار «speak: 33 chars»
+        assertTrue(speaksForTurn(x, x, "", fixed = false) == 2)           // دو بار «speak: 33 chars»
         assertTrue(speaksForTurn(x, x, "", fixed = true) == 1)
         // speech اعراب‌دار همان جمله هم تکرار حساب می‌شود
         assertTrue(speaksForTurn(x, x, "باشه، زَنگو گُذاشتَم واسه هَفت صُبح.", fixed = true) == 1)

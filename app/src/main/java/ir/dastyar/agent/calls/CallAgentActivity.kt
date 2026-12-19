@@ -23,7 +23,7 @@ class CallAgentActivity : AppCompatActivity(), SmartCall.Ui {
         if (android.os.Build.VERSION.SDK_INT >= 27) { setShowWhenLocked(true) }
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG)) }
+        val root = UiKit.column(this, 16).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)) }
         root.addView(UiKit.text(this, "تماس هوشمند · ${SmartCall.contact}", 20f, isBold = true))
         root.addView(UiKit.text(this, "ولورا خودش را دستیار هوش مصنوعی معرفی می‌کند. صدای تماس ضبط و ذخیره نمی‌شود.", 12f, UiKit.MUTED))
         status = UiKit.text(this, SmartCall.status, 14f, UiKit.PRIMARY).apply { setPadding(0, UiKit.dp(this@CallAgentActivity, 10), 0, UiKit.dp(this@CallAgentActivity, 6)) }

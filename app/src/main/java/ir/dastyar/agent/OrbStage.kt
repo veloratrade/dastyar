@@ -13,6 +13,10 @@ import android.graphics.Shader
 import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.ViewConfiguration
+import android.view.WindowInsets
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.AccelerateInterpolator
@@ -25,33 +29,49 @@ import kotlin.math.min
 import kotlin.math.sin
 
 /**
- * صحنه‌ی وسط صفحه (2.15).
+ * صحنه‌ی وسط صفحه.
  *  - بیدار شدن: گوی به شکل «V» طلایی لوگو با فنر (overshoot) از صفر به وسط صفحه می‌آید، حلقه‌ی نور طلایی محو-به-واضح باز می‌شود،
  *    ذره‌های طلایی پخش می‌شوند و V به گوی تبدیل می‌شود (حدود ۶۰۰ میلی‌ثانیه؛ لرزش و صدای بیدار شدن همان لحظه پخش می‌شوند).
  *    پشت گوی صفحه کمی تاریک (و در اندروید ۱۲+ با blur پنجره کمی محو) می‌شود.
  *  - گوش دادن: نفس کشیدن و موج‌های هم‌زمان با بلندی صدای میکروفون؛ فکر کردن: حلقه و ذره‌های چرخان؛ حرف زدن: تپش با صدای در حال پخش.
- *  - کار در اپ‌ها: گوی کوچک می‌شود و به سمت کارت پایین کنار می‌رود و تاریکی پشت صفحه برداشته می‌شود تا صفحه‌ی در حال کار پوشیده نشود.
- *  - تپ روی گوی: تیک لرزشی + تبدیل به V ← فشرده شدن ← فرو رفتن با موج حلقه و محو شدن (حدود ۴۰۰ میلی‌ثانیه)؛ گفت‌وگو همان لحظه بسته می‌شود.
+ *  - یک گوی واحد با دو اندازه: تپ روی گوی بزرگ ← کوچک شدن و رفتن به جای گوی کوچک (فنری، ~۳۶۰ms، هاله و تاریکی محو می‌شوند)؛
+ *    تپ روی گوی کوچک ← برگشت به بزرگ. کار در اپ‌ها هم خودکار گوی را کوچک می‌کند (مگر کاربر خودش بزرگش کرده باشد).
+ *  - گوی کوچک کشیدنی است: پرتاب و چسبیدن نرم به نزدیک‌ترین لبه‌ی چپ/راست داخل حاشیه‌ی امن؛ جایش در Prefs می‌ماند.
+ *  - لمس طولانی (هر دو اندازه) = توقف کار: V ← فشرده شدن ← محو شدن.
  *
  * لمس: پنجره‌ی تاریکی و پنجره‌ی جلوه‌ها FLAG_NOT_TOUCHABLE هستند و هر لمسی از آن‌ها عبور می‌کند؛ فقط پنجره‌ی کوچکِ خود گوی لمس می‌شود.
  * «حذف انیمیشن‌ها» در تنظیمات اندروید (ANIMATOR_DURATION_SCALE = 0): همه‌چیز فوری، بدون حرکت.
  */
-class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, private val onTap: () -> Unit) {
+class OrbStage(
+    private val ctx: Context,
+    private val prefs: Prefs,
+    private val raiseCard: () -> Unit,
+    private val onStop: () -> Unit
+) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
     private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).toInt()
 
     private val orbSize get() = dp(132)
+    private val miniSize get() = dp(60)
     private val fxSize get() = dp(300)
+    private val edgeMargin get() = dp(8)
     /** کمی بالاتر از وسط تا با کارت و ✕ پایین صفحه هم‌پوشانی نداشته باشد. */
     private val yOffset get() = -dp(48)
 
     private var scrim: View? = null
     private var orbRoot: FrameLayout? = null
     private var fx: StageFx? = null
+    private var orbLp: WindowManager.LayoutParams? = null
+    private var fxLp: WindowManager.LayoutParams? = null
     lateinit var orb: OrbView
         private set
     var visible = false
         private set
+    /** اندازه‌ی فعلی گوی */
+    var size = OrbGesture.Size.BIG
+        private set
+    /** کاربر خودش گوی را بزرگ کرده: کار در اپ‌ها دوباره خودکار کوچکش نمی‌کند */
+    private var pinnedBig = false
     private var exiting = false
     private var loop: ValueAnimator? = null
     private var running: Animator? = null
@@ -60,12 +80,49 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
         Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
     } catch (_: Exception) { false }
 
-    private fun lp(size: Int, touchable: Boolean) = WindowManager.LayoutParams(
+    private fun screen(): Pair<Int, Int> = try {
+        if (Build.VERSION.SDK_INT >= 30) wm.maximumWindowMetrics.bounds.let { it.width() to it.height() }
+        else android.util.DisplayMetrics().also { @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(it) }.let { it.widthPixels to it.heightPixels }
+    } catch (_: Exception) { ctx.resources.displayMetrics.let { it.widthPixels to it.heightPixels } }
+
+    /** حاشیه‌ی امن: چپ، بالا، راست، پایین */
+    private fun insets(): IntArray = try {
+        if (Build.VERSION.SDK_INT >= 30) wm.currentWindowMetrics.windowInsets
+            .getInsetsIgnoringVisibility(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+            .let { intArrayOf(it.left, it.top, it.right, it.bottom) }
+        else intArrayOf(0, dp(24), 0, dp(48))
+    } catch (_: Exception) { intArrayOf(0, dp(24), 0, dp(48)) }
+
+    private fun bigCenter(): Pair<Float, Float> { val (w, h) = screen(); return w / 2f to h / 2f + yOffset }
+
+    /** مرکز گوی کوچک از جای ذخیره‌شده (پیش‌فرض: لبه‌ی راست، بالای کارت پایین) */
+    private fun miniCenter(): Pair<Float, Float> {
+        val (w, h) = screen(); val ins = insets()
+        val x = OrbGesture.edgeX(prefs.orbMiniSide == 0, w, miniSize, ins[0], ins[2], edgeMargin)
+        val y = OrbGesture.clampY(prefs.orbMiniY.takeIf { it >= 0 } ?: (h - dp(230)), miniSize, h, ins[1], ins[3], edgeMargin)
+        return x + miniSize / 2f to y + miniSize / 2f
+    }
+
+    private fun lp(size: Int, touchable: Boolean, cx: Float, cy: Float) = WindowManager.LayoutParams(
         size, size, WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
         WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
-            WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+            (if (touchable) 0 else WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE),
         PixelFormat.TRANSLUCENT
-    ).apply { gravity = Gravity.CENTER; y = yOffset }
+    ).apply { gravity = Gravity.TOP or Gravity.START; x = (cx - size / 2f).toInt(); y = (cy - size / 2f).toInt() }
+
+    /** جابه‌جایی/تغییر اندازه‌ی پنجره‌ی گوی با مرکز (cx, cy) */
+    private fun placeOrb(size: Int, cx: Float, cy: Float) {
+        val r = orbRoot ?: return; val p = orbLp ?: return
+        p.width = size; p.height = size
+        p.x = (cx - size / 2f).toInt(); p.y = (cy - size / 2f).toInt()
+        try { wm.updateViewLayout(r, p) } catch (_: Exception) {}
+    }
+
+    private fun setOrbViewSize(size: Int) {
+        if (!::orb.isInitialized) return
+        orb.layoutParams = FrameLayout.LayoutParams(size, size)
+    }
 
     /** تاریکی تمام‌صفحه پشت گوی؛ هیچ لمسی نمی‌گیرد. اندروید ۱۲+ و اگر گوشی اجازه دهد: blur پنجره‌های پشت. */
     private fun addScrim() {
@@ -90,27 +147,42 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
         v.animate().alpha(0f).setDuration(220).withEndAction { try { wm.removeView(v) } catch (_: Exception) {} }.start()
     }
 
-    private fun build(): Boolean {
+    /** پنجره‌ها: جلوه‌ها در وسط، گوی در [startSize] با مرکز (cx, cy). big = با تاریکی. */
+    private fun build(big: Boolean, startSize: Int, cx: Float, cy: Float): Boolean {
         if (orbRoot != null) return true
         return try {
-            addScrim()
+            if (big) addScrim()
+            val (bx, by) = bigCenter()
             val f = StageFx(ctx).apply { importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-            wm.addView(f, lp(fxSize, touchable = false))
-            fx = f
+            if (!big) { f.alpha = 0f; f.visibility = View.INVISIBLE }
+            val fp = lp(fxSize, touchable = false, cx = bx, cy = by)
+            wm.addView(f, fp)
+            fx = f; fxLp = fp
             val r = FrameLayout(ctx)
             orb = OrbView(ctx).apply {
                 brand = true
-                contentDescription = "ولورا؛ برای بستن گفت‌وگو بزنید"
-                isClickable = true
-                setOnClickListener { if (!exiting) exit() }
+                contentDescription = "ولورا؛ تپ برای کوچک/بزرگ کردن، لمس طولانی برای توقف"
+                isClickable = true; isLongClickable = true
+                setOnClickListener { toggle() }
+                setOnLongClickListener { if (!exiting) exit(); true }
+                setOnTouchListener(OrbTouch())
             }
-            r.addView(orb, FrameLayout.LayoutParams(orbSize, orbSize))
-            wm.addView(r, lp(orbSize, touchable = true))
-            orbRoot = r
+            r.addView(orb, FrameLayout.LayoutParams(startSize, startSize))
+            val op = lp(startSize, touchable = true, cx = cx, cy = cy)
+            wm.addView(r, op)
+            orbRoot = r; orbLp = op
             // کارت پایین (متن و ✕) باید بالای تاریکی بماند
             raiseCard()
             true
         } catch (_: Exception) { removeWindows(); false }
+    }
+
+    /** ترتیب پنجره‌ها: تاریکی ← جلوه‌ها ← گوی ← کارت */
+    private fun restack() {
+        listOfNotNull(fx to fxLp, orbRoot to orbLp).forEach { (v, p) ->
+            if (v != null && p != null) try { wm.removeViewImmediate(v); wm.addView(v, p) } catch (_: Exception) {}
+        }
+        raiseCard()
     }
 
     private fun removeWindows() {
@@ -119,7 +191,8 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
         orbRoot?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         fx?.let { try { wm.removeView(it) } catch (_: Exception) {} }
         removeScrim(animated = false)
-        orbRoot = null; fx = null; visible = false; exiting = false
+        orbRoot = null; fx = null; orbLp = null; fxLp = null
+        visible = false; exiting = false; pinnedBig = false; size = OrbGesture.Size.BIG
     }
 
     private fun play(a: ValueAnimator, end: () -> Unit = {}) {
@@ -142,9 +215,12 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
     /** ورود به وسط صفحه. burst = بیدار شدن تازه (V + ذره‌ها)؛ بدون آن فقط ورود نرم (نوبت بعدی گفت‌وگو). */
     fun enter(burst: Boolean) {
         if (exiting) return
-        if (visible) { orb.mode = OrbView.Mode.LISTENING; if (scrim == null) { addScrim(); raiseCard(); scrim?.alpha = 0.45f }; return }
-        if (!build()) return
-        visible = true
+        pinnedBig = false
+        if (visible && size == OrbGesture.Size.MINI) { orb.mode = OrbView.Mode.LISTENING; expand(); return }
+        if (visible) { orb.mode = OrbView.Mode.LISTENING; if (scrim == null) { addScrim(); restack(); scrim?.alpha = 0.45f }; return }
+        val (bx, by) = bigCenter()
+        if (!build(big = true, startSize = orbSize, cx = bx, cy = by)) return
+        visible = true; size = OrbGesture.Size.BIG
         orb.mode = OrbView.Mode.LISTENING
         val o = orbRoot!!; val f = fx!!; val sc = scrim
         if (reducedMotion()) {
@@ -179,6 +255,93 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
         }) { orb.vMorph = 0f; f.burst = 0f; startLoop() }
     }
 
+    /** گوی کوچک بدون گذر از حالت بزرگ (کار تایپی، جواب، سؤال) */
+    fun showMini(mode: OrbView.Mode) {
+        if (visible || exiting) { setMode(mode); return }
+        val (mx, my) = miniCenter()
+        if (!build(big = false, startSize = miniSize, cx = mx, cy = my)) return
+        visible = true; size = OrbGesture.Size.MINI
+        orb.mode = mode
+        val o = orbRoot!!
+        if (reducedMotion()) { o.scaleX = 1f; o.scaleY = 1f; o.alpha = 1f; startLoop(); return }
+        o.scaleX = 0f; o.scaleY = 0f; o.alpha = 0f
+        val spring = OvershootInterpolator(1.6f)
+        play(ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 300; interpolator = LinearInterpolator()
+            addUpdateListener { v -> val q = v.animatedValue as Float; val s = spring.getInterpolation(q); o.scaleX = s; o.scaleY = s; o.alpha = (q * 3f).coerceAtMost(1f) }
+        }) { startLoop() }
+    }
+
+    /** تپ: بزرگ ↔ کوچک */
+    fun toggle() {
+        if (!visible || exiting) return
+        if (OrbGesture.toggle(size) == OrbGesture.Size.MINI) collapse() else { pinnedBig = true; expand() }
+    }
+
+    private fun lerp(a: Float, b: Float, q: Float) = a + (b - a) * q
+
+    /** بزرگ ← کوچک: کوچک شدن و رفتن به جای گوی کوچک؛ هاله و تاریکی محو می‌شوند. */
+    private fun collapse() {
+        if (!visible || exiting || size == OrbGesture.Size.MINI) return
+        val o = orbRoot ?: return; val f = fx ?: return
+        loop?.cancel(); loop = null
+        size = OrbGesture.Size.MINI
+        removeScrim(animated = true)
+        val (bx, by) = bigCenter(); val (mx, my) = miniCenter()
+        val ratio = miniSize.toFloat() / orbSize
+        fun done() {
+            o.scaleX = 1f; o.scaleY = 1f; o.alpha = 1f
+            setOrbViewSize(miniSize); placeOrb(miniSize, mx, my)
+            f.alpha = 0f; f.visibility = View.INVISIBLE
+            startLoop()
+        }
+        if (reducedMotion()) { done(); return }
+        val spring = OvershootInterpolator(1.4f)
+        play(ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = MORPH_MS; interpolator = LinearInterpolator()
+            addUpdateListener { v ->
+                val p = v.animatedValue as Float
+                val q = spring.getInterpolation(p)
+                placeOrb(orbSize, lerp(bx, mx, q), lerp(by, my, q))
+                val s = lerp(1f, ratio, q); o.scaleX = s; o.scaleY = s
+                f.alpha = (1f - p * 1.6f).coerceAtLeast(0f); f.invalidate()
+            }
+        }) { done() }
+    }
+
+    /** کوچک ← بزرگ: رشد و برگشت به وسط؛ هاله و تاریکی برمی‌گردند. */
+    private fun expand() {
+        if (!visible || exiting || size == OrbGesture.Size.BIG) return
+        val o = orbRoot ?: return; val f = fx ?: return
+        loop?.cancel(); loop = null
+        size = OrbGesture.Size.BIG
+        val (bx, by) = bigCenter()
+        val p0 = orbLp
+        val mx = (p0?.x ?: 0) + miniSize / 2f; val my = (p0?.y ?: 0) + miniSize / 2f
+        val ratio = miniSize.toFloat() / orbSize
+        addScrim()
+        setOrbViewSize(orbSize)
+        o.scaleX = ratio; o.scaleY = ratio
+        placeOrb(orbSize, mx, my)
+        restack()
+        f.visibility = View.VISIBLE; f.enter = 1f; f.burst = 0f; f.ripple = 0f
+        val sc = scrim
+        fun done() { o.scaleX = 1f; o.scaleY = 1f; placeOrb(orbSize, bx, by); f.alpha = 1f; sc?.alpha = 0.45f; startLoop() }
+        if (reducedMotion()) { done(); return }
+        f.alpha = 0f; sc?.alpha = 0f
+        val spring = OvershootInterpolator(1.4f)
+        play(ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = MORPH_MS; interpolator = LinearInterpolator()
+            addUpdateListener { v ->
+                val p = v.animatedValue as Float
+                val q = spring.getInterpolation(p)
+                placeOrb(orbSize, lerp(mx, bx, q), lerp(my, by, q))
+                val s = lerp(ratio, 1f, q); o.scaleX = s; o.scaleY = s
+                f.alpha = p; sc?.alpha = 0.45f * p; f.invalidate()
+            }
+        }) { done() }
+    }
+
     /** حلقه‌ی دائمی تا وقتی گوی دیده می‌شود: نفس کشیدن (گوش دادن) و موج‌های صدا در جلوه‌ها. */
     private fun startLoop() {
         loop?.cancel()
@@ -197,22 +360,23 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
                     OrbView.Mode.SPEAKING -> OutputLevel.current().coerceAtLeast(0f)
                     else -> 0f
                 }
-                fx?.let { it.breath = b; it.tick(lv, orb.mode == OrbView.Mode.THINKING); it.invalidate() }
+                if (size == OrbGesture.Size.BIG) fx?.let { it.breath = b; it.tick(lv, orb.mode == OrbView.Mode.THINKING); it.invalidate() }
             }
             start()
         }
     }
 
-    /** خروج با تپ: تیک لرزشی + «V» ← فشرده شدن ← فرو رفتن با موج حلقه و محو شدن. گفت‌وگو همان لحظه بسته می‌شود تا صدای پایان هم‌زمان باشد. */
+    /** لمس طولانی = توقف: تیک لرزشی + «V» ← فشرده شدن ← فرو رفتن با موج حلقه و محو شدن. */
     fun exit() {
         if (exiting) return
-        if (!visible) { onTap(); return }
+        if (!visible) { onStop(); return }
         exiting = true
         loop?.cancel(); loop = null
         Sounds.tick(ctx)
-        onTap()
+        onStop()
         val o = orbRoot; val f = fx; val sc = scrim
         if (o == null || f == null || reducedMotion()) { removeWindows(); return }
+        val big = size == OrbGesture.Size.BIG
         val acc = AccelerateInterpolator(1.8f)
         play(ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 420; interpolator = LinearInterpolator()
@@ -227,35 +391,22 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
                         o.scaleX = 1.14f * (1f - q); o.scaleY = 0.84f * (1f - q); o.alpha = 1f - q
                     }
                 }
-                val p = ms / 420f
-                f.ripple = ((ms - 150f) / 270f).coerceIn(0f, 1f); f.enter = 1f - p; f.burst = 0f
-                f.alpha = 1f - p * p
-                sc?.alpha = 0.45f * (1f - p)
-                f.invalidate()
+                if (big) {
+                    val p = ms / 420f
+                    f.ripple = ((ms - 150f) / 270f).coerceIn(0f, 1f); f.enter = 1f - p; f.burst = 0f
+                    f.alpha = 1f - p * p
+                    sc?.alpha = 0.45f * (1f - p)
+                    f.invalidate()
+                }
             }
         }) { removeWindows() }
     }
 
-    /** ولورا شروع به کار در اپ‌ها کرد: تاریکی برداشته شود، گوی کوچک شود و به سمت کارت پایین کنار برود. */
+    /** کار در اپ‌ها شروع شد: تاریکی برداشته و گوی کوچک می‌شود (اگر کاربر خودش بزرگش نکرده باشد). */
     fun dock() {
-        if (!visible || exiting) return
-        loop?.cancel(); loop = null
-        removeScrim(animated = true)
-        val o = orbRoot; val f = fx
-        if (o == null || f == null || reducedMotion()) { removeWindows(); return }
-        exiting = true
-        val dy = ctx.resources.displayMetrics.heightPixels / 2f
-        val acc = AccelerateInterpolator(1.4f)
+        if (!visible || exiting || pinnedBig) return
         orb.mode = OrbView.Mode.WORKING
-        play(ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = 320; interpolator = LinearInterpolator()
-            addUpdateListener { v ->
-                val q = acc.getInterpolation(v.animatedValue as Float)
-                o.scaleX = 1f - 0.7f * q; o.scaleY = 1f - 0.7f * q
-                o.translationY = dy * q; o.alpha = 1f - q
-                f.alpha = 1f - q; f.invalidate()
-            }
-        }) { removeWindows() }
+        collapse()
     }
 
     /** بستن آرام (پایان گفت‌وگو از جای دیگر). */
@@ -265,9 +416,10 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
         if (o == null || f == null || reducedMotion()) { removeWindows(); return }
         exiting = true
         loop?.cancel(); loop = null
+        val fxOn = size == OrbGesture.Size.BIG
         play(ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 240
-            addUpdateListener { v -> val a = v.animatedValue as Float; o.alpha = a; f.alpha = a; sc?.alpha = 0.45f * a; o.scaleX = 0.8f + 0.2f * a; o.scaleY = 0.8f + 0.2f * a }
+            addUpdateListener { v -> val a = v.animatedValue as Float; o.alpha = a; if (fxOn) f.alpha = a; sc?.alpha = 0.45f * a; o.scaleX = 0.8f + 0.2f * a; o.scaleY = 0.8f + 0.2f * a }
         }) { removeWindows() }
     }
 
@@ -278,10 +430,94 @@ class OrbStage(private val ctx: Context, private val raiseCard: () -> Unit, priv
     fun setShown(show: Boolean) {
         if (!show) removeScrim(animated = false)
         orbRoot?.visibility = if (show) View.VISIBLE else View.INVISIBLE
-        fx?.visibility = if (show) View.VISIBLE else View.INVISIBLE
+        fx?.visibility = if (show && size == OrbGesture.Size.BIG) View.VISIBLE else View.INVISIBLE
     }
 
     fun destroy() = removeWindows()
+
+    /** چسبیدن نرم گوی کوچک به لبه (با پرتاب) و ذخیره‌ی جا */
+    private fun snapToEdge(vx: Float, vy: Float) {
+        val p = orbLp ?: return
+        val (w, h) = screen(); val ins = insets()
+        val left = OrbGesture.snapLeft(p.x + miniSize / 2f, vx, w)
+        val tx = OrbGesture.edgeX(left, w, miniSize, ins[0], ins[2], edgeMargin)
+        val ty = OrbGesture.flingY(p.y, vy, miniSize, h, ins[1], ins[3], edgeMargin)
+        prefs.orbMiniSide = if (left) 0 else 1
+        prefs.orbMiniY = ty
+        val sx = p.x; val sy = p.y
+        if (reducedMotion()) { placeOrb(miniSize, tx + miniSize / 2f, ty + miniSize / 2f); return }
+        val spring = OvershootInterpolator(0.9f)
+        play(ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 320; interpolator = LinearInterpolator()
+            addUpdateListener { v ->
+                val q = spring.getInterpolation(v.animatedValue as Float)
+                placeOrb(miniSize, lerp(sx.toFloat(), tx.toFloat(), q) + miniSize / 2f, lerp(sy.toFloat(), ty.toFloat(), q) + miniSize / 2f)
+            }
+        })
+    }
+
+    /** تپ / کشیدن / لمس طولانی با touch slop؛ بعد از کشیدن هیچ تپی ثبت نمی‌شود. */
+    private inner class OrbTouch : View.OnTouchListener {
+        private val slop = ViewConfiguration.get(ctx).scaledTouchSlop.toFloat()
+        private var downX = 0f; private var downY = 0f
+        private var startX = 0; private var startY = 0
+        private var moved = false; private var longFired = false
+        private var vt: VelocityTracker? = null
+        private var target: View? = null
+        private val longPress = Runnable { if (!moved) { longFired = true; target?.performLongClick() } }
+
+        private fun track(e: MotionEvent) {
+            val c = MotionEvent.obtain(e); c.setLocation(e.rawX, e.rawY); vt?.addMovement(c); c.recycle()
+        }
+
+        override fun onTouch(v: View, e: MotionEvent): Boolean {
+            if (exiting) return true
+            val mini = size == OrbGesture.Size.MINI
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    if (running != null && mini) running?.cancel()
+                    downX = e.rawX; downY = e.rawY
+                    startX = orbLp?.x ?: 0; startY = orbLp?.y ?: 0
+                    moved = false; longFired = false; target = v
+                    vt?.recycle(); vt = VelocityTracker.obtain(); track(e)
+                    v.postDelayed(longPress, ViewConfiguration.getLongPressTimeout().toLong())
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    track(e)
+                    val dx = e.rawX - downX; val dy = e.rawY - downY
+                    if (!moved && !longFired && OrbGesture.beyondSlop(dx, dy, slop)) { moved = true; v.removeCallbacks(longPress) }
+                    if (moved && mini && !longFired) {
+                        val p = orbLp
+                        if (p != null) placeOrb(miniSize, startX + dx + miniSize / 2f, startY + dy + miniSize / 2f)
+                    }
+                }
+                MotionEvent.ACTION_UP -> {
+                    track(e)
+                    v.removeCallbacks(longPress)
+                    when (OrbGesture.decide(moved, longFired, mini)) {
+                        OrbGesture.Action.TAP -> v.performClick()
+                        OrbGesture.Action.DRAG -> {
+                            vt?.computeCurrentVelocity(1000)
+                            snapToEdge(vt?.xVelocity ?: 0f, vt?.yVelocity ?: 0f)
+                        }
+                        else -> {}
+                    }
+                    vt?.recycle(); vt = null
+                }
+                MotionEvent.ACTION_CANCEL -> {
+                    v.removeCallbacks(longPress)
+                    if (moved && mini) snapToEdge(0f, 0f)
+                    vt?.recycle(); vt = null
+                }
+            }
+            return true
+        }
+    }
+
+    companion object {
+        /** مدت تبدیل بزرگ ↔ کوچک */
+        const val MORPH_MS = 360L
+    }
 
     /** جلوه‌ها: هاله و حلقه‌ی طلایی، ذره‌ها، موج‌های صدا و موج خروج. هیچ لمسی نمی‌گیرد. */
     private class StageFx(context: Context) : View(context) {
