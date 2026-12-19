@@ -45,7 +45,7 @@ class CallSessionService : Service() {
         fun build(ctx: Context, title: String, text: String, actions: Boolean): Notification {
             channel(ctx)
             val open = PendingIntent.getActivity(ctx, 1, Intent(ctx, CallAgentActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK), PendingIntent.FLAG_IMMUTABLE)
-            val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_v_mark).setContentTitle(title).setContentText(text)
+            val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif_velora).setContentTitle(title).setContentText(text)
                 .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setContentIntent(open).setOngoing(actions).setOnlyAlertOnce(true)
             if (actions) {
                 fun pi(a: String, rc: Int) = PendingIntent.getService(ctx, rc, Intent(ctx, CallSessionService::class.java).setAction(a), PendingIntent.FLAG_IMMUTABLE)

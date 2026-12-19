@@ -303,14 +303,15 @@ class SettingsActivity : AppCompatActivity() {
         // ───── درباره‌ی ولورا
         root.addView(UiKit.section(this, "درباره‌ی ولورا"))
         val about = UiKit.card(this)
-        about.addView(UiKit.row(this).apply {
-            addView(UiKit.logoBadge(ctx, 56).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = UiKit.dp(ctx, 14) })
-            val col = UiKit.column(ctx)
-            col.addView(UiKit.text(ctx, "ولورا", 18f, UiKit.PRIMARY2, true))
-            val ver = BuildConfig.VERSION_NAME
-            col.addView(UiKit.text(ctx, "نسخه‌ی " + FaDigits.toFa(ver) + " · ساخته‌ی تیم ولورا", 13f, UiKit.MUTED))
-            addView(col)
-        })
+        // ۲.۲۶ (#6): سربرگ «درباره» با نشان تأییدشده و نوشته‌ی VELORA
+        about.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.velora_lockup)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "نشان ولورا"
+        }, LinearLayout.LayoutParams(-1, UiKit.dp(ctx, 190)).apply { bottomMargin = UiKit.dp(ctx, 10) })
+        about.addView(UiKit.text(ctx, "ولورا", 18f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER })
+        about.addView(UiKit.text(ctx, "نسخه‌ی " + FaDigits.toFa(BuildConfig.VERSION_NAME) + " · ساخته‌ی تیم ولورا", 13f, UiKit.MUTED).apply { gravity = Gravity.CENTER })
         root.addView(about)
 
         // ───── عیب‌یابی

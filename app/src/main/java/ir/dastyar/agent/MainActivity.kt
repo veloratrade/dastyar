@@ -86,6 +86,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // ۲.۲۶ (#6): پنجره‌ی شروع با نشان ولورا (Theme.Dastyar.Launch)؛ خود صفحه با تم عادی
+        setTheme(R.style.Theme_Dastyar)
         super.onCreate(savedInstanceState)
         if (!prefs.onboardingDone) {
             startActivity(Intent(this, OnboardingActivity::class.java)); finish(); return

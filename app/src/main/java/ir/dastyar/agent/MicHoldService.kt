@@ -25,7 +25,7 @@ class MicHoldService : Service() {
             nm.createNotificationChannel(NotificationChannel(CH, "گفت‌وگوی صوتی", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
         val stop = PendingIntent.getService(this, 2, Intent(this, MicHoldService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         val n = NotificationCompat.Builder(this, CH)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_notif_velora)
             .setLargeIcon(UiKit.logoBitmap(this))
             .setContentTitle("گفت‌وگو با ولورا")
             .setContentText("در حال گوش دادن و کار کردن")

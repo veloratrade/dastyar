@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- ۲.۲۶ (#6): صفحه‌ی شروع اندروید ۱۲+ با نشان برداری ولورا روی مشکی برند -->
+    <style name="Theme.Dastyar.Launch" parent="Theme.Dastyar">
+        <item name="android:windowBackground">@color/brand_black</item>
+        <item name="android:windowSplashScreenBackground">@color/brand_black</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_fg</item>
+        <item name="android:windowSplashScreenIconBackgroundColor">@color/brand_black</item>
+    </style>
+</resources>
