@@ -47,7 +47,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid() || schedPendingValid()
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid() || schedPendingValid() || taskPendingValid()
 
     /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
     private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
@@ -61,6 +61,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                                     val at: ir.dastyar.agent.schedule.TimeExprFa.Result.At?, val rows: List<ContactChoice.Row>,
                                     val request: String, val asked: ir.dastyar.agent.schedule.TimeExprFa.AskKind?, val time: Long, val needWho: Boolean = false)
     private var schedPending: SchedPending? = null
+    /** ۲.۲۹: کار غیرتماسی منتظر جواب «کِی؟/ساعت چند؟» */
+    private data class TaskPending(val spec: ir.dastyar.agent.schedule.run.ScheduleActions.TaskSpec, val found: ir.dastyar.agent.schedule.TimeExprFa.Found,
+                                   val request: String, val asked: ir.dastyar.agent.schedule.TimeExprFa.AskKind?, val time: Long)
+    private var taskPending: TaskPending? = null
+    private fun taskPendingValid() = taskPending?.let { System.currentTimeMillis() - it.time < QuestionApproval.CALL_APPROVAL_MS } == true
     private fun schedPendingValid() = schedPending?.let { System.currentTimeMillis() - it.time < QuestionApproval.CALL_APPROVAL_MS } == true
     /** سؤال در انتظارِ «کار سبک» بود (جوابش هم با مدل سریع) */
     private var pendingLight = false
@@ -75,7 +80,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null; schedPending = null }
+    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null; schedPending = null; taskPending = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -149,7 +154,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private suspend fun runInner(request: String, fromApp: Boolean, hint: String, memOn: Boolean) {
         val maxSteps = prefs.maxSteps.coerceIn(1, MAX_TASK_STEPS)
         // ۲.۲۸.۱: هر نوبتی که فعل تماس دارد یک خط [schedule] parse (فقط شناسه‌ی الگو و تصمیم؛ نه اسم، نه شماره)
-        val ana: ir.dastyar.agent.schedule.ScheduleIntent.Analysis? = if (CallNorm.mentionsCall(request)) try {
+        // ۲.۲۹: کار زمان‌دارِ غیرتماسی (پیامک/یادآور/آلارمِ روز دیگر/وای‌فای/هوا). یادآور و پیام ممکن است «زنگ» داشته باشند
+        // («یادم بنداز فردا به علی زنگ بزنم»، «… پیام بده که بهم زنگ بزنه»): آن‌ها تماس زمان‌بندی‌شده نیستند.
+        val taskIntent = try { ir.dastyar.agent.schedule.TaskIntentFa.analyze(request, java.time.LocalDateTime.now()) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        taskIntent?.let { AudioDiag.log("schedule", "task-intent kind=${it.kind} result=${it.result.javaClass.simpleName}") }
+        val taskOwnsTurn = taskIntent != null && taskIntent.kind in setOf(ir.dastyar.agent.schedule.TaskIntentFa.Kind.REMINDER,
+            ir.dastyar.agent.schedule.TaskIntentFa.Kind.SMS, ir.dastyar.agent.schedule.TaskIntentFa.Kind.MESSENGER)
+        val ana: ir.dastyar.agent.schedule.ScheduleIntent.Analysis? = if (!taskOwnsTurn && CallNorm.mentionsCall(request)) try {
             ir.dastyar.agent.schedule.ScheduleIntent.analyze(request, java.time.LocalDateTime.now(),
                 SimChoice.KNOWN_CARRIERS + (SimProbe.list(service)?.map { it.carrier }?.filter { it.isNotBlank() }.orEmpty()))
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null } else null
@@ -294,6 +305,41 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
         }
 
+        // ۲.۲۹: «سیم X رو برای سعید یادم بمونه؟» → «آره» (حافظه‌ی سیمِ هر مخاطب؛ فقط با تأیید صریح)
+        service.actions.sched.contactSimOffer?.let { o ->
+            service.actions.sched.contactSimOffer = null
+            if (System.currentTimeMillis() - o.time < 2 * 60_000L && !freshCall) {
+                when (VoiceText.yesNoVerdict(request)) {
+                    "yes" -> { schedReply(memOn, service.actions.sched.acceptContactSim(o), "باشه، یادَم می‌مونه."); return }
+                    "no" -> { schedReply(memOn, "باشه، فقط برای همین یک بار.", "باشه."); return }
+                }
+            }
+        }
+        // ۲.۲۹: جواب «ساعت چند؟/کِی؟» برای کار غیرتماسی
+        val tp = taskPending?.takeIf { taskPendingValid() }
+        taskPending = null
+        if (!continuing && tp != null && !freshCall) {
+            val now = java.time.LocalDateTime.now()
+            val fu = try { ir.dastyar.agent.schedule.ScheduleIntent.followUp(tp.found, request, now) } catch (_: Exception) { null }
+            if (fu != null) {
+                if (fu.second is ir.dastyar.agent.schedule.TimeExprFa.Result.Ask && (fu.second as ir.dastyar.agent.schedule.TimeExprFa.Result.Ask).kind == tp.asked) {
+                    schedReply(memOn, "متوجه نشدم کِی؛ کامل بگو، مثلاً «فردا ساعت ۹ صبح».", null, success = false); return
+                }
+                val (done, note) = runTask(tp.spec, fu.first, fu.second, tp.request, memOn)
+                if (done) return
+                note?.let { firstUserText += "\n$it" }
+            }
+        }
+        // ۲.۲۹: «جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …»، «هر شب ۱۱ وای‌فای رو خاموش کن» → موتور زمان‌بندی (بی‌مدل)
+        // آلارم: فقط وقتی اپ ساعت نمی‌تواند (روز دیگر بیش از ۲۴ ساعت، ماهانه، …)؛ پایین‌تر در localAlarmLater
+        if (!continuing && pick == null && taskIntent != null && taskIntent.kind != ir.dastyar.agent.schedule.TaskIntentFa.Kind.ALARM &&
+            taskIntent.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None) {
+            service.speaker.log("route: local task ${taskIntent.kind} (${taskIntent.result.javaClass.simpleName}) (no model call)")
+            val spec = ir.dastyar.agent.schedule.run.ScheduleActions.TaskSpec(taskIntent.kind.op, taskIntent.who, taskIntent.text, intervalRaised = taskIntent.found.intervalRaised)
+            val (done, note) = runTask(spec, taskIntent.found, taskIntent.result, request, memOn)
+            if (done) return
+            note?.let { firstUserText += "\n$it" }
+        }
         // ۲.۲۸.۱: «این سیم رو یادم بمونه؟» → «آره»
         service.actions.sched.rememberOffer?.let { (sim, at) ->
             service.actions.sched.rememberOffer = null
@@ -331,6 +377,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             note?.let { firstUserText += "\n$it" }
         }
         if (!continuing && pick == null) localAlarmLater(request)?.let { (text, sp) ->
+            // ۲.۲۹: اپ ساعت نمی‌تواند ⇒ آلارم خود ولورا (setAlarmClock + صفحه‌ی آلارم)؛ فقط اگر آن هم نشد، جواب صادقانه‌ی قبلی
+            val ti = taskIntent?.takeIf { it.kind == ir.dastyar.agent.schedule.TaskIntentFa.Kind.ALARM && it.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None }
+            if (ti != null) {
+                service.speaker.log("route: local alarm beyond clock-app limits → engine alarm (no model call)")
+                val (done, _) = runTask(ir.dastyar.agent.schedule.run.ScheduleActions.TaskSpec(ir.dastyar.agent.schedule.OpType.ALARM, "", ti.text), ti.found, ti.result, request, memOn)
+                if (done) return
+            }
             service.speaker.log("route: local alarm beyond 24h → honest reply (no model call)")
             narrator.finalStarted(); memEnd(memOn, text, success = false)
             service.onReply(text, sp, success = false); return
@@ -788,6 +841,53 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 val r = try { service.actions.sched.schedule(call, res, choice, actor, request, simRef) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
                 return if (schedResult(call, found, res, r, request, memOn)) true to null
                     else false to "(برنامه برای «${call.who}» schedule_task را امتحان کرد؛ نتیجه: $r — تماس فوری نزن.)"
+            }
+        }
+    }
+
+    /** ۲.۲۹: زمان‌بندی کار غیرتماسی از مسیر محلی. (پاسخ داده شد؟، یادداشت برای مدل) */
+    private suspend fun runTask(spec: ir.dastyar.agent.schedule.run.ScheduleActions.TaskSpec, found: ir.dastyar.agent.schedule.TimeExprFa.Found,
+                                res: ir.dastyar.agent.schedule.TimeExprFa.Result, request: String, memOn: Boolean): Pair<Boolean, String?> {
+        when (res) {
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.Ask -> {
+                taskPending = TaskPending(spec, found, request, res.kind, System.currentTimeMillis())
+                schedReply(memOn, res.question, res.speech, asked = true); return true to null
+            }
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.Past -> {
+                taskPending = TaskPending(spec, found, request, ir.dastyar.agent.schedule.TimeExprFa.AskKind.NEED_TIME, System.currentTimeMillis())
+                schedReply(memOn, "این ساعت امروز گذشته؛ برای کِی بذارم؟", "این ساعَت اِمروز گُذَشته؛ بَرایِ کِی بِذارَم؟", asked = true); return true to null
+            }
+            ir.dastyar.agent.schedule.TimeExprFa.Result.None -> return false to null
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.At -> {
+                if (spec.op.hasContact) service.security.gate("schedule_task", JSONObject().put("who", spec.who))?.let { g ->
+                    schedReply(memOn, "برای زمان‌بندی پیام، اول قفل گوشی را باز کن.", null, success = false); AudioDiag.log("schedule", "task gate: ${g.take(30)}"); return true to null
+                }
+                service.notifyStep("زمان‌بندی ${spec.op.fa}…")
+                val actor = if (service.currentFromApp) ir.dastyar.agent.schedule.Actor.USER_TYPED else ir.dastyar.agent.schedule.Actor.USER_VOICE
+                val simRef = CallNorm.normalize(request).sim
+                val r = try { service.actions.sched.scheduleTask(spec, res, 0, actor, request, simRef) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                val fc = FunctionCall(null, "schedule_task", JSONObject().put("op", spec.op.name.lowercase()).put("who", spec.who).put("when", res.at.toString()))
+                log("schedule_task", service.foregroundPackage() ?: "", r)
+                memTool(memOn, fc, r)
+                val sa = ir.dastyar.agent.schedule.run.ScheduleActions
+                AudioDiag.log("schedule", "local task result=${r.substringBefore(':').substringBefore(' ').take(24)}")
+                when {
+                    r.startsWith(FinishGate.VERIFIED) -> schedReply(memOn, service.actions.sched.replyOf(r), service.actions.sched.lastSpeech)
+                    r == ActionExecutor.REJECTED -> schedReply(memOn, "باشه، زمان‌بندی نکردم.", "باشه، نَذاشتَم.", success = false)
+                    r.startsWith(sa.NEED_SIM) -> {
+                        val q = r.removePrefix(sa.NEED_SIM + ":").substringBefore(" — ").trim()
+                        schedReply(memOn, q, service.actions.sched.pendingSim?.let { SimChoice.question(it.sims, it.suggested).second } ?: q, asked = true)
+                    }
+                    r.startsWith(sa.FAILED_SAVE) -> schedReply(memOn, "زمان‌بندی نشد: کار ذخیره یا آلارمش ثبت نشد. دوباره بگو تا دوباره امتحان کنم.", "زَمان‌بَندی نَشُد؛ دوباره بِگو.", success = false)
+                    r.startsWith("NEED_PERMISSION") -> schedReply(memOn, r.substringAfter(": ").substringBefore(". صادقانه"), null, success = false)
+                    r.startsWith("NEED_TEXT") -> {
+                        taskPending = null
+                        return false to "(برنامه برای «${spec.who}» پیامک زمان‌دار را امتحان کرد ولی متن پیام معلوم نبود؛ با ask_user بپرس چه بنویسد و بعد schedule_task را با op=sms، text و time_text بزن.)"
+                    }
+                    r.startsWith("PAST") || r.startsWith("TOO_FAR") -> schedReply(memOn, "این زمان رو نمی‌تونم بذارم (گذشته، همین الان، یا بیش از یک سال بعده). کِی؟", null, success = false)
+                    else -> return false to "(برنامه برای این کار زمان‌دار schedule_task با op=${spec.op.name.lowercase()} را امتحان کرد؛ نتیجه: $r — اگر MULTIPLE/NOT_FOUND است با ask_user بپرس و schedule_task را با choice/who دوباره بزن؛ همین الان پیام نفرست.)"
+                }
+                return true to null
             }
         }
     }

@@ -25,6 +25,10 @@ object TimeExprFa {
         object None : Rec() { override fun toString() = "None" }
         object Daily : Rec() { override fun toString() = "Daily" }
         data class Weekly(val days: Set<DayOfWeek>) : Rec()
+        /** ۲.۲۹: هر ماه روز [day] (Recurrence.LAST = آخر ماه)؛ پیش‌فرض ماه شمسی */
+        data class Monthly(val day: Int, val jalali: Boolean = true) : Rec()
+        /** ۲.۲۹: هر [minutes] دقیقه (حداقل Recurrence.MIN_INTERVAL_MIN) */
+        data class Interval(val minutes: Int) : Rec()
     }
 
     /** آنچه در متن پیدا شد (هنوز با «الان» حل نشده) */
@@ -40,7 +44,9 @@ object TimeExprFa {
         val rec: Rec = Rec.None,
         /** شماره‌ی کلمه‌هایی (در [tokens]) که مال زمان بودند */
         val consumed: Set<Int> = emptySet(),
-        val tokens: List<String> = emptyList()
+        val tokens: List<String> = emptyList(),
+        /** ۲.۲۹: «هر ۵ دقیقه» به حداقل ۱۵ دقیقه بالا برده شد (باید به کاربر گفته شود) */
+        val intervalRaised: Boolean = false
     ) {
         val hasDate get() = dayOffset != null || weekday != null || jalali != null
         /** متن کلمه‌های زمان (برای ترکیب با جواب سؤال بعدی) */
@@ -135,6 +141,9 @@ object TimeExprFa {
         var daily = false
         val weekly = LinkedHashSet<DayOfWeek>()
         var everyWeek = false
+        var monthly: Rec.Monthly? = null
+        var interval: Int? = null
+        var tooShortInterval = false
 
         fun take(vararg idx: Int) { idx.forEach { used.add(it) } }
         fun weekdayAt(i: Int): Pair<DayOfWeek, Int>? {
@@ -173,6 +182,62 @@ object TimeExprFa {
                 }
             }
             if (hit) continue
+            // ── ۲.۲۹: تکرار ماهانه: «اول هر ماه»، «پانزدهم هر ماه»، «آخر هر ماه»، «هر ماه ۱۵ام»، «هر ماه روز ۱۰»، «ماهانه»، «هر ماه میلادی»
+            run {
+                var j = i; var day: Int? = null
+                if (w == "آخر" || w == "اخر") { day = Recurrence.LAST; j++ }
+                else ordinalAt(t, i)?.let { (v, len) -> if (v in 1..31) { day = v; j += len } }
+                if (day != null && t.getOrNull(j) == "ی") j++
+                if (day != null && t.getOrNull(j) == "هر" && t.getOrNull(j + 1) == "ماه") {
+                    var e = j + 2
+                    var jal = true
+                    if (t.getOrNull(e) in setOf("میلادی", "فرنگی")) { jal = false; e++ } else if (t.getOrNull(e) in setOf("شمسی", "خورشیدی")) e++
+                    monthly = Rec.Monthly(day!!, jal); for (k in i until e) used.add(k); i = e; hit = true
+                } else if (day == null && (w == "ماهانه" || (w == "هر" && t.getOrNull(i + 1) == "ماه"))) {
+                    var e = if (w == "ماهانه") i + 1 else i + 2
+                    var jal = true
+                    if (t.getOrNull(e) in setOf("میلادی", "فرنگی")) { jal = false; e++ } else if (t.getOrNull(e) in setOf("شمسی", "خورشیدی")) e++
+                    var d2: Int? = null
+                    var e2 = e
+                    if (t.getOrNull(e2) == "روز") e2++
+                    if (t.getOrNull(e2) == "اول" || t.getOrNull(e2) == "اولش") { d2 = 1; e2++ }
+                    else if (t.getOrNull(e2) == "آخر" || t.getOrNull(e2) == "اخر" || t.getOrNull(e2) == "آخرش") { d2 = Recurrence.LAST; e2++ }
+                    else (ordinalAt(t, e2) ?: if (t.getOrNull(e2 - 1) == "روز") numAt(t, e2) else null)?.let { (v, len) ->
+                        // «هر ماه ۱۵ام» ولی نه «هر ماه ساعت ۹» (ساعت جدا گرفته می‌شود)
+                        if (v in 1..31 && t.getOrNull(e2 + len) !in setOf("صبح", "ظهر", "عصر", "شب", "بعدازظهر", "دقیقه")) { d2 = v; e2 += len }
+                    }
+                    if (d2 != null) e = e2
+                    if (t.getOrNull(e) == "ماه") e++
+                    monthly = Rec.Monthly(d2 ?: 0, jal); for (k in i until e) used.add(k); i = e; hit = true
+                }
+            }
+            if (hit) continue
+            // ── ۲.۲۹: هر N دقیقه/ساعت: «هر ۳۰ دقیقه»، «هر ۲ ساعت»، «هر نیم ساعت»، «هر یه ساعت»، «هر ساعت»، «ساعتی یه بار»
+            if (w == "هر") run {
+                var j = i + 1; var mins: Int? = null
+                when {
+                    t.getOrNull(j) == "نیم" && t.getOrNull(j + 1) == "ساعت" -> { mins = 30; j += 2 }
+                    (t.getOrNull(j) == "یه" || t.getOrNull(j) == "یک") && t.getOrNull(j + 1) == "ربع" -> { mins = 15; j += 2 }
+                    t.getOrNull(j) == "ساعت" && (t.getOrNull(j + 1)?.let { num(it) } == null) -> { mins = 60; j += 1 }
+                    t.getOrNull(j) == "دقیقه" -> { mins = 1; j += 1 }
+                    else -> numAt(t, j)?.let { (v, len) ->
+                        when (t.getOrNull(j + len)) {
+                            "دقیقه" -> { mins = v; j += len + 1 }
+                            "ساعت" -> { mins = v * 60; j += len + 1
+                                if (t.getOrNull(j) == "و" && t.getOrNull(j + 1) == "نیم") { mins = mins!! + 30; j += 2 } }
+                        }
+                    }
+                }
+                val m = mins
+                if (m != null) {
+                    if (t.getOrNull(j) == "یکبار" || (t.getOrNull(j) in setOf("یه", "یک") && t.getOrNull(j + 1) == "بار")) j += if (t[j] == "یکبار") 1 else 2
+                    if (m < Recurrence.MIN_INTERVAL_MIN) tooShortInterval = true
+                    interval = m.coerceAtLeast(Recurrence.MIN_INTERVAL_MIN)
+                    for (k in i until j) used.add(k); i = j; hit = true
+                }
+            }
+            if (hit) continue
+            if (w == "ساعتی" && t.getOrNull(i + 1) in setOf("یه", "یک") && t.getOrNull(i + 2) == "بار") { interval = 60; take(i, i + 1, i + 2); i += 3; continue }
             // ── تکرار
             if (w == "هر" || w == "هرروز" || w == "روزانه") {
                 if (w == "هرروز" || w == "روزانه") { daily = true; take(i); i++; continue }
@@ -294,13 +359,15 @@ object TimeExprFa {
             if (h in 0..23 && mm in 0..59 && hour == null) { hour = h; minute = mm; used.add(k) }
         }
         val rec: Rec = when {
+            interval != null -> Rec.Interval(interval!!)
+            monthly != null -> monthly!!
             weekly.isNotEmpty() -> Rec.Weekly(weekly)
             everyWeek && weekday != null -> Rec.Weekly(setOf(weekday!!))
             daily -> Rec.Daily
             else -> Rec.None
         }
         if (rec is Rec.Weekly && weekday != null && everyWeek) weekday = null
-        val anything = rel != null || dayOffset != null || weekday != null || jalali != null || hour != null || rec != Rec.None || period != Period.NONE
+        val anything = interval != null || monthly != null || rel != null || dayOffset != null || weekday != null || jalali != null || hour != null || rec != Rec.None || period != Period.NONE
         if (!anything) return null
         // پرکننده‌های کنار زمان («برای فردا»، «فردا ساعت…»، «در ساعت ۷»)
         var changed = true
@@ -313,7 +380,7 @@ object TimeExprFa {
                 used.add(k); changed = true
             }
         }
-        return Found(dayOffset, weekday, nextWeek, jalali, hour, minute, period, rel, rec, used, t)
+        return Found(dayOffset, weekday, nextWeek, jalali, hour, minute, period, rel, rec, used, t, tooShortInterval)
     }
 
     /** «ساعت ۷ …» از i (i روی «ساعت» یا «ربع به»)؛ (ساعت، دقیقه، اندیس بعدی) */
@@ -391,6 +458,8 @@ object TimeExprFa {
     fun dayLabel(f: Found, today: LocalDate): String = when {
         f.rec == Rec.Daily -> "هر روز"
         f.rec is Rec.Weekly -> "هر " + (f.rec as Rec.Weekly).days.joinToString(" و ") { weekdayFa(it) }
+        f.rec is Rec.Monthly -> monthlyLabel(f.rec as Rec.Monthly)
+        f.rec is Rec.Interval -> intervalLabel((f.rec as Rec.Interval).minutes)
         f.dayOffset == 0 -> if (f.tokens.contains("امشب")) "امشب" else "امروز"
         f.dayOffset == 1 -> "فردا"
         f.dayOffset == 2 -> "پس‌فردا"
@@ -398,6 +467,18 @@ object TimeExprFa {
         f.weekday != null -> weekdayFa(f.weekday!!)
         f.jalali != null -> "${FaDigits.toFa(f.jalali!!.third)} ${months[f.jalali!!.second - 1]}"
         else -> ""
+    }
+
+    /** «هر ماه (شمسی) روز ۱۵ام» / «آخر هر ماه» */
+    fun monthlyLabel(m: Rec.Monthly): String {
+        val cal = if (m.jalali) "" else " میلادی"
+        return when (m.day) { Recurrence.LAST -> "آخر هر ماه$cal"; 0 -> "هر ماه$cal"; 1 -> "اول هر ماه$cal"; else -> "روز ${FaDigits.toFa(m.day)}ام هر ماه$cal" }
+    }
+
+    /** «هر ۳۰ دقیقه» / «هر ۲ ساعت» */
+    fun intervalLabel(minutes: Int): String = when {
+        minutes % 60 == 0 && minutes >= 60 -> if (minutes == 60) "هر ساعت" else "هر ${FaDigits.toFa(minutes / 60)} ساعت"
+        else -> "هر ${FaDigits.toFa(minutes)} دقیقه"
     }
 
     fun weekdayFa(d: DayOfWeek): String = when (d) {
@@ -409,6 +490,14 @@ object TimeExprFa {
     fun resolve(f: Found, now: LocalDateTime): Result {
         f.relMinutes?.let { return Result.At(now.plusMinutes(it.toLong()).withSecond(0).withNano(0), Rec.None, absolute = true) }
         val today = now.toLocalDate()
+        // ۲.۲۹: «هر ۳۰ دقیقه» بی ساعت: اولین بار یک فاصله بعد از الان (لحظه‌ی مطلق)
+        (f.rec as? Rec.Interval)?.let { iv ->
+            if (f.hour == null) return Result.At(now.plusMinutes(iv.minutes.toLong()).withSecond(0).withNano(0), iv, absolute = true)
+        }
+        // «هر ماه ساعت ۹» بی روز: همان روزِ امروز در ماه (شمسی/میلادی)
+        val f = (f.rec as? Rec.Monthly)?.takeIf { it.day == 0 }?.let { m ->
+            f.copy(rec = m.copy(day = if (m.jalali) JalaliCal.fromGregorian(today).third else today.dayOfMonth))
+        } ?: f
         val label = dayLabel(f, today)
         val h0 = f.hour ?: return Result.Ask(AskKind.NEED_TIME, if (label.isNotBlank()) "$label ساعت چند؟" else "ساعت چند؟",
             if (label.isNotBlank()) "$label ساعَتِ چَند؟" else "ساعَتِ چَند؟")

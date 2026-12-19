@@ -119,6 +119,15 @@ interface ScheduleDao {
 
     @Query("SELECT * FROM task_event WHERE task_id = :taskId ORDER BY at DESC LIMIT :limit")
     suspend fun events(taskId: String, limit: Int): List<EventEntity>
+
+    @Query("DELETE FROM task_run WHERE task_id = :id")
+    suspend fun deleteRuns(id: String)
+
+    @Query("DELETE FROM task_event WHERE task_id = :id")
+    suspend fun deleteEvents(id: String)
+
+    @Query("DELETE FROM scheduled_task WHERE id = :id")
+    suspend fun deleteTask(id: String)
 }
 
 @Database(entities = [TaskEntity::class, RunEntity::class, EventEntity::class], version = 1, exportSchema = true)
@@ -148,4 +157,5 @@ class RoomTaskStore(private val db: ScheduleDb) : TaskStore {
     override suspend fun runsInState(state: String) = d.runsInState(state)
     override suspend fun addEvent(e: EventEntity) = d.addEvent(e)
     override suspend fun events(taskId: String, limit: Int) = d.events(taskId, limit)
+    override suspend fun deleteTask(id: String) { d.deleteRuns(id); d.deleteEvents(id); d.deleteTask(id) }
 }

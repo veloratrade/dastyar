@@ -36,6 +36,10 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 2.29: پیامک زمان‌بندی‌شده (SmsManager؛ هنگام اولین زمان‌بندی پرسیده می‌شود)، آلارم بیداری تمام‌صفحه، و وای‌فای (فقط اندروید ۹ و پایین‌تر) -->
+    <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
 
     <queries>
         <intent>
@@ -261,6 +265,24 @@
         <receiver
             android:name=".schedule.run.ScheduleActionReceiver"
             android:exported="false" />
+
+        <!-- 2.29: گزارش ارسال پیامک، دکمه‌های آلارم، و صفحه‌ی آلارم روی قفل -->
+        <receiver
+            android:name=".schedule.run.SmsSentReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".schedule.run.WakeAlarmReceiver"
+            android:exported="false" />
+
+        <activity
+            android:name=".schedule.run.WakeAlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:launchMode="singleInstance"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:taskAffinity="" />
 
         <!-- فقط broadcastهای محافظت‌شده‌ی سیستم (برنامه‌ی دیگری نمی‌تواند بفرستد)؛ action در کد هم بررسی می‌شود -->
         <receiver

@@ -128,9 +128,10 @@ object TaskPlanner {
             zoneId = zone.id, firstDate = at.at.toLocalDate(), wall = at.at.toLocalTime(),
             anchor = if (at.absolute) Anchor.ABSOLUTE else Anchor.WALL,
             recurrence = Recurrence.of(at.rec), absoluteAt = absMs,
-            precision = if (exact) Precision.EXACT else Precision.WINDOW,
+            precision = if (exact && Recurrence.of(at.rec).kind != Recurrence.Kind.INTERVAL) Precision.EXACT else Precision.WINDOW,
             policy = if (params.raw) ConfirmPolicy.ASK_AT_RUN else ConfirmPolicy.PREAUTHORIZED,
-            actor = actor, sourceText = source)
+            actor = actor, sourceText = source,
+            graceMs = MisfirePolicy.graceFor(if (call.smart) OpType.SMART_CALL else OpType.CALL, Recurrence.of(at.rec)))
     }
 
     /** «۷:۰۰ صبح» / «۱۹:۳۰ (۷ و نیم عصر)» */
@@ -152,6 +153,8 @@ object TaskPlanner {
         val c = "ساعت ${clock(at.hour, at.minute)}"
         if (rec.kind == Recurrence.Kind.DAILY) return "هر روز $c (اولین بار ${dayText(at, now)})"
         if (rec.kind == Recurrence.Kind.WEEKLY) return "هر " + rec.days.sortedBy { (it.value + 1) % 7 }.joinToString(" و ") { TimeExprFa.weekdayFa(it) } + " $c (اولین بار ${dayText(at, now)})"
+        if (rec.kind == Recurrence.Kind.MONTHLY) return TimeExprFa.monthlyLabel(TimeExprFa.Rec.Monthly(rec.dayOfMonth, rec.jalali)) + (if (rec.jalali) " (ماه شمسی)" else "") + " $c (اولین بار ${dayText(at, now)})"
+        if (rec.kind == Recurrence.Kind.INTERVAL) return TimeExprFa.intervalLabel(rec.intervalMin) + " (اولین بار ${dayText(at, now)}، $c)"
         return "${dayText(at, now)}، $c"
     }
 
@@ -174,6 +177,8 @@ object TaskPlanner {
         val day = when {
             rec.kind == Recurrence.Kind.DAILY -> "هَر روز"
             rec.kind == Recurrence.Kind.WEEKLY -> "هَر " + rec.days.joinToString(" و ") { TimeExprFa.weekdayFa(it) }
+            rec.kind == Recurrence.Kind.MONTHLY -> TimeExprFa.monthlyLabel(TimeExprFa.Rec.Monthly(rec.dayOfMonth, rec.jalali))
+            rec.kind == Recurrence.Kind.INTERVAL -> return TimeExprFa.intervalLabel(rec.intervalMin)
             d == today -> "اِمروز"
             d == today.plusDays(1) -> "فَردا"
             d == today.plusDays(2) -> "پَس‌فَردا"

@@ -18,6 +18,8 @@ interface TaskStore {
     suspend fun runsInState(state: String): List<RunEntity>
     suspend fun addEvent(e: EventEntity)
     suspend fun events(taskId: String, limit: Int): List<EventEntity>
+    /** ۲.۲۹: حذف کار با اجراها و رویدادهایش */
+    suspend fun deleteTask(id: String)
 }
 
 /** همان قراردادها (UNIQUE و تراکنش) در حافظه؛ برای تست و هم‌ارز رفتاری Room */
@@ -42,4 +44,7 @@ class MemoryTaskStore : TaskStore {
     override suspend fun runsInState(state: String) = synchronized(this) { runs.values.filter { it.state == state } }
     override suspend fun addEvent(e: EventEntity) = synchronized(this) { events.add(e.copy(id = ++seq)); Unit }
     override suspend fun events(taskId: String, limit: Int) = synchronized(this) { events.filter { it.taskId == taskId }.sortedByDescending { it.at }.take(limit) }
+    override suspend fun deleteTask(id: String) = synchronized(this) {
+        tasks.remove(id); runs.values.removeAll { it.taskId == id }; events.removeAll { it.taskId == id }; Unit
+    }
 }

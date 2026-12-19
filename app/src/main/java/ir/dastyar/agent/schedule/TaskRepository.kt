@@ -41,7 +41,9 @@ class TaskRepository(
 
     /** مجوز کار (ممیزی S-T2): بسته به نوع عملیات + شماره + هدف + شناسه و نسخه‌ی کار. هر ویرایش هدف/شماره آن را باطل می‌کند. */
     fun authFor(id: String, version: Int, op: OpType, p: CallParams): String =
-        sealer.mac("$id|$version|${op.name}|${ir.dastyar.agent.PhoneUtil.international(p.number)}|${p.goal}")
+        // ۲.۲۹: متن پیامک هم جزو مجوز است (ویرایش متن ⇒ مجوز باطل)؛ برای کارهای قدیمی بی متن، همان رشته‌ی ۲.۲۸ (مجوزها باطل نمی‌شوند)
+        sealer.mac("$id|$version|${op.name}|${if (p.number.isBlank()) "" else ir.dastyar.agent.PhoneUtil.international(p.number)}|${p.goal}" +
+            (if (p.text.isNotEmpty()) "|t:${p.text}" else ""))
 
     fun authValid(t: Task): Boolean {
         val p = t.params ?: return false
@@ -52,6 +54,35 @@ class TaskRepository(
     fun firstOccurrence(d: TaskDraft, now: Long = clock()): Long? {
         if (d.anchor == Anchor.ABSOLUTE) return d.absoluteAt?.takeIf { it > now }
         return Recurrence.nextInstant(d.recurrence, d.firstDate, d.wall, ZoneId.of(d.zoneId), now)
+    }
+
+    /** ۲.۲۹: کلید یکسانی کار (ضدتکرار): نوع + گیرنده/متن + تکرار + زمان */
+    private fun sameJob(e: TaskEntity, d: TaskDraft, first: Long): Boolean {
+        if (e.opType != d.op.name || e.recurrence != d.recurrence.encode()) return false
+        val st = TaskStatus.valueOf(e.status)
+        if (!(st.active || st == TaskStatus.PAUSED)) return false
+        val p = CallParams.fromJson(sealer.open(e.paramsEnc)) ?: return false
+        val samePerson = (p.numberHash.isBlank() && d.params.numberHash.isBlank()) || p.numberHash == d.params.numberHash
+        if (!samePerson || norm(p.text) != norm(d.params.text) || norm(p.goal) != norm(d.params.goal)) return false
+        // همان زمان: فاصله‌دار ⇒ همان فاصله کافی است؛ تکراری ⇒ همان ساعت دیواری (روزها در encode است)؛ یک‌باره ⇒ occurrence در فاصله‌ی ۲ دقیقه
+        return when {
+            d.recurrence.kind == Recurrence.Kind.INTERVAL -> true
+            d.recurrence.repeating -> e.wallTime == d.wall.toString()
+            else -> kotlin.math.abs((e.nextRunAt ?: 0L) - first) <= 2 * 60_000L
+        }
+    }
+
+    private fun norm(s: String) = s.trim().replace(Regex("\\s+"), " ").lowercase()
+
+    data class Created(val task: Task, val duplicate: Boolean)
+
+    /** ۲.۲۹: ساختن با جلوگیری از کار تکراری (همان کار فعال/متوقف ⇒ همان برمی‌گردد، کار دوم ساخته نمی‌شود). null = زمان گذشته است */
+    suspend fun createOrExisting(d: TaskDraft): Created? {
+        val now = clock()
+        val first = firstOccurrence(d, now) ?: return null
+        val dup = store.tx { store.allTasks().firstOrNull { sameJob(it, d, first) } }
+        if (dup != null) return Created(decorate(dup), true)
+        return create(d)?.let { Created(it, false) }
     }
 
     suspend fun create(d: TaskDraft): Task? {
@@ -92,6 +123,65 @@ class TaskRepository(
         store.updateTask(u)
         store.addEvent(ev(id, "CANCELLED", actor, st.name))
         decorate(u)
+    }
+
+    /** ۲.۲۹: توقف موقت (آلارم برداشته می‌شود؛ کار و سابقه می‌ماند). کار در حال اجرا متوقف نمی‌شود. */
+    suspend fun pause(id: String, actor: Actor): Task? = store.tx {
+        val e = store.task(id) ?: return@tx null
+        val st = TaskStatus.valueOf(e.status)
+        if (st == TaskStatus.PAUSED) return@tx decorate(e)
+        if (st != TaskStatus.SCHEDULED && st != TaskStatus.RETRY_PENDING) return@tx null
+        val u = e.copy(status = TaskStatus.PAUSED.name, fireAt = null, updatedAt = clock())
+        store.updateTask(u)
+        store.addEvent(ev(id, "PAUSED", actor, st.name))
+        decorate(u)
+    }
+
+    /** ۲.۲۹: ادامه: occurrence بعدی از «الان» حساب می‌شود (جاافتاده‌ها اجرا نمی‌شوند). یک‌باره‌ای که موعدش گذشته ⇒ EXPIRED. */
+    suspend fun resume(id: String, actor: Actor): Task? = store.tx {
+        val now = clock()
+        val e = store.task(id) ?: return@tx null
+        if (e.status != TaskStatus.PAUSED.name) return@tx if (TaskStatus.valueOf(e.status).active) decorate(e) else null
+        val rec = Recurrence.decode(e.recurrence)
+        val next = if (rec.repeating) nextFor(e, now) else e.nextRunAt?.takeIf { it > now }
+        val u = if (next == null) e.copy(status = TaskStatus.EXPIRED.name, fireAt = null, updatedAt = now, lastError = "RESUMED_PAST")
+            else e.copy(status = TaskStatus.SCHEDULED.name, nextRunAt = next, fireAt = next, updatedAt = now)
+        store.updateTask(u)
+        store.addEvent(ev(id, if (next == null) "RESUME_EXPIRED" else "RESUMED", actor))
+        decorate(u)
+    }
+
+    /**
+     * ۲.۲۹: ویرایش زمان/تکرار (به دست خود کاربر). گیرنده و متن عوض نمی‌شوند، پس مجوز با نسخه‌ی تازه دوباره امضا می‌شود.
+     * null = زمان تازه گذشته است یا کار قابل ویرایش نیست. کار متوقف، متوقف می‌ماند (فقط زمانش عوض می‌شود).
+     */
+    suspend fun reschedule(id: String, firstDate: LocalDate, wall: LocalTime, rec: Recurrence, actor: Actor, absoluteAt: Long? = null): Task? = store.tx {
+        val now = clock()
+        val e = store.task(id) ?: return@tx null
+        val st = TaskStatus.valueOf(e.status)
+        if (st == TaskStatus.RUNNING || st == TaskStatus.CANCELLED) return@tx null
+        val z = try { ZoneId.of(e.zoneId) } catch (_: Exception) { zone() }
+        val anchor = if (absoluteAt != null || rec.kind == Recurrence.Kind.INTERVAL) Anchor.ABSOLUTE else Anchor.WALL
+        val next = if (absoluteAt != null && !rec.repeating) absoluteAt.takeIf { it > now } else Recurrence.nextInstant(rec, firstDate, wall, z, now)
+        if (next == null) return@tx null
+        val v = e.version + 1
+        val keepPaused = st == TaskStatus.PAUSED
+        var u = e.copy(firstDate = firstDate.toString(), wallTime = wall.toString(), recurrence = rec.encode(), anchor = anchor.name, version = v,
+            nextRunAt = next, fireAt = if (keepPaused) null else next, status = if (keepPaused) TaskStatus.PAUSED.name else TaskStatus.SCHEDULED.name,
+            updatedAt = now, lastError = null, graceMs = MisfirePolicy.graceFor(OpType.valueOf(e.opType), rec))
+        val p = CallParams.fromJson(sealer.open(e.paramsEnc))
+        u = u.copy(authHash = if (e.confirmPolicy == ConfirmPolicy.PREAUTHORIZED.name && p != null) authFor(id, v, OpType.valueOf(e.opType), p) else null)
+        store.updateTask(u)
+        store.addEvent(ev(id, "EDITED", actor, "${rec.encode()} ${anchor.name}"))
+        decorate(u)
+    }
+
+    /** ۲.۲۹: حذف کامل کار و سابقه‌اش (به دست خود کاربر). کار در حال اجرا حذف نمی‌شود. */
+    suspend fun delete(id: String): Boolean = store.tx {
+        val e = store.task(id) ?: return@tx false
+        if (e.status == TaskStatus.RUNNING.name) return@tx false
+        store.deleteTask(id)
+        true
     }
 
     /** گام ۱ و ۲ اجرا: بازیابی و وضعیت (CAS). occurrence = next_run_at همان لحظه‌ای که آلارم برایش گذاشته شده بود. */

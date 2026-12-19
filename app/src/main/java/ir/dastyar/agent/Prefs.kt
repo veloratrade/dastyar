@@ -196,6 +196,11 @@ class Prefs(context: Context) {
         get() = sp.getString("call_sim", "") ?: ""
         set(v) = sp.edit().putString("call_sim", v).apply()
 
+    /** ۲.۲۹: سیمِ هر مخاطب که کاربر صریحاً گفت «یادت بمونه» (JSON: hash شماره → SimChoice.encode)؛ دستور همان نوبت مقدم است */
+    var contactSims: String
+        get() = sp.getString("contact_sims", "{}") ?: "{}"
+        set(v) = sp.edit().putString("contact_sims", v).apply()
+
     /** اجازه‌ی اختیاری «وضعیت تلفن» یک بار پرسیده شده؟ */
     var phoneStateAsked: Boolean
         get() = sp.getBoolean("phone_state_asked", false)

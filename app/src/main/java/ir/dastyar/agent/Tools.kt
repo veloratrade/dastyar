@@ -93,16 +93,34 @@ object Tools {
             obj("who" to str("اسم مخاطب همان‌طور که کاربر گفت، یا شماره"), "goal" to str("دقیقاً چه بپرسد/بگوید، به فارسی و کامل (مثلاً «بپرس امشب ساعت ۹ برای دو نفر میز خالی دارن؟»)"),
                 "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"),
                 "sim" to str("اختیاری: فقط اگر کاربر سیم گفت، همان کلمه‌ها («سیم ۲»، «ایرانسل»)"), describe, required = listOf("who", "goal", "description"))))
-        put(fn("schedule_task", "تماس در آینده را زمان‌بندی کن («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت هفت و نیم ب مادرم زنگ بزن»، «یه ربع دیگه به داداشم زنگ بزن»، «هر روز ۹ صبح به مامان زنگ بزن»، «ساعت ۴ زنگ بزن به علی و بپرس …»). وقتی جمله فعل تماس (زنگ/تماس/بگیر) و زمان دارد همین ابزار را بزن، نه متن. تا نتیجه با VERIFIED برنگشته هرگز نگو «زمان‌بندی کردم» یا «زنگ می‌زنم». NEED_SIM ⇒ سؤال سیم را با ask_user بپرس و بعد با sim دوباره بزن. هرگز برای دستورِ زمان‌دار place_call/smart_call نزن. مخاطب همین الان پیدا می‌شود (MULTIPLE ⇒ با ask_user بپرس و بعد با choice دوباره بزن) و برنامه خودش کارت تأیید (کی و کِی دقیق) نشان می‌دهد؛ جداگانه تأیید نگیر. فعلاً فقط تماس زمان‌بندی می‌شود (یادآور/پیام/آلارمِ روز دیگر نه).",
-            obj("op" to str("call (تماس عادی) یا smart_call (ولورا خودش بپرسد/بگوید)", listOf("call", "smart_call")), "who" to str("اسم مخاطب همان‌طور که کاربر گفت، یا شماره"),
-                "goal" to str("فقط برای smart_call: دقیقاً چه بپرسد/بگوید"), "time_text" to str("کلمه‌های زمانِ خود کاربر، عیناً (مثلاً «ساعت هفت و نیم»، «یه ربع دیگه»، «فردا صبح ساعت ۸»). همیشه بفرست؛ برنامه خودش دقیق حساب می‌کند"),
+        put(fn("schedule_task", "کاری را برای آینده زمان‌بندی کن: تماس («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت ۴ زنگ بزن به علی و بپرس …»)، پیامک («جمعه به سعید پیام بده که …»)، پیام واتساپ (سر وقت فقط اعلانِ «بفرست»؛ ارسال با لمس کاربر)، یادآور («سه روز دیگه یادم بنداز …»)، آلارم بیداری برای روز دیگر یا ماهانه («پنجشنبه ساعت ۸ بیدارم کن»، «اول هر ماه ۷ صبح بیدارم کن»)، خاموش کردن وای‌فای («هر شب ۱۱ وای‌فای رو خاموش کن»؛ از اندروید ۱۰ فقط اعلان + پنل)، یا بررسی هوا («هر روز ۹ صبح هوا رو چک کن اگه بارون میاد بگو»). تکرار: روزانه، هفتگی، ماهانه («اول هر ماه»، «هر ماه ۱۵ام»؛ پیش‌فرض ماه شمسی)، فاصله‌دار («هر ۳۰ دقیقه»، حداقل ۱۵ دقیقه). وقتی جمله زمان آینده دارد همین ابزار را بزن، نه متن. تا نتیجه با VERIFIED برنگشته هرگز نگو «زمان‌بندی کردم/می‌فرستم/یادت می‌ندازم». DUPLICATE یعنی همان کار از قبل بود. NEED_SIM ⇒ سؤال سیم را با ask_user بپرس و بعد با sim دوباره بزن. هرگز برای دستورِ زمان‌دار place_call/smart_call/send_message نزن. مخاطب همین الان پیدا می‌شود (MULTIPLE ⇒ با ask_user بپرس و بعد با choice دوباره بزن) و برنامه خودش برای تماس و پیامک کارت تأیید (کی، چه متنی، کِی دقیق) نشان می‌دهد؛ جداگانه تأیید نگیر. «آپدیت برنامه رو چک کن» پشتیبانی نمی‌شود؛ صادقانه بگو.",
+            obj("op" to str("نوع کار", listOf("call", "smart_call", "sms", "whatsapp", "reminder", "alarm", "wifi_off", "weather_check")),
+                "who" to str("برای call/smart_call/sms/whatsapp: اسم مخاطب همان‌طور که کاربر گفت، یا شماره"),
+                "goal" to str("فقط برای smart_call: دقیقاً چه بپرسد/بگوید"),
+                "text" to str("برای sms/whatsapp: متن پیام عیناً از حرف کاربر؛ برای reminder: چه چیزی یادآوری شود؛ برای alarm: برچسب اختیاری"),
+                "time_text" to str("کلمه‌های زمانِ خود کاربر، عیناً (مثلاً «ساعت هفت و نیم»، «سه روز دیگه»، «اول هر ماه ساعت ۹»، «هر ۳۰ دقیقه»). همیشه بفرست؛ برنامه خودش دقیق حساب می‌کند"),
                 "when" to str("اختیاری: زمان محلی به شکل 2026-12-20T19:30. هرگز ساعت «اکنون» را نگذار؛ «هفت و نیم» یعنی دقیقه‌ی ۳۰. اگر مطمئن نیستی نفرست و فقط time_text بده"),
                 "sim" to str("اختیاری: فقط اگر کاربر سیم گفت یا به سؤال «با کدوم سیم‌کارت؟» جواب داد، همان کلمه‌ها («سیم دو»، «دومی»، «ایرانسل»)"),
-                "recurrence" to str("none (پیش‌فرض)، daily یا weekly", listOf("none", "daily", "weekly")), "weekdays" to str("برای weekly: روزها به انگلیسی، مثل mon,thu"),
-                "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("op", "who", "time_text", "description"))))
-        put(fn("list_tasks", "فهرست کارهای زمان‌بندی‌شده‌ی فعال (تماس‌ها) را بگیر.", obj(describe, required = emptyList())))
-        put(fn("cancel_task", "یک کار زمان‌بندی‌شده را لغو کن (با id از list_tasks، یا اسم مخاطب). اگر MULTIPLE_TASKS برگشت بپرس کدام.",
-            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب"), describe, required = listOf("description"))))
+                "recurrence" to str("none (پیش‌فرض)، daily، weekly، monthly یا interval", listOf("none", "daily", "weekly", "monthly", "interval")),
+                "weekdays" to str("برای weekly: روزها به انگلیسی، مثل mon,thu"),
+                "day_of_month" to int("برای monthly: روز ماه ۱ تا ۳۱، یا -1 برای آخر ماه"),
+                "calendar" to str("برای monthly: jalali (پیش‌فرض) یا gregorian", listOf("jalali", "gregorian")),
+                "interval_minutes" to int("برای interval: فاصله به دقیقه (حداقل ۱۵)"),
+                "city" to str("اختیاری برای weather_check: شهر؛ خالی = شهر ویجت هوا"),
+                "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("op", "time_text", "description"))))
+        put(fn("list_tasks", "فهرست کارهای زمان‌بندی‌شده‌ی فعال و متوقف (تماس، پیامک، یادآور، آلارم، …) را بگیر.", obj(describe, required = emptyList())))
+        put(fn("cancel_task", "یک کار زمان‌بندی‌شده را لغو کن (با id از list_tasks، یا اسم مخاطب/کلمه‌ای از متن یادآور). اگر MULTIPLE_TASKS برگشت بپرس کدام.",
+            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب یا کلمه‌ای از متن کار"), describe, required = listOf("description"))))
+        put(fn("pause_task", "یک کار زمان‌بندی‌شده را موقتاً متوقف کن (حذف نمی‌شود). اگر MULTIPLE_TASKS برگشت بپرس کدام.",
+            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب یا کلمه‌ای از متن کار"), describe, required = listOf("description"))))
+        put(fn("resume_task", "کار متوقف‌شده را ادامه بده (occurrence بعدی از الان حساب می‌شود).",
+            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب یا کلمه‌ای از متن کار"), describe, required = listOf("description"))))
+        put(fn("edit_task", "زمان یا تکرار یک کار زمان‌بندی‌شده را عوض کن (گیرنده و متن عوض نمی‌شوند؛ برای آن لغو کن و دوباره بساز). فقط وقتی خود کاربر زمان تازه گفت.",
+            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب یا کلمه‌ای از متن کار"),
+                "time_text" to str("زمان تازه با کلمه‌های خود کاربر («فردا ساعت ۸»، «هر روز ۷ صبح»)"),
+                "recurrence" to str("اختیاری: تکرار تازه", listOf("none", "daily", "weekly", "monthly", "interval")),
+                "day_of_month" to int("اختیاری برای monthly"), "calendar" to str("اختیاری برای monthly", listOf("jalali", "gregorian")),
+                "interval_minutes" to int("اختیاری برای interval"), describe, required = listOf("time_text", "description"))))
         put(fn("send_message", "پیامک (یا واتساپ اگر کاربر گفت) را مستقیم برای مخاطب/شماره آماده کن. یک بار تأیید گرفته می‌شود؛ بعد دکمه‌ی ارسال را با risk=send_message تپ کن (دوباره پرسیده نمی‌شود) و فرستاده شدن را روی صفحه ببین. برای تلگرام/ایتا/بله از راه معمول (باز کردن اپ و چت) برو.",
             obj("who" to str("اسم مخاطب یا شماره"), "text" to str("متن پیام، اول‌شخص و تمیز"), "app" to str("sms (پیش‌فرض) یا whatsapp", listOf("sms", "whatsapp")),
                 "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("who", "text", "description"))))
@@ -144,7 +162,8 @@ object Tools {
 
     /** ابزارهای مستقیم (یک‌قدمی) که بدون دیدن صفحه کار می‌کنند */
     val QUICK_TOOLS = setOf("open_app", "play_media", "media_control", "open_url", "camera", "global_action", "place_call", "smart_call",
-        "send_message", "set_alarm", "flashlight", "remember", "forget", "ask_user", "finish", "schedule_task", "list_tasks", "cancel_task")
+        "send_message", "set_alarm", "flashlight", "remember", "forget", "ask_user", "finish", "schedule_task", "list_tasks", "cancel_task",
+        "pause_task", "resume_task", "edit_task")
 
     /**
      * ۲.۲۸: «اکنون» برای مدل (تاریخ میلادی و شمسی، روز هفته، ساعت، منطقه‌ی زمانی دستگاه) تا «فردا ساعت ۷» را درست حساب کند.
@@ -158,7 +177,7 @@ object Tools {
     }
 
     /** ۲.۲۸: قاعده‌ی زمان‌بندی (هر دو دستورالعمل) */
-    const val SCHEDULE_RULE = "- هرگز در متن یا finish نگو «زنگ می‌زنم/زدم» یا «زمان‌بندی کردم» مگر نتیجه‌ی place_call/smart_call/schedule_task همین الان با VERIFIED آمده باشد؛ بدون ابزار، ادعا ممنوع است (برنامه ادعای بی‌ابزار را رد می‌کند). جمله‌ی گفتاری («یه زنگ به مامانم بزن»، «مامانمو بگیر»، «شماره‌ی بابامو بگیر») هم دستور تماس است.\n- دستورِ زمان‌دار برای آینده («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت ۴ زنگ بزن و بپرس …»، «هر روز ۹ صبح …») → schedule_task با time_text (کلمه‌های زمان خود کاربر)؛ هرگز همین الان place_call یا smart_call نزن. اگر ساعت یا صبح/شب مبهم است فقط همان را کوتاه بپرس. «کارهای زمان‌بندی‌شده چیه؟» → list_tasks؛ «لغوش کن» → cancel_task. یادآور، پیام یا آلارمِ روزِ دیگر فعلاً زمان‌بندی نمی‌شود؛ صادقانه بگو."
+    const val SCHEDULE_RULE = "- هرگز در متن یا finish نگو «زنگ می‌زنم/زدم» یا «زمان‌بندی کردم» مگر نتیجه‌ی place_call/smart_call/schedule_task همین الان با VERIFIED آمده باشد؛ بدون ابزار، ادعا ممنوع است (برنامه ادعای بی‌ابزار را رد می‌کند). جمله‌ی گفتاری («یه زنگ به مامانم بزن»، «مامانمو بگیر»، «شماره‌ی بابامو بگیر») هم دستور تماس است.\n- دستورِ زمان‌دار برای آینده («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت ۴ زنگ بزن و بپرس …»، «هر روز ۹ صبح …») → schedule_task با time_text (کلمه‌های زمان خود کاربر)؛ هرگز همین الان place_call یا smart_call نزن. اگر ساعت یا صبح/شب مبهم است فقط همان را کوتاه بپرس. «کارهای زمان‌بندی‌شده چیه؟» → list_tasks؛ «لغوش کن» → cancel_task؛ «متوقفش کن»/«ادامه بده» → pause_task/resume_task؛ «ساعتشو بکن ۸» → edit_task.\n- پیامک/واتساپ/یادآور/آلارمِ روز دیگر/وای‌فای/هوا برای آینده («جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …») → schedule_task با op مناسب؛ هرگز همین الان send_message نزن. «آپدیت برنامه رو چک کن» زمان‌بندی نمی‌شود (این قابلیت در برنامه نیست)؛ صادقانه بگو."
 
     val quickDeclarations: JSONArray = JSONArray().apply {
         for (i in 0 until declarations.length()) declarations.getJSONObject(i).let { if (it.getString("name") in QUICK_TOOLS) put(it) }

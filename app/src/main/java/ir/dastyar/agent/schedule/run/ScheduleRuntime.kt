@@ -75,9 +75,20 @@ object AlarmScheduler {
         if (t.status != TaskStatus.SCHEDULED && t.status != TaskStatus.RETRY_PENDING) return null
         val am = ctx.getSystemService(AlarmManager::class.java)
         val pi = pending(ctx, t.id, occ, PendingIntent.FLAG_UPDATE_CURRENT) ?: return null
+        val rec = t.recurrence
         val p = try {
-            if (canExact(ctx)) { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); Precision.EXACT }
-            else { am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, pi); Precision.WINDOW }
+            when {
+                // ۲.۲۹: آلارم بیداری: setAlarmClock (دقیق‌ترین؛ Doze آن را عقب نمی‌اندازد؛ در نوار وضعیت آیکون آلارم)
+                t.op == ir.dastyar.agent.schedule.OpType.ALARM && canExact(ctx) -> {
+                    am.setAlarmClock(AlarmManager.AlarmClockInfo(at, WakeAlarm.activityIntent(ctx, t.id, t.params?.text.orEmpty(), "")), pi); Precision.EXACT
+                }
+                // ۲.۲۹: تکرار فاصله‌دار: پنجره‌ی غیردقیق (باتری)، حداکثر یک‌سوم فاصله یا ۱۰ دقیقه
+                rec.kind == ir.dastyar.agent.schedule.Recurrence.Kind.INTERVAL -> {
+                    am.setWindow(AlarmManager.RTC_WAKEUP, at, minOf(WINDOW_MS, rec.intervalMin * 20_000L), pi); Precision.WINDOW
+                }
+                canExact(ctx) -> { am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pi); Precision.EXACT }
+                else -> { am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, pi); Precision.WINDOW }
+            }
         } catch (_: SecurityException) { am.setWindow(AlarmManager.RTC_WAKEUP, at, WINDOW_MS, pi); Precision.WINDOW }
         Schedule.log("armed ${Schedule.short(t.id)} in ${(at - System.currentTimeMillis()) / 1000}s precision=$p")
         return p

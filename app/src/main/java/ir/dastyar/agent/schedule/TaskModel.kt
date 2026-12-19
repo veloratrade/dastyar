@@ -14,9 +14,24 @@ enum class TaskStatus { DRAFT, AWAITING_CONFIRMATION, SCHEDULED, RUNNING, COMPLE
 enum class RunState { RUNNING, COMPLETED, FAILED, RETRY_PENDING, EXPIRED, BLOCKED_BY_PERMISSION, NEEDS_USER, CANCELLED }
 
 /** مرحله‌ای که مدرکش واقعاً دیده شد (هرگز بالاتر از مدرک گزارش نمی‌شود؛ ممیزی بخش ۴.۳) */
-enum class RunStage { NONE, INITIATED, CONNECTED, CALL_COMPLETED, CONVERSATION_COMPLETED }
+enum class RunStage { NONE, INITIATED, CONNECTED, CALL_COMPLETED, CONVERSATION_COMPLETED,
+    /** ۲.۲۹: پیامک: رادیو «فرستاده شد» گزارش داد (RESULT_OK برای همه‌ی بخش‌ها)؛ یادآور/آلارم/هوا: اعلان واقعاً نشان داده شد */
+    SENT, NOTIFIED }
 
-enum class OpType { CALL, SMART_CALL }
+/**
+ * ۲.۲۸: CALL، SMART_CALL. ۲.۲۹: SMS (پیامک خودکار با SmsManager)، MESSENGER (واتساپ: سر وقت اعلانِ «بفرست» — ارسال با لمس خود کاربر)،
+ * REMINDER (اعلان + گفتن اگر ولورا فعال است)، ALARM (آلارم بیداری خود موتور: setAlarmClock + اعلان تمام‌صفحه + صدا)،
+ * WIFI_OFF (اندروید ≤ ۹ مستقیم؛ ۱۰ به بالا فقط اعلان + پنل وای‌فای)، WEATHER (پیش‌بینی open-meteo؛ فقط اگر باران/برف است اعلان).
+ */
+enum class OpType { CALL, SMART_CALL, SMS, MESSENGER, REMINDER, ALARM, WIFI_OFF, WEATHER;
+    val isCall get() = this == CALL || this == SMART_CALL
+    /** کاری که مخاطب دارد (حل‌شده هنگام زمان‌بندی) */
+    val hasContact get() = isCall || this == SMS || this == MESSENGER
+    val fa: String get() = when (this) {
+        CALL -> "تماس"; SMART_CALL -> "تماس هوشمند"; SMS -> "پیامک"; MESSENGER -> "پیام واتساپ"; REMINDER -> "یادآور"
+        ALARM -> "آلارم بیداری"; WIFI_OFF -> "خاموش کردن وای‌فای"; WEATHER -> "بررسی هوا"
+    }
+}
 
 /**
  * تصمیم کاربر (۲۰۲۶-۱۲-۱۹): تماس با مخاطبی که هنگام زمان‌بندی حل و تأیید شد، سر وقت بی‌پرسش (PREAUTHORIZED)، حتی با گوشی قفل.
@@ -47,7 +62,13 @@ data class CallParams(
     val simSlot: Int = 0,
     val simAccountComponent: String = "",
     val simAccountId: String = "",
-    val simCarrier: String = ""
+    val simCarrier: String = "",
+    /** ۲.۲۹: متن پیامک/پیام، متن یادآور، برچسب آلارم */
+    val text: String = "",
+    /** ۲.۲۹: شناسه‌ی اشتراک سیم برای SmsManager (‎-1 = پیش‌فرض پیامک گوشی) */
+    val simSubId: Int = -1,
+    /** ۲.۲۹: پیام‌رسان (whatsapp) یا شهر (هوا) */
+    val extra: String = ""
 ) {
     val last3 get() = number.filter { it.isDigit() }.takeLast(3)
     /** «سارا (موبایل، آخرش ۱۲۳)» */
@@ -56,7 +77,8 @@ data class CallParams(
 
     fun toJson(): String = JSONObject().put("name", name).put("type", type).put("number", number).put("hash", numberHash)
         .put("lookup", lookupKey).put("raw", raw).put("goal", goal)
-        .put("simSlot", simSlot).put("simComp", simAccountComponent).put("simId", simAccountId).put("simCarrier", simCarrier).toString()
+        .put("simSlot", simSlot).put("simComp", simAccountComponent).put("simId", simAccountId).put("simCarrier", simCarrier)
+        .put("text", text).put("simSub", simSubId).put("extra", extra).toString()
 
     val simLabel: String get() = if (simSlot <= 0) "" else "سیم ${ir.dastyar.agent.FaDigits.toFa(simSlot)}" + (if (simCarrier.isNotBlank()) " ($simCarrier)" else "")
 
@@ -64,8 +86,12 @@ data class CallParams(
         fun fromJson(s: String?): CallParams? = if (s == null) null else try {
             val o = JSONObject(s)
             CallParams(o.optString("name"), o.optString("type"), o.optString("number"), o.optString("hash"), o.optString("lookup"), o.optBoolean("raw"), o.optString("goal"),
-                o.optInt("simSlot", 0), o.optString("simComp"), o.optString("simId"), o.optString("simCarrier"))
+                o.optInt("simSlot", 0), o.optString("simComp"), o.optString("simId"), o.optString("simCarrier"),
+                o.optString("text"), o.optInt("simSub", -1), o.optString("extra"))
         } catch (_: Exception) { null }
+
+        /** ۲.۲۹: پارامتر کار بی مخاطب (یادآور، آلارم، وای‌فای، هوا) */
+        fun noContact(text: String = "", extra: String = "") = CallParams("", "", "", "", "", raw = false, text = text, extra = extra)
 
         fun hashNumber(number: String): String {
             val intl = ir.dastyar.agent.PhoneUtil.international(number)
@@ -108,6 +134,18 @@ data class Task(val e: ir.dastyar.agent.schedule.db.TaskEntity, val params: Call
  */
 object MisfirePolicy {
     const val CALL_GRACE_MS = 10 * 60_000L
+    /** ۲.۲۹: مهلت دیرکرد هر نوع کار: پیامک ۳۰ دقیقه، یادآور ۱۲ ساعت (یادآور دیر هم مفید است؛ با «دیر» گفته می‌شود)، آلارم ۳۰ دقیقه، بقیه ۱ ساعت.
+     *  تکرار فاصله‌دار: حداکثر نصف فاصله (occurrence جاافتاده انباشته نمی‌شود). */
+    fun graceFor(op: OpType, rec: Recurrence): Long {
+        val base = when (op) {
+            OpType.CALL, OpType.SMART_CALL -> CALL_GRACE_MS
+            OpType.SMS, OpType.MESSENGER -> 30 * 60_000L
+            OpType.REMINDER -> 12 * 3600_000L
+            OpType.ALARM -> 30 * 60_000L
+            OpType.WIFI_OFF, OpType.WEATHER -> 3600_000L
+        }
+        return if (rec.kind == Recurrence.Kind.INTERVAL) minOf(base, rec.intervalMin * 30_000L) else base
+    }
     /** «در حال تماس»: هر ۲ دقیقه دوباره، تا پایان مهلت */
     const val BUSY_RETRY_MS = 2 * 60_000L
     const val EARLY_TOLERANCE_MS = 60_000L

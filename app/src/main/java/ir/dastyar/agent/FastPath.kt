@@ -249,6 +249,9 @@ object FastIntent {
         when (val r = f.rec) {
             is ir.dastyar.agent.schedule.TimeExprFa.Rec.Weekly -> return Intent.Alarm(h(), a.minute, r.days.map { calDay(it) }.sorted())
             ir.dastyar.agent.schedule.TimeExprFa.Rec.Daily -> return Intent.Alarm(h(), a.minute, (1..7).toList())
+            // ۲.۲۹: ماهانه/فاصله‌دار: اپ ساعت ندارد ⇒ آلارم خود ولورا (موتور زمان‌بندی)
+            is ir.dastyar.agent.schedule.TimeExprFa.Rec.Monthly, is ir.dastyar.agent.schedule.TimeExprFa.Rec.Interval ->
+                return Intent.AlarmLater(h(), a.minute, ir.dastyar.agent.schedule.TimeExprFa.dayLabel(f, now.toLocalDate()))
             else -> {}
         }
         if (!f.hasDate) return a

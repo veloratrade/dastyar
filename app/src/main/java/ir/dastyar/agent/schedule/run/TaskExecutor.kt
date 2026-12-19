@@ -66,10 +66,10 @@ object TaskExecutor {
         return TaskPlanner.clock(l.hour, l.minute)
     }
 
-    private suspend fun close(ctx: Context, repo: TaskRepository, t: Task, r: RunEntity, o: TaskRepository.Outcome, offerTap: Boolean) {
+    private suspend fun close(ctx: Context, repo: TaskRepository, t: Task, r: RunEntity, o: TaskRepository.Outcome, offerTap: Boolean, notify: Boolean = true) {
         val done = repo.finish(t.id, r.id, o)
         Schedule.log("run ${Schedule.short(t.id)} → ${o.state}/${o.stage} ${o.error ?: ""} evidence=${o.evidence}")
-        ScheduleNotifier.result(ctx, t, r.occurrenceAt, o, offerTap)
+        if (notify) ScheduleNotifier.result(ctx, t, r.occurrenceAt, o, offerTap)
         if (done != null && done.status == TaskStatus.SCHEDULED) AlarmScheduler.arm(ctx, done)
     }
 
@@ -80,12 +80,25 @@ object TaskExecutor {
         Schedule.log("fire ${Schedule.short(t.id)} op=${t.op} late=${(now - occ) / 1000}s attempt=${r.attempt}")
         when (MisfirePolicy.decide(occ, now, t.e.graceMs)) {
             MisfirePolicy.Decision.TOO_EARLY -> { repo.retryLater(t.id, r.id, occ, "TOO_EARLY")?.let { AlarmScheduler.arm(ctx, it) }; return }
-            MisfirePolicy.Decision.EXPIRE -> {
+            MisfirePolicy.Decision.EXPIRE -> if (!t.op.isCall) {
+                // ۲.۲۹: فاصله‌دارِ جاافتاده بی‌صدا به بعدی می‌رود (انباشت اعلان نه)
+                val quiet = t.recurrence.kind == ir.dastyar.agent.schedule.Recurrence.Kind.INTERVAL
+                close(ctx, repo, t, r, TaskRepository.Outcome(RunState.EXPIRED, summary = "«${t.op.fa}» ساعت ${clockOf(t, occ)} انجام نشد، چون ${(now - occ) / 60_000} دقیقه دیر رسید (گوشی خاموش بود یا اندروید آلارم را عقب انداخت).", error = "MISFIRE"),
+                    offerTap = false, notify = !quiet)
+                return
+            } else {
                 close(ctx, repo, t, r, TaskRepository.Outcome(RunState.EXPIRED, summary = "تماس ساعت ${clockOf(t, occ)} با $name زده نشد، چون ${(now - occ) / 60_000} دقیقه دیر رسید (گوشی خاموش بود یا اندروید آلارم را عقب انداخت). الان زنگ بزنم؟", error = "MISFIRE"),
                     offerTap = t.params != null)
                 return
             }
             MisfirePolicy.Decision.RUN -> {}
+        }
+        // ۲.۲۹: کارهای غیرتماسی: همان چرخه، اجرای هر نوع در TaskRunners
+        if (!t.op.isCall) {
+            val ran = try { TaskRunners.run(ctx, repo, t, r) } catch (e: kotlinx.coroutines.CancellationException) { throw e }
+                catch (e: Exception) { TaskRunners.Ran(TaskRepository.Outcome(RunState.FAILED, summary = "«${t.op.fa}» انجام نشد: ${e.javaClass.simpleName}", error = "RUN_ERROR"), true) }
+            close(ctx, repo, t, r, ran.outcome, offerTap = false, notify = ran.notifyResult)
+            return
         }
         var probe = PermissionProbe.snapshot(ctx)
         Schedule.log("pre ${Schedule.short(t.id)} ${PermissionProbe.describe(probe)} policy=${t.policy}")
@@ -188,12 +201,67 @@ object ScheduleNotifier {
 
     fun result(ctx: Context, t: Task, occ: Long, o: TaskRepository.Outcome, offerTap: Boolean) {
         val name = t.params?.let { if (it.raw) FaDigits.toFa(it.number) else it.name } ?: "مخاطب"
+        if (!t.op.isCall) {
+            val subject = if (t.op.hasContact) "${t.op.fa} به $name" else t.op.fa
+            val title = when (o.state) {
+                RunState.COMPLETED -> "$subject: انجام شد"
+                RunState.BLOCKED_BY_PERMISSION -> "$subject انجام نشد (اجازه)"
+                RunState.NEEDS_USER -> "$subject: نیاز به تو"
+                RunState.EXPIRED -> "$subject انجام نشد (دیر شد)"
+                else -> "$subject ناموفق بود"
+            }
+            post(ctx, t.id, title, o.summary, null, cancel = t.recurrence.repeating)
+            return
+        }
         val (title, text) = ScheduledCallPolicy.notice(o, name)
         post(ctx, t.id, title, text, if (offerTap && t.params != null) occ else null, cancel = t.recurrence.repeating)
     }
 
+    /** ۲.۲۹: اعلان با id این کار واقعاً روی گوشی هست؟ (مدرک «نشان داده شد») */
+    fun isShowing(ctx: Context, key: String): Boolean = try {
+        ctx.getSystemService(NotificationManager::class.java).activeNotifications.any { it.id == key.hashCode() }
+    } catch (_: Throwable) { false }
+
+    @SuppressLint("MissingPermission")
+    private fun postWith(ctx: Context, id: String, title: String, text: String, tap: PendingIntent?, tapLabel: String?, cancel: Boolean) {
+        if (!enabled(ctx)) { Schedule.log("notify ${Schedule.short(id)} skipped: notifications off"); return }
+        channel(ctx)
+        val b = NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif_velora).setContentTitle(title).setContentText(text)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_REMINDER).setAutoCancel(true).setContentIntent(tap ?: listIntent(ctx))
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPublicVersion(NotificationCompat.Builder(ctx, CH).setSmallIcon(R.drawable.ic_notif_velora).setContentTitle("ولورا: کار زمان‌بندی‌شده").build())
+        if (tap != null && tapLabel != null) b.addAction(0, tapLabel, tap)
+        if (cancel) b.addAction(0, "لغو کار", cancelAction(ctx, id))
+        try { NotificationManagerCompat.from(ctx).notify(id.hashCode(), b.build()) } catch (_: SecurityException) {}
+    }
+
+    /** یادآور / خبر باران (متن خود یادآور؛ روی صفحه‌ی قفل فقط «کار زمان‌بندی‌شده») */
+    fun reminder(ctx: Context, t: Task, title: String, text: String) = postWith(ctx, t.id, title, text, null, null, t.recurrence.repeating)
+
+    private fun activity(ctx: Context, code: Int, i: Intent) = PendingIntent.getActivity(ctx, code, i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+
+    /** پیامک آماده با لمس (شماره‌ی ناشناس) */
+    fun composeSms(ctx: Context, t: Task, number: String, body: String, title: String, text: String) =
+        postWith(ctx, t.id, title, text, activity(ctx, t.id.hashCode() + 5, Intent(Intent.ACTION_SENDTO, Uri.parse("smsto:" + ir.dastyar.agent.PhoneUtil.clean(number))).putExtra("sms_body", body)), "آماده کن", t.recurrence.repeating)
+
+    /** واتساپ با متن آماده (ارسال با لمس کاربر) */
+    fun composeWhatsApp(ctx: Context, t: Task, number: String, body: String, title: String, text: String) {
+        val i = Intent(Intent.ACTION_VIEW, Uri.parse("https://api.whatsapp.com/send?phone=${ir.dastyar.agent.PhoneUtil.international(number)}&text=${Uri.encode(body)}"))
+        listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg -> try { ctx.packageManager.getPackageInfo(pkg, 0); true } catch (_: Exception) { false } }?.let { i.setPackage(it) }
+        postWith(ctx, t.id, title, text, activity(ctx, t.id.hashCode() + 6, i), "باز کن", t.recurrence.repeating)
+    }
+
+    /** پنل وای‌فای (اندروید ۱۰+) */
+    fun wifiPanel(ctx: Context, t: Task) {
+        val i = if (Build.VERSION.SDK_INT >= 29) Intent(android.provider.Settings.Panel.ACTION_WIFI) else Intent(android.provider.Settings.ACTION_WIFI_SETTINGS)
+        postWith(ctx, t.id, "وقت خاموش کردن وای‌فای", "اندروید اجازه نمی‌دهد ولورا خودش وای‌فای را خاموش کند؛ لمس کن تا پنل وای‌فای باز شود.", activity(ctx, t.id.hashCode() + 7, i), "پنل وای‌فای", t.recurrence.repeating)
+    }
+
     fun interrupted(ctx: Context, t: Task) {
         val name = t.params?.name ?: "مخاطب"
+        if (!t.op.isCall) { post(ctx, t.id, "«${t.op.fa}» نیمه‌کاره ماند", "اجرای کار وسطش قطع شد (برنامه بسته شد یا گوشی ری‌استارت شد)؛ برای جلوگیری از تکرار، دوباره انجام نشد.", null, false); return }
         post(ctx, t.id, "تماس با $name نیمه‌کاره ماند", "اجرای کار وسطش قطع شد (برنامه بسته شد یا گوشی ری‌استارت شد)؛ برای جلوگیری از تماس تکراری دوباره زنگ نزدم.", null, false)
     }
 

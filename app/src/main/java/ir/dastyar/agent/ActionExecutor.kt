@@ -218,9 +218,14 @@ class ActionExecutor(private val service: AgentService) {
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
             "set_alarm" -> setAlarm(a)
-            "schedule_task" -> { lastRisk = SafetyGuard.Risk.CALL; sched.fromModel(a) }
+            "schedule_task" -> { lastRisk = when (a.optString("op")) { "call", "smart_call", "" -> SafetyGuard.Risk.CALL; "sms", "whatsapp" -> SafetyGuard.Risk.SEND_MESSAGE; else -> SafetyGuard.Risk.NONE }
+                sched.fromModel(a) }
             "list_tasks" -> sched.list()
             "cancel_task" -> sched.cancel(a.optString("id"), a.optString("who"))
+            // ۲.۲۹
+            "pause_task" -> sched.pause(a.optString("id"), a.optString("who"), resume = false)
+            "resume_task" -> sched.pause(a.optString("id"), a.optString("who"), resume = true)
+            "edit_task" -> sched.edit(a)
             "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"))
