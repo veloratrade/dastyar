@@ -24,7 +24,7 @@ import java.io.File
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
-@Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi-night", application = android.app.Application::class)
+@Config(sdk = [34], qualifiers = "w411dp-h891dp-night-xxhdpi", application = android.app.Application::class)
 class ScreenRenderTest {
     private fun out(name: String) = File(System.getProperty("user.dir")!!).let { if (it.name == "app") it.parentFile!! else it }.resolve("out/$name").also { it.parentFile!!.mkdirs() }
 

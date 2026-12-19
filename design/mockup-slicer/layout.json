@@ -1,0 +1,340 @@
+{
+ "main": {
+  "rects": {
+   "vl_btn_settings": [
+    24,
+    26,
+    134,
+    136
+   ],
+   "vl_btn_chat": [
+    141,
+    26,
+    251,
+    136
+   ],
+   "vl_emblem": [
+    362,
+    12,
+    528,
+    180
+   ],
+   "vl_rule_l": [
+    80,
+    534,
+    228,
+    560
+   ],
+   "vl_rule_r": [
+    655,
+    534,
+    850,
+    560
+   ],
+   "vl_card_weather": [
+    14,
+    604,
+    443,
+    894
+   ],
+   "vl_card_clock": [
+    443,
+    604,
+    873,
+    894
+   ],
+   "vl_card_music": [
+    14,
+    898,
+    443,
+    1192
+   ],
+   "vl_card_alarm": [
+    443,
+    898,
+    873,
+    1192
+   ],
+   "vl_wx_moon": [
+    50,
+    680,
+    172,
+    795
+   ],
+   "vl_play_disc": [
+    44,
+    988,
+    174,
+    1118
+   ],
+   "vl_sc_msg": [
+    48,
+    1222,
+    200,
+    1370
+   ],
+   "vl_sc_msg_label": [
+    48,
+    1370,
+    200,
+    1425
+   ],
+   "vl_sc_alarm": [
+    260,
+    1222,
+    412,
+    1370
+   ],
+   "vl_sc_alarm_label": [
+    260,
+    1370,
+    412,
+    1425
+   ],
+   "vl_sc_music": [
+    471,
+    1222,
+    623,
+    1370
+   ],
+   "vl_sc_music_label": [
+    471,
+    1370,
+    623,
+    1425
+   ],
+   "vl_sc_call": [
+    683,
+    1222,
+    835,
+    1370
+   ],
+   "vl_sc_call_label": [
+    683,
+    1370,
+    835,
+    1425
+   ]
+  },
+  "text": {
+   "status": {
+    "weight": "bold",
+    "size": 31.43,
+    "color": [
+     46,
+     227,
+     76
+    ],
+    "anchor": "right",
+    "x": 464,
+    "cy": 287
+   },
+   "big": {
+    "weight": "bold",
+    "size": 43.87,
+    "color": [
+     251,
+     241,
+     216
+    ],
+    "anchor": "center",
+    "x": 445,
+    "cy": 417,
+    "maxw": 660,
+    "lineh": 60,
+    "maxLines": 3
+   },
+   "sub": {
+    "weight": "bold",
+    "size": 31.65,
+    "color": [
+     248,
+     201,
+     60
+    ],
+    "anchor": "center",
+    "x": 440,
+    "cy": 545,
+    "maxw": 410
+   },
+   "temp": {
+    "weight": "bold",
+    "size": 53.74,
+    "color": [
+     253,
+     253,
+     253
+    ],
+    "anchor": "left",
+    "x": 186,
+    "cy": 748
+   },
+   "wlabel": {
+    "weight": "medium",
+    "size": 25.77,
+    "color": [
+     244,
+     243,
+     241
+    ],
+    "anchor": "right",
+    "x": 402,
+    "cy": 830,
+    "maxw": 230
+   },
+   "time": {
+    "weight": "bold",
+    "size": 66.69,
+    "color": [
+     253,
+     253,
+     253
+    ],
+    "anchor": "left",
+    "x": 491,
+    "cy": 748
+   },
+   "date": {
+    "weight": "medium",
+    "size": 30.29,
+    "color": [
+     249,
+     248,
+     245
+    ],
+    "anchor": "right",
+    "x": 830,
+    "cy": 833,
+    "maxw": 330
+   },
+   "title": {
+    "weight": "bold",
+    "size": 30.32,
+    "color": [
+     250,
+     250,
+     250
+    ],
+    "anchor": "left",
+    "x": 182,
+    "cy": 1035,
+    "maxw": 232
+   },
+   "artist": {
+    "weight": "medium",
+    "size": 28.21,
+    "color": [
+     236,
+     235,
+     235
+    ],
+    "anchor": "left",
+    "x": 182,
+    "cy": 1087,
+    "maxw": 225
+   },
+   "alarm": {
+    "weight": "bold",
+    "size": 43.4,
+    "color": [
+     251,
+     251,
+     251
+    ],
+    "anchor": "right",
+    "x": 756,
+    "cy": 1056,
+    "maxw": 260
+   },
+   "hint": {
+    "weight": "bold",
+    "size": 37.26,
+    "color": [
+     128,
+     128,
+     128
+    ],
+    "anchor": "right",
+    "x": 799,
+    "cy": 1536,
+    "maxw": 360
+   }
+  },
+  "status_dot": {
+   "cx": 500,
+   "cy": 288,
+   "r": 11,
+   "color": [
+    54,
+    207,
+    77
+   ]
+  },
+  "mic": {
+   "cx": 123,
+   "cy": 1531,
+   "d": 136,
+   "glyph": 118
+  },
+  "wave": {
+   "rect": [
+    219,
+    1493,
+    380,
+    1569
+   ],
+   "heights": [
+    0.12,
+    0.28,
+    0.5,
+    0.62,
+    0.35,
+    0.78,
+    1.0,
+    0.7,
+    0.9,
+    0.55,
+    0.42,
+    0.5,
+    0.3,
+    0.18,
+    0.12,
+    0.08
+   ],
+   "bar": 5.0,
+   "gap": 10.2
+  }
+ },
+ "chat": {
+  "emblem_d": 178,
+  "emblem_cy": 150,
+  "wordmark_w": 250,
+  "wordmark_cy": 272,
+  "icon": 64,
+  "menu_x": 56,
+  "icon_y": 112,
+  "list_top": 345,
+  "font": 41,
+  "maxw": 650,
+  "lineh": 60,
+  "pad_v": 18,
+  "pad_h": 32,
+  "tools_h": 72,
+  "tools_w": 330,
+  "tool_icon": 50,
+  "pill_glow": 10,
+  "pill_scale": 0.58,
+  "side": 36,
+  "gap": 26,
+  "avatar": 90,
+  "row_min": 94,
+  "row_gap": 26,
+  "cap_w": 1020,
+  "cap_bottom": 24,
+  "mic_d": 150,
+  "send": 70,
+  "radius": 52,
+  "weight": "medium",
+  "pill_glow_y": 11
+ }
+}

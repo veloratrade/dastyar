@@ -65,23 +65,6 @@ jobs:
           path: Velora-${{ env.VER }}.apk
           retention-days: 14
 
-      # ۲.۲۹.۱: نمای صفحه‌ی اصلی و گفت‌وگو (Robolectric، گرافیک بومی؛ فقط لینوکس x86_64). جلوی ساخت APK را نمی‌گیرد.
-      - name: Render screens (Robolectric)
-        continue-on-error: true
-        env:
-          VELORA_SHOT: "1"
-        run: ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
-
-      - name: Upload screen renders
-        if: always()
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: Velora-${{ env.VER }}-screens
-          path: out/*.png
-          if-no-files-found: ignore
-          retention-days: 14
-
       # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند
       - name: Publish release
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
@@ -91,3 +74,39 @@ jobs:
           name: ولورا ${{ env.VER }}
           files: Velora-${{ env.VER }}.apk
           make_latest: true
+
+  # ۲.۲۹.۲: نمای صفحه‌ها (Robolectric با گرافیک بومی؛ فقط لینوکس x86_64) — کار جدا: جلوی انتشار را نمی‌گیرد،
+  # ولی اگر تست شکست بخورد یا main_screen.png / chat_screen.png ساخته نشود، همین کار قرمز می‌شود (دیگر بی‌صدا رد نمی‌شود).
+  screens:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Render screens (Robolectric)
+        env:
+          VELORA_SHOT: "1"
+        run: |
+          chmod +x gradlew
+          ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
+          for f in out/main_screen.png out/chat_screen.png; do
+            [ -s "$f" ] || { echo "::error::$f was not rendered"; exit 1; }
+          done
+      - name: Upload test report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screens-test-report
+          path: app/build/reports/tests/
+          retention-days: 7
+      - name: Upload screen renders
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velora-screens
+          path: |
+            out/main_screen.png
+            out/chat_screen.png
+          if-no-files-found: error
+          retention-days: 14
