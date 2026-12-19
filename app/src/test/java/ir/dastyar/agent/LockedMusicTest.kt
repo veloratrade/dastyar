@@ -52,5 +52,10 @@ class LockedMusicTest {
         assertEquals(LockTier.Gate.ALLOW, LockTier.gate(LockTier.classify("media_control"), true, v))
         // مدل‌یادداشت قفل: آهنگ پشت قفل کار می‌کند و NOT_PLAYING را به قفل نسبت ندهد
         assertTrue(LockTier.modelHint(false).contains("play_media پشت قفل هم کار می‌کند"))
+        // ۲.۲۹.۴: گزارش SM-A266B — «قفل سخت» روشن بود و آهنگ رد شد؛ حالا با قفل سخت هم آزاد است
+        for (k in listOf("music", "audio", ""))
+            assertEquals(LockTier.Gate.ALLOW, LockTier.gate(LockTier.classify("play_media", kind = k), true, v, strict = true, media = LockTier.isMedia("play_media", k)))
+        assertEquals(LockTier.Gate.ALLOW, LockTier.gate(LockTier.classify("media_control", action = "pause"), true, v, strict = true, media = LockTier.isMedia("media_control", action = "pause")))
+        assertEquals(LockTier.Gate.NEED_UNLOCK, LockTier.gate(LockTier.classify("play_media", kind = "video"), true, v, strict = true, media = LockTier.isMedia("play_media", "video")))
     }
 }

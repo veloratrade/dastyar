@@ -110,6 +110,8 @@ class V227SecurityTest {
     @Test fun unlockedOrStrict() {
         assertEquals(LockTier.Gate.ALLOW, LockTier.gate(LockTier.Tier.UNLOCK, restricted = false, speaker = SpeakerVerify.Verdict.UNSURE))
         assertEquals(LockTier.Gate.NEED_UNLOCK, LockTier.gate(LockTier.Tier.OPEN, restricted = true, speaker = SpeakerVerify.Verdict.VERIFIED, strict = true))
+        // ۲.۲۹.۴ (تأیید کاربر): با قفل سخت، پخش آهنگ و کنترل پخش آزاد
+        assertEquals(LockTier.Gate.ALLOW, LockTier.gate(LockTier.Tier.OPEN, restricted = true, speaker = SpeakerVerify.Verdict.VERIFIED, strict = true, media = true))
         assertFalse(LockTier.isRawNumber("علی 2"))
         assertTrue(LockTier.modelHint(false).contains("قفل"))
     }

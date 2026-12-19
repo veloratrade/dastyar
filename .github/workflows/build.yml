@@ -83,6 +83,7 @@ jobs:
           files: Velora-${{ env.VER }}.apk
           make_latest: true
 
+  # ۲.۳۰: + تنظیمات (۹ صفحه) و منوی ≡ (طبق design/settings-preview)
   # ۲.۲۹.۲: نمای صفحه‌های واقعی (VeloraMainScreen / VeloraChatScreen / PersonalizePage؛ Robolectric با گرافیک بومی؛ فقط لینوکس x86_64) — کار جدا: جلوی انتشار را نمی‌گیرد،
   # ولی اگر تست شکست بخورد یا main_screen.png / chat_screen.png ساخته نشود، همین کار قرمز می‌شود (دیگر بی‌صدا رد نمی‌شود).
   screens:
@@ -99,7 +100,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
-          for f in out/main_screen.png out/chat_screen.png out/main_listening.png out/personalize.png out/chat_rose.png out/main_typing.png out/main_listening_orb.png; do
+          for f in out/main_screen.png out/chat_screen.png out/main_listening.png out/personalize.png out/chat_rose.png out/main_typing.png out/main_listening_orb.png out/settings_main.png out/settings_ai.png out/settings_voice.png out/settings_look.png out/settings_perm.png out/settings_call.png out/settings_bell.png out/settings_lock.png out/settings_info.png out/drawer_menu.png; do
             [ -s "$f" ] || { echo "::error::$f was not rendered"; exit 1; }
           done
       - name: Upload test report on failure
@@ -121,5 +122,15 @@ jobs:
             out/chat_rose.png
             out/main_typing.png
             out/main_listening_orb.png
+            out/settings_main.png
+            out/settings_ai.png
+            out/settings_voice.png
+            out/settings_look.png
+            out/settings_perm.png
+            out/settings_call.png
+            out/settings_bell.png
+            out/settings_lock.png
+            out/settings_info.png
+            out/drawer_menu.png
           if-no-files-found: error
           retention-days: 14

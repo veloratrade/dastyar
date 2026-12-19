@@ -84,6 +84,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
         look = VeloraLook.load(this)
         val frame = FrameLayout(this).apply { setBackgroundColor(Color.rgb(3, 3, 3)) }
+        rootFrame = frame
         buildHome(); buildChat()
         frame.addView(homePage, FrameLayout.LayoutParams(-1, -1))
         frame.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
@@ -144,12 +145,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun buildChat() {
         val ctx = this
         chat = VeloraChatScreen(this, look, object : VeloraChatScreen.Callbacks() {
-            override fun menu(anchor: View) {
-                android.widget.PopupMenu(ctx, anchor).apply {
-                    menu.add(0, 1, 0, "خانه"); menu.add(0, 2, 1, "گفت‌وگوی جدید"); menu.add(0, 3, 2, "شخصی‌سازی")
-                    setOnMenuItemClickListener { when (it.itemId) { 1 -> showPage(0); 2 -> if (app.chat.messages.isNotEmpty()) confirmNewChat() else Toast.makeText(ctx, "گفت‌وگو همین حالا خالی است", Toast.LENGTH_SHORT).show(); 3 -> openPersonalize() }; true }
-                }.show()
-            }
+            // ۲.۳۰: منوی ≡ طبق پیش‌نمایش تأییدشده‌ی v2 (پنل کشویی از چپ روی گفت‌وگوی محو)
+            override fun menu(anchor: View) = openDrawer()
             // ۲.۲۹.۳ (تصمیم کاربر): چرخ‌دنده‌ی گفت‌وگو «شخصی‌سازی» را باز می‌کند؛ تنظیمات کامل از چرخ‌دنده‌ی صفحه‌ی اصلی
             override fun settings() = openPersonalize()
             override fun home() = showPage(0)
@@ -271,7 +268,55 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     @Deprecated("Deprecated in Java")
-    override fun onBackPressed() { if (page == 1) showPage(0) else super.onBackPressed() }
+    override fun onBackPressed() { if (drawer != null) closeDrawer() else if (page == 1) showPage(0) else super.onBackPressed() }
+
+    // ───────────── ۲.۳۰: منوی ≡ (VeloraDrawerView)
+    private lateinit var rootFrame: FrameLayout
+    private var drawer: VeloraDrawerView? = null
+
+    private fun openDrawer() {
+        if (drawer != null) return
+        val src = chat.root
+        // عکس محو گفت‌وگو پشت پنل (۱/۴ اندازه، همان boxBlur اُرب؛ RenderEffect در همه‌ی نسخه‌ها نیست)
+        val bm = try {
+            val w = (src.width / 4).coerceAtLeast(1); val h = (src.height / 4).coerceAtLeast(1)
+            android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888).also { b ->
+                val c = android.graphics.Canvas(b); c.scale(w.toFloat() / src.width, h.toFloat() / src.height); src.draw(c); VeloraLook.boxBlur(b, 2f)
+            }
+        } catch (_: Throwable) { null }
+        val need = try { SettingsState.needTotal(SettingsEnvReader.read(this, look, 0)) } catch (_: Throwable) { 0 }
+        val ins = androidx.core.view.ViewCompat.getRootWindowInsets(rootFrame)?.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+        val v = VeloraDrawerView(this, need, BuildConfig.VERSION_NAME, object : VeloraDrawerView.Callbacks {
+            override fun newChat() = closeDrawer { if (app.chat.messages.isNotEmpty()) confirmNewChat() else Toast.makeText(this@MainActivity, "گفت‌وگو همین حالا خالی است", Toast.LENGTH_SHORT).show() }
+            override fun home() = closeDrawer { showPage(0) }
+            override fun personalize() = closeDrawer { openPersonalize() }
+            override fun memory() = closeDrawer { SettingsDialogs.memory(this@MainActivity) }
+            override fun scheduled() = closeDrawer { startActivity(Intent(this@MainActivity, ir.dastyar.agent.schedule.ui.ScheduledTasksActivity::class.java)) }
+            override fun actionLog() = closeDrawer { SettingsDialogs.actionLog(this@MainActivity) }
+            override fun settings() = closeDrawer { openSettings() }
+            override fun about() = closeDrawer { startActivity(Intent(this@MainActivity, SettingsActivity::class.java).putExtra(SettingsActivity.EXTRA_SECTION, "info")) }
+            override fun close() = closeDrawer()
+        }).apply {
+            backdrop = bm; accent = look.accent; insetTop = ins?.top ?: 0; insetBottom = ins?.bottom ?: 0
+            open = if (UiKit.reducedMotion(this@MainActivity)) 1f else 0f
+        }
+        drawer = v
+        rootFrame.addView(v, FrameLayout.LayoutParams(-1, -1))
+        if (v.open < 1f) android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 260; interpolator = android.view.animation.DecelerateInterpolator(1.6f); addUpdateListener { v.open = it.animatedValue as Float }
+        }.start()
+    }
+
+    private fun closeDrawer(then: () -> Unit = {}) {
+        val v = drawer ?: return then()
+        drawer = null
+        if (UiKit.reducedMotion(this)) { rootFrame.removeView(v); then(); return }
+        android.animation.ValueAnimator.ofFloat(v.open, 0f).apply {
+            duration = 200; addUpdateListener { v.open = it.animatedValue as Float }
+            addListener(object : android.animation.AnimatorListenerAdapter() { override fun onAnimationEnd(a: android.animation.Animator) { rootFrame.removeView(v) } })
+        }.start()
+        then()
+    }
 
     private fun openSettings() {
         startActivity(Intent(this, SettingsActivity::class.java))

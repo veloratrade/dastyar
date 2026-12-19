@@ -235,10 +235,11 @@ class VoiceSecurityHub(private val ctx: Context) {
      * کار حساس روی گوشیِ قفل → گفته می‌شود و صفحه‌ی باز کردن قفل نشان داده می‌شود؛ بعد از باز شدن ادامه می‌دهد.
      */
     suspend fun gate(tool: String, args: org.json.JSONObject?): String? {
-        val tier = LockTier.classify(tool, args?.optString("who").orEmpty(), args?.optString("kind").orEmpty(), args?.optString("action").orEmpty())
+        val kind = args?.optString("kind").orEmpty(); val action = args?.optString("action").orEmpty()
+        val tier = LockTier.classify(tool, args?.optString("who").orEmpty(), kind, action)
         val locked = locked()
         val restricted = VoiceTrust.restricted(locked, current)
-        val g = LockTier.gate(tier, restricted, current.speaker, prefs.lockStrict)
+        val g = LockTier.gate(tier, restricted, current.speaker, prefs.lockStrict, media = LockTier.isMedia(tool, kind, action))
         if (g == LockTier.Gate.ALLOW) return null
         AudioDiag.log("security", "tool $tool tier=$tier needs unlock (locked=$locked ${current.describe()}${if (unlockDeclined) ", already declined in this task" else ""})")
         // گوشی باز است ولی نوبت هم‌زمان با پخش گفتار از خود گوشی بود: باز کردن قفل چیزی را ثابت نمی‌کند؛ کار حساس انجام نمی‌شود

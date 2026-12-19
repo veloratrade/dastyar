@@ -166,7 +166,7 @@
             </intent-filter>
         </activity>
 
-        <!-- صدا زدن ولورا بدون میکروفونِ همیشه روشن: دستیار پیش‌فرض گوشی / دکمه‌ی کناری / میان‌بر -->
+        <!-- صدا زدن ولورا بدون میکروفونِ همیشه روشن: دستیار دیجیتال پیش‌فرض گوشی (نگه داشتن دکمه‌ی کناری/خانه، کشیدن از گوشه) و اعلان‌ها؛ بدون آیکون جدا در لانچر -->
         <activity
             android:name=".VoiceLaunchActivity"
             android:exported="true"
@@ -183,10 +183,8 @@
                 <action android:name="android.intent.action.VOICE_COMMAND" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
+            <!-- 2.29.4: no MAIN/LAUNCHER here any more (it showed a second icon in the launcher). Side key / long-press
+                 reach this activity through ASSIST once Velora is the default digital assistant. -->
         </activity>
 
         <!-- اکتیویتی شفاف لحظه‌ای: اجازه‌ها، انتخابگر فایل، و شروع سرویس میکروفون از پیش‌زمینه (اندروید ۱۴) -->

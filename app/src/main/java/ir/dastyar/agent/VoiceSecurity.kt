@@ -192,6 +192,15 @@ object LockTier {
     /** play_media با این kindها صوتی است (خالی = پیش‌فرض music) */
     val AUDIO_KINDS = setOf("", "music", "audio", "song", "songs", "track", "podcast", "radio", "آهنگ", "موزیک", "موسیقی")
 
+    /** ۲.۲۹.۴: ابزارهایی که با «قفل سخت» هم روی صفحه‌ی قفل آزادند: پخش صوتی (play_media با kind صوتی) و کنترل پخش/صدا. */
+    val STRICT_MEDIA_ACTIONS = setOf("", "play", "pause", "resume", "toggle", "play_pause", "next", "previous", "prev", "stop",
+        "volume_up", "volume_down", "mute", "unmute", "status")
+    fun isMedia(tool: String, kind: String = "", action: String = ""): Boolean = when (tool) {
+        "play_media" -> kind.trim().lowercase() in AUDIO_KINDS
+        "media_control" -> action.trim().lowercase() in STRICT_MEDIA_ACTIONS
+        else -> false
+    }
+
     /** شماره‌ی تلفن (نه اسم مخاطب): «غریبه» */
     fun isRawNumber(who: String): Boolean = who.count { it.isDigit() || it in '۰'..'۹' || it in '٠'..'٩' } >= 5
 
@@ -211,9 +220,10 @@ object LockTier {
      * @param restricted گوشی قفل است یا نوبت مشکوک به پخش صدای ضبط‌شده بود ([VoiceTrust.restricted])
      * @param strict تنظیم «هیچ کاری روی صفحه‌ی قفل»
      */
-    fun gate(tier: Tier, restricted: Boolean, speaker: SpeakerVerify.Verdict, strict: Boolean = false): Gate {
+    fun gate(tier: Tier, restricted: Boolean, speaker: SpeakerVerify.Verdict, strict: Boolean = false, media: Boolean = false): Gate {
         if (!restricted) return Gate.ALLOW
-        if (strict) return Gate.NEED_UNLOCK
+        // ۲.۲۹.۴ (تأیید کاربر): حتی با «قفل سخت»، پخش آهنگ/صدا و کنترل پخش روی صفحه‌ی قفل آزاد است؛ بقیه باز کردن قفل می‌خواهد.
+        if (strict) return if (media && tier == Tier.OPEN) Gate.ALLOW else Gate.NEED_UNLOCK
         return when (tier) {
             Tier.OPEN -> Gate.ALLOW
             Tier.CONTACT_CALL -> if (speaker == SpeakerVerify.Verdict.VERIFIED || speaker == SpeakerVerify.Verdict.OFF) Gate.ALLOW else Gate.NEED_UNLOCK
@@ -238,7 +248,9 @@ object LockTier {
 
     /** یادداشت برای مدل وقتی گوشی قفل است (تا قدم بیهوده برندارد و اطلاعات شخصی را بلند نگوید) */
     fun modelHint(strict: Boolean): String = if (strict)
-        "(یادداشت برنامه: گوشی قفل است. هر ابزاری اول باز کردن قفل می‌خواهد؛ اطلاعات شخصی (حافظه، مخاطب‌ها، پیام‌ها) را بلند نگو.)"
+        "(یادداشت برنامه: گوشی قفل است و کاربر «قفل سخت» را روشن کرده. فقط پخش آهنگ/صدا (play_media) و کنترل پخش و صدا (media_control: " +
+            "مکث، ادامه، بعدی، قبلی، بلندی صدا) بدون باز کردن قفل انجام می‌شود؛ جوابت را با finish بده. هر ابزار دیگری اول باز کردن قفل می‌خواهد. " +
+            "اگر play_media نتیجه‌ی NOT_PLAYING/NOT_FOUND داد علت همان متن است، آن را به قفل نسبت نده. اطلاعات شخصی (حافظه، مخاطب‌ها، پیام‌ها) را بلند نگو.)"
     else "(یادداشت برنامه: گوشی قفل است. بدون باز کردن قفل فقط کارهای ساده انجام می‌شود: جواب کوتاه/ساعت، تایمر و آلارم، آهنگ و کنترل پخش (play_media پشت قفل هم کار می‌کند؛ " +
         "اگر نتیجه‌اش NOT_PLAYING/NOT_FOUND بود علت همان متن است، آن را به قفل نسبت نده و برای آهنگ ابزار صفحه نزن)، چراغ‌قوه" +
         " و تماس با مخاطب ذخیره‌شده. پیام، تماس با شماره‌ی ناشناس، پرداخت و هر کار روی صفحه اول باز کردن قفل می‌خواهد (برنامه خودش صفحه‌ی قفل را نشان می‌دهد)." +

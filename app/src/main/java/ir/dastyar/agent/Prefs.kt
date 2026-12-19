@@ -298,6 +298,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("lock_strict", false)
         set(v) = sp.edit().putBoolean("lock_strict", v).apply()
 
+    /** ۲.۳۰: گفت‌وگوی طبیعی (حافظه‌ی ساختاری، تلفظ، لحن هم‌حال با یک صدای ثابت). پیش‌فرض روشن؛ کلید خاموش برای اطمینان. */
+    var naturalTalk: Boolean
+        get() = sp.getBoolean("natural_talk", true)
+        set(v) = sp.edit().putBoolean("natural_talk", v).apply()
+
     /** #12: ضد پخش دوباره‌ی صدای ضبط‌شده */
     var antiReplay: Boolean
         get() = sp.getBoolean("anti_replay", true)

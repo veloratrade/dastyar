@@ -183,4 +183,51 @@ class ScreenRenderTest {
         org.robolectric.shadows.ShadowLooper.idleMainLooper()
         shoot(a, page.root, "personalize.png")
     }
+
+    // ───────── ۲.۳۰: تنظیمات و منوی ≡ طبق پیش‌نمایش تأییدشده‌ی v2 (design/settings-preview/*.png) با همان داده‌ی نمونه
+    private val noop = object : SettingsActions {
+        override fun back() {}; override fun openSection(id: String) {}; override fun item(id: String) {}
+        override fun set(id: String, value: Any) {}; override fun review() {}
+    }
+    /** همان نسخه‌ای که پیش‌نمایش‌ها نشان می‌دهند تا مقایسه‌ی پیکسلی معنا داشته باشد */
+    private val sample = SettingsEnv.SAMPLE.copy(versionName = "2.29.3", versionCode = 86)
+
+    private fun settingsPage(a: Activity, v: SettingsCanvasView, name: String) {
+        val (top, bot) = bars(a)
+        v.insetTop = top; v.insetBottom = bot
+        shoot(a, v, name)
+        println("VELORA_SETTINGS $name minRowDp=${v.minRowDp} overflow=${v.overflowPx} hits=${v.hits.size}")
+        assert(v.overflowPx <= 0.5f) { "$name overflows by ${v.overflowPx}px" }
+        assert(v.minRowDp >= 48f || v.minRowDp == 0f) { "$name rows ${v.minRowDp}dp < 48dp" }
+    }
+
+    @Test fun settingsMain() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        settingsPage(a, SettingsHomeView(a, sample, noop, footerText = "پیش‌نمایش پیشنهادی ۲.۲۹.۳، وضعیت‌ها نمونه‌اند"), "settings_main.png")
+    }
+
+    @Test fun settingsSections() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        val px = (48 * a.resources.displayMetrics.density).toInt()
+        val orbs = listOf(OrbCatalog.EMBLEM, "crescent_glass", "smoke", "crystal", "cres_liquidgold", "silk_champagne", "nightsky")
+            .map { it to OrbArt.bitmap(a, it, px, OrbTint.ORIGINAL) }
+        for (s in SettingsCatalog.SECTIONS)
+            settingsPage(a, SettingsSectionView(a, s, sample, noop, orbs = orbs, footerSample = true), "settings_${s.id}.png")
+    }
+
+    @Test fun drawerMenu() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        val c = chat(a, VeloraLook.Look())
+        val bm = Bitmap.createBitmap(W / 4, H / 4, Bitmap.Config.ARGB_8888)
+        Canvas(bm).apply { scale(.25f, .25f); c.root.draw(this) }
+        VeloraLook.boxBlur(bm, 2f)
+        val d = VeloraDrawerView(a, SettingsState.needTotal(sample), "2.29.3", object : VeloraDrawerView.Callbacks {
+            override fun newChat() {}; override fun home() {}; override fun personalize() {}; override fun memory() {}
+            override fun scheduled() {}; override fun actionLog() {}; override fun settings() {}; override fun about() {}; override fun close() {}
+        }).apply { backdrop = bm }
+        settingsPage(a, d, "drawer_menu.png")
+    }
 }
