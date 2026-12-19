@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
 import android.content.res.ColorStateList
+import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.os.Bundle
 import android.text.Editable
@@ -13,22 +14,22 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
 /**
  * 2.21: خانه = گوی زنده + متن لحظه‌ای + چیپ‌های هوشمند؛ کارت‌های اقدام قدم‌به‌قدم و کارت تأیید داخل صفحه.
- * گفت‌وگوها با کشیدن به بالا (یا دستگیره‌ی پایین)؛ تنظیمات از آیکون بالا.
+ * گفت‌وگوها با کشیدن به بالا (یا دکمه‌ی بالا)؛ تنظیمات از آیکون بالا.
+ * ۲.۲۹.۲: هر دو صفحه از طرح تأییدشده (VeloraMainScreen / VeloraChatScreen، همان کلاس‌هایی که ScreenRenderTest می‌کشد)؛
+ * اُرب = نشان سربرگ که هنگام گفت‌وگوی صوتی به وسط می‌آید؛ شخصی‌سازی (VeloraLook) روی هر دو صفحه.
  */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
 
@@ -38,50 +39,20 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun dp(v: Int) = UiKit.dp(this, v)
     private val reduced get() = UiKit.reducedMotion(this)
 
-    // ───── گفت‌وگوها
-    private lateinit var chatPage: LinearLayout
-    private lateinit var list: LinearLayout
-    private lateinit var scroll: ScrollView
-    private lateinit var input: EditText
-    private lateinit var voiceBtn: GoldVoiceButton
-    private lateinit var sendBtn: android.widget.ImageView
-    private lateinit var micBtn: MicButton
-    private lateinit var chatWave: LuxeHome.Wave
-    private var renderedCount = 0
-    private var liveRow: LinearLayout? = null
-    private var liveText: TextView? = null
-
-    // ───── خانه
-    private lateinit var homePage: LinearLayout
-    private lateinit var homeScroll: ScrollView
-    private lateinit var a11yBanner: View
-    private lateinit var settingsBtn: View
-    private lateinit var stopBtn: View
-    private lateinit var orbBox: FrameLayout
-    private lateinit var homeOrb: VeloraOrb
-    private lateinit var miniHeader: LinearLayout
-    private lateinit var miniOrb: VeloraOrb
-    private lateinit var miniSub: TextView
-    private lateinit var statusDot: View
-    private lateinit var statusText: TextView
-    private lateinit var youText: TextView
-    private lateinit var replyText: TextView
-    /** ۲.۲۹.۱: ردیف زیرنویس طلایی (خط ـ نتیجه‌ی کار ـ خط) و موج زنده‌ی نوار پایین */
-    private lateinit var replyRow: View
-    private lateinit var homeWave: LuxeHome.Wave
+    // ───── صفحه‌ها (۲.۲۹.۲)
+    private lateinit var look: VeloraLook.Look
+    private lateinit var main: VeloraMainScreen
+    private lateinit var chat: VeloraChatScreen
+    private lateinit var homePage: View
+    private lateinit var chatPage: View
+    /** لمس/لرزش‌ها روی ریشه‌ی خانه (جای گوی قدیمی) */
+    private val homeOrb: View get() = main.root
+    private val homeInput get() = main.input
+    private val input get() = chat.input
     private lateinit var cardsBox: LinearLayout
-    private lateinit var chipsBox: LinearLayout
-    private lateinit var handle: LinearLayout
-    private lateinit var widgets: IosHome.Widgets
     private lateinit var edgeGlow: EdgeGlowView
     private lateinit var sheetLayer: FrameLayout
     private var sheetFor: Long = -1L
-    private lateinit var liveCard: LinearLayout
-    private lateinit var liveStatus: TextView
-    private lateinit var endVoiceBtn: View
-    private lateinit var homeInput: EditText
-    private lateinit var homeMic: View
-    private lateinit var homeSend: View
 
     private var page = 0
     private var voiceState = "idle"
@@ -107,275 +78,98 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             startActivity(Intent(this, OnboardingActivity::class.java)); finish(); return
         }
         voice = VoiceInput(this, prefs)
+        // ۲.۲۹.۲: لبه‌تا‌لبه؛ جای نوار وضعیت و ناوبری از WindowInsets (هرگز عدد ثابت)
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        window.statusBarColor = Color.TRANSPARENT; window.navigationBarColor = Color.TRANSPARENT
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val frame = FrameLayout(this).apply { setBackgroundColor(UiKit.c("#0A0A0C")) }
-        // ۲.۲۶ (#7): زمینه‌ی نرم و محو پشت کارت‌های شیشه‌ای
-        // ۲.۲۹.۱: مشکی با موج‌های نور طلایی بالا و پایین (طرح تازه‌ی صفحه‌ی اصلی)
-        frame.addView(LuxeHome.Backdrop(this), FrameLayout.LayoutParams(-1, -1))
-        homePage = buildHome()
-        chatPage = buildChat()
+        look = VeloraLook.load(this)
+        val frame = FrameLayout(this).apply { setBackgroundColor(Color.rgb(3, 3, 3)) }
+        buildHome(); buildChat()
         frame.addView(homePage, FrameLayout.LayoutParams(-1, -1))
         frame.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
         // ۲.۲۶ (#8): نور طلایی لبه‌ی صفحه هنگام گوش دادن + کارت تأیید پایین صفحه
         edgeGlow = EdgeGlowView(this)
         frame.addView(edgeGlow, FrameLayout.LayoutParams(-1, -1))
         sheetLayer = FrameLayout(this).apply { visibility = View.GONE }
+        sheetLayer.setOnApplyWindowInsetsListener { v, ins ->
+            val b = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(ins).getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars())
+            v.setPadding(0, b.top, 0, b.bottom); ins
+        }
         frame.addView(sheetLayer, FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
         showPage(savedInstanceState?.getInt("page") ?: intent.getIntExtra("velora_tab", 0).coerceIn(0, 1), animate = false)
         renderMessages()
         renderHome()
         if (!Perms.mic(this)) ActivityCompat.requestPermissions(this, Perms.runtime, 3)
-        if (intent?.getBooleanExtra("voice", false) == true) homeOrb.post { startVoice() }
+        if (intent?.getBooleanExtra("voice", false) == true) homePage.post { startVoice() }
     }
 
     // ───────────── ساخت صفحه‌ها
 
-    private fun buildHome(): LinearLayout {
-        val ctx = this
-        val root = UiKit.column(this)
-        // ۲.۲۹.۱: نوار بالا — لوگوی تازه‌ی VELORA وسط؛ تنظیمات و گفت‌وگوها گرد با حلقه‌ی طلایی در چپ؛ (لوگوی کوچک و «ولورا»ی بالا-راست حذف شد)
-        fun goldRound(res: Int, desc: String, onClick: () -> Unit) = UiKit.iconButton(this, res, desc, filled = false, tint = UiKit.PRIMARY2, onClick = onClick).apply {
-            background = LuxeHome.roundButtonBg(ctx); setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            val pp = dp(14); setPadding(pp, pp, pp, pp)
-        }
-        val top = FrameLayout(this).apply { setPadding(dp(14), dp(10), dp(14), 0) }
-        val logoH = dp(if (resources.configuration.screenHeightDp < 640) 92 else 112)
-        top.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.velora_logo); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            contentDescription = "ولورا؛ برای شروع گفت‌وگوی صوتی بزنید"
-            isClickable = true; setOnClickListener { orbTapped() }
-        }, FrameLayout.LayoutParams(logoH, logoH, Gravity.CENTER_HORIZONTAL))
-        val topLeft = UiKit.row(this).apply { layoutDirection = View.LAYOUT_DIRECTION_LTR }
-        val topEnd = FrameLayout(this)
-        settingsBtn = goldRound(R.drawable.ic_settings, "تنظیمات") { openSettings() }
-        stopBtn = goldRound(R.drawable.ic_close, "توقف کار") { stopTask() }.apply { visibility = View.GONE }
-        topEnd.addView(settingsBtn, FrameLayout.LayoutParams(dp(52), dp(52)))
-        topEnd.addView(stopBtn, FrameLayout.LayoutParams(dp(52), dp(52)))
-        topLeft.addView(topEnd, LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(8) })
-        topLeft.addView(goldRound(R.drawable.ic_chat, "گفت‌وگوها") { showPage(1) }, LinearLayout.LayoutParams(dp(52), dp(52)))
-        top.addView(topLeft, FrameLayout.LayoutParams(-2, -2, Gravity.LEFT or Gravity.TOP))
-        root.addView(top, LinearLayout.LayoutParams(-1, -2))
-
-        a11yBanner = UiKit.row(this).apply {
-            background = UiKit.ripple(UiKit.rounded("#2A2213", 16, ctx, "#66D4AF37"))
-            setPadding(dp(14), dp(12), dp(14), dp(12)); minimumHeight = dp(48)
-            addView(UiKit.icon(ctx, R.drawable.ic_warning, 20, UiKit.PRIMARY).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(10) })
-            addView(UiKit.text(ctx, "کنترل صفحه خاموش است؛ برای فعال‌سازی بزنید", 13f).apply { layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f) })
-            isClickable = true; setOnClickListener { Perms.openA11y(ctx) }
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(14), dp(6), dp(14), 0) }
-        }
-        root.addView(a11yBanner)
-
-        val body = UiKit.column(this).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, 0, 0, dp(16)) }
-        // گوی بزرگ (حدود یک‌سوم صفحه) با هاله‌ی طلایی
-        val edge = dp((resources.configuration.screenHeightDp * .30f).toInt().coerceIn(180, 300))
-        orbBox = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(-1, edge + dp(16)); visibility = View.GONE }
-        orbBox.addView(View(this).apply {
-            background = GradientDrawable().apply {
-                gradientType = GradientDrawable.RADIAL_GRADIENT; gradientRadius = edge * .5f
-                colors = intArrayOf(UiKit.c("#33D4AF37"), UiKit.c("#00D4AF37"))
+    private fun buildHome() {
+        main = VeloraMainScreen(this, look, object : VeloraMainScreen.Callbacks() {
+            override fun settings() = openSettings()
+            override fun chat() = showPage(1)
+            override fun stop() = stopTask()
+            override fun emblem() = orbTapped()
+            override fun orbTap() = orbTapped()
+            override fun scrimTap() {
+                // لمس بیرون اُرب = پایان گفت‌وگوی صوتی (همان ✕ قدیمی)
+                if (app.speaker.isSpeaking) app.speaker.stop()
+                AgentService.instance?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript()
             }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, FrameLayout.LayoutParams(edge, edge, Gravity.CENTER))
-        homeOrb = VeloraOrb(this).apply {
-            contentDescription = "گوی ولورا؛ برای شروع یا توقف گفت‌وگوی صوتی بزنید"
-            isClickable = true; isFocusable = true
-            setOnClickListener { orbTapped() }
-        }
-        orbBox.addView(homeOrb, FrameLayout.LayoutParams(edge, edge, Gravity.CENTER))
-        body.addView(orbBox)
-
-        // سرصفحه‌ی کار: گوی کوچک + «دارم انجامش می‌دم»
-        miniHeader = UiKit.row(this).apply {
-            setPadding(dp(22), dp(10), dp(22), dp(6)); visibility = View.GONE
-            layoutParams = LinearLayout.LayoutParams(-1, -2)
-        }
-        miniOrb = VeloraOrb(this).apply { mode = OrbView.Mode.THINKING; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        miniHeader.addView(miniOrb, LinearLayout.LayoutParams(dp(62), dp(62)).apply { marginEnd = dp(12) })
-        val mcol = UiKit.column(this).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        mcol.addView(UiKit.text(this, "دارم انجامش می‌دم", 16f, UiKit.TEXT, true))
-        miniSub = UiKit.text(this, "", 13f, UiKit.MUTED)
-        mcol.addView(miniSub)
-        miniHeader.addView(mcol)
-        body.addView(miniHeader)
-
-        // خط وضعیت با نقطه‌ی سبز
-        val st = UiKit.row(this).apply {
-            gravity = Gravity.CENTER; setPadding(dp(16), dp(6), dp(16), dp(6))
-            background = UiKit.rounded("#99100E0A", 20, ctx, "#33D4AF37")
-        }
-        statusDot = View(this).apply { layoutParams = LinearLayout.LayoutParams(dp(10), dp(10)).apply { marginEnd = dp(8) } }
-        statusText = UiKit.text(this, "", 16f, UiKit.SUCCESS, true)
-        st.addView(statusDot); st.addView(statusText)
-        body.addView(FrameLayout(this).apply { addView(st, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER)) }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
-
-        // متن لحظه‌ای: حرف کاربر درشت، جواب ولورا طلایی زیرش
-        // ۲.۲۹.۱: آخرین جواب ولورا درشت و سفید؛ زیرنویس طلایی نتیجه‌ی آخرین کار بین دو خط باریک طلایی
-        youText = UiKit.text(this, "", if (resources.configuration.screenWidthDp < 360) 19f else 23f, UiKit.TEXT).apply {
-            typeface = android.graphics.Typeface.create(UiKit.font(ctx), android.graphics.Typeface.BOLD)
-            gravity = Gravity.CENTER; setPadding(dp(24), dp(14), dp(24), 0); maxLines = 4; ellipsize = android.text.TextUtils.TruncateAt.END
-            setLineSpacing(0f, 1.15f)
-        }
-        replyText = UiKit.text(this, "", 15f, UiKit.PRIMARY2).apply { gravity = Gravity.CENTER; setPadding(dp(10), 0, dp(10), 0); maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
-        // ۲.۲۶ (#8): متن زنده‌ی گفت‌وگو روی کارت شیشه‌ای + دکمه‌ی ✕ پایان گفت‌وگو
-        liveCard = UiKit.column(this).apply { setPadding(0, dp(6), 0, dp(14)) }
-        liveStatus = UiKit.text(this, "", 12f, UiKit.PRIMARY2).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(20), dp(8), dp(20), 0) }
-        liveCard.addView(liveStatus, LinearLayout.LayoutParams(-1, -2))
-        liveCard.addView(youText, LinearLayout.LayoutParams(-1, -2))
-        replyRow = UiKit.row(this).apply {
-            gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0)
-            addView(LuxeHome.rule(ctx, toStart = false), LinearLayout.LayoutParams(0, dp(8), 1f))
-            addView(replyText, LinearLayout.LayoutParams(-2, -2))
-            addView(LuxeHome.rule(ctx, toStart = true), LinearLayout.LayoutParams(0, dp(8), 1f))
-        }
-        liveCard.addView(replyRow, LinearLayout.LayoutParams(-1, -2))
-        body.addView(liveCard, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), 0) })
-        endVoiceBtn = UiKit.iconButton(this, R.drawable.ic_close, "پایان گفت‌وگو", tint = UiKit.TEXT) {
-            AgentService.instance?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript()
-        }.apply { background = UiKit.ripple(IosHome.glass(ctx, 24)); visibility = View.GONE }
-        body.addView(FrameLayout(this).apply { addView(endVoiceBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)) },
-            LinearLayout.LayoutParams(-1, dp(60)))
-
-        cardsBox = UiKit.column(this).apply { setPadding(dp(16), dp(6), dp(16), 0) }
-        body.addView(cardsBox, LinearLayout.LayoutParams(-1, -2))
-        // ۲.۲۶ (#7): ابزارک‌ها (ساعت، هوا، زنگ بعدی، آهنگ) و میان‌برها روی کارت‌های شیشه‌ای
-        widgets = IosHome.widgets(this,
-            onWeather = { runTask("هوای الان ${prefs.weatherCity} چطوره؟") },
-            onWeatherLong = { askWeatherCity() },
-            onAlarm = { IosHome.openAlarms(this) },
-            onMusic = { if (IosHome.nowPlaying(this) == null) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)) },
-            onMusicToggle = { if (!IosHome.toggleMusic(this)) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)); homeScroll.postDelayed({ IosHome.refreshMusic(this, widgets) }, 400) },
-            onShortcut = { sc -> shortcut(sc) })
-        chipsBox = widgets.root
-        body.addView(chipsBox, LinearLayout.LayoutParams(-1, -2))
-
-        homeScroll = ScrollView(this).apply {
-            isFillViewport = true; isVerticalScrollBarEnabled = false
-            addView(body)
-            layoutParams = LinearLayout.LayoutParams(-1, 0, 1f)
-        }
-        root.addView(homeScroll)
-
-        // ۲.۲۶ (#7): نوار شناور پایین — کپسول شیشه‌ای: تایپ + میکروفون طلایی (کشیدن به بالا هنوز گفت‌وگوها را باز می‌کند)
-        handle = UiKit.row(this).apply {
-            background = LuxeHome.GlassCard(ctx, 34f, strong = true)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(20), dp(6), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), dp(20)) }
-        }
-        homeInput = EditText(this).apply {
-            hint = "از ولورا بپرسید…"; textSize = 15f; typeface = UiKit.font(ctx)
-            setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(UiKit.c(UiKit.MUTED))
-            background = null; maxLines = 3; minHeight = dp(46)
-            textDirection = View.TEXT_DIRECTION_ANY_RTL
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { updateHomeAction() }
-            })
-            setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendHome(); true } else false }
-        }
-        handle.addView(homeInput)
-        // ۲.۲۹.۱: موج زنده‌ی طلایی (هنگام گوش دادن با سطح صدا می‌تپد)
-        homeWave = LuxeHome.Wave(this)
-        handle.addView(homeWave, LinearLayout.LayoutParams(dp(80), dp(40)).apply { marginEnd = dp(8) })
-        // میکروفون توخالی: شیشه‌ی تیره + حلقه‌ی طلایی درخشان + آیکون خطی طلایی (هنگام گوش دادن فقط هاله می‌تپد)
-        homeMic = IosHome.goldMic(this).apply { background = LuxeHome.roundButtonBg(ctx); imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2)); setLayerType(View.LAYER_TYPE_SOFTWARE, null); val pp = dp(19); setPadding(pp, pp, pp, pp); setOnClickListener { startVoice() } }
-        homeSend = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ic_send); imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2))
-            val pp = dp(19); setPadding(pp, pp, pp, pp)
-            background = LuxeHome.roundButtonBg(ctx); setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            contentDescription = "ارسال"; isClickable = true; visibility = View.GONE
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); sendHome() }
-        }
-        handle.addView(FrameLayout(this).apply {
-            addView(homeMic, FrameLayout.LayoutParams(dp(64), dp(64)))
-            addView(homeSend, FrameLayout.LayoutParams(dp(64), dp(64)))
-        }, LinearLayout.LayoutParams(dp(64), dp(64)))
-        root.addView(handle)
-        return root
+            override fun weather() { runTask("هوای الان ${prefs.weatherCity} چطوره؟") }
+            override fun weatherLong() = askWeatherCity()
+            override fun music() { if (IosHome.nowPlaying(this@MainActivity) == null) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)) }
+            override fun musicToggle() {
+                if (!IosHome.toggleMusic(this@MainActivity)) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC))
+                homePage.postDelayed({ refreshMusic() }, 400)
+            }
+            override fun alarm() = IosHome.openAlarms(this@MainActivity)
+            override fun shortcut(s: HomeWidgets.Shortcut) = this@MainActivity.shortcut(s)
+            override fun mic() = startVoice()
+            override fun send() { performHaptic(); sendHome() }
+            override fun a11y() = Perms.openA11y(this@MainActivity)
+        })
+        homePage = main.root
+        cardsBox = UiKit.column(this).apply { setPadding(0, 0, 0, dp(8)) }
+        main.taskBox.addView(cardsBox, FrameLayout.LayoutParams(-1, -2))
+        homeInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: Editable?) { updateHomeAction() }
+        })
     }
 
-    private fun buildChat(): LinearLayout {
+    private fun performHaptic() { homeOrb.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP) }
+
+    private fun buildChat() {
         val ctx = this
-        // ۲.۲۹.۱: مشکی + تصویر خطی طلایی نیم‌رخ (کم‌رنگ، بالا-راست) و ذره‌های نور
-        val root = UiKit.column(this).apply { background = LuxeHome.ChatBackdrop(ctx); visibility = View.GONE; isClickable = true }
-        fun goldRound(res: Int, desc: String, onClick: () -> Unit) = UiKit.iconButton(this, res, desc, filled = false, tint = UiKit.PRIMARY2, onClick = onClick).apply {
-            background = LuxeHome.roundButtonBg(ctx); setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            val pp = dp(13); setPadding(pp, pp, pp, pp)
-        }
-        // نوار بالا: ≡ (خانه / گفت‌وگوی جدید) چپ، تنظیمات راست، لوگوی VELORA وسط
-        val top = FrameLayout(this).apply { setPadding(dp(14), dp(10), dp(14), dp(4)) }
-        top.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.velora_logo); scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            contentDescription = "برگشت به خانه"; isClickable = true; setOnClickListener { showPage(0) }
-        }, FrameLayout.LayoutParams(dp(92), dp(92), Gravity.CENTER_HORIZONTAL))
-        lateinit var menuBtn: View
-        menuBtn = goldRound(R.drawable.ic_menu, "منو") {
-            android.widget.PopupMenu(ctx, menuBtn).apply {
-                menu.add(0, 1, 0, "خانه"); menu.add(0, 2, 1, "گفت‌وگوی جدید")
-                setOnMenuItemClickListener { when (it.itemId) { 1 -> showPage(0); 2 -> if (app.chat.messages.isNotEmpty()) confirmNewChat() }; true }
-            }.show()
-        }
-        top.addView(menuBtn, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.LEFT or Gravity.TOP))
-        top.addView(goldRound(R.drawable.ic_settings, "تنظیمات") { openSettings() }, FrameLayout.LayoutParams(dp(50), dp(50), Gravity.RIGHT or Gravity.TOP))
-        root.addView(top, LinearLayout.LayoutParams(-1, -2))
-
-        list = UiKit.column(this).apply { setPadding(dp(12), dp(4), dp(12), dp(16)) }
-        scroll = ScrollView(this).apply { isFillViewport = true; isVerticalScrollBarEnabled = false; addView(list); layoutParams = LinearLayout.LayoutParams(-1, 0, 1f) }
-        root.addView(scroll)
-
-        // ۲.۲۹.۱: نوار نوشتن شیشه‌ای — (راست) ارسال طلایی | متن | موج زنده | میکروفون توخالی بزرگ (چپ)
-        // میکروفون: لمس = دیکته در همین کادر؛ نگه داشتن = گفت‌وگوی صوتی. خالی بودن کادر: دکمه‌ی لوگو (گفت‌وگوی صوتی) جای ارسال.
-        val composer = UiKit.row(this).apply {
-            background = LuxeHome.GlassCard(ctx, 34f, strong = true)
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(6), dp(6), dp(6))
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12), dp(4), dp(12), dp(16)) }
-        }
-        val actionBox = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(dp(52), dp(52)).apply { marginEnd = dp(4) } }
-        voiceBtn = GoldVoiceButton(this).apply { contentDescription = "گفت‌وگوی صوتی"; setOnClickListener { showPage(0); startVoice() } }
-        actionBox.addView(voiceBtn, FrameLayout.LayoutParams(dp(52), dp(52)))
-        sendBtn = android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.ic_send); imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.PRIMARY2))
-            val pp = dp(13); setPadding(pp, pp, pp, pp)
-            background = UiKit.ripple(GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(android.graphics.Color.TRANSPARENT) })
-            contentDescription = "ارسال"; isClickable = true; visibility = View.GONE
-            UiKit.pressScale(this, 0.9f)
-            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); send() }
-        }
-        actionBox.addView(sendBtn, FrameLayout.LayoutParams(dp(52), dp(52), Gravity.CENTER))
-        composer.addView(actionBox)
-        input = EditText(this).apply {
-            hint = "از ولورا بپرسید…"; textSize = 15f; typeface = UiKit.font(ctx)
-            setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(UiKit.c(UiKit.MUTED))
-            background = null; maxLines = 5; minHeight = dp(48)
-            textDirection = View.TEXT_DIRECTION_ANY_RTL
-            imeOptions = EditorInfo.IME_ACTION_SEND
-            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
-                override fun afterTextChanged(s: Editable?) { updateAction() }
-            })
-            setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { send(); true } else false }
-        }
-        composer.addView(input)
-        chatWave = LuxeHome.Wave(this)
-        composer.addView(chatWave, LinearLayout.LayoutParams(dp(64), dp(36)).apply { marginEnd = dp(6) })
-        micBtn = MicButton(this).apply {
-            background = LuxeHome.roundButtonBg(ctx); setLayerType(View.LAYER_TYPE_SOFTWARE, null)
-            layoutParams = LinearLayout.LayoutParams(dp(60), dp(60))
-            setOnClickListener { dictate() }
-            setOnLongClickListener { performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showPage(0); startVoice(); true }
-        }
-        composer.addView(micBtn)
-        root.addView(composer)
-        updateAction()
-        return root
+        chat = VeloraChatScreen(this, look, object : VeloraChatScreen.Callbacks() {
+            override fun menu(anchor: View) {
+                android.widget.PopupMenu(ctx, anchor).apply {
+                    menu.add(0, 1, 0, "خانه"); menu.add(0, 2, 1, "گفت‌وگوی جدید"); menu.add(0, 3, 2, "شخصی‌سازی")
+                    setOnMenuItemClickListener { when (it.itemId) { 1 -> showPage(0); 2 -> if (app.chat.messages.isNotEmpty()) confirmNewChat(); 3 -> openPersonalize() }; true }
+                }.show()
+            }
+            override fun settings() = openSettings()
+            override fun home() = showPage(0)
+            // میکروفون: لمس = دیکته در همین کادر؛ نگه داشتن = گفت‌وگوی صوتی
+            override fun mic() = dictate()
+            override fun micLong() { chat.mic.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS); showPage(0); startVoice() }
+            override fun send() {
+                if (input.text.isNullOrBlank()) {
+                    input.requestFocus(); getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0); return
+                }
+                chat.mic.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); this@MainActivity.send()
+            }
+            override fun copy(text: String) {
+                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("velora", text))
+                Toast.makeText(ctx, "کپی شد", Toast.LENGTH_SHORT).show()
+            }
+            override fun speak(text: String) { app.speaker.speak(text) }
+        })
+        chatPage = chat.root.apply { visibility = View.GONE; isClickable = true }
     }
 
     // ───────────── صفحه‌ها و حرکت
@@ -389,7 +183,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 chatPage.translationY = homePage.height.coerceAtLeast(dp(400)).toFloat()
                 chatPage.animate().translationY(0f).setDuration(340).setInterpolator(android.view.animation.OvershootInterpolator(0.6f)).start()
             } else chatPage.translationY = 0f
-            scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+            chat.scrollToEnd()
         } else {
             input.clearFocus()
             getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(input.windowToken, 0)
@@ -408,13 +202,14 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downX = ev.rawX; downT = ev.eventTime }
             MotionEvent.ACTION_UP -> {
-                // کارت تأیید باز است: کشیدن صفحه را عوض نمی‌کند (دکمه‌ها زیر انگشت می‌مانند)
+                // کارت تأیید باز است یا اُرب بیرون است: کشیدن صفحه را عوض نمی‌کند
                 if (::sheetLayer.isInitialized && sheetLayer.visibility == View.VISIBLE) return super.dispatchTouchEvent(ev)
+                if (::main.isInitialized && main.orb.t > 0f) return super.dispatchTouchEvent(ev)
                 val dy = ev.rawY - downY; val dx = ev.rawX - downX
                 val quick = ev.eventTime - downT < 700
                 if (quick && kotlin.math.abs(dy) > dp(90) && kotlin.math.abs(dx) < kotlin.math.abs(dy) * 0.7f) {
-                    if (page == 0 && dy < 0 && ::homeScroll.isInitialized && !homeScroll.canScrollVertically(1)) { showPage(1); return super.dispatchTouchEvent(ev) }
-                    if (page == 1 && dy > 0 && ::scroll.isInitialized && !scroll.canScrollVertically(-1)) { showPage(0); return super.dispatchTouchEvent(ev) }
+                    if (page == 0 && dy < 0 && (!main.taskBox.isShown || !main.taskBox.canScrollVertically(1))) { showPage(1); return super.dispatchTouchEvent(ev) }
+                    if (page == 1 && dy > 0 && !chat.scroll.canScrollVertically(-1)) { showPage(0); return super.dispatchTouchEvent(ev) }
                 }
             }
         }
@@ -436,10 +231,12 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     override fun onResume() {
         super.onResume()
         if (!::homePage.isInitialized) return
+        // شخصی‌سازی عوض شد: صفحه‌ها با ظاهر تازه ساخته شوند
+        if (VeloraLook.load(this) != look) { recreate(); return }
         AgentService.listeners.add(this)
         app.chat.addListener(chatListener)
         app.speaker.speakingListeners.add(speakListener)
-        a11yBanner.visibility = if (Perms.a11y(this)) View.GONE else View.VISIBLE
+        main.showA11y(!Perms.a11y(this))
         val svc = AgentService.instance
         running = svc?.isRunning == true
         if (!running && board.active != null) board.finish(success = true, now = System.currentTimeMillis())
@@ -476,16 +273,13 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         @Suppress("DEPRECATION") overridePendingTransition(if (reduced) 0 else R.anim.screen_enter, if (reduced) 0 else R.anim.screen_hold)
     }
 
-    // ───────────── خانه: وضعیت، متن، کارت‌ها، چیپ‌ها
+    private fun openPersonalize() { startActivity(Intent(this, PersonalizeActivity::class.java)) }
+
+    // ───────────── خانه: وضعیت، متن، کارت‌ها، ابزارک‌ها
 
     private fun renderHome() {
         if (!::homePage.isInitialized) return
-        val busy = running || prompt != null
-        orbBox.visibility = View.GONE   // ۲.۲۹.۱: لوگوی بالا جای گوی بزرگ (لمسش همان کار را می‌کند)
-        miniHeader.visibility = if (busy) View.VISIBLE else View.GONE
-        settingsBtn.visibility = if (running) View.GONE else View.VISIBLE
-        stopBtn.visibility = if (running) View.VISIBLE else View.GONE
-        miniSub.text = board.active?.let { board.subtitle(it) } ?: if (prompt != null) TaskBoard.WAITING_CONFIRM else "یه لحظه…"
+        main.setRunning(running)
         setStatus(voiceState, haptics = false)
         renderTranscript()
         renderCards()
@@ -506,27 +300,24 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             state == "error" -> "مشکلی پیش اومد" to UiKit.DANGER
             else -> "آماده‌ام" to UiKit.SUCCESS
         }
-        statusText.text = label
-        statusText.setTextColor(UiKit.c(color))
-        statusDot.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(UiKit.c(color)) }
-        statusDot.elevation = dp(2).toFloat()
-        val m = when (state) {
-            "listening" -> OrbView.Mode.LISTENING
-            "speaking" -> OrbView.Mode.SPEAKING
-            "thinking" -> OrbView.Mode.THINKING
-            "error" -> OrbView.Mode.ERROR
-            else -> if (running) OrbView.Mode.THINKING else OrbView.Mode.IDLE
+        main.setStatus(label, if (color == UiKit.SUCCESS) VeloraSpec.TEXT.getValue("status").color else if (color == UiKit.PRIMARY2) main.accentColor else UiKit.c(color))
+        // اُرب: گفت‌وگوی صوتی در جریان است ← نشان به وسط؛ تمام شد ← برمی‌گردد به سربرگ
+        val session = AgentService.instance?.sessionActive == true
+        val out = session || state == "listening"
+        main.orb.mode = when (state) { "speaking" -> VeloraOrbLayer.Mode.SPEAKING; "thinking" -> VeloraOrbLayer.Mode.THINKING; else -> VeloraOrbLayer.Mode.LISTENING }
+        main.orb.status = when (state) {
+            "listening" -> "گوش می‌دم…"; "thinking" -> "دارم فکر می‌کنم…"; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
         }
-        homeOrb.mode = m
-        homeOrb.ambient = prefs.wakeEnabled
-        if (::edgeGlow.isInitialized) edgeGlow.set(state, homeOrb.level)
-        if (::homeWave.isInitialized) homeWave.active = state == "listening" || state == "speaking"
-        miniOrb.mode = if (m == OrbView.Mode.IDLE) OrbView.Mode.THINKING else m
+        main.orb.statusColor = if (state == "listening" || state == "idle") VeloraSpec.TEXT.getValue("status").color else if (state == "error") UiKit.c(UiKit.DANGER) else main.accentColor
+        main.orb.dotColor = if (state == "listening" || state == "idle") VeloraSpec.DOT_COLOR else main.orb.statusColor
+        main.orb.show(out)
+        if (::edgeGlow.isInitialized) edgeGlow.set(state, main.orb.level)
+        main.wave.active = state == "listening" || state == "speaking"
     }
 
     /** آخرین حرف کاربر (در ۱۰ دقیقه‌ی اخیر) و جواب ولورا بعد از آن. */
     private fun renderTranscript() {
-        if (!::youText.isInitialized) return
+        if (!::main.isInitialized) return
         val msgs = app.chat.messages
         val now = System.currentTimeMillis()
         val lastUser = msgs.indexOfLast { it.role == "user" }
@@ -537,36 +328,30 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             else -> ""
         }
         val reply = if (fresh && liveHeard.isBlank()) msgs.drop(lastUser + 1).lastOrNull { it.role != "user" }?.text.orEmpty() else ""
-        // ۲.۲۹.۱ (طرح تازه): درشت و سفید = آخرین جواب ولورا (هنگام گوش دادن: همان چیزی که شنیده می‌شود)؛
-        // زیرنویس طلایی = نتیجه‌ی آخرین کار (کارت انجام‌شده‌ی ۳۰ دقیقه‌ی اخیر)، وگرنه راهنمای شروع
+        // درشت و سفید = آخرین جواب ولورا (هنگام گوش دادن: همان چیزی که شنیده می‌شود)؛
+        // زیرنویس طلایی = نتیجه‌ی آخرین کار (یا مرحله‌ی کار در جریان)، وگرنه راهنمای شروع
         val big = when {
             liveHeard.isNotBlank() -> liveHeard
             reply.isNotBlank() -> reply
             you.isNotBlank() -> you
             else -> ""
         }
-        if (big.isBlank()) {
-            youText.text = if (voiceState == "listening") "بگو، گوش می‌دم" else "چی کار کنم برات؟"
-            youText.setTextColor(UiKit.c("#8C8371"))
-        } else {
-            youText.text = big.take(160)
-            youText.setTextColor(UiKit.c(UiKit.TEXT))
-        }
+        if (big.isBlank()) main.setBig(if (voiceState == "listening") "بگو، گوش می‌دم" else "چی کار کنم برات؟", dim = true)
+        else main.setBig(big.take(160), dim = false)
         val lastDone = board.finished.filter { now - it.finishedAt < 30 * 60_000 }.maxByOrNull { it.finishedAt }
-        replyText.text = when {
+        main.setSub(when {
+            running && board.active != null -> board.subtitle(board.active!!)
+            prompt != null -> TaskBoard.WAITING_CONFIRM
             lastDone != null -> if (lastDone.success) "${lastDone.title.trimEnd('.', '،')} انجام شد." else "${lastDone.title.trimEnd('.', '،')} انجام نشد."
             big.isBlank() -> if (prefs.wakeEnabled) "بگو «${prefs.wakePhrase.ifBlank { "ولورا" }}» یا روی میکروفون بزن" else "برای شروع، روی میکروفون بزن"
             else -> ""
+        })
+        // اُرب: متنی که شنیده شد (این نسخه صدا را بعد از پایان جمله به متن تبدیل می‌کند)، وگرنه وضعیت لحظه‌ای سرویس
+        main.orb.partial = when {
+            liveHeard.isNotBlank() -> liveHeard
+            liveStatusText.isNotBlank() && liveStatusText != main.orb.status -> liveStatusText
+            else -> ""
         }
-        replyText.setTextColor(UiKit.c(UiKit.PRIMARY2))
-        replyRow.visibility = if (replyText.text.isNullOrBlank()) View.GONE else View.VISIBLE
-        // گفت‌وگوی صوتی: کارت شیشه‌ای متن زنده (وضعیت + حرف کاربر + جواب) و ✕
-        val session = AgentService.instance?.sessionActive == true
-        val live = session || voiceState == "listening" || voiceState == "speaking"
-        liveCard.background = if (live) IosHome.glass(this, 24) else null
-        liveStatus.visibility = if (live && liveStatusText.isNotBlank()) View.VISIBLE else View.GONE
-        liveStatus.text = liveStatusText
-        endVoiceBtn.visibility = if (session) View.VISIBLE else View.GONE
     }
 
     /** متن لحظه‌ای وضعیت از سرویس («دارم گوش می‌دم…»، «بفرمایید…») */
@@ -793,27 +578,48 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         return card
     }
 
-    /** ۲.۲۶ (#7): ابزارک‌ها و میان‌برها فقط وقتی کاری در جریان نیست. */
+    /** ۲.۲۶ (#7) / ۲.۲۹.۲: ابزارک‌ها فقط وقتی کاری در جریان نیست؛ هنگام کار کارت اقدام جای چهار کارت. */
     private fun renderChips() {
-        if (running || prompt != null) { chipsBox.visibility = View.GONE; return }
-        chipsBox.visibility = View.VISIBLE
-        IosHome.refreshClock(this, widgets)
-        IosHome.refreshMusic(this, widgets)
+        main.setBusy(running || prompt != null)
+        if (running || prompt != null) return
+        refreshClock(); refreshMusic()
+    }
+
+    private fun refreshClock() {
+        val now = System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance()
+        val next = try { getSystemService(android.app.AlarmManager::class.java)?.nextAlarmClock?.triggerTime } catch (_: Throwable) { null }
+        main.setClock(HomeWidgets.clock(cal.get(java.util.Calendar.HOUR_OF_DAY), cal.get(java.util.Calendar.MINUTE)), IosHome.persianDate(now))
+        main.setAlarm(HomeWidgets.alarmLabel(now, next), next != null)
+    }
+
+    private fun refreshMusic() {
+        val np = IosHome.nowPlaying(this)
+        val full = np?.title ?: "چیزی پخش نمی‌شود"
+        // «عنوان – خواننده» در دو خط (عنوان‌ها با TrackTitle از «???» پاک شده‌اند)
+        val artist = if (np != null && full.contains(" – ")) "— " + full.substringAfter(" – ") else if (np == null) "برای پخش بزنید" else ""
+        main.setMusic(full.substringBefore(" – "), artist, np?.playing == true, np == null)
     }
 
     private val widgetTick = object : Runnable {
         override fun run() {
-            if (!::widgets.isInitialized) return
-            IosHome.refreshClock(this@MainActivity, widgets)
-            IosHome.refreshMusic(this@MainActivity, widgets)
+            if (!::main.isInitialized) return
+            if (!running && prompt == null) { refreshClock(); refreshMusic() }
             homePage.postDelayed(this, 15_000L)
         }
     }
 
+    private fun showWeather(wx: HomeWidgets.Weather?, city: String) {
+        if (wx == null) { main.setWeather("—", city, isDay(null)); return }
+        main.setWeather(wx.tempFa, "${wx.label} - $city", isDay(wx.isDay))
+    }
+
+    private fun isDay(d: Boolean?) = d ?: java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY) in 6..17
+
     private fun loadWeather(force: Boolean = false) {
         val city = prefs.weatherCity
-        IosHome.showWeather(widgets, HomeWidgets.parseCurrent(prefs.weatherCacheJson).takeIf { prefs.weatherCacheCity == city }, city)
-        lifecycleScope.launch { IosHome.showWeather(widgets, IosHome.weather(prefs, force), city) }
+        showWeather(HomeWidgets.parseCurrent(prefs.weatherCacheJson).takeIf { prefs.weatherCacheCity == city }, city)
+        lifecycleScope.launch { showWeather(IosHome.weather(prefs, force), city) }
     }
 
     private fun askWeatherCity() {
@@ -833,12 +639,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(homeInput, 0)
     }
 
-    private fun updateHomeAction() {
-        if (!::homeSend.isInitialized) return
-        val empty = homeInput.text.isNullOrBlank()
-        homeSend.visibility = if (empty) View.GONE else View.VISIBLE
-        homeMic.visibility = if (empty) View.VISIBLE else View.GONE
-    }
+    private fun updateHomeAction() { main.inputText(!homeInput.text.isNullOrBlank()) }
 
     private fun sendHome() {
         val t = homeInput.text.toString().trim()
@@ -850,97 +651,17 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     // ───────────── گفت‌وگوها
 
-    /** خالی: دکمه‌ی طلایی گفت‌وگوی صوتی؛ با متن: دکمه‌ی ارسال (جابه‌جایی نرم). */
-    private fun updateAction() {
-        if (!::sendBtn.isInitialized) return
-        val empty = input.text.isNullOrBlank()
-        val show = if (empty) voiceBtn else sendBtn
-        val hide = if (empty) sendBtn else voiceBtn
-        if (show.visibility == View.VISIBLE && hide.visibility != View.VISIBLE) return
-        hide.visibility = View.GONE
-        show.visibility = View.VISIBLE
-        if (!reduced) {
-            show.scaleX = 0.6f; show.scaleY = 0.6f; show.alpha = 0f
-            show.animate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(200).setInterpolator(android.view.animation.OvershootInterpolator(2f)).start()
-        }
-    }
-
+    private var renderedCount = -1
     private fun renderMessages() {
-        if (!::list.isInitialized) return
-        list.removeAllViews(); liveRow = null; list.gravity = Gravity.TOP or Gravity.START
+        if (!::chat.isInitialized) return
         val msgs = app.chat.messages
-        if (msgs.isEmpty()) { renderedCount = 0; renderEmpty(); return }
-        val fresh = renderedCount
-        msgs.forEachIndexed { i, m -> addBubble(m, animate = (fresh > 0 && i >= fresh) || (fresh == 0 && msgs.size == 1)) }
+        chat.setMessages(msgs)
         renderedCount = msgs.size
-        if (AgentService.instance?.isRunning == true) showLive("در حال کار…")
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+        if (AgentService.instance?.isRunning == true) chat.showLive("در حال کار…")
+        chat.scrollToEnd()
     }
 
-    private fun renderEmpty() {
-        list.gravity = Gravity.CENTER
-        list.addView(UiKit.logoBadge(this, 54))
-        list.addView(UiKit.text(this, "چطور می‌تونم کمکت کنم؟", 20f, isBold = true).apply { setPadding(0, dp(12), 0, 0) })
-        list.addView(UiKit.text(this, "پیام بنویس یا روی دکمه‌ی صدا بزن", 14f, UiKit.MUTED))
-    }
-
-    /** ۲.۲۹.۱: حباب شیشه‌ای با لبه‌ی طلایی؛ کاربر چپ با آواتار طلایی، ولورا راست با نشان تازه و دکمه‌های کپی/پخش طلایی */
-    private fun addBubble(m: ChatMessage, animate: Boolean = false) {
-        val ctx = this
-        val maxW = (resources.displayMetrics.widthPixels * 0.72).toInt()
-        if (m.role == "user") {
-            val tv = UiKit.text(this, m.text, 15f).apply {
-                background = LuxeHome.bubble(ctx, user = true)
-                setPadding(dp(14), dp(10), dp(14), dp(10))
-                maxWidth = maxW
-                setTextIsSelectable(true)
-            }
-            // RTL: اولین فرزند راست‌ترین است ⇒ ردیف با gravity=END، حباب بعد آواتار (آواتار در لبه‌ی چپ)
-            val r = UiKit.row(this).apply { gravity = Gravity.END or Gravity.CENTER_VERTICAL; setPadding(0, dp(12), 0, 0) }
-            r.addView(tv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            r.addView(LuxeHome.userAvatar(ctx, 38), LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginStart = dp(8) })
-            list.addView(r, LinearLayout.LayoutParams(-1, -2))
-            if (animate) UiKit.fadeInUp(r)
-        } else {
-            val r = UiKit.row(this).apply { gravity = Gravity.TOP; setPadding(0, dp(12), 0, 0) }
-            r.addView(UiKit.logoBadge(this, 38).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(8) })
-            val col = UiKit.column(this).apply {
-                background = LuxeHome.bubble(ctx, user = false)
-                setPadding(dp(14), dp(10), dp(10), dp(2))
-            }
-            val result = Regex("^(?:✓\\s*)?انجام شد(?:[.،:! —–-]+|$)").find(m.text.trimStart())
-            if (result != null) col.addView(UiKit.text(ctx, "✓ انجام شد", 14f, UiKit.PRIMARY2, true))
-            val body = if (result != null) m.text.trimStart().drop(result.value.length) else m.text
-            if (body.isNotBlank()) col.addView(UiKit.text(this, body, 15f).apply { setTextIsSelectable(true); maxWidth = maxW })
-            val tools = UiKit.row(this).apply { gravity = Gravity.START }
-            fun tool(res: Int, desc: String, onClick: () -> Unit) = UiKit.iconButton(this, res, desc, filled = false, tint = UiKit.PRIMARY2, onClick = onClick).apply {
-                val pp = dp(9); setPadding(pp, pp, pp, pp); layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
-            }
-            tools.addView(tool(R.drawable.ic_copy, "کپی متن") {
-                getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("velora", m.text))
-                Toast.makeText(ctx, "کپی شد", Toast.LENGTH_SHORT).show()
-            })
-            tools.addView(tool(R.drawable.ic_volume, "خواندن با صدا") { app.speaker.speak(m.text) })
-            col.addView(tools)
-            r.addView(col, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-            list.addView(r, LinearLayout.LayoutParams(-1, -2))
-            if (animate) UiKit.fadeInUp(r)
-        }
-    }
-
-    private fun showLive(text: String) {
-        if (!::list.isInitialized) return
-        if (liveRow == null) {
-            liveRow = UiKit.row(this).apply { setPadding(0, dp(14), 0, 0) }
-            liveRow!!.addView(VeloraOrb(this).apply { mode = OrbView.Mode.THINKING; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO },
-                LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(10) })
-            liveText = UiKit.text(this, text, 14f, UiKit.MUTED)
-            liveRow!!.addView(liveText)
-            list.addView(liveRow)
-        }
-        liveText?.text = text
-        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
-    }
+    private fun showLive(text: String) { if (::chat.isInitialized) chat.showLive(text) }
 
     // ───────────── اقدام‌ها
 
@@ -980,26 +701,27 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     /** دیکته‌ی متن: تا وقتی حرف می‌زنی ضبط می‌کند و بعد با Gemini به متن تبدیل می‌شود */
     private fun dictate() {
         if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
-        if (dictating?.isActive == true) { dictating?.cancel(); input.hint = "از ولورا بپرسید…"; micBtn.recording = false; chatWave.active = false; return }
+        val hint = "از ولورا بپرسید..."
+        if (dictating?.isActive == true) { dictating?.cancel(); input.hint = hint; chat.mic.glowing = false; chat.wave.active = false; return }
         WakeWordService.pause()
         input.hint = "گوش می‌دم…"
-        micBtn.recording = true; chatWave.active = true
-        micBtn.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+        chat.mic.glowing = true; chat.wave.active = true
+        chat.mic.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         dictating = lifecycleScope.launch {
             try {
-                val r = AudioCapture.record(waitForSpeechMs = 8000, onLevel = { lv -> runOnUiThread { micBtn.level = lv; chatWave.push(lv) } })
-                micBtn.recording = false; chatWave.active = false
-                micBtn.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+                val r = AudioCapture.record(waitForSpeechMs = 8000, onLevel = { lv -> runOnUiThread { chat.mic.level = lv; chat.wave.push(lv) } })
+                chat.mic.glowing = false; chat.wave.active = false
+                chat.mic.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
                 if (r == null) { input.hint = "چیزی نشنیدم"; return@launch }
                 input.hint = "دارم می‌نویسم…"
                 val t = GeminiClient(prefs).transcribe(AudioCapture.wav(r.pcm))
-                if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length); input.hint = "از ولورا بپرسید…" }
+                if (t.isNotBlank()) { input.setText(t); input.setSelection(t.length); input.hint = hint }
                 else { input.hint = TurnFallback.DIDNT_GET; Toast.makeText(this@MainActivity, TurnFallback.DIDNT_GET, Toast.LENGTH_SHORT).show() }
             } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
-                input.hint = "از ولورا بپرسید…"
+                input.hint = hint
                 Toast.makeText(this@MainActivity, e.message ?: "خطا", Toast.LENGTH_SHORT).show()
             } finally {
-                micBtn.recording = false; chatWave.active = false
+                chat.mic.glowing = false; chat.wave.active = false
                 // فوکوسی که ضبط برای مکث اپ دیگر گرفت (۲.۲۴) پس داده شود
                 if (AgentService.instance?.sessionActive != true) try { MediaFocus.release(this@MainActivity) } catch (_: Exception) {}
                 WakeWordService.resume(this@MainActivity)
@@ -1007,7 +729,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
     }
 
-    /** گفت‌وگوی صوتی همین‌جا روی گوی خانه. */
+    /** گفت‌وگوی صوتی همین‌جا: نشان سربرگ به وسط صفحه می‌آید و اُرب می‌شود. */
     private fun startVoice() {
         if (!Perms.mic(this)) { ActivityCompat.requestPermissions(this, Perms.runtime, 3); return }
         if (prefs.apiKey.isBlank()) { startActivity(Intent(this, SettingsActivity::class.java)); return }
@@ -1019,10 +741,6 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         liveHeard = ""
         setStatus("listening")
         renderTranscript()
-        if (!reduced) {
-            homeOrb.scaleX = 0.9f; homeOrb.scaleY = 0.9f
-            homeOrb.animate().scaleX(1f).scaleY(1f).setDuration(420).setInterpolator(android.view.animation.OvershootInterpolator(2.2f)).start()
-        }
         if (!svc.sessionActive) svc.startVoiceSession()
     }
 
@@ -1047,7 +765,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     // ───────────── رویدادهای سرویس
 
-    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { a11yBanner.visibility = if (connected) View.GONE else View.VISIBLE } }
+    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { main.showA11y(!connected) } }
 
     override fun onTaskStart(request: String) {
         runOnUiThread { liveHeard = ""; lastSuccess = true; board.start(request, System.currentTimeMillis()); running = true; renderHome() }
@@ -1058,12 +776,12 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             showLive(text)
             val before = board.active
             board.step(StepLabels.clean(text))
-            if (board.active != before) { miniSub.text = board.active?.let { board.subtitle(it) } ?: ""; renderCards() }
+            if (board.active != before) { renderCards(); renderTranscript() }
         }
     }
 
     override fun onAction(tool: String, desc: String, result: String, app: String) {
-        runOnUiThread { board.action(tool, desc, result, app); miniSub.text = board.active?.let { board.subtitle(it) } ?: ""; renderCards() }
+        runOnUiThread { board.action(tool, desc, result, app); renderCards(); renderTranscript() }
     }
 
     override fun onConfirm(prompt: ConfirmPrompt?) {
@@ -1079,7 +797,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         runOnUiThread {
             this.running = running
             if (!running) {
-                liveRow?.let { list.removeView(it) }; liveRow = null
+                chat.hideLive()
                 if (board.active != null) board.finish(success = lastSuccess, now = System.currentTimeMillis())
                 if (voiceState == "thinking") setStatus("idle", haptics = false)
             }
@@ -1099,7 +817,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     override fun onReply(text: String) { runOnUiThread { liveHeard = ""; renderTranscript() } }
 
-    override fun onLevel(level: Float) { runOnUiThread { if (::homeWave.isInitialized) homeWave.push(level); homeOrb.level = level; edgeGlow.set(voiceState, level); if (miniHeader.visibility == View.VISIBLE) miniOrb.level = level } }
+    override fun onLevel(level: Float) { runOnUiThread { main.wave.push(level); main.orb.level = level; edgeGlow.set(voiceState, level) } }
 
     override fun onVoiceState(state: String, text: String) {
         runOnUiThread {

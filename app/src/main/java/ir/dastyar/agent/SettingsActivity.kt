@@ -43,6 +43,14 @@ class SettingsActivity : AppCompatActivity() {
         permsBox = UiKit.card(this)
         root.addView(permsBox)
 
+        // ───── ۲.۲۹.۲: شخصی‌سازی ظاهر (پس‌زمینه‌ی گفت‌وگو، رنگ اصلی، شیشه‌ی حباب‌ها)
+        root.addView(UiKit.section(this, "ظاهر"))
+        root.addView(UiKit.card(this).apply {
+            addView(UiKit.settingRow(ctx, "شخصی‌سازی", "پس‌زمینه‌ی گفت‌وگو، رنگ اصلی (طلایی، رزگلد، پلاتینی، زمردی، یاقوتی) و تیرگی حباب‌ها", null, R.drawable.ic_sparkle) {
+                startActivity(Intent(ctx, PersonalizeActivity::class.java))
+            })
+        })
+
         // ───── ۲.۲۶ (#3): گوی ولورا — ۱۹ گوی با پیش‌نمایش زنده
         root.addView(UiKit.section(this, "گوی ولورا"))
         root.addView(buildOrbPicker())

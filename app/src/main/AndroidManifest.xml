@@ -235,6 +235,11 @@
             android:label="عیب‌یابی صدا" />
 
         <activity
+            android:name=".PersonalizeActivity"
+            android:exported="false"
+            android:label="شخصی‌سازی" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings"

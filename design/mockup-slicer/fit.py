@@ -7,7 +7,7 @@ The fit model (identical in the app):
   u      = screenWidthPx / 887                      (one mockup pixel)
   avail  = screenH - statusBar - navBar             (edge-to-edge, insets from WindowInsets)
   need(s)= (sum(band heights) + sum(min gaps)) * u * s + padTop + padBottom
-  s      = clamp(largest s with need(s) <= avail, sMin, sMax)       (sMax = 0.90, user's 85–90 %)
+  s      = clamp(largest s with need(s) <= avail, sMin, sMax)       (sMax = 1.0: user, Dec 19 2026 — mockup size on tall phones, shrink only when needed)
   every element of a band is scaled by s about the screen's vertical centre line;
   header band is pinned under the status bar, input band is pinned above the nav bar,
   the slack (avail - need) is shared by the gaps by their weights.

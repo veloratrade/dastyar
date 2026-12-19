@@ -1,7 +1,7 @@
 {
- "_doc": "Velora 2.29.2 fit-to-one-screen layout numbers (main screen + chat). Units: 'mockup px' = px of the 887x1774 mockup (u = screenWidthPx/887); dp where named. Read by fit.py (preview) and, after approval, by the Compose layout. See README.md#fit.",
+ "_doc": "Velora 2.29.2 fit-to-one-screen layout numbers (main screen + chat). Units: 'mockup px' = px of the 887x1774 mockup (u = screenWidthPx/887); dp where named. Read by fit.py (preview) and, by the app (VeloraSpec.kt, checked by VeloraSpecTest). See README.md#fit.",
  "main": {
-  "s_max": 0.9,
+  "s_max": 1.0,
   "s_min": 0.75,
   "pad_top_dp": 4,
   "pad_bottom_dp": 6,
