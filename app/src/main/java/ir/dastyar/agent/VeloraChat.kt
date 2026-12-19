@@ -88,7 +88,7 @@ class VeloraChatScreen(
             setMeasuredDimension(w, h)
             scroll.setFadingEdgeLength(px(C.LIST_FADE).roundToInt())
             bg.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY))
-            val listTop = (T + px(C.LIST_TOP - C.LIST_FADE)).roundToInt().coerceAtLeast(0)
+            val listTop = if (preview) 0 else (T + px(C.LIST_TOP - C.LIST_FADE)).roundToInt().coerceAtLeast(0)
             val listBot = (h - bottomInset - px(C.CAP_BOTTOM) - capH - px(C.LIST_GAP_ABOVE_COMPOSER)).roundToInt()
             scroll.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(max(0, listBot - listTop), MeasureSpec.EXACTLY))
             header.measure(MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(max(1, (T + px(330f)).roundToInt()), MeasureSpec.EXACTLY))
@@ -96,7 +96,7 @@ class VeloraChatScreen(
         }
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             bg.layout(0, 0, width, height)
-            val listTop = (T + px(C.LIST_TOP - C.LIST_FADE)).roundToInt().coerceAtLeast(0)
+            val listTop = if (preview) 0 else (T + px(C.LIST_TOP - C.LIST_FADE)).roundToInt().coerceAtLeast(0)
             scroll.layout(0, listTop, width, listTop + scroll.measuredHeight)
             header.layout(0, 0, width, header.measuredHeight)
             val ct = capTop.roundToInt()
@@ -317,6 +317,7 @@ class VeloraChatScreen(
         colorTop = VeloraLook.color(accent, Color.rgb(255, 226, 140)); colorBottom = VeloraLook.color(accent, Color.rgb(206, 142, 32))
     }
     val mic = RingButton(ctx, ring, art(R.drawable.vl_glyph_mic), .87f).apply {
+        ringFrac = C.MIC_D / (C.MIC_D + 24f)
         iconColor = accentColor; contentDescription = "دیکته (نگه دارید: گفت‌وگوی صوتی)"
         setOnClickListener { cb.mic() }; setOnLongClickListener { cb.micLong(); true }
         UiKit.pressScale(this, 0.92f)
@@ -335,9 +336,10 @@ class VeloraChatScreen(
         hint = "از ولورا بپرسید..."; typeface = VeloraType.medium(ctx)
         setTextColor(cream); setHintTextColor(Color.rgb(150, 146, 140))
         background = null; setPadding(0, 0, 0, 0); includeFontPadding = false
-        maxLines = 3; gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+        maxLines = 3; setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false
+        gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         textDirection = View.TEXT_DIRECTION_ANY_RTL
-        imeOptions = EditorInfo.IME_ACTION_SEND; inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES or EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE
+        imeOptions = EditorInfo.IME_ACTION_SEND; inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
         setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { cb.send(); true } else false }
         isEnabled = !preview; isFocusable = !preview
     }

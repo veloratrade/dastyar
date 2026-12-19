@@ -99,9 +99,12 @@ class ScreenRenderTest {
         val m = main(a)
         m.setStatus("دارم گوش می‌دم…", VeloraSpec.TEXT.getValue("status").color)
         m.orb.status = "گوش می‌دم…"; m.orb.partial = "یه آهنگ آروم بذار…"; m.orb.level = 0.85f
-        m.orb.frozenMs = 400L
+        m.orb.frozenMs = 0L   // قوس از −۱۲۰° تا −۱۰° مثل پیش‌نمایش
         m.wave.active = true
         floatArrayOf(.2f, .45f, .7f, .9f, .55f, 1.0f, .8f, .95f, .6f, .75f, .5f, .62f, .4f, .3f, .2f, .12f).forEach { m.wave.push(it) }
+        // اول چیدمان (عکس محوِ پشت اُرب از محتوای چیده‌شده گرفته می‌شود)، بعد اُرب
+        m.root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        m.root.layout(0, 0, W, H)
         m.orb.setProgressForTest(1f)
         shoot(a, m.root, "main_listening.png")
     }
@@ -148,6 +151,9 @@ class ScreenRenderTest {
         page.root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
         page.root.layout(0, 0, W, H)
         page.setInsetsForTest(top, bot)
+        page.root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        page.root.layout(0, 0, W, H)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper()
         shoot(a, page.root, "personalize.png")
     }
 }

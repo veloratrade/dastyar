@@ -12,7 +12,6 @@ import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
-import android.os.Build
 import android.util.TypedValue
 import android.view.Gravity
 import android.view.View
@@ -161,7 +160,7 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
     // ───────── سربرگ
     val settingsBtn = clickable(artAt(content, "header", R.drawable.vl_btn_settings, "vl_btn_settings"), "تنظیمات", { cb.settings() })
     val stopBtn = RingButton(ctx, art(R.drawable.vl_ring), null, 0f).apply {
-        icon = VeloraIcons.Kind.CLOSE; iconColor = accentColor; visibility = View.GONE
+        ringFrac = 0.82f; icon = VeloraIcons.Kind.CLOSE; iconColor = accentColor; visibility = View.GONE
         contentDescription = "توقف کار"; setOnClickListener { cb.stop() }
         content.add(this, "header", VeloraSpec.RECTS.getValue("vl_btn_settings"))
     }
@@ -183,11 +182,14 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         var color = VeloraSpec.DOT_COLOR; set(v) { field = v; invalidate() }
         override fun onDraw(c: Canvas) {
             val cx = width / 2f; val cy = height / 2f; val r = VeloraSpec.DOT_R * (fit?.us ?: 1f)
-            p.shader = RadialGradient(cx, cy, r * 2.3f, intArrayOf((color and 0xFFFFFF) or (0x78 shl 24), (color and 0xFFFFFF)), floatArrayOf(.35f, 1f), Shader.TileMode.CLAMP)
-            c.drawCircle(cx, cy, r * 2.3f, p); p.shader = null; p.color = color; c.drawCircle(cx, cy, r, p)
+            val us = fit?.us ?: 1f
+            p.color = (color and 0xFFFFFF) or (120 shl 24)
+            p.maskFilter = android.graphics.BlurMaskFilter(5f * VeloraSpec.S * us, android.graphics.BlurMaskFilter.Blur.NORMAL)
+            c.drawCircle(cx, cy, r + 4 * us, p); p.maskFilter = null
+            p.color = color; c.drawCircle(cx, cy, r, p)
         }
     }
-    val statusDot = StatusDot().also { content.add(it, "status", VeloraSpec.DOT_CX - 28, VeloraSpec.DOT_CY - 28, VeloraSpec.DOT_CX + 28, VeloraSpec.DOT_CY + 28) }
+    val statusDot = StatusDot().also { it.setLayerType(View.LAYER_TYPE_SOFTWARE, null); content.add(it, "status", VeloraSpec.DOT_CX - 28, VeloraSpec.DOT_CY - 28, VeloraSpec.DOT_CX + 28, VeloraSpec.DOT_CY + 28) }
     val statusText = inkText("status").also { it.text = "آماده‌ام"; content.add(it, "status", textRect(txt("status"))) }
 
     // ───────── متن بزرگ و زیرنویس طلایی میان دو خط
@@ -247,6 +249,7 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         setOnClickListener { if (icon == VeloraIcons.Kind.SEND) cb.send() else cb.mic() }
         UiKit.pressScale(this, 0.92f)
         val ext = 12f
+        ringFrac = VeloraSpec.MIC_D / (VeloraSpec.MIC_D + 2 * ext)
         inputLayer.add(this, "input", VeloraSpec.MIC_CX - VeloraSpec.MIC_D / 2 - ext, VeloraSpec.MIC_CY - VeloraSpec.MIC_D / 2 - ext, VeloraSpec.MIC_CX + VeloraSpec.MIC_D / 2 + ext, VeloraSpec.MIC_CY + VeloraSpec.MIC_D / 2 + ext)
     }
     val input = EditText(ctx).apply {
@@ -254,7 +257,8 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         hint = "از ولورا بپرسید..."; typeface = VeloraType.bold(ctx)
         setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(t.color)
         background = null; setPadding(0, 0, 0, 0); includeFontPadding = false
-        maxLines = 2; gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
+        maxLines = 2; setHorizontallyScrolling(false); isHorizontalFadingEdgeEnabled = false
+        gravity = Gravity.CENTER_VERTICAL or Gravity.RIGHT
         textDirection = View.TEXT_DIRECTION_ANY_RTL
         imeOptions = EditorInfo.IME_ACTION_SEND; inputType = EditorInfo.TYPE_CLASS_TEXT or EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES
         setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { cb.send(); true } else false }
@@ -269,17 +273,33 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
         orb.onOrbTap = { cb.orbTap() }; orb.onScrimTap = { cb.scrimTap() }
         orb.onProgress = { k ->
-            // وضعیت سربرگ در ۱۲۰ms اول محو می‌شود؛ پشت اُرب محو (۱۲dp) و تیره
+            // وضعیت سربرگ در ۱۲۰ms اول محو می‌شود؛ پشت اُرب: عکسِ محوشده‌ی محتوا (۱۲dp) زیر پرده‌ی تیره‌ی ۷۲٪
             val a = (1f - orb.t * VeloraSpec.ORB_ENTER_MS / 120f).coerceIn(0f, 1f)
             statusDot.alpha = a; statusText.alpha = a
-            if (Build.VERSION.SDK_INT >= 31) {
-                val r = VeloraSpec.ORB_BLUR_DP * density * k
-                content.setRenderEffect(if (r < 0.5f) null else android.graphics.RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP))
-            }
+            if (k > 0f && orb.backdrop == null) orb.backdrop = blurredSnapshot()
+            if (k <= 0f) orb.backdrop = null
             content.importantForAccessibility = if (k > 0.5f) View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS else View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
         }
         root.post { root.requestApplyInsets() }
         inputText(false)
+    }
+
+    /**
+     * پشت اُرب: محتوا (بی وضعیت سربرگ، که زیر اُرب می‌رود) در یک‌چهارم اندازه کشیده و با Gaussian تقریبی (سیگما ۶dp) محو می‌شود.
+     * همه‌ی نسخه‌های اندروید (RenderEffect فقط ۱۲+ است) و نمای CI یکسان؛ اُرب آن را با آلفای پیشرفت می‌کشد.
+     */
+    fun blurredSnapshot(): Bitmap? {
+        val w = content.width; val h = content.height
+        if (w <= 0 || h <= 0) return null
+        val q = 4
+        val bm = Bitmap.createBitmap(max(1, w / q), max(1, h / q), Bitmap.Config.ARGB_8888)
+        val c = Canvas(bm); c.scale(1f / q, 1f / q)
+        val sa = statusText.alpha; val da = statusDot.alpha
+        statusText.alpha = 0f; statusDot.alpha = 0f
+        content.draw(c)
+        statusText.alpha = sa; statusDot.alpha = da
+        VeloraLook.boxBlur(bm, VeloraSpec.ORB_BLUR_DP / 2f * density / q)
+        return bm
     }
 
     // ───────── داده‌ها

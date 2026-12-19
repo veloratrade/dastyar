@@ -58,11 +58,19 @@ jobs:
           ./gradlew assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk Velora-$VER.apk
 
+      - name: Signer check (apksigner)
+        run: |
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          "$BT/apksigner" verify --verbose --print-certs "Velora-$VER.apk" | tee apksigner.txt
+          "$BT/aapt2" dump badging "Velora-$VER.apk" | head -1 | tee -a apksigner.txt
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: Velora-${{ env.VER }}-apk
-          path: Velora-${{ env.VER }}.apk
+          path: |
+            Velora-${{ env.VER }}.apk
+            apksigner.txt
           retention-days: 14
 
       # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند

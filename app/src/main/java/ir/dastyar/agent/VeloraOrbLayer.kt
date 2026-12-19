@@ -41,6 +41,8 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
     var haloColor = Color.rgb(255, 190, 70)
     var arcColor = Color.rgb(255, 238, 180)
     var onProgress: ((Float) -> Unit)? = null
+    /** عکس محوشده‌ی محتوای پشت (یک‌چهارم اندازه) */
+    var backdrop: Bitmap? = null
     var onOrbTap: (() -> Unit)? = null
     var onScrimTap: (() -> Unit)? = null
 
@@ -107,6 +109,12 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
         val r = g.d / 2f
         val ms = now()
         if (k > 0f) {
+            backdrop?.let { b ->
+                bp.alpha = (255 * k).toInt()
+                c.save(); c.clipRect(0f, 0f, width.toFloat(), f.inputTop)
+                c.drawBitmap(b, null, RectF(0f, 0f, width.toFloat(), height.toFloat()), bp)
+                c.restore(); bp.alpha = 255
+            }
             // پرده‌ی تیره روی همه‌چیز بالای نوار ورودی (۶۰ پیکسل آخر محو)
             val bottom = f.inputTop - 10f
             p.shader = LinearGradient(0f, bottom - 60f, 0f, bottom, alpha(Color.BLACK, VeloraSpec.ORB_SCRIM * k), Color.TRANSPARENT, Shader.TileMode.CLAMP)

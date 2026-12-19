@@ -100,8 +100,15 @@ class InkText(ctx: Context, val spec: VeloraSpec.T, private val sizePx: () -> Fl
     private val bounds = Rect()
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES }
 
+    private fun fitWidth(t: CharSequence, maxW: Float): CharSequence {
+        if (maxW <= 0f || Layout.getDesiredWidth(t, paint) <= maxW) return t
+        var s = t.toString()
+        while (s.length >= 4 && Layout.getDesiredWidth(s, paint) > maxW) s = s.dropLast(2).trimEnd() + "…"
+        return s
+    }
+
     private fun single(t: CharSequence, maxW: Float): StaticLayout {
-        val tt = if (maxW > 0) TextUtils.ellipsize(t, paint, maxW, TextUtils.TruncateAt.END) else t
+        val tt = fitWidth(t, maxW)
         val w = ceil(Layout.getDesiredWidth(tt, paint)).toInt() + 2
         return StaticLayout.Builder.obtain(tt, 0, tt.length, paint, max(1, w)).setIncludePad(false)
             .setTextDirection(TextDirectionHeuristics.FIRSTSTRONG_RTL).setMaxLines(1).build()
@@ -122,7 +129,7 @@ class InkText(ctx: Context, val spec: VeloraSpec.T, private val sizePx: () -> Fl
             val n = min(sl.lineCount, spec.maxLines); val lh = lineHPx()
             for (i in 0 until n) {
                 var seg: CharSequence = text.subSequence(sl.getLineStart(i), sl.getLineEnd(i))
-                if (i == n - 1 && sl.lineCount > n) seg = TextUtils.ellipsize(text.subSequence(sl.getLineStart(i), text.length).toString().trim(), paint, maxW, TextUtils.TruncateAt.END)
+                if (i == n - 1 && sl.lineCount > n) seg = fitWidth(text.subSequence(sl.getLineStart(i), text.length).toString().trim() + "…", maxW)
                 val one = single(seg.toString().trim(), maxW)
                 val cy = height / 2f + (i - (n - 1) / 2f) * lh
                 val lw = one.getLineWidth(0)
@@ -207,11 +214,13 @@ class RingButton(ctx: Context, var ring: Bitmap, var glyph: Bitmap?, private val
     var iconColor = Color.rgb(240, 196, 92)
     var level = 0f; set(v) { field = v; invalidate() }
     var glowing = false; set(v) { field = v; invalidate() }
+    /** قطر حلقه نسبت به قاب (قاب کمی بزرگ‌تر است تا هدف لمس و هاله جا شود) */
+    var ringFrac = 1f
     private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
     private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
     init { isClickable = true; isFocusable = true }
     override fun onDraw(c: Canvas) {
-        val d = min(width, height).toFloat(); val cx = width / 2f; val cy = height / 2f
+        val d = min(width, height) * ringFrac; val cx = width / 2f; val cy = height / 2f
         if (glowing) {
             glow.shader = android.graphics.RadialGradient(cx, cy, d * .62f, intArrayOf((iconColor and 0xFFFFFF) or ((70 + (120 * level).toInt()) shl 24), Color.TRANSPARENT), floatArrayOf(.6f, 1f), Shader.TileMode.CLAMP)
             c.drawCircle(cx, cy, d * .62f, glow)

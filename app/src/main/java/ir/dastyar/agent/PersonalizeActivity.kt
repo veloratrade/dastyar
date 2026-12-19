@@ -80,19 +80,21 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
         init { setWillNotDraw(false); setBackgroundColor(Color.rgb(4, 4, 4)) }
         override fun onMeasure(w: Int, h: Int) { val nk = MeasureSpec.getSize(w) / 1080f; if (nk > 0 && nk != k) { k = nk; post { rebuild() } }; super.onMeasure(w, h) }
         override fun onDraw(c: Canvas) {
-            // نور سربرگ صفحه‌ی اصلی، محو و کم‌رنگ پشت عنوان
+            // نور سربرگ صفحه‌ی اصلی (ردیف‌های ۰–۲۹۲ از ۵۶۰)، کم‌رنگ (۵۵٪) و محو به پایین، ۱۲۰ پیکسل بالاتر از نوار وضعیت
             val b = VeloraLook.art(ctx, R.drawable.vl_bg_header, look.accent)
             val top = insetTop - px(120f); val h = width * b.height.toFloat() / b.width
-            val sc = c.saveLayerAlpha(0f, top, width.toFloat(), top + h * 1.9f, 140)
-            c.drawBitmap(b, null, RectF(0f, top, width.toFloat(), top + h * 1.9f), p)
-            val fade = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN); shader = LinearGradient(0f, top, 0f, top + h * 1.9f, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP) }
-            c.drawRect(0f, top, width.toFloat(), top + h * 1.9f, fade)
+            val sc = c.saveLayerAlpha(0f, top, width.toFloat(), top + h, 140)
+            c.drawBitmap(b, null, RectF(0f, top, width.toFloat(), top + h), p)
+            val fade = Paint().apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN); shader = LinearGradient(0f, top, 0f, top + h, Color.BLACK, Color.argb((255 * (1 - 292f / 560f)).toInt(), 0, 0, 0), Shader.TileMode.CLAMP) }
+            c.drawRect(0f, top, width.toFloat(), top + h, fade)
             c.restoreToCount(sc)
         }
     }
     private var insetTop = 0; private var insetBottom = 0
     private val scroll = ScrollView(ctx).apply { isVerticalScrollBarEnabled = false; isFillViewport = true; overScrollMode = View.OVER_SCROLL_NEVER }
     private val col = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL }
+    /** جای‌گذاری مطلق مثل personalize.py: x در پیکسل ۱۰۸۰، y در همان دستگاه با نوار وضعیت ۶۳ پیکسلی پیش‌نمایش */
+    private val abs = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
     private var preview: FrameLayout? = null
 
     init {
@@ -143,118 +145,134 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
 
     private fun fa(n: Int) = FaDigits.toFa(n.toString())
 
+    private fun X(v: Float) = (v * k).roundToInt()
+    private fun Y(v: Float) = insetTop + ((v - 63f) * k).roundToInt()
+    private fun place(v: View, x0: Float, y0: Float, x1: Float, y1: Float): View {
+        abs.addView(v, FrameLayout.LayoutParams(X(x1) - X(x0), Y(y1) - Y(y0), Gravity.LEFT or Gravity.TOP).apply { leftMargin = X(x0); topMargin = Y(y0) })
+        return v
+    }
+    private fun label(t: String, x: Float, cy: Float, size: Float, color: Int, bold: Boolean, anchor: VeloraSpec.Anchor = VeloraSpec.Anchor.RIGHT): InkText {
+        val v = InkText(ctx, VeloraSpec.T(bold, size, color, anchor, 0f, 0f), { px(size) }).apply { text = t }
+        val w = 760f; val h = size * 2.6f
+        val x0 = when (anchor) { VeloraSpec.Anchor.RIGHT -> x - w; VeloraSpec.Anchor.LEFT -> x; VeloraSpec.Anchor.CENTER -> x - w / 2 }
+        place(v, x0, cy - h / 2, x0 + w, cy + h / 2)
+        return v
+    }
+
     fun rebuild() {
         val sy = scroll.scrollY
-        col.removeAllViews()
+        if (abs.parent == null) col.addView(abs, LinearLayout.LayoutParams(-1, -2))
+        abs.removeAllViews()
         val W = (root.width.takeIf { it > 0 } ?: ctx.resources.displayMetrics.widthPixels)
         val H = (root.height.takeIf { it > 0 } ?: ctx.resources.displayMetrics.heightPixels)
-        val m = pxi(48f)
-        col.setPadding(m, insetTop + pxi(28f), m, insetBottom + pxi(30f))
+        val x0 = 48f; val x1 = 1080f - 48f
         // سربرگ: ‹ بازگشت (راست) + عنوان و زیرعنوان
-        val head = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(object : View(ctx) {
+        var y = 63f + 28f
+        val cy = y + 50
+        place(object : View(ctx) {
             val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND; strokeJoin = Paint.Join.ROUND }
-            init { contentDescription = "بازگشت"; isClickable = true; setOnClickListener { host.back() } }
+            init { contentDescription = "بازگشت"; isClickable = true; isFocusable = true; setOnClickListener { host.back() } }
             override fun onDraw(c: Canvas) {
                 p.color = acc; p.strokeWidth = px(7f)
-                val cx = width / 2f + px(6f); val cy = height / 2f
-                c.drawPath(android.graphics.Path().apply { moveTo(cx - px(12f), cy - px(24f)); lineTo(cx + px(12f), cy); lineTo(cx - px(12f), cy + px(24f)) }, p)
+                val r = width - px(4f); val m = height / 2f
+                c.drawPath(android.graphics.Path().apply { moveTo(r - px(24f), m - px(24f)); lineTo(r, m); lineTo(r - px(24f), m + px(24f)) }, p)
             }
-        }, LinearLayout.LayoutParams(pxi(70f), pxi(100f)))
-        val hc = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(pxi(10f), 0, 0, 0) }
-        hc.addView(text("شخصی‌سازی", 56f, cream, true))
-        hc.addView(text("ظاهر گفتگو و رنگ اصلی ولورا", 30f, sub).apply { setPadding(0, pxi(20f), 0, 0) })
-        head.addView(hc)
-        col.addView(head, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pxi(40f) })
-
+        }, x1 - 80, cy - 50, x1, cy + 50)
+        label("شخصی‌سازی", x1 - 60, cy, 56f, cream, true)
+        label("ظاهر گفتگو و رنگ اصلی ولورا", x1 - 60, cy + 62, 30f, sub, false)
+        y += 176
         // پیش‌نمایش زنده
-        val ph = pxi(520f)
-        val pvW = W - 2 * m
-        val cropH = (ph * W.toFloat() / pvW).roundToInt()
+        val ph = 520f
+        val pvW = X(x1) - X(x0)
+        val cropH = (X(ph) * W.toFloat() / pvW).roundToInt()
+        val phPx = Y(y + ph) - Y(y)
         val pv = object : FrameLayout(ctx) {
             override fun onMeasure(w: Int, h: Int) {
-                setMeasuredDimension(MeasureSpec.getSize(w), ph)
+                setMeasuredDimension(MeasureSpec.getSize(w), MeasureSpec.getSize(h))
                 getChildAt(0)?.measure(MeasureSpec.makeMeasureSpec(W, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(cropH, MeasureSpec.EXACTLY))
             }
             override fun onLayout(c: Boolean, l: Int, t: Int, r: Int, b: Int) { getChildAt(0)?.layout(0, 0, W, cropH) }
             override fun onInterceptTouchEvent(ev: MotionEvent) = true
             override fun onTouchEvent(ev: MotionEvent) = true
         }.apply {
-            clipToOutline = true
+            clipToOutline = true; clipChildren = true
             outlineProvider = object : ViewOutlineProvider() { override fun getOutline(v: View, o: Outline) { o.setRoundRect(0, 0, v.width, v.height, px(40f)) } }
             foreground = glass(40f, Color.TRANSPARENT, sheen = false)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         }
-        val chat = VeloraChatScreen(ctx, look, preview = true, previewFullH = H - insetBottom - pxi(10f))
+        val chat = VeloraChatScreen(ctx, look, preview = true, previewFullH = H - insetBottom - X(10f))
         chat.setMessages(listOf(ChatMessage("user", "برام آهنگ بذار."), ChatMessage("bot", "آهنگ «Day Night» داره پخش می‌شه.")))
         chat.root.pivotX = 0f; chat.root.pivotY = 0f
         chat.root.scaleX = pvW.toFloat() / W; chat.root.scaleY = pvW.toFloat() / W
         pv.addView(chat.root)
         preview = pv
-        val pvBox = FrameLayout(ctx).apply { clipChildren = false; clipToPadding = false }
-        pvBox.addView(pv, FrameLayout.LayoutParams(-1, ph).apply { topMargin = pxi(30f) })
+        place(pv, x0, y, x1, y + ph)
+        chat.scroll.post { chat.scroll.scrollTo(0, chat.list.height) }
         // چیپ «پیش‌نمایش زنده» روی لبه‌ی بالا
-        val chip = LinearLayout(ctx).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; background = glass(30f, Color.argb(200, 10, 9, 7), 200)
-            setPadding(pxi(24f), 0, pxi(24f), 0)
-            addView(View(ctx).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.rgb(54, 207, 77)) } }, LinearLayout.LayoutParams(pxi(16f), pxi(16f)).apply { marginEnd = pxi(12f) })
-            addView(text("پیش‌نمایش زنده", 28f, cream))
-        }
-        pvBox.addView(chip, FrameLayout.LayoutParams(-2, pxi(60f), Gravity.CENTER_HORIZONTAL or Gravity.TOP))
-        col.addView(pvBox, LinearLayout.LayoutParams(-1, ph + pxi(30f)).apply { bottomMargin = pxi(40f) })
-
+        val cw = 270f; val chip = floatArrayOf(540f - cw / 2, y - 30, 540f + cw / 2, y + 30)
+        place(View(ctx).apply { background = glass(30f, Color.argb(200, 10, 9, 7), 200) }, chip[0], chip[1], chip[2], chip[3])
+        place(View(ctx).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setColor(Color.rgb(54, 207, 77)) } }, chip[2] - 40, chip[1] + 22, chip[2] - 24, chip[1] + 38)
+        label("پیش‌نمایش زنده", chip[2] - 52, (chip[1] + chip[3]) / 2, 28f, cream, false)
+        y += ph + 40
         // پس‌زمینه‌ی گفتگو: ۴×۲ کاشی
-        col.addView(text("پس‌زمینه گفتگو", 40f, acc, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pxi(26f) })
+        label("پس‌زمینه گفتگو", x1, y + 20, 40f, acc, true)
+        y += 62
+        val gap = 22f; val tw = (x1 - x0 - 3 * gap) / 4; val th = 232f
+        val twPx = X(tw); val thPx = X(th)
         val items = ArrayList<Triple<String, String, () -> Bitmap?>>()
-        val tw = ((W - 2 * m - 3 * pxi(22f)) / 4f).roundToInt(); val th = pxi(232f)
-        items.add(Triple("default", "پیش‌فرض") { coverArt(VeloraLook.art(ctx, R.drawable.vl_chat_art, look.accent), tw, th, 540, 1200) })
-        VeloraLook.PRESETS.forEach { p -> items.add(Triple(p.id, p.label) { VeloraLook.presetBitmap(p, tw, th) }) }
+        items.add(Triple("default", "پیش‌فرض") { coverArt(VeloraLook.art(ctx, R.drawable.vl_chat_art, look.accent), twPx, thPx, 540, 1200) })
+        VeloraLook.PRESETS.forEach { p -> items.add(Triple(p.id, p.label) { VeloraLook.presetBitmap(p, twPx, thPx) }) }
         items.add(Triple("photo", if (look.chatBg == "photo") "عکس من · تغییر" else "عکس من") {
-            look.photoPath?.takeIf { java.io.File(it).exists() }?.let { VeloraLook.photoBitmap(it, tw, th, look.blurPct, 0, density * tw / 540f) }
-        })
-        for (r in 0 until 2) {
-            val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            for (c in 0 until 4) {
-                val (id, label, thumb) = items[r * 4 + c]
-                row.addView(Tile(id, label, thumb(), look.chatBg == id, id == "photo" && look.chatBg != "photo"), LinearLayout.LayoutParams(tw, th).apply { if (c < 3) marginEnd = pxi(22f) })
+            look.photoPath?.takeIf { java.io.File(it).exists() }?.let { path ->
+                VeloraLook.photoBitmap(path, 540, 1200, look.blurPct, 0, density * 540f / W)?.let { coverArt(it, twPx, thPx, 540, 1200, plain = true) }
             }
-            col.addView(row, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pxi(22f) })
+        })
+        items.forEachIndexed { i, (id, lbl, thumb) ->
+            val r = i / 4; val c = i % 4
+            val bx1 = x1 - c * (tw + gap); val by0 = y + r * (th + gap)
+            place(Tile(id, lbl, thumb(), look.chatBg == id, id == "photo" && look.chatBg != "photo"), bx1 - tw, by0, bx1, by0 + th)
         }
-        // محو و تیرگی عکس
+        y += 2 * th + gap + 34
+        // محو و تیرگی عکس (فقط با «عکس من»)
         val photoOn = look.chatBg == "photo"
-        val sl = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; background = glass(34f); setPadding(pxi(40f), pxi(18f), pxi(40f), pxi(18f)) }
-        sl.addView(Slider("محو کردن عکس", look.blurPct, 0, 100, photoOn) { update(look.copy(blurPct = it)) }, LinearLayout.LayoutParams(-1, pxi(107f)))
-        sl.addView(Slider("تیرگی", look.dimPct, 0, 85, photoOn) { update(look.copy(dimPct = it)) }, LinearLayout.LayoutParams(-1, pxi(107f)))
-        col.addView(sl, LinearLayout.LayoutParams(-1, pxi(250f)).apply { topMargin = pxi(12f); bottomMargin = pxi(40f) })
+        place(View(ctx).apply { background = glass(34f) }, x0, y, x1, y + 250)
+        place(Slider("محو کردن عکس", look.blurPct, 0, 100, photoOn) { update(look.copy(blurPct = it)) }, x0 + 40, y + 40 - 26, x1 - 40, y + 40 - 26 + 107)
+        place(Slider("تیرگی", look.dimPct, 0, 85, photoOn) { update(look.copy(dimPct = it)) }, x0 + 40, y + 150 - 26, x1 - 40, y + 150 - 26 + 107)
+        y += 250 + 40
         // رنگ اصلی
-        col.addView(text("رنگ اصلی", 40f, acc, true), LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pxi(30f) })
-        val sw = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        VeloraLook.Accent.values().forEach { a -> sw.addView(Swatch(a), LinearLayout.LayoutParams(0, pxi(190f), 1f)) }
-        col.addView(sw, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = pxi(20f) })
+        label("رنگ اصلی", x1, y + 20, 40f, acc, true)
+        y += 66
+        val slot = (x1 - x0) / 5
+        VeloraLook.Accent.values().forEachIndexed { i, a ->
+            val cx = x1 - slot * (i + .5f); val cyy = y + 52 + 4
+            place(Swatch(a), cx - slot / 2, cyy - 52 - 16, cx + slot / 2, cyy - 52 - 16 + 190)
+        }
+        y += 104 + 90
         // تیرگی شیشه‌ی حباب‌ها
-        val bb = FrameLayout(ctx).apply { background = glass(34f); setPadding(pxi(40f), pxi(16f), pxi(40f), pxi(10f)) }
-        bb.addView(Slider("تیرگی شیشه‌ی حباب‌ها", look.bubblePct, 40, 100, true) { update(look.copy(bubblePct = it)) }, FrameLayout.LayoutParams(-1, -1))
-        col.addView(bb, LinearLayout.LayoutParams(-1, pxi(140f)).apply { bottomMargin = pxi(34f) })
-        // بازگشت به پیش‌فرض (با «برگردان»)
-        val reset = text("بازگشت به پیش‌فرض", 36f, acc, true).apply {
-            gravity = Gravity.CENTER; background = glass(50f, Color.argb(200, 10, 9, 7), 220, false); isClickable = true
+        place(View(ctx).apply { background = glass(34f) }, x0, y, x1, y + 140)
+        place(Slider("تیرگی شیشه‌ی حباب‌ها", look.bubblePct, 40, 100, true) { update(look.copy(bubblePct = it)) }, x0 + 40, y + 38 - 26, x1 - 40, y + 38 - 26 + 107)
+        y += 140 + 34
+        // بازگشت به پیش‌فرض (با «برگردان» ۴ ثانیه‌ای)
+        place(text("بازگشت به پیش‌فرض", 36f, acc, true).apply {
+            gravity = Gravity.CENTER; background = glass(50f, Color.argb(200, 10, 9, 7), 220, false); isClickable = true; isFocusable = true
             setOnClickListener {
                 val before = look
                 update(VeloraLook.Look(photoPath = before.photoPath))
-                try {
-                    com.google.android.material.snackbar.Snackbar.make(root, "ظاهر به پیش‌فرض برگشت", 4000).setAction("برگردان") { update(before) }.show()
-                } catch (_: Exception) {}
+                try { com.google.android.material.snackbar.Snackbar.make(root, "ظاهر به پیش‌فرض برگشت", 4000).setAction("برگردان") { update(before) }.show() } catch (_: Exception) {}
             }
-        }
-        col.addView(reset, LinearLayout.LayoutParams(-1, pxi(100f)).apply { leftMargin = pxi(150f); rightMargin = pxi(150f) })
+        }, x0 + 150, y, x1 - 150, y + 100)
+        y += 100
+        abs.minimumHeight = Y(y) + insetBottom + X(30f)
+        col.setPadding(0, 0, 0, 0)
         root.invalidate()
         scroll.post { scroll.scrollTo(0, sy) }
     }
 
-    private fun coverArt(src: Bitmap, w: Int, h: Int, vw: Int, vh: Int): Bitmap {
+    private fun coverArt(src: Bitmap, w: Int, h: Int, vw: Int, vh: Int, plain: Boolean = false): Bitmap {
         // مثل personalize.default_art(540,1200): هنر پیش‌فرض روی بوم ۵۴۰×۱۲۰۰ و بعد cover در کاشی
-        val canvasBm = Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888)
-        Canvas(canvasBm).apply { drawColor(Color.rgb(3, 3, 3)); drawBitmap(src, null, RectF(0f, 0f, vw.toFloat(), vw.toFloat() * src.height / src.width), Paint(Paint.FILTER_BITMAP_FLAG)) }
+        val canvasBm = if (plain) src else Bitmap.createBitmap(vw, vh, Bitmap.Config.ARGB_8888).also {
+            Canvas(it).apply { drawColor(Color.rgb(3, 3, 3)); drawBitmap(src, null, RectF(0f, 0f, vw.toFloat(), vw.toFloat() * src.height / src.width), Paint(Paint.FILTER_BITMAP_FLAG)) }
+        }
         val kk = max(w.toFloat() / vw, h.toFloat() / vh)
         val cw = (w / kk).roundToInt(); val ch = (h / kk).roundToInt()
         val x = (vw - cw) / 2; val y = (vh - ch) / 2
