@@ -34,6 +34,16 @@ object AudioCapture {
     @Volatile private var lastNoiseAt = 0L
     private const val PRIOR_TTL_MS = 3 * 60_000L
     private const val SILENCED_MS = 2000
+    /** میکروفون گفت‌وگوی هم‌زمان/barge-in همین حالا باز است (ضبط دیگر باید صبر کند تا بسته شود) */
+    @Volatile var bargeOpen = false
+        private set
+
+    /** صبر تا میکروفون barge-in بسته شود (حلقه‌اش هر ۲۰ میلی‌ثانیه شرط را می‌سنجد) */
+    suspend fun awaitBargeClosed(maxMs: Long) {
+        var w = 0L
+        while (bargeOpen && w < maxMs) { kotlinx.coroutines.delay(20); w += 20 }
+    }
+
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
 
@@ -58,12 +68,13 @@ object AudioCapture {
     ): Result? = withContext(Dispatchers.IO) {
         // حلقه‌ی بیدارباش باید میکروفون را واقعاً رها کرده باشد (دو ضبط هم‌زمان روی بعضی گوشی‌ها یکی را بی‌صدا می‌کند)
         WakeWordService.awaitMicReleased(900)
+        awaitBargeClosed(600)
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50 // ۲۰ میلی‌ثانیه
         val ownPlaying = LocalPlayer.isPlaying()
-        // صدای خود ولورا که همین الان تمام شد «پخش» حساب نشود
-        val otherAudible = !ownPlaying && System.currentTimeMillis() - ownPlaybackEndedAt > 1500 &&
-            try { MediaFocus.otherAudible(DastyarApp.app) } catch (_: Throwable) { false }
+        // ۲.۲۴: پخش اپ دیگر پیش از ضبط تشخیص داده می‌شود (سهم صدای خود ولورا کم می‌شود) و اول فوکوس موقت گرفته و کمی صبر می‌شود
+        // تا آن اپ مکث/آرام شود؛ بعد میکروفون باز می‌شود (MediaFocus.prepareCapture)
+        val otherAudible = !ownPlaying && try { MediaFocus.prepareCapture(DastyarApp.app, "turn") } catch (_: Throwable) { false }
         val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs)
         AudioDiag.log("turn", "capture start ownPlaying=$ownPlaying otherAudible=$otherAudible held=${MediaFocus.state} " +
             "sources=${plan.sources.joinToString("/") { MicPolicy.name(it) }} aec=${plan.ownAec} wait=${waitForSpeechMs}ms max=${plan.maxMs}ms")
@@ -208,7 +219,9 @@ object AudioCapture {
         onOnset: () -> Unit = {},
         onCancel: () -> Unit = {},
         /** RMS پخشِ همین لحظه‌ی ولورا (مرجع رد صدای خودش)، ‎-1 نامعلوم */
-        playbackRef: () -> Double = { -1.0 }
+        playbackRef: () -> Double = { -1.0 },
+        /** ۲.۲۴ گفت‌وگوی هم‌زمان: پارامترهای VAD (null = همان رفتار قدیمی barge-in بعد از جواب) */
+        gate: DuplexPolicy.Gate? = null
     ): Result? = withContext(Dispatchers.IO) {
         // روی بلندگو بدون AEC فقط وقتی مرجع پخش (PCM) در دست است گوش می‌دهیم
         if (needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
@@ -221,7 +234,8 @@ object AudioCapture {
         if (needAec && aec == null && playbackRef() < 0) { rec.release(); return@withContext null }
         val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
         // رد صدای خود ولورا با مرجع پخش (OwnVoiceGate)؛ روی بلندگو حاشیه‌ی بیشتر
-        val det = OwnVoiceGate(echoMargin = if (needAec) (if (aec != null) 2.2 else 3.0) else 1.5, strictWhenNoRef = needAec)
+        val det = if (gate != null) OwnVoiceGate(needMs = gate.needMs, onsetMs = gate.onsetMs, echoMargin = gate.echoMargin, strictWhenNoRef = gate.strictWhenNoRef)
+            else OwnVoiceGate(echoMargin = if (needAec) (if (aec != null) 2.2 else 3.0) else 1.5, strictWhenNoRef = needAec)
         val eos = EndOfSpeech(prior = EndOfSpeech.learnedPause)
         val pre = ArrayDeque<ByteArray>()   // ۴۰۰ میلی‌ثانیه‌ی قبل از تأیید (شروع حرف کاربر)
         val out = ByteArrayOutputStream()
@@ -231,7 +245,11 @@ object AudioCapture {
         // بعد از قطع صدای دستیار، پایان حرف با سطح نویز نوبت قبل سنجیده می‌شود
         val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
         val ownAec = OwnAecTap(rec, "barge")
+        // ۲.۲۴: پژواک صدای خود ولورا با PCM همان TTS (NLMS)، علاوه بر AEC گوشی
+        val ttsAec = OwnAecTap(rec, "barge-tts", TtsEchoReference)
+        var voiced = 0L
         OwnCapture.begin()
+        bargeOpen = true
         try {
             rec.startRecording()
             while (isActive) {
@@ -247,6 +265,7 @@ object AudioCapture {
                 readErrors = 0
                 // اگر پخش‌کننده‌ی ولورا هم‌زمان از بلندگو پخش می‌کند، پژواکش با مرجع دقیق کم می‌شود
                 ownAec.process(buf, n)
+                ttsAec.process(buf, n)
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 val rms = sqrt(sum / n)
@@ -262,23 +281,26 @@ object AudioCapture {
                             onBargeIn()
                             pre.forEach { out.write(it) }; pre.clear()
                             eos.feed(true, det.runMs)
+                            voiced = det.runMs.toLong()
+                            if (ttsAec.used) AudioDiag.log("barge", "confirmed with TTS AEC ${ttsAec.summary()}")
                         }
                         OwnVoiceGate.Event.NONE -> {}
                     }
                 } else {
                     out.write(bytes); afterMs += 20
                     onLevel(((rms / (endThr * 3)).toFloat()).coerceIn(0f, 1f))
-                    if (rms > endThr) silenceMs = 0 else silenceMs += 20
+                    if (rms > endThr) { silenceMs = 0; voiced += 20 } else silenceMs += 20
                     if (eos.feed(rms > endThr, 20) && afterMs >= 600) { EndOfSpeech.learn(eos.longestResumedPause); break }
                     if (afterMs > maxMs) break
                 }
             }
         } finally {
+            bargeOpen = false
             OwnCapture.end()
             try { rec.stop() } catch (_: Exception) {}
             rec.release(); ns?.release(); aec?.release()
         }
-        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), afterMs)
+        if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced)
     }
 
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {

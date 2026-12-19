@@ -58,7 +58,27 @@ object ModelQuota {
     const val COOLDOWN_5XX_MS = 5 * 60_000L
     const val COOLDOWN_QUOTA_MS = 3 * 60_000L
 
-    fun isPerDay(body: String): Boolean = body.contains("PerDay", ignoreCase = true)
+    fun isPerDay(body: String): Boolean = body.contains("PerDay", ignoreCase = true) || body.contains("per day", ignoreCase = true) ||
+        body.contains("daily", ignoreCase = true)
+
+    // ───── ۲.۲۴: یادداشت روزانه‌ی «سهمیه تمام شد»
+    // 429ای که نشانه‌ی «روزانه» نداشت فقط ۳ دقیقه کنار می‌رفت و مدل تمام‌شده (مثلاً gemini-4-helium) هر چند دقیقه دوباره امتحان
+    // می‌شد (هر بار یک درخواست هدر و چند صد میلی‌ثانیه تأخیر). حالا دومین 429ِ غیردقیقه‌ای همان مدل در همان روز PT یعنی
+    // «تمام شده تا نیمه‌شب PT».
+    const val K_QUOTA_HITS = "quota_hits"
+    const val DAY_AFTER_HITS = 2
+
+    /** ثبت یک 429 غیردقیقه‌ای برای [model] در [today]؛ (json تازه، تعداد امروز) */
+    fun noteQuotaHit(json: String?, model: String, today: String): Pair<String, Int> {
+        val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }
+        val hits = if (old.optString("day") == today) old.optJSONObject("hits") ?: JSONObject() else JSONObject()
+        val n = hits.optInt(model, 0) + 1
+        hits.put(model, n)
+        return JSONObject().put("day", today).put("hits", hits).toString() to n
+    }
+
+    /** با این تعداد 429 امروز، مدل تا نیمه‌شب PT کنار برود؟ */
+    fun exhaustedAfterHits(hitsToday: Int): Boolean = hitsToday >= DAY_AFTER_HITS
 
     // ───── پاک کردن کنارگذاشته‌ها با به‌روزرسانی برنامه
     // کنارگذاشته‌های ذخیره‌شده با منطق نسخه‌های قبل (مثلاً «تا نیمه‌شب» برای بی‌پاسخی) بعد از نصب نسخه‌ی تازه معتبر نیستند.
@@ -69,7 +89,7 @@ object ModelQuota {
     /** @return true اگر کنارگذاشته‌ها پاک شدند */
     fun resetOnUpgrade(kv: MemKV, currentVersion: Int): Boolean {
         if (!upgraded(kv.get(K_APP_VERSION), currentVersion)) return false
-        kv.put(K_EXHAUSTED, "{}"); kv.put(K_COOLDOWN, "{}"); kv.put(K_APP_VERSION, currentVersion.toString())
+        kv.put(K_EXHAUSTED, "{}"); kv.put(K_COOLDOWN, "{}"); kv.put(K_QUOTA_HITS, "{}"); kv.put(K_APP_VERSION, currentVersion.toString())
         return true
     }
 

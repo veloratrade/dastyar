@@ -174,6 +174,15 @@ class Prefs(context: Context) {
         get() = sp.getString("barge_in", "on") ?: "on"
         set(v) = sp.edit().putString("barge_in", v).apply()
 
+    /**
+     * ۲.۲۴: گفت‌وگوی هم‌زمان (مثل حالت صوتی ChatGPT): میکروفون در تمام مدتی که ولورا حرف می‌زند یا کاری را انجام می‌دهد باز است؛
+     * همین که کاربر شروع به حرف زدن کند صدای ولورا قطع و حرف تازه شنیده می‌شود (جواب، دستور تازه یا لغو کار جاری).
+     * پیش‌فرض روشن؛ «قطع حرف ولورا» (bargeIn=off) هم آن را خاموش می‌کند.
+     */
+    var fullDuplex: Boolean
+        get() = sp.getBoolean("full_duplex", true)
+        set(v) = sp.edit().putBoolean("full_duplex", v).apply()
+
     /** حذف پژواک خود ولورا (مرجع دقیق پخش‌کننده‌ی داخلی) روی میکروفون بیدارباش وقتی آهنگ از بلندگو پخش می‌شود */
     var ownAec: Boolean
         get() = sp.getBoolean("own_aec", true)

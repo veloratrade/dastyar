@@ -85,6 +85,53 @@ object LocalPlayer {
 
     fun setDucked(on: Boolean) { if (ducked != on) { ducked = on; applyVolume() } }
 
+    /** کاربر (یا فرمان) صریحاً مکث کرد؛ مکث موقت فوکوس/گوش دادن نیست */
+    @Volatile private var userPaused = false
+    /** لحظه‌ی درخواست شروع آهنگ فعلی (برای مهلت «در حال شروع») */
+    @Volatile private var startRequestedAt = 0L
+
+    /**
+     * ۲.۲۴: وضعیت دقیق پخش‌کننده برای بررسی پخش؛ «در حال شروع» (رمزگشا هنوز اولین بافر را نداده) هم پخش حساب می‌شود
+     * تا مسیریاب پیش از شروع واقعی سراغ کار روی صفحه (و پخش‌کننده‌ی گوشی) نرود. [OwnPlayback]
+     */
+    fun ownState(now: Long = System.currentTimeMillis()): OwnPlayback.State {
+        val s = song; val p = mp
+        return OwnPlayback.state(
+            active = s != null || p != null,
+            started = s?.hasStarted ?: (p != null),
+            playing = isPlaying(),
+            userPaused = userPaused,
+            transientPaused = pausedByFocus || hold.held,
+            failed = s?.failed == true && p == null,
+            sinceStartMs = now - startRequestedAt)
+    }
+
+    /**
+     * صبر تا اولین صدای واقعی (اولین بافر در AudioTrack یا شروع MediaPlayer)، حداکثر [timeoutMs].
+     * true یعنی پخش شروع شد، یا هنوز بی‌خطا «در حال شروع» است (رمزگشای کند)؛ false یعنی شکست خورد/متوقف شد.
+     */
+    suspend fun awaitStarted(timeoutMs: Long): Boolean {
+        val t0 = System.currentTimeMillis()
+        var idleSince = 0L
+        while (System.currentTimeMillis() - t0 < timeoutMs) {
+            when (ownState()) {
+                OwnPlayback.State.PLAYING -> { log("first audio confirmed after ${System.currentTimeMillis() - t0}ms"); return true }
+                OwnPlayback.State.FAILED -> { log("start failed while waiting"); return false }
+                OwnPlayback.State.PAUSED -> return false
+                // بین شکست رمزگشا و جایگزینی MediaPlayer لحظه‌ای هیچ موتوری نیست؛ کمی صبر
+                OwnPlayback.State.IDLE -> { if (idleSince == 0L) idleSince = System.currentTimeMillis() else if (System.currentTimeMillis() - idleSince > 800 || queue.isEmpty()) return false }
+                else -> idleSince = 0L
+            }
+            kotlinx.coroutines.delay(50)
+        }
+        val st = ownState()
+        log("start wait ${timeoutMs}ms ended in $st")
+        return OwnPlayback.countsAsPlaying(st)
+    }
+
+    /** چند میلی‌ثانیه از درخواست شروع آهنگ فعلی گذشته (‎-1 اگر چیزی شروع نشده) */
+    fun sinceStartMs(): Long = if (startRequestedAt == 0L || !active) -1L else System.currentTimeMillis() - startRequestedAt
+
     fun engineName(): String = when { song != null -> "codec+AudioTrack"; mp != null -> "MediaPlayer"; else -> "none" }
 
     @Synchronized fun play(ctx: Context, uris: List<Uri>, titles: List<String>, start: Int = 0): Boolean {
@@ -117,6 +164,8 @@ object LocalPlayer {
         EchoReference.setPlaying(false)
         if (i !in queue.indices || tried >= queue.size) return false
         pos = i; title = names.getOrNull(i) ?: ""
+        userPaused = false
+        startRequestedAt = System.currentTimeMillis()
         val app = ctx.applicationContext
         val s = CodecSong(app, queue[i], startMs, ::volume) { which, producedAudio ->
             main.post { onSongEnd(app, which, producedAudio, i, tried) }
@@ -156,8 +205,8 @@ object LocalPlayer {
     private fun resumeEngine() { song?.resume(); try { mp?.takeIf { !it.isPlaying }?.start() } catch (_: Exception) {} }
 
     // فرمان‌های صریح (کاربر، اعلان، دستور): مکثِ «گوش دادن» دیگر خودکار ادامه داده نمی‌شود
-    @Synchronized fun pause() { hold.userAction(); pausedByFocus = false; pauseEngine(); publish() }
-    @Synchronized fun resume() { hold.userAction(); pausedByFocus = false; resumeEngine(); publish() }
+    @Synchronized fun pause() { hold.userAction(); pausedByFocus = false; userPaused = true; pauseEngine(); publish() }
+    @Synchronized fun resume() { hold.userAction(); pausedByFocus = false; userPaused = false; resumeEngine(); publish() }
     @Synchronized fun next(ctx: Context) { hold.userAction(); if (queue.isNotEmpty()) startAt(ctx, (pos + 1) % queue.size); publish() }
     @Synchronized fun previous(ctx: Context) { hold.userAction(); if (queue.isNotEmpty()) startAt(ctx, if (pos == 0) queue.lastIndex else pos - 1); publish() }
     @Synchronized fun seekTo(ctx: Context, ms: Long) {
@@ -268,7 +317,10 @@ object LocalPlayer {
     }
 
     /** از رشته‌ی پخش: وضعیت تازه (شروع واقعی صدا) در اعلان */
-    internal fun onSongStarted() { main.post { publish() } }
+    internal fun onSongStarted() {
+        log("first buffer playing after ${System.currentTimeMillis() - startRequestedAt}ms (AEC reference live=${EchoReference.live()})")
+        main.post { publish() }
+    }
 }
 
 /**
@@ -296,6 +348,9 @@ internal class CodecSong(
     private val thread = Thread({ run() }, "velora-player")
 
     val isPlaying get() = started && !paused && !userStopped
+    /** اولین بافر به AudioTrack رسید */
+    val hasStarted get() = started
+    val failed get() = error != null
 
     fun start() = thread.start()
 
@@ -451,8 +506,9 @@ internal class CodecSong(
                         written += w
                     }
                     framesWritten += frames
-                    if (!started && !userStopped) { started = true; LocalPlayer.onSongStarted() }
+                    // مرجع AEC پیش از اعلام شروع زنده شود (بیدارباش/ضبط همان لحظه حذف پژواک را روشن کند)
                     if (!paused) EchoReference.setPlaying(true)
+                    if (!started && !userStopped) { started = true; LocalPlayer.onSongStarted() }
                     val now = System.nanoTime()
                     if (now - lastTs > 100_000_000L) {
                         lastTs = now

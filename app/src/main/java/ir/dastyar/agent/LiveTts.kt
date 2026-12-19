@@ -253,6 +253,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         kotlinx.coroutines.coroutineScope {
             val player = launch(kotlinx.coroutines.Dispatchers.IO) {
                 var t: AudioTrack? = null
+                // ۲.۲۴: PCM همین جمله مرجع حذف پژواک گفت‌وگوی هم‌زمان است (TtsEchoReference)
+                val refFeed = TtsRefFeeder(24000)
                 for (c in chunks) {
                     if (t == null) {
                         log("live $model first audio in ${System.currentTimeMillis() - t0}ms")
@@ -267,8 +269,10 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         track = t; t.play()
                         val tt = t
                         OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
+                        refFeed.begin(tt)
                     }
                     OutputLevel.push(c)
+                    refFeed.push(c)
                     if (capture != null && capture.size() + c.size <= AckAudio.MAX_BYTES) capture.write(c)
                     val cur = t ?: break
                     if (!TrackWriter.writeAll(cur, c) { isActive && track === cur }) break
@@ -281,8 +285,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         val frames = (played / 2).toLong()
                         if (isActive && track === tr && tr.playState == AudioTrack.PLAYSTATE_PLAYING) TrackWriter.writeAll(tr, ByteArray(48000), maxWaitMs = 1500) { isActive && track === tr }
                         val w = PlaybackWait(frames, 24000, System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)
-                        while (isActive && track === tr && tr.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
+                        while (isActive && track === tr && tr.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), tr.playbackHeadPosition.toLong() and 0xffffffffL)) { refFeed.tick(); kotlinx.coroutines.delay(40) }
                     } finally {
+                        refFeed.end()
                         OutputLevel.end()
                         try { tr.stop() } catch (_: Exception) {}
                         try { tr.release() } catch (_: Exception) {}

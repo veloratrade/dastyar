@@ -22,6 +22,10 @@ import kotlinx.coroutines.withContext
  * موزیک «خود گوشی» هرگز به یوتیوب/یوتیوب موزیک نمی‌رود مگر کاربر اسمش را بیاورد یا آنلاین بخواهد.
  */
 class MusicActions(private val service: AgentService) {
+    companion object {
+        /** سقف صبر برای اولین صدای پخش‌کننده‌ی داخلی (بعدش اگر بی‌خطا هنوز در حال شروع است، باز هم پخش حساب می‌شود) */
+        const val OWN_START_TIMEOUT_MS = 6000L
+    }
     private val am get() = service.getSystemService(AudioManager::class.java)
 
     /** آخرین نتیجه‌ی بررسی پخش در همین کار (برای دروازه‌ی finish). */
@@ -35,8 +39,11 @@ class MusicActions(private val service: AgentService) {
         var hits = 0
         while (System.currentTimeMillis() - t0 < timeoutMs) {
             delay(250)
-            if (service.speaker.isSpeaking) { hits = 0; continue }
-            if (LocalPlayer.isPlaying() || am.isMusicActive) { if (++hits >= 2) return true } else hits = 0
+            // ۲.۲۴: پخش‌کننده‌ی خود ولورا دقیق شناخته می‌شود (در حال شروع هم پخش است) و صدای TTS همزمان ردش نمی‌کند؛
+            // فقط isMusicActive اپ‌های دیگر وقتی ولورا حرف می‌زند نامعتبر است (OwnPlayback)
+            val own = LocalPlayer.ownState()
+            val speaking = service.speaker.isSpeaking
+            if (OwnPlayback.sample(own, speaking, !speaking && am.isMusicActive)) { if (++hits >= OwnPlayback.hitsNeeded(own)) return true } else hits = 0
         }
         return false
     }
@@ -70,7 +77,14 @@ class MusicActions(private val service: AgentService) {
     }
 
     private fun ok(msg: String): String { lastVerified = true; service.mediaStarted = true; return "${FinishGate.VERIFIED} $msg (پخش با AudioManager تأیید شد)" }
-    private fun notPlaying(msg: String): String { lastVerified = false; return "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». صفحه را ببین و اگر آهنگ/دکمه‌ی پخش دیده می‌شود تپش کن و بعد media_control با status بزن؛ وگرنه صادقانه بگو نتونستم پخش رو شروع کنم (success=false)." }
+    private fun notPlaying(msg: String): String {
+        // ۲.۲۴: پخش‌کننده‌ی خود ولورا همین حالا در حال شروع/پخش است: NOT_PLAYING نده (مسیر سریع به کار روی صفحه نمی‌رود)
+        val own = LocalPlayer.ownState()
+        if (OwnPlayback.overridesNotPlaying(own, LocalPlayer.sinceStartMs())) {
+            AudioDiag.log("player", "not-playing verdict overridden: own player $own")
+            return ok("«${LocalPlayer.title}» با پخش‌کننده‌ی داخلی ولورا در حال پخش است.")
+        }
+        lastVerified = false; return "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». صفحه را ببین و اگر آهنگ/دکمه‌ی پخش دیده می‌شود تپش کن و بعد media_control با status بزن؛ وگرنه صادقانه بگو نتونستم پخش رو شروع کنم (success=false)." }
 
     data class Track(val uri: Uri, val title: String)
 
@@ -118,7 +132,8 @@ class MusicActions(private val service: AgentService) {
             hasBrowser = player != null && BackgroundMedia.browserService(service, player) != null)
         if (routes == listOf(BackgroundPolicy.MusicRoute.IN_APP_PLAYER)) {
             val q = if (generic) list.shuffled() else list
-            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && waitPlaying(3000))
+            // ۲.۲۴: منتظر اولین بافر واقعی (یا «در حال شروع» بی‌خطا) تا مسیریاب پیش از شروع پخش به کار روی صفحه نرود
+            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS))
                 return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی در پس‌زمینه با پخش‌کننده‌ی داخلی ولورا پخش شد (هیچ اپی باز نشد؛ کاربر همان‌جا که بود ماند).")
             return notPlaying("پخش‌کننده‌ی داخلی ولورا پخش را شروع نکرد.")
         }
@@ -144,7 +159,7 @@ class MusicActions(private val service: AgentService) {
         // ۲. پخش‌کننده‌ی داخلی دستیار (بدون رفتن سراغ یوتیوب)
         if (list.isNotEmpty()) {
             val q = if (generic) list.shuffled() else list
-            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && waitPlaying(3000))
+            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS))
                 return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی ولورا پخش شد${if (player == null) " (پخش‌کننده‌ی موزیکی روی گوشی پیدا نشد)" else ""}.")
         }
         if (list.isEmpty() && !HelperActivity.has(service, audioPerm)) return notPlaying("اجازه‌ی «موسیقی و صدا» داده نشد، پس آهنگ‌های گوشی خوانده نشد.")

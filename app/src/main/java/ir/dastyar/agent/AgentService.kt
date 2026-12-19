@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.ByteArrayOutputStream
 import kotlin.coroutines.resume
 
@@ -282,6 +283,7 @@ class AgentService : AccessibilityService() {
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false): Boolean {
         if (sessionActive) return true
+        turnQueue.dropStale().takeIf { it > 0 }?.let { speaker.log("queue: dropped $it stale request(s) (>10 min)") }
         // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس). پخش موزیک هرگز «تماس» نیست (AudioModePolicy).
         if (prefs.callAwareMic && CallMonitor.inCall()) {
             speaker.log("session: refused (in call: ${CallMonitor.line})")
@@ -324,23 +326,38 @@ class AgentService : AccessibilityService() {
             val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
             // بعد از شروع پخش: یک نوبت کوتاه گوش دادن روی موزیک (بدون نیاز به اسم)، با FollowUpPolicy
             var mediaFollowUp = false
+            // ۲.۲۴: جواب قبلی ولورا یک سؤال بله/نه بود (ReplyQuestion): نوبت بعد مسیر تأیید ([confirm]) دارد
+            var replyQ: String? = null
             try {
                 while (sessionActive) {
                     // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
-                    if (speaker.isSpeaking) { awaitSpeechEnd(); delay(350) }
+                    // ۲.۲۴ گفت‌وگوی هم‌زمان: وسط حرف ولورا هم میکروفون باز است؛ حرف کاربر صدا را قطع و نوبت بعد می‌شود
+                    if (speaker.isSpeaking) {
+                        val dp = if (bargePcm == null && duplexOn()) duplexWatch(null) else null
+                        if (dp != null) bargePcm = dp else { awaitSpeechEnd(); delay(350) }
+                    }
                     if (!sessionActive) break
                     setVoice("listening", if (turns == 0 && fromWake) "بفرمایید…" else "گوش می‌دم…")
                     speaker.prewarm()
                     // صدای نوبت قبلی که کاربر وسط حرف دستیار گفت (barge-in) همین‌جا استفاده می‌شود
-                    val pre = (if (turns == 0) firstPcm?.let { AudioCapture.Result(it) } else null) ?: bargePcm.also { bargePcm = null }
-                    val pendingQ = runner.hasPendingQuestion
+                    val pre0 = (if (turns == 0) firstPcm?.let { AudioCapture.Result(it) } else null) ?: bargePcm.also { bargePcm = null }
+                    // ۲.۲۴: درخواستی که کاربر وسط کار قبلی گفت (صف FIFO، TaskInterrupt) نوبت خودش را بدون ضبط تازه می‌گیرد
+                    val queued = if (pre0 == null) turnQueue.poll() else null
+                    if (queued != null) {
+                        mediaFollowUp = false
+                        speaker.log("queue: running queued request (${turnQueue.size} left)")
+                        AudioDiag.log("duplex", "queue → next request (${if (queued.text != null) "text" else "audio"}, ${turnQueue.size} left)")
+                    }
+                    val queuedText = queued?.text
+                    val pre = pre0 ?: queued?.pcm
+                    val pendingQ = runner.hasPendingQuestion || replyQ != null
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
-                    if (pre == null && remaining <= 0 && !pendingQ && !mediaFollowUp) break
-                    if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
-                    if (turns == 0 && pre == null && !fromWake && offerPending()) { /* پرسیده شد؛ حالا گوش می‌دهد */ }
+                    if (pre == null && queuedText == null && remaining <= 0 && !pendingQ && !mediaFollowUp) break
+                    if (turns == 0 && pre == null && queuedText == null && wakeMs > 0) delay(wakeMs + 80L)
+                    if (turns == 0 && pre == null && queuedText == null && !fromWake && offerPending()) { /* پرسیده شد؛ حالا گوش می‌دهد */ }
                     if (!sessionActive) break
                     var micFailed = false
-                    val heard = if (pre != null) pre else if (mediaFollowUp) (try {
+                    val heard = if (queuedText != null) AudioCapture.Result(ByteArray(0), voicedMs = 1000L) else if (pre != null) pre else if (mediaFollowUp) (try {
                         // روی موزیک با صدای کامل گوش می‌دهد (حذف پژواک)؛ همین که صحبتی شروع شد موزیک آرام می‌شود
                         AudioCapture.record(
                             waitForSpeechMs = FollowUpPolicy.WINDOW_MS,
@@ -353,7 +370,8 @@ class AgentService : AccessibilityService() {
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
                             // وقتی پخش‌کننده‌ی ولورا به‌خاطر همین گفت‌وگو مکث است، بعد از جواب کوتاه‌تر منتظر می‌ماند تا آهنگ زودتر برگردد
-                            waitForSpeechMs = if (pendingQ) 20_000L
+                            waitForSpeechMs = if (runner.hasPendingQuestion) 20_000L
+                                else if (replyQ != null) ReplyQuestion.WAIT_MS
                                 else if (turns > 0 && MediaFocus.state == ListenHold.State.OWN_PAUSED) minOf(5000L, remaining).coerceAtLeast(3000L)
                                 else minOf(9000L, remaining).coerceAtLeast(3000L),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
@@ -385,6 +403,7 @@ class AgentService : AccessibilityService() {
                         if (inPhoneCall()) { quietEnd = true; break }
                         if (micFailed) break
                         // سؤال بی‌جواب مانده: یک بار دیگر یادآوری کن، بعد بی‌آن‌که سؤال فراموش شود ببند
+                        if (replyQ != null) AudioDiag.log("confirm", "no answer to reply question within ${ReplyQuestion.WAIT_MS}ms (reprompt=${reprompts < 1})")
                         if (pendingQ && reprompts < 1) { reprompts++; speaker.speak("مُنتَظِرِ جَوابِتَم."); continue }
                         if (pendingQ) { keepPendingOnce = true; speaker.speak("باشه، هَر وَقت خواستی صِدام کُن؛ اَدامه‌ش می‌دیم."); awaitSpeechEnd() }
                         break // سکوت: پایان گفت‌وگو
@@ -402,7 +421,7 @@ class AgentService : AccessibilityService() {
                     var sttError: Exception? = null
                     val tStt = System.currentTimeMillis()
                     // Gemini (با فکر کمینه و مدل پشتیبان هم‌زمان) و در صورت وجود، تشخیص فارسی روی خود گوشی؛ اولین جواب معتبر
-                    val stt = kotlinx.coroutines.coroutineScope {
+                    val stt = if (queuedText != null) SttOutcome(queuedText, "queued", null) else kotlinx.coroutines.coroutineScope {
                         val wake = if (fromWake && turns == 0) prefs.wakePhrase else null
                         val cloud = async { try { Result.success(gemini.transcribe(AudioCapture.wav(heard.pcm), wake)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
                         val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
@@ -491,7 +510,7 @@ class AgentService : AccessibilityService() {
                     misses = 0
                     lastActive = System.currentTimeMillis()
                     // «بعدی/قبلی/قطع کن/پخش کن/صدا رو زیاد کن» وسط موزیک: محلی و فوری، بدون Gemini؛ گفت‌وگو بی‌صدا بسته می‌شود
-                    if (tryLocalMedia(text)) { quietEnd = true; break }
+                    if (tryLocalMedia(text)) { if (turnQueue.isEmpty) { quietEnd = true; break } else { turns++; continue } }
                     // جواب به «ادامه‌ی …؟»
                     if (offerOpen) {
                         offerOpen = false
@@ -510,7 +529,15 @@ class AgentService : AccessibilityService() {
                     var hint = ""
                     val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
                     // «برو»، «بزن»، «آره برو دیگه» در جواب سؤال دستیار یعنی «انجامش بده»، نه «خاموش شو»
-                    when (VoiceText.classifyTurn(text, runner.hasPendingQuestion, taskInProgress)) {
+                    // جواب به سؤال بله/نه‌ای که ولورا آخر جوابش پرسید: مثل تأیید سنجیده و ثبت می‌شود
+                    val answeredQ = replyQ
+                    if (answeredQ != null) {
+                        replyQ = null
+                        val verdict = VoiceText.yesNoVerdict(text)
+                        AudioDiag.log("confirm", "reply-question answer verdict=${verdict ?: "unclear→model"} (${text.length} chars)")
+                        hint = (if (hint.isBlank()) "" else "$hint\n") + ReplyQuestion.hint(answeredQ, verdict)
+                    }
+                    when (VoiceText.classifyTurn(text, runner.hasPendingQuestion || answeredQ != null, taskInProgress)) {
                         VoiceText.Turn.END_SESSION -> {
                             speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
                             awaitSpeechEnd()
@@ -541,9 +568,22 @@ class AgentService : AccessibilityService() {
                             hint = (if (hint.isBlank()) "" else "$hint\n") + Interruption.hint(spoken, unspoken)
                         }
                     }
-                    runTask(text, inApp(), hint)
-                    // barge-in: اگر کاربر وسط جواب حرف زد، صدای دستیار فوراً قطع و حرف کاربر همان‌جا ضبط می‌شود
-                    bargePcm = if (canBargeIn()) awaitReplyOrBargeIn() else null
+                    // درخواست صف یا اصلاحِ کار قبلی (TaskInterrupt): با یادداشتش به مدل می‌رسد
+                    queued?.note?.takeIf { it.isNotBlank() }?.let { n -> hint = (if (hint.isBlank()) "" else "$hint\n") + n }
+                    // ۲.۲۴: گفت‌وگوی هم‌زمان — میکروفون در تمام مدت کار و جواب باز است؛ حرف کاربر صدا را فوراً قطع می‌کند و
+                    // اگر کاری در جریان است، TaskInterrupt تصمیم می‌گیرد: اصلاح / لغو / صف / جواب (هرگز لغو پیش‌فرض).
+                    // خاموش: barge-in قدیمی بعد از جواب.
+                    bargePcm = if (duplexOn()) runTaskDuplex(text, hint) else {
+                        runTask(text, inApp(), hint)
+                        // barge-in: اگر کاربر وسط جواب حرف زد، صدای دستیار فوراً قطع و حرف کاربر همان‌جا ضبط می‌شود
+                        if (canBargeIn()) awaitReplyOrBargeIn() else null
+                    }
+                    // ۲.۲۴: جواب با سؤال بله/نه تمام شد ← نوبت بعد مسیر تأیید
+                    // (وقتی درخواست بعدی در صف است، جواب این کار سؤال نوبت بعد نیست)
+                    replyQ = lastReplyText.takeIf { turnQueue.isEmpty && !callPlaced && !mediaStarted && ReplyQuestion.isYesNo(it) }
+                    replyQ?.let { AudioDiag.log("confirm", "reply asks yes/no (${it.length} chars) → listening for the answer up to ${ReplyQuestion.WAIT_MS}ms${if (bargePcm != null) " (answered during reply)" else ""}") }
+                    // جوابی که دیرتر شروع شد هم با میکروفون باز گفته شود
+                    if (bargePcm == null && speaker.isSpeaking && duplexOn()) bargePcm = duplexWatch(null)
                     awaitSpeechEnd()
                     lastActive = System.currentTimeMillis()
                     turns++
@@ -553,6 +593,12 @@ class AgentService : AccessibilityService() {
                         break
                     }
                     if (bargePcm != null) { endAfterReply = false; mediaStarted = false; continue }
+                    if (!turnQueue.isEmpty) {
+                        // درخواست بعدی صف: گفت‌وگو بسته نمی‌شود؛ آهنگی که همین کار شروع کرد با صدای کامل ادامه دارد
+                        endAfterReply = false
+                        if (mediaStarted) { mediaStarted = false; releaseFocus() }
+                        continue
+                    }
                     if (endAfterReply) { awaitSpeechEnd(); break }
                     if (mediaStarted) {
                         // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو بسته نمی‌شود؛ چند ثانیه روی موزیک (با حذف پژواک) گوش می‌دهد
@@ -631,6 +677,237 @@ class AgentService : AccessibilityService() {
         if (!sessionActive || callPlaced || mediaStarted || endAfterReply || !speaker.isSpeaking) return false
         if (CallMonitor.inCall()) return false
         return when (prefs.bargeIn) { "on" -> true; "auto" -> headphonesOut(); else -> false }
+    }
+
+    // ───── گفت‌وگوی هم‌زمان (۲.۲۴، DuplexPolicy/DuplexMachine)
+    private val duplex = DuplexMachine()
+    /** ضبط‌های انحصاری (تأیید بله/نه): میکروفون هم‌زمان بسته می‌ماند */
+    private val exclusiveCapture = java.util.concurrent.atomic.AtomicInteger()
+    /** کاربر وسط کار حرف زد: تا پایان این نوبت، ولورا (روایت/جواب کار قدیمی) با صدا حرف نمی‌زند */
+    @Volatile var duplexMuted = false
+        private set
+    /** ۲.۲۴: درخواست‌هایی که کاربر وسط کار گفت (FIFO؛ اصلاحِ کار جاری جلوی صف) — TaskInterrupt */
+    private val turnQueue = RequestQueue<QueuedTurn>()
+    /** جواب کار که وقتی کاربر حرف می‌زد آمد (بی‌صدا ماند)؛ اگر کار ادامه پیدا کرد (صف/جواب)، بعد گفته می‌شود */
+    @Volatile private var heldReply: String? = null
+
+    private fun duplexOn(): Boolean = DuplexPolicy.enabled(prefs.fullDuplex, prefs.bargeIn, headphonesOut())
+
+    private fun duplexSnapshot(speaking: Boolean, taskActive: Boolean) = DuplexPolicy.Snapshot(
+        sessionActive = sessionActive, assistantSpeaking = speaking, taskRunning = taskActive,
+        inCall = prefs.callAwareMic && CallMonitor.inCall(), callPlaced = callPlaced,
+        exclusiveCapture = exclusiveCapture.get() > 0 || yesNoJob?.isActive == true,
+        mediaStarted = mediaStarted,
+        otherPlayback = try { MediaFocus.otherAudible(this) } catch (_: Throwable) { false },
+        ownPlayerPlaying = LocalPlayer.isPlaying(), ownRefLive = EchoReference.live())
+
+    /** کار را با میکروفون باز اجرا می‌کند. صدای کاربر (نوبت بعد) یا null وقتی کار و جوابش بی‌وقفه تمام شد. */
+    private suspend fun runTaskDuplex(text: String, hint: String): AudioCapture.Result? = kotlinx.coroutines.coroutineScope {
+        val task = launch { runTask(text, inApp(), hint) }
+        val r = try { duplexWatch(task, text) } finally { duplexMuted = false }
+        // هرگز لغو پیش‌فرض: صدای کاربری که بدون تصمیم ماند، پشت کار جاری در صف می‌رود
+        if (r != null && task.isActive) { turnQueue.add(QueuedTurn(null, r, DuplexNote.queued(text))); task.join(); null }
+        else { task.join(); r }
+    }
+
+    /**
+     * تا وقتی ولورا حرف می‌زند یا [task] در جریان است، میکروفون هم‌زمان باز است (با مکث برای تأییدهای بله/نه و تماس).
+     * حرف تأییدشده‌ی کاربر: TTS فوراً قطع، ضبط تا پایان حرف، بعد مسیر (DuplexMachine).
+     */
+    private suspend fun duplexWatch(task: Job?, request: String = currentRequest): AudioCapture.Result? {
+        duplex.reset()
+        heldReply = null
+        var announced = false
+        var idleSince = 0L
+        while (sessionActive) {
+            val taskActive = task?.isActive == true
+            val speaking = speaker.isSpeaking
+            duplex.assistantSpeaking(speaking); duplex.taskRunning(taskActive)
+            if (!taskActive && !speaking) {
+                // جواب کار ممکن است چند صد میلی‌ثانیه بعد از پایان کار شروع شود: کمی صبر تا آن هم با میکروفون باز گفته شود
+                if (task == null) return null
+                if (idleSince == 0L) idleSince = System.currentTimeMillis()
+                if (System.currentTimeMillis() - idleSince > 500) return null
+                delay(50); continue
+            }
+            idleSince = 0L
+            if (speaking && speaker.overdue()) { awaitSpeechEnd(); continue }
+            if (!DuplexPolicy.shouldListen(duplexSnapshot(speaking, taskActive))) { delay(100); continue }
+            if (!announced) { announced = true; AudioDiag.log("duplex", "mic open while ${if (speaking) "speaking" else "working"} (task=$taskActive)") }
+            val r = duplexListenOnce(task)
+            if (r == null) {
+                if (duplex.state == DuplexMachine.State.INTERRUPTED) { AudioDiag.log("duplex", "interrupt capture too short → continuing"); duplexMuted = false }
+                duplex.reset(); delay(60); continue
+            }
+            when (duplex.captured(r.voicedMs, task?.isActive == true)) {
+                DuplexMachine.Effect.ROUTE -> {
+                    speaker.log("duplex: interrupt routed as next turn (${r.voicedMs}ms voiced)")
+                    return r
+                }
+                DuplexMachine.Effect.DECIDE -> {
+                    // ۲.۲۴: ولورا ساکت شد و گوش داد؛ کار جاری کورکورانه لغو نمی‌شود — TaskInterrupt تصمیم می‌گیرد
+                    val t = task
+                    if (t == null || !t.isActive) { speaker.log("duplex: task ended while user spoke → routed as next turn"); duplexMuted = false; return r }
+                    when (decideDuringTask(t, request, r)) {
+                        TaskInterrupt.Decision.MODIFY, TaskInterrupt.Decision.CANCEL -> { duplexMuted = false; return null }
+                        else -> { duplexMuted = false; duplex.reset(); continue }
+                    }
+                }
+                DuplexMachine.Effect.DROP -> {
+                    AudioDiag.log("duplex", "interrupt dropped (only ${r.voicedMs}ms voiced)")
+                    duplexMuted = false; duplex.reset(); continue
+                }
+                else -> return r
+            }
+        }
+        return null
+    }
+
+    /**
+     * حرف کاربر وسط کار: رونویسی (کار ادامه دارد)، تصمیم TaskInterrupt (پیش‌بررسی گوشی، بعد Gemini؛ خطا → صف) و اجرا.
+     * MODIFY/CANCEL کار را فقط در مرز امن (StepGuard: نیمه‌تایپ/نیمه‌لمس رها نمی‌شود) متوقف می‌کنند. null یعنی صدا/نویز (نادیده).
+     */
+    private suspend fun decideDuringTask(task: Job, request: String, r: AudioCapture.Result): TaskInterrupt.Decision? {
+        val tStart = System.currentTimeMillis()
+        val raw = transcribeDuringTask(r)
+        if (raw == null) {
+            // رونویسی نشد: درخواست دور ریخته نمی‌شود؛ صدایش در صف می‌ماند و در نوبت خودش دوباره رونویسی می‌شود
+            turnQueue.add(QueuedTurn(null, r, DuplexNote.queued(request)))
+            AudioDiag.log("duplex", "during-task speech not transcribed → queued as audio (${turnQueue.size} in queue)")
+            replayHeldReply()
+            return TaskInterrupt.Decision.ENQUEUE
+        }
+        val text = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(raw) { t, a -> VoiceText.stripWake(t, a) } else raw
+        if (text.isBlank()) { AudioDiag.log("duplex", "during-task speech empty/only name → ignored, task continues"); replayHeldReply(); return null }
+        val v = TaskInterrupt.decide(text, request, turnQueue.snapshot().map { it.label() }, recentContext()) { p -> gemini.quickText(p, maxTokens = 200) }
+        val ms = System.currentTimeMillis() - tStart
+        speaker.log("duplex: user spoke during task → ${v.decision} (${v.source}, ${ms}ms)")
+        AudioDiag.log("duplex", "during-task decision=${v.decision} source=${v.source} ${ms}ms queue=${turnQueue.size}")
+        when (v.decision) {
+            TaskInterrupt.Decision.CANCEL -> {
+                heldReply = null
+                stopTaskSafely(task, "cancel")
+                val dropped = if (v.cancelAll) turnQueue.clear() else 0
+                // لغو صریح: کار نیمه‌کاره برای «ادامه بدم؟» نگه داشته نمی‌شود
+                if (prefs.memoryEnabled) try { DastyarApp.app.memory.dropPending() } catch (_: Exception) {}
+                DastyarApp.app.chat.add("user", text)
+                duplexMuted = false
+                val (t, sp) = DuplexNote.cancelAck(v.cancelAll, dropped)
+                onReply(t, sp)
+            }
+            TaskInterrupt.Decision.MODIFY -> {
+                heldReply = null
+                stopTaskSafely(task, "modify")
+                if (prefs.memoryEnabled) try { DastyarApp.app.memory.dropPending() } catch (_: Exception) {}
+                // اصلاح جلوی صف: همان کار با اصلاح، قبل از درخواست‌های بعدی
+                turnQueue.addFirst(QueuedTurn(text, note = DuplexNote.modified(request)))
+            }
+            TaskInterrupt.Decision.ENQUEUE -> {
+                turnQueue.add(QueuedTurn(text, note = DuplexNote.queued(request)))
+                duplexMuted = false
+                val (_, sp) = DuplexNote.enqueueAck(turnQueue.size)
+                if (!inPhoneCall()) speaker.speak(sp)
+                replayHeldReply()
+            }
+            TaskInterrupt.Decision.ANSWER -> {
+                duplexMuted = false
+                if (v.reply.isBlank()) turnQueue.add(QueuedTurn(text, note = DuplexNote.queued(request)))
+                else {
+                    DastyarApp.app.chat.add("user", text)
+                    DastyarApp.app.chat.add("assistant", v.reply)
+                    runOnMain { listeners.toList().forEach { it.onReply(v.reply) } }
+                    if (!inPhoneCall()) speaker.speak(v.reply)
+                }
+                replayHeldReply()
+            }
+        }
+        return v.decision
+    }
+
+    /** جواب کار که وسط حرف کاربر بی‌صدا ماند، حالا که کار ادامه پیدا کرد گفته می‌شود */
+    private fun replayHeldReply() {
+        val h = heldReply ?: return
+        heldReply = null
+        if (!inPhoneCall() && prefs.speakReplies) speaker.speak(h)
+    }
+
+    /** توقف کار فقط در مرز امن: قدمِ لمس/تایپ در جریان (StepGuard) اول تمام می‌شود، بعد لغو. */
+    private suspend fun stopTaskSafely(task: Job, why: String) {
+        val t0 = System.currentTimeMillis()
+        val midStep = StepGuard.busyNow
+        task.cancel()
+        val done = withTimeoutOrNull(4000) { task.join() } != null
+        AudioDiag.log("duplex", "task stopped for $why at safe boundary (midStep=$midStep, ${System.currentTimeMillis() - t0}ms${if (done) "" else ", still finishing step"})")
+    }
+
+    /** رونویسی حرف کاربر وسط کار (کار ادامه دارد): گوشی و Gemini هم‌زمان، اولین جواب معتبر. null یعنی خطا. */
+    private suspend fun transcribeDuringTask(r: AudioCapture.Result): String? = try {
+        withTimeoutOrNull(8000) {
+            kotlinx.coroutines.coroutineScope {
+                val cloud = async { try { gemini.transcribe(AudioCapture.wav(r.pcm), null) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+                val local = if (OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, r.pcm, 6000) } else null
+                var localRes: Pair<String, Float>? = null
+                if (local != null) {
+                    val first = kotlinx.coroutines.selects.select<Int> { cloud.onAwait { 0 }; local.onAwait { 1 } }
+                    if (first == 1) {
+                        localRes = local.await()
+                        if (SttPolicy.acceptOnDevice(localRes?.first, localRes?.second ?: -1f)) { cloud.cancel(); return@coroutineScope localRes!!.first.trim() }
+                    } else local.cancel()
+                }
+                cloud.await()?.trim() ?: localRes?.first?.trim()?.takeIf { it.isNotBlank() }
+            }
+        }
+    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+
+    /** چند نوبت آخر گفت‌وگو برای تصمیم مدل */
+    private fun recentContext(): String = try {
+        if (!prefs.memoryEnabled) "" else DastyarApp.app.memory.history.turns.toList().takeLast(3)
+            .joinToString("\n") { "user: ${it.user.take(100)} / assistant: ${it.assistant.take(100)}" }
+    } catch (_: Exception) { "" }
+
+    private suspend fun duplexListenOnce(task: Job?): AudioCapture.Result? {
+        val onSpeaker = !headphonesOut()
+        val gate = DuplexPolicy.gate(haveRef = speaker.streamsPcm(), onSpeaker = onSpeaker,
+            platformAec = android.media.audiofx.AcousticEchoCanceler.isAvailable())
+        var snapAt = 0L
+        var snapOk = true
+        val cont = {
+            val now = System.currentTimeMillis()
+            val speaking = speaker.isSpeaking
+            val taskActive = task?.isActive == true
+            if (now - snapAt > 250) { snapAt = now; snapOk = DuplexPolicy.shouldListen(duplexSnapshot(speaking, taskActive)) }
+            // بعد از تأیید حرف کاربر، ضبط تا پایان حرفش ادامه دارد (bargeIn خودش دیگر این را نمی‌پرسد)
+            snapOk && (speaking || taskActive) && !speaker.overdue()
+        }
+        return try {
+            AudioCapture.bargeIn(
+                stillSpeaking = cont,
+                onBargeIn = {
+                    val now = System.currentTimeMillis()
+                    val wasSpeaking = speaker.isSpeaking
+                    val replyText = lastReplyText
+                    val frac = if (wasSpeaking) try { speaker.spokenFraction() } catch (_: Exception) { 1.0 } else 1.0
+                    when (duplex.confirmed(now)) {
+                        DuplexMachine.Effect.STOP_TTS -> {
+                            lastInterruption = Interruption.split(replyText, frac)
+                            runOnMain { speaker.stop() }
+                        }
+                        else -> {}
+                    }
+                    // تا پایان این نوبت روایت و جواب کار قدیمی با صدا گفته نمی‌شود
+                    duplexMuted = true
+                    runOnMain { setVoice("listening", "دارم گوش می‌دم…") }
+                    speaker.log("duplex: user speech confirmed (${gate.needMs}ms sustained) → ${if (wasSpeaking) "voice stopped at ${(frac * 100).toInt()}%" else "listening during task"}" +
+                        " cut=${duplex.cutLatencyMs()}ms")
+                },
+                onOnset = { if (duplex.onset(System.currentTimeMillis()) == DuplexMachine.Effect.DUCK) runOnMain { speaker.duck(true) } },
+                onCancel = { if (duplex.cancelOnset() == DuplexMachine.Effect.UNDUCK) runOnMain { speaker.duck(false) } },
+                playbackRef = { OutputLevel.refRms() },
+                needAec = onSpeaker && speaker.isSpeaking,
+                gate = gate,
+                onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
+            )
+        } catch (e: CancellationException) { throw e } catch (e: Exception) { AudioDiag.log("duplex", "capture error: ${e.message?.take(80)}"); delay(300); null }
     }
 
     private suspend fun awaitReplyOrBargeIn(): AudioCapture.Result? {
@@ -775,12 +1052,16 @@ class AgentService : AccessibilityService() {
         // وسط تماس با صدا گوش نمی‌دهیم؛ دکمه‌های تأیید روی صفحه می‌مانند
         if (prefs.callAwareMic && CallMonitor.inCall()) { AudioDiag.log("confirm", "voice skipped: in call (${CallMonitor.line})"); onAnswer(null); return@launch }
         yesNoJob = coroutineContext[Job]
+        // میکروفون گفت‌وگوی هم‌زمان برای این تأیید بسته می‌شود
+        exclusiveCapture.incrementAndGet()
+        coroutineContext[Job]?.invokeOnCompletion { exclusiveCapture.decrementAndGet() }
         WakeWordService.pause()
         // آهنگی که هم‌زمان پخش می‌شود (پخش‌کننده‌ی ولورا یا اپ دیگر) برای شنیدن «آره/نه» مکث شود؛ داخل گفت‌وگو نگه‌داشتنِ خود گفت‌وگو هست
         val heldHere = !sessionActive && !MediaFocus.held && (LocalPlayer.isPlaying() || MediaFocus.playbackActive(this@AgentService))
         if (heldHere) AudioDiag.log("confirm", "hold playback: ${MediaFocus.hold(this@AgentService)}")
         coroutineContext[Job]?.invokeOnCompletion {
-            if (heldHere) runOnMain { if (!sessionActive) MediaFocus.release(this@AgentService) }
+            // ۲.۲۴: فوکوسی که ضبط خودش پیش از گوش دادن گرفت (prepareCapture) هم رها شود
+            if (heldHere || MediaFocus.held) runOnMain { if (!sessionActive) MediaFocus.release(this@AgentService) }
             if (!sessionActive) WakeWordService.resume(this@AgentService)
         }
         var answered = false
@@ -946,7 +1227,10 @@ class AgentService : AccessibilityService() {
     /** پاسخ نهایی: در گفت‌وگو ذخیره، روی گوی نمایش و با صدا خوانده می‌شود. */
     fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true) {
         // وسط تماس تلفنی چیزی با صدا خوانده نمی‌شود (روی صدای تماس نیفتد)
-        val doSpeak = speak && !(callPlaced && inPhoneCall())
+        // ۲.۲۴: کاربر وسط کار حرف زد (گفت‌وگوی هم‌زمان): جواب کار قدیمی روی حرفش خوانده نشود
+        val doSpeak = speak && !(callPlaced && inPhoneCall()) && !duplexMuted
+        // کاربر همین حالا وسط کار حرف می‌زند: جواب بی‌صدا نگه داشته می‌شود؛ اگر کار ادامه پیدا کرد (صف/جواب) بعداً گفته می‌شود
+        if (speak && duplexMuted && !(callPlaced && inPhoneCall())) heldReply = speech?.ifBlank { text } ?: text
         lastReplyText = text
         lastInterruption = null
         lastTaskSuccess = success

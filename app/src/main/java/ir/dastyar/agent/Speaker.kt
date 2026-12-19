@@ -141,6 +141,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
     /** موتوری که الان باید حرف بزند. */
     private fun currentEngine(): String = lock.current(primaryEngine())
 
+    /** ۲.۲۴: صدای فعلی PCM خودمان است (Live) و مرجع حذف پژواک گفت‌وگوی هم‌زمان در دست است */
+    fun streamsPcm(): Boolean = try { currentEngine() == "live" } catch (_: Exception) { false }
+
     private fun lockFallback(failed: String, why: String): String {
         val next = lock.failed(failed) ?: "system"
         log("voice locked to $next (${if (lock.inSession) "until end of conversation" else "for ${FALLBACK_COOLDOWN_MS / 60_000} min"}): $why")
@@ -272,13 +275,16 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
         } catch (_: Exception) { return@withContext false }
         track = t
+        val refFeed = TtsRefFeeder(24000)
         try {
             t.play()
+            refFeed.begin(t); refFeed.push(pcm)
             if (!TrackWriter.writeAll(t, pcm) { isActive && track === t }) return@withContext false
             val w = PlaybackWait((pcm.size / 2).toLong(), 24000, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
-            while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) kotlinx.coroutines.delay(40)
+            while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) { refFeed.tick(); kotlinx.coroutines.delay(40) }
             true
         } catch (_: Exception) { false } finally {
+            refFeed.end()
             try { t.stop() } catch (_: Exception) {}
             try { t.release() } catch (_: Exception) {}
             if (track === t) track = null
