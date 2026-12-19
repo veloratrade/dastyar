@@ -55,8 +55,10 @@ class OrbStage(
     private val miniSize get() = dp(60)
     private val fxSize get() = dp(300)
     private val edgeMargin get() = dp(8)
-    /** کمی بالاتر از وسط تا با کارت و ✕ پایین صفحه هم‌پوشانی نداشته باشد. */
-    private val yOffset get() = -dp(48)
+    /** 2.21: گوی از پایین بالا می‌آید و بالای حباب زیرنویس (کارت پایین) می‌نشیند. */
+    private val bottomLift get() = dp(250)
+    /** فاصله‌ی بالا آمدن گوی هنگام ورود */
+    private val rise get() = dp(220)
 
     private var scrim: View? = null
     private var orbRoot: FrameLayout? = null
@@ -93,7 +95,10 @@ class OrbStage(
         else intArrayOf(0, dp(24), 0, dp(48))
     } catch (_: Exception) { intArrayOf(0, dp(24), 0, dp(48)) }
 
-    private fun bigCenter(): Pair<Float, Float> { val (w, h) = screen(); return w / 2f to h / 2f + yOffset }
+    private fun bigCenter(): Pair<Float, Float> {
+        val (w, h) = screen(); val ins = insets()
+        return w / 2f to (h - ins[3] - bottomLift).toFloat().coerceAtLeast(h * 0.35f)
+    }
 
     /** مرکز گوی کوچک از جای ذخیره‌شده (پیش‌فرض: لبه‌ی راست، بالای کارت پایین) */
     private fun miniCenter(): Pair<Float, Float> {
@@ -127,16 +132,18 @@ class OrbStage(
     /** تاریکی تمام‌صفحه پشت گوی؛ هیچ لمسی نمی‌گیرد. اندروید ۱۲+ و اگر گوشی اجازه دهد: blur پنجره‌های پشت. */
     private fun addScrim() {
         if (scrim != null) return
-        val v = View(ctx).apply { setBackgroundColor(Color.BLACK); alpha = 0f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        // تاریکی نرم فقط پایین صفحه (بالای صفحه و اپ زیرش دیده می‌ماند)
+        val v = View(ctx).apply {
+            background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.parseColor("#99000000"), Color.parseColor("#E6000000")))
+            alpha = 0f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS,
             PixelFormat.TRANSLUCENT)
-        if (Build.VERSION.SDK_INT >= 31) try {
-            if (wm.isCrossWindowBlurEnabled) { p.flags = p.flags or WindowManager.LayoutParams.FLAG_BLUR_BEHIND; p.blurBehindRadius = dp(10) }
-        } catch (_: Throwable) {}
         try { wm.addView(v, p); scrim = v } catch (_: Exception) {}
     }
 
@@ -217,7 +224,7 @@ class OrbStage(
         if (exiting) return
         pinnedBig = false
         if (visible && size == OrbGesture.Size.MINI) { orb.mode = OrbView.Mode.LISTENING; expand(); return }
-        if (visible) { orb.mode = OrbView.Mode.LISTENING; if (scrim == null) { addScrim(); restack(); scrim?.alpha = 0.45f }; return }
+        if (visible) { orb.mode = OrbView.Mode.LISTENING; if (scrim == null) { addScrim(); restack(); scrim?.alpha = SCRIM_A }; return }
         val (bx, by) = bigCenter()
         if (!build(big = true, startSize = orbSize, cx = bx, cy = by)) return
         visible = true; size = OrbGesture.Size.BIG
@@ -226,11 +233,12 @@ class OrbStage(
         if (reducedMotion()) {
             o.scaleX = 1f; o.scaleY = 1f; o.alpha = 1f; o.translationY = 0f; orb.vMorph = 0f
             f.enter = 1f; f.burst = 0f; f.ripple = 0f; f.alpha = 1f
-            sc?.alpha = 0.45f
+            sc?.alpha = SCRIM_A
             startLoop()
             return
         }
-        o.scaleX = 0f; o.scaleY = 0f; o.alpha = 0f; o.translationY = 0f
+        o.scaleX = 0.35f; o.scaleY = 0.35f; o.alpha = 0f; o.translationY = 0f
+        placeOrb(orbSize, bx, by + rise)
         orb.vMorph = if (burst) 1f else 0f
         f.enter = 0f; f.burst = 0f; f.ripple = 0f; f.alpha = 1f; f.seed = System.nanoTime()
         val spring = OvershootInterpolator(2.2f)
@@ -242,9 +250,11 @@ class OrbStage(
                 val ms = (v.animatedValue as Float) * total
                 val s = spring.getInterpolation((ms / 440f).coerceAtMost(1f))
                 o.scaleX = s; o.scaleY = s
+                // از پایین صفحه بالا می‌آید
+                placeOrb(orbSize, bx, by + rise * (1f - dec.getInterpolation((ms / 460f).coerceAtMost(1f))))
                 o.alpha = (ms / 140f).coerceAtMost(1f)
                 f.enter = dec.getInterpolation((ms / 520f).coerceAtMost(1f))
-                sc?.alpha = 0.45f * (ms / 300f).coerceAtMost(1f)
+                sc?.alpha = SCRIM_A * (ms / 300f).coerceAtMost(1f)
                 if (burst) {
                     f.burst = (ms / 560f).coerceAtMost(0.999f)
                     // «V» لوگو تا ۴۰۰ms، بعد نرم به گوی تبدیل می‌شود
@@ -252,7 +262,7 @@ class OrbStage(
                 }
                 f.invalidate()
             }
-        }) { orb.vMorph = 0f; f.burst = 0f; startLoop() }
+        }) { placeOrb(orbSize, bx, by); orb.vMorph = 0f; f.burst = 0f; startLoop() }
     }
 
     /** گوی کوچک بدون گذر از حالت بزرگ (کار تایپی، جواب، سؤال) */
@@ -326,7 +336,7 @@ class OrbStage(
         restack()
         f.visibility = View.VISIBLE; f.enter = 1f; f.burst = 0f; f.ripple = 0f
         val sc = scrim
-        fun done() { o.scaleX = 1f; o.scaleY = 1f; placeOrb(orbSize, bx, by); f.alpha = 1f; sc?.alpha = 0.45f; startLoop() }
+        fun done() { o.scaleX = 1f; o.scaleY = 1f; placeOrb(orbSize, bx, by); f.alpha = 1f; sc?.alpha = SCRIM_A; startLoop() }
         if (reducedMotion()) { done(); return }
         f.alpha = 0f; sc?.alpha = 0f
         val spring = OvershootInterpolator(1.4f)
@@ -337,7 +347,7 @@ class OrbStage(
                 val q = spring.getInterpolation(p)
                 placeOrb(orbSize, lerp(mx, bx, q), lerp(my, by, q))
                 val s = lerp(ratio, 1f, q); o.scaleX = s; o.scaleY = s
-                f.alpha = p; sc?.alpha = 0.45f * p; f.invalidate()
+                f.alpha = p; sc?.alpha = SCRIM_A * p; f.invalidate()
             }
         }) { done() }
     }
@@ -395,7 +405,7 @@ class OrbStage(
                     val p = ms / 420f
                     f.ripple = ((ms - 150f) / 270f).coerceIn(0f, 1f); f.enter = 1f - p; f.burst = 0f
                     f.alpha = 1f - p * p
-                    sc?.alpha = 0.45f * (1f - p)
+                    sc?.alpha = SCRIM_A * (1f - p)
                     f.invalidate()
                 }
             }
@@ -419,7 +429,7 @@ class OrbStage(
         val fxOn = size == OrbGesture.Size.BIG
         play(ValueAnimator.ofFloat(1f, 0f).apply {
             duration = 240
-            addUpdateListener { v -> val a = v.animatedValue as Float; o.alpha = a; if (fxOn) f.alpha = a; sc?.alpha = 0.45f * a; o.scaleX = 0.8f + 0.2f * a; o.scaleY = 0.8f + 0.2f * a }
+            addUpdateListener { v -> val a = v.animatedValue as Float; o.alpha = a; if (fxOn) f.alpha = a; sc?.alpha = SCRIM_A * a; o.scaleX = 0.8f + 0.2f * a; o.scaleY = 0.8f + 0.2f * a }
         }) { removeWindows() }
     }
 
@@ -517,6 +527,8 @@ class OrbStage(
     companion object {
         /** مدت تبدیل بزرگ ↔ کوچک */
         const val MORPH_MS = 360L
+        /** شفافیت لایه‌ی تاریکی (گرادیان پایین صفحه) */
+        const val SCRIM_A = 1f
     }
 
     /** جلوه‌ها: هاله و حلقه‌ی طلایی، ذره‌ها، موج‌های صدا و موج خروج. هیچ لمسی نمی‌گیرد. */

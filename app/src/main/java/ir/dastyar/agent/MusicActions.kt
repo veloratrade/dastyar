@@ -112,6 +112,20 @@ class MusicActions(private val service: AgentService) {
         if (!generic && tracks.isEmpty() && source == MusicIntent.Source.AUTO)
             return "NOT_FOUND: آهنگ «$query» روی خود گوشی پیدا نشد. یوتیوب/اسپاتیفای را خودسرانه باز نکن؛ با ask_user بپرس «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک (یا اپ آنلاین دیگری) پخشش کنم؟» و فقط اگر گفت آره، play_media را با app همان اپ بزن."
         val list = if (tracks.isNotEmpty()) tracks else localTracks("")
+        // ۰. پس‌زمینه: آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی (هیچ اپی باز نمی‌شود)، یا MediaBrowser پخش‌کننده‌ی گوشی
+        val bg = service.prefs.backgroundTasks
+        val routes = BackgroundPolicy.musicRoutes(bg, local = true, haveTracks = list.isNotEmpty(), namedPlayer = namedPkg != null,
+            hasBrowser = player != null && BackgroundMedia.browserService(service, player) != null)
+        if (routes == listOf(BackgroundPolicy.MusicRoute.IN_APP_PLAYER)) {
+            val q = if (generic) list.shuffled() else list
+            if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && waitPlaying(3000))
+                return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی در پس‌زمینه با پخش‌کننده‌ی داخلی ولورا پخش شد (هیچ اپی باز نشد؛ کاربر همان‌جا که بود ماند).")
+            return notPlaying("پخش‌کننده‌ی داخلی ولورا پخش را شروع نکرد.")
+        }
+        if (player != null && BackgroundPolicy.MusicRoute.MEDIA_BROWSER in routes) {
+            if (BackgroundMedia.playFromSearch(service, player, if (generic) "" else query) && waitPlaying(4500))
+                return ok("آهنگ در ${service.apps.label(player)} در پس‌زمینه پخش شد (اپ جلو نیامد).")
+        }
         // ۱. پخش‌کننده‌ی خود گوشی
         if (player != null) {
             val label = service.apps.label(player)
@@ -141,6 +155,13 @@ class MusicActions(private val service: AgentService) {
     private suspend fun playOnline(query: String, pkg: String?): String {
         val target = pkg ?: service.prefs.musicApp.takeIf { it.isNotBlank() && MusicIntent.isStreaming(it) && service.apps.installed(it) }
             ?: listOf("com.google.android.apps.youtube.music", "com.spotify.music").firstOrNull { service.apps.installed(it) }
+        // پس‌زمینه: اول MediaBrowser (اپ جلو نمی‌آید)؛ اگر اپ اتصال را رد کرد، راه قدیمی و بعد برگشت خودکار به اپ قبلی (AgentService)
+        if (target != null && query.isNotBlank()) {
+            val routes = BackgroundPolicy.musicRoutes(service.prefs.backgroundTasks, local = false, haveTracks = false, namedPlayer = pkg != null,
+                hasBrowser = BackgroundMedia.browserService(service, target) != null)
+            if (BackgroundPolicy.MusicRoute.MEDIA_BROWSER in routes && BackgroundMedia.playFromSearch(service, target, query) && waitPlaying(5000))
+                return ok("«$query» در ${service.apps.label(target)} در پس‌زمینه پخش شد (اپ جلو نیامد).")
+        }
         if (target != null && query.isNotBlank()) {
             val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query)
                 .putExtra(MediaStore.EXTRA_MEDIA_FOCUS, "vnd.android.cursor.item/*").setPackage(target)

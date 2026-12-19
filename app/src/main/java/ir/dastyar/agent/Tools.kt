@@ -56,7 +56,7 @@ object Tools {
                 describe, required = listOf("name", "description"))))
         put(fn("wait", "چند ثانیه صبر کن تا صفحه بارگذاری شود.",
             obj("seconds" to int("۱ تا ۱۰"), describe, required = listOf("seconds", "description"))))
-        put(fn("play_media", "آهنگ یا ویدیو پخش کن. برنامه خودش پخش را با AudioManager بررسی می‌کند: فقط اگر نتیجه با [تأییدشده] شروع شد موزیک واقعاً پخش می‌شود؛ NOT_PLAYING یعنی پخش نشده. موزیک «خود گوشی» با پخش‌کننده‌ی گوشی یا فایل‌های صوتی گوشی پخش می‌شود و هرگز به یوتیوب نمی‌رود مگر کاربر اسمش را بیاورد یا آنلاین بخواهد.",
+        put(fn("play_media", "آهنگ یا ویدیو پخش کن. برنامه خودش پخش را با AudioManager بررسی می‌کند: فقط اگر نتیجه با [تأییدشده] شروع شد موزیک واقعاً پخش می‌شود؛ NOT_PLAYING یعنی پخش نشده. موزیک «خود گوشی» با پخش‌کننده‌ی گوشی یا فایل‌های صوتی گوشی پخش می‌شود و هرگز به یوتیوب نمی‌رود مگر کاربر اسمش را بیاورد یا آنلاین بخواهد. در پس‌زمینه پخش می‌شود (کاربر از اپی که در آن است بیرون نمی‌رود)؛ برای آهنگ همیشه همین را به باز کردن اپ موزیک و تپ کردن ترجیح بده.",
             obj("query" to str("اسم آهنگ و خواننده، یا موضوع ویدیو؛ برای «آهنگ‌های گوشی» یا «موزیک خود گوشی» همان عبارت را بنویس"),
                 "app" to str("فقط اگر کاربر اسم اپ را گفت: Spotify، YouTube Music، YouTube، Samsung Music…؛ وگرنه خالی بگذار"),
                 "kind" to str("music یا video", listOf("music", "video")), describe,
@@ -68,7 +68,7 @@ object Tools {
             obj("mode" to str("photo یا video", listOf("photo", "video")), describe, required = listOf("mode", "description"))))
         put(fn("open_url", "یک لینک یا جستجوی گوگل را در مرورگر باز کن.",
             obj("url" to str("آدرس کامل یا عبارت جستجو"), describe, required = listOf("url", "description"))))
-        put(fn("set_alarm", "آلارم یا تایمر را مستقیم با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds.",
+        put(fn("set_alarm", "آلارم یا تایمر را مستقیم و در پس‌زمینه با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها و بدون بیرون بردن کاربر از اپی که در آن است؛ هرگز برای زنگ، اپ ساعت را باز نکن). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds.",
             obj("kind" to str("alarm یا timer", listOf("alarm", "timer")), "hour" to int("ساعت ۰ تا ۲۳ (آلارم). اگر کاربر صبح/شب نگفت، نزدیک‌ترین زمانِ بعد از الان"),
                 "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
                 required = listOf("kind", "description"))))
@@ -138,6 +138,12 @@ object Tools {
     }
 
     /** دستورالعمل کوتاه مسیر سریع (بدون فهرست صفحه و قواعد کار روی صفحه) */
+    /** «اجرای کارها در پس‌زمینه»: راه‌هایی که کاربر را از اپی که در آن است بیرون نمی‌برند. */
+    fun backgroundRules(prefs: Prefs): String = if (!prefs.backgroundTasks) "" else """
+- کاربر را از اپی که در آن است بیرون نبر مگر کار واقعاً به صفحه‌ی اپ دیگری نیاز دارد: آهنگ → play_media (در پس‌زمینه پخش می‌شود)، کنترل پخش → media_control، زنگ/تایمر → set_alarm (بدون باز کردن ساعت)، چراغ‌قوه → flashlight. برای این‌ها هرگز open_app نزن.
+- اگر مجبور شدی برای کاری اپ دیگری را باز کنی (مثلاً تنظیمات یا پیام در اپ دیگر)، بعد از تمام شدن کار خودت home یا back نزن؛ برنامه خودش کاربر را به همان اپی که بود برمی‌گرداند.
+""".trimEnd()
+
     fun quickPrompt(prefs: Prefs, memory: String): String {
         val lang = if (prefs.language.startsWith("fa")) "فارسی" else "English"
         return """
@@ -152,6 +158,7 @@ ${if (memory.isNotBlank()) "\n===== حافظه =====\n$memory\n===== پایان 
 - فقط اگر بخشی از درخواست واقعاً نامفهوم است، با ask_user کوتاه همان را بپرس.
 - اگر خداحافظی کرد: finish با end_conversation=true.
 - اگر چیزی پایدار درباره‌ی خودش گفت، remember (همراه finish).
+${backgroundRules(prefs)}
 """.trim()
     }
 
@@ -213,6 +220,7 @@ ${if (memory.isNotBlank()) "\n===== حافظه (پیش از هر چیز؛ برا
 - اگر کاربر خداحافظی کرد یا خواست گفت‌وگو/تماس قطع شود، یک خداحافظی کوتاه بگو و finish با end_conversation=true.
 
 کارهای رایج:
+${backgroundRules(prefs)}
 - «اسکرین‌شات بگیر» → global_action با screenshot. «آلارم/تایمر بذار» → set_alarm. «چراغ‌قوه» → flashlight.
 - «فیلم بگیر/ویدیو ضبط کن» → camera با video و بعد دکمه‌ی ضبط را تپ کن. «ضبط صفحه» → quick_settings را باز کن و کاشی «ضبط صفحه/Screen recorder» را بزن.
 - «فلان آهنگو پخش کن» → از هوشت اسم دقیق آهنگ و خواننده را کامل کن و play_media بزن (app را خالی بگذار مگر کاربر اسم اپ را گفته). «قطعش کن/بعدی/صداشو زیاد کن» → media_control.

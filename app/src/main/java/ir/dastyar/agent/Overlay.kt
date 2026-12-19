@@ -15,6 +15,32 @@ import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 
+/** تأیید در انتظار برای کارت داخل اپ (یک‌بار مصرف؛ با شناسه تا جواب دیر به تأیید دیگری نخورد). */
+data class ConfirmPrompt(val id: Long, val risk: SafetyGuard.Risk, val title: String, val detail: String, val text: String) {
+    /** متن دکمه‌ی اصلی: «بفرست»، «زنگ بزن»… */
+    val primary: String get() = ConfirmLabels.primary(risk)
+    val secondary: String get() = ConfirmLabels.secondary(risk)
+}
+
+/** برچسب دکمه‌های کارت تأیید (منطق خالص، با تست). */
+object ConfirmLabels {
+    fun primary(r: SafetyGuard.Risk): String = when (r) {
+        SafetyGuard.Risk.SEND_MESSAGE, SafetyGuard.Risk.SHARE_FILE -> "بفرست"
+        SafetyGuard.Risk.CALL -> "زنگ بزن"
+        SafetyGuard.Risk.PAYMENT -> "پرداخت کن"
+        SafetyGuard.Risk.DELETE -> "پاک کن"
+        SafetyGuard.Risk.INSTALL -> "نصب کن"
+        else -> "انجام بده"
+    }
+    /** دکمه‌ی دوم همیشه یعنی «نه» (رد همین اقدام)؛ برای پیام «ویرایش» یعنی رد و بازنویسی متن. */
+    fun secondary(r: SafetyGuard.Risk): String = if (r == SafetyGuard.Risk.SEND_MESSAGE) "ویرایش" else "نه"
+    fun footer(r: SafetyGuard.Risk): String = when (r) {
+        SafetyGuard.Risk.SEND_MESSAGE, SafetyGuard.Risk.SHARE_FILE -> "بدون تأیید تو هیچ پیامی فرستاده نمی‌شه"
+        SafetyGuard.Risk.CALL -> "بدون تأیید تو هیچ تماسی گرفته نمی‌شه"
+        else -> "بدون تأیید تو انجامش نمی‌دم"
+    }
+}
+
 /**
  * کارت شناور: در حالت بیکار هیچ چیز روی صفحه نیست.
  * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک کارت کوچک (متن و ✕) از پایین بالا می‌آید.
@@ -31,6 +57,9 @@ class Overlay(private val service: AgentService) {
     private lateinit var status: TextView
     private lateinit var stopBtn: TextView
     private lateinit var confirmRow: LinearLayout
+    private lateinit var hint: TextView
+    private var confirmId = 0L
+    @Volatile private var currentPrompt: ConfirmPrompt? = null
     private lateinit var params: WindowManager.LayoutParams
     private var confirmDeferred: CompletableDeferred<Boolean>? = null
     private var shown = false
@@ -68,10 +97,11 @@ class Overlay(private val service: AgentService) {
         card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(12), dp(10), dp(12), dp(10))
+            setPadding(dp(16), dp(12), dp(10), dp(12))
+            // حباب زیرنویس زیر گوی: متن لحظه‌ای + یک خط وضعیت
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#F20A0907")); cornerRadius = dp(28).toFloat()
-                setStroke(dp(1), Color.parseColor("#66D4AF37"))
+                setColor(Color.parseColor("#E615130F")); cornerRadius = dp(20).toFloat()
+                setStroke(dp(1), Color.parseColor("#3A3122"))
             }
             elevation = dp(12).toFloat()
         }
@@ -81,13 +111,14 @@ class Overlay(private val service: AgentService) {
             setPadding(dp(10), 0, dp(10), 0)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        title = TextView(service).apply { textSize = 15f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#F3EEE2")); maxLines = 1 }
-        status = TextView(service).apply { textSize = 13f; typeface = font; setTextColor(Color.parseColor("#A99F8B")); maxLines = 3 }
+        title = TextView(service).apply { textSize = 16f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#F3EEE2")); maxLines = 3; gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL }
+        status = TextView(service).apply { textSize = 12f; typeface = font; setTextColor(Color.parseColor("#A99F8B")); maxLines = 3; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0); textDirection = View.TEXT_DIRECTION_ANY_RTL }
         texts.addView(title); texts.addView(status)
         stopBtn = TextView(service).apply {
             text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
-            layoutParams = LinearLayout.LayoutParams(dp(38), dp(38))
+            contentDescription = "توقف"
+            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
             setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
         }
         row.addView(texts); row.addView(stopBtn)
@@ -96,7 +127,14 @@ class Overlay(private val service: AgentService) {
         confirmRow.addView(chip("انجام بده", "#D4AF37", "#1A1405") { confirmDeferred?.complete(true) })
         confirmRow.addView(chip("نه", "#2A251C") { confirmDeferred?.complete(false) })
         card.addView(row); card.addView(confirmRow)
-        r.addView(card, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
+        val col = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        col.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        hint = TextView(service).apply {
+            text = "لمس طولانی گوی = توقف"; textSize = 12f; typeface = font; setTextColor(Color.parseColor("#A99F8B")); gravity = Gravity.CENTER
+            setPadding(0, dp(10), 0, 0); setShadowLayer(dp(4).toFloat(), 0f, 0f, Color.BLACK)
+        }
+        col.addView(hint)
+        r.addView(col, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT))
         r.visibility = View.GONE
 
         params = WindowManager.LayoutParams(
@@ -110,10 +148,20 @@ class Overlay(private val service: AgentService) {
             y = dp(28)
             horizontalMargin = 0f
         }
-        r.setPadding(dp(16), 0, dp(16), 0)
+        r.setPadding(dp(28), 0, dp(28), 0)
         root = r
         try { wm.addView(r, params) } catch (_: Exception) { root = null }
     }
+
+    /** لرزش کوتاه (شروع/پایان گوش دادن، انجام شد)؛ تنظیم لرزش سیستم رعایت می‌شود. */
+    private fun haptic(done: Boolean = false) {
+        if (!::card.isInitialized) return
+        val k = if (done && android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM else android.view.HapticFeedbackConstants.VIRTUAL_KEY
+        try { card.performHapticFeedback(k) } catch (_: Exception) {}
+    }
+
+    /** متن کاربر در گیومه؛ متن‌های وضعیت («دارم می‌فهمم…») همان‌طور. */
+    private fun quoted(t: String): String { val x = t.trim(); return if (x.isEmpty() || x.endsWith("…") || x.startsWith("«")) x else "«${x.take(90)}»" }
 
     fun attach() { /* تنبل: اولین بار که لازم شود ساخته می‌شود */ }
 
@@ -165,14 +213,16 @@ class Overlay(private val service: AgentService) {
         stage.enter(burst = fresh)
         orbMode = OrbView.Mode.LISTENING
         showCard()
-        title.text = "گوش می‌دهم…"; status.text = text
+        if (fresh) haptic()
+        title.text = "دارم گوش می‌دم…"; status.text = text
+        hint.visibility = View.VISIBLE
     }
 
     fun setLevel(level: Float) = service.runOnMain { stageOrNull()?.setLevel(level) }
 
     fun showRunning(request: String) = ui {
         orbMode = OrbView.Mode.THINKING; showCard()
-        title.text = request.take(60); status.text = "در حال فکر کردن…"
+        title.text = quoted(request); status.text = "دارم فکر می‌کنم…"
         syncStop()
     }
 
@@ -195,8 +245,9 @@ class Overlay(private val service: AgentService) {
     fun showDone(message: String, success: Boolean) = ui {
         orbMode = if (success) OrbView.Mode.SPEAKING else OrbView.Mode.ERROR
         showCard()
-        title.text = if (success) "انجام شد" else "نشد"
+        title.text = if (success) "✓ انجام شد" else "نشد"
         status.text = message
+        if (success) haptic(done = true)
         confirmRow.visibility = View.GONE
         root?.postDelayed(hideRunnable, 6000)
     }
@@ -214,28 +265,35 @@ class Overlay(private val service: AgentService) {
     }
 
     /** تأیید کاربر برای اقدام حساس؛ ۹۰ ثانیه بی‌پاسخ = رد. */
-    suspend fun askConfirmation(text: String, spoken: String? = null): Boolean {
+    suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = ""): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
+        val prompt = ConfirmPrompt(++confirmId, risk, desc.ifBlank { text.lineSequence().drop(1).firstOrNull().orEmpty() }, detail, text)
+        currentPrompt = prompt
+        // صفحه‌ی ولورا جلوست: کارت تأیید داخل اپ (همان تأیید یک‌بارمصرف؛ کارت شناور تکراری نشان داده نمی‌شود)
+        val inAppCard = service.confirmInApp()
+        service.notifyConfirm(prompt)
         val fa = service.prefs.language.startsWith("fa")
         val question = spoken ?: if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?"
         val fromApp = service.currentFromApp
         // گوی و صدا؛ اگر کار از داخل اپ (تایپ) بود، دکمه‌ها از همان اول هم هستند
-        ui {
-            orbMode = OrbView.Mode.LISTENING; showCard()
-            // دکمه‌های آره/نه از همان اول (نه بعد از سه بار پرسیدن با صدا)
-            title.text = "تأیید لازم است"
-            status.text = text
-            confirmRow.visibility = View.VISIBLE
+        if (!inAppCard) {
+            ui {
+                orbMode = OrbView.Mode.LISTENING; showCard()
+                // دکمه‌های آره/نه از همان اول (نه بعد از سه بار پرسیدن با صدا)
+                title.text = "تأیید لازم است"
+                status.text = text
+                confirmRow.visibility = View.VISIBLE
+            }
+            setTouchable(true)
         }
-        setTouchable(true)
         DastyarApp.app.speaker.speak(question)
         val voiceJob = service.listenYesNo(question) { ans ->
             if (d.isCompleted) return@listenYesNo
             if (ans != null) d.complete(ans)
             else {
                 // صدایی نشنیدم (جای شلوغ، وسط تماس، میکروفون در دسترس نیست): دکمه‌ها را نشان بده و منتظر بمان
-                ui {
+                if (!service.confirmInApp()) ui {
                     title.text = "تأیید لازم است"; status.text = text
                     confirmRow.visibility = View.VISIBLE
                 }
@@ -248,12 +306,34 @@ class Overlay(private val service: AgentService) {
         d.complete(false)   // اگر هنوز باز است، ببند تا پاسخ دیرِ گوش دادن کاری نکند
         voiceJob.cancel()
         confirmDeferred = null
+        currentPrompt = null
+        service.notifyConfirm(null)
         ui { confirmRow.visibility = View.GONE; title.text = ""; status.text = "" }
         if (!result && fa) DastyarApp.app.speaker.speak(if (got == null) "جَوابی نَگِرِفتَم، فِعلاً اَنجامِش نَدادَم. هَر وَقت خواستی بِگو." else "باشه، اَنجامِش نِمی‌دَم.")
         return result
     }
 
     fun cancelConfirmation() { confirmDeferred?.complete(false) }
+
+    /** تأییدی که الان منتظر جواب است (برای کارت داخل اپ وقتی صفحه دوباره باز می‌شود). */
+    fun pendingPrompt(): ConfirmPrompt? = if (confirmDeferred?.isActive == true) currentPrompt else null
+
+    /** کاربر از صفحه‌ی ولورا بیرون رفت ولی تأیید هنوز باز است: دکمه‌ها روی کارت شناور هم بیایند. */
+    fun surfaceConfirmation() {
+        val p = pendingPrompt() ?: return
+        ui {
+            orbMode = OrbView.Mode.LISTENING; showCard()
+            title.text = "تأیید لازم است"; status.text = p.text
+            confirmRow.visibility = View.VISIBLE
+        }
+        setTouchable(true)
+    }
+
+    /** جواب کارت تأیید داخل اپ؛ فقط برای همان تأییدی که نشان داده شده (شناسه)، یک بار. */
+    fun answerConfirmation(id: Long, ok: Boolean): Boolean {
+        if (currentPrompt?.id != id) return false
+        return confirmDeferred?.complete(ok) == true
+    }
 
     fun setTouchable(touchable: Boolean) = service.runOnMain {
         val r = root ?: return@runOnMain

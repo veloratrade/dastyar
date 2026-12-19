@@ -72,7 +72,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         const val OLD_OBS_CHARS = 300
     }
 
-    private fun log(tool: String, pkg: String, res: String) {
+    private fun log(tool: String, pkg: String, res: String, args: JSONObject? = null, desc: String = "") {
+        service.noteTool(tool, args, desc, res)
         try {
             val p = DastyarApp.app.prefs
             p.actionLog = ActionLog.append(p.actionLog, ActionLog.line(System.currentTimeMillis(), tool, pkg, service.actions.lastRisk, ActionLog.outcomeOf(res)))
@@ -433,7 +434,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 results.add(call to res)
                 if (call.name != "say") tried.add(call.name, targetOf(call, state), res)
-                log(call.name, state.packageName, res)
+                log(call.name, state.packageName, res, call.args, desc)
                 memTool(memOn, call, res)
                 if (call.name == "say") continue
                 if (call.name !in readOnly) { lastPhoneActionAt = System.currentTimeMillis(); phoneActions = true }

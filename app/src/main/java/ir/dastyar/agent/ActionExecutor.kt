@@ -240,7 +240,7 @@ class ActionExecutor(private val service: AgentService) {
             SafetyGuard.Risk.SETTINGS_SECURITY -> "این تَنظیمِ اَمنیتی رو عَوَض کُنَم؟"
             else -> "اَنجامِش بِدَم؟"
         }
-        val ok = service.overlay.askConfirmation(text, spoken)
+        val ok = service.overlay.askConfirmation(text, spoken, risk, desc.ifBlank { risk.fa }, detail)
         if (ok) ConfirmScope.leftoverUses(risk).let { if (it > 0) scope.approve(key, uses = it) } else scope.reject(key)
         return ok
     }

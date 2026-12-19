@@ -77,6 +77,15 @@ class OnboardingActivity : AppCompatActivity() {
                 setPadding(0, UiKit.dp(context, 30), 0, UiKit.dp(context, 14))
             })
         }
+        if (icon == null && orb == OrbView.Mode.SPEAKING) {
+            // سرصفحه‌ی خوش‌آمد: لوگوی ولورا کنار نام
+            body.addView(UiKit.row(this).apply {
+                gravity = Gravity.CENTER
+                addView(UiKit.logoBadge(context, 40).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = UiKit.dp(context, 10) })
+                addView(UiKit.text(context, "ولورا", 20f, UiKit.PRIMARY2, true))
+                setPadding(0, 0, 0, UiKit.dp(context, 10))
+            })
+        }
         body.addView(UiKit.text(this, title, 26f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER })
         body.addView(UiKit.text(this, desc, 15f, UiKit.MUTED).apply { gravity = Gravity.CENTER; setPadding(0, UiKit.dp(context, 8), 0, UiKit.dp(context, 18)) })
     }

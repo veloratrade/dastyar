@@ -226,14 +226,28 @@ object UiKit {
             .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f)).start()
     }
 
-    /** نشان «V» طلایی در دایره‌ی مشکی (لوگو / آواتار). */
+    /** لوگوی ولورا (velora_logo) در دایره با حاشیه‌ی طلایی کم‌رنگ (لوگو / آواتار). */
     fun logoBadge(ctx: Context, sizeDp: Int) = android.widget.ImageView(ctx).apply {
-        setImageResource(R.drawable.ic_v_mark)
-        val p = dp(ctx, sizeDp) / 5; setPadding(p, p, p, p)
-        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c("#120F08")); setStroke(dp(ctx, 1), c("#66D4AF37")) }
+        setImageResource(R.drawable.velora_logo)
+        scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c("#060605")); setStroke(dp(ctx, 1), c("#66D4AF37")) }
+        outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        clipToOutline = true
         layoutParams = LinearLayout.LayoutParams(dp(ctx, sizeDp), dp(ctx, sizeDp))
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
     }
+
+    /** لوگو به‌صورت بیت‌مپ (آیکون بزرگ اعلان‌ها). */
+    fun logoBitmap(ctx: Context, sizePx: Int = 192): android.graphics.Bitmap? = try {
+        val d = ctx.getDrawable(R.drawable.velora_logo) ?: null
+        d?.let { dr ->
+            val b = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+            val cv = android.graphics.Canvas(b)
+            val path = android.graphics.Path().apply { addCircle(sizePx / 2f, sizePx / 2f, sizePx / 2f, android.graphics.Path.Direction.CW) }
+            cv.clipPath(path)
+            dr.setBounds(0, 0, sizePx, sizePx); dr.draw(cv); b
+        }
+    } catch (_: Exception) { null }
 
     /** دکمه‌ی اصلی با آیکون (متن + آیکون خطی). */
     fun withIcon(tv: TextView, res: Int, tint: String) = tv.apply {

@@ -164,12 +164,17 @@ class AgentService : AccessibilityService() {
         val holdMic = !sessionActive && !WakeWordService.isRunning
         if (holdMic) startMicHold()
         currentRequest = request
+        // اپی که کاربر الان در آن است؛ بعد از کار روی اپ دیگر به همین‌جا برمی‌گردد (اجرای کارها در پس‌زمینه)
+        val origin = try { if (inApp()) packageName else foregroundPackage() } catch (_: Exception) { null }
+        taskTools.clear(); lastTaskSuccess = false; videoPlayed = false
         taskRunning = true
         notifyRunning(true)
+        runOnMain { listeners.toList().forEach { it.onTaskStart(request) } }
         // یک کار (حتی تایپی یا با تأییدهای صوتی) یک «گفت‌وگو»ی صداست؛ صدا وسط کار عوض نمی‌شود
         speaker.beginSession()
         try {
             runner.run(request, fromApp, hint)
+            if (TaskGen.isCurrent(myGen, taskGen.get())) returnToOrigin(origin, request)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -189,6 +194,55 @@ class AgentService : AccessibilityService() {
             }
         }
     }
+
+    // ───── اجرای کارها در پس‌زمینه: برگشت به اپ قبلی
+    private val taskTools = java.util.Collections.synchronizedSet(LinkedHashSet<String>())
+    @Volatile private var lastTaskSuccess = false
+    @Volatile private var videoPlayed = false
+
+    /** هر ابزاری که اجرا شد (از AgentRunner): برای تصمیم برگشت و کارت‌های اقدام. */
+    fun noteTool(tool: String, args: org.json.JSONObject?, desc: String, result: String) {
+        if (tool == "say") return
+        taskTools.add(BackgroundPolicy.toolKey(tool, args?.optString("action")))
+        if (tool == "play_media" && args?.optString("kind") == "video") videoPlayed = true
+        val app = try { foregroundPackage()?.takeIf { it != packageName }?.let { apps.label(it) } ?: "" } catch (_: Exception) { "" }
+        val label = desc.ifBlank { StepLabels.clean(args?.optString("description").orEmpty()) }
+        runOnMain { listeners.toList().forEach { it.onAction(tool, label, result, app) } }
+    }
+
+    private fun launcherPackages(): Set<String> = try {
+        @Suppress("DEPRECATION")
+        packageManager.queryIntentActivities(android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_HOME), 0)
+            .map { it.activityInfo.packageName }.toSet()
+    } catch (_: Exception) { emptySet() }
+
+    /** کار تمام شد و ولورا مجبور شده بود اپ دیگری را جلو بیاورد: کاربر به همان اپی که بود برمی‌گردد. */
+    private suspend fun returnToOrigin(origin: String?, request: String) {
+        val current = if (inApp()) packageName else foregroundPackage()
+        val decision = BackgroundPolicy.returnTo(prefs.backgroundTasks, origin, current, packageName, launcherPackages(),
+            taskTools.toSet(), request, lastTaskSuccess, runner.hasPendingQuestion, callPlaced || inPhoneCall(), videoPlayed)
+        if (decision == BackgroundPolicy.Return.NONE || origin == null) return
+        speaker.log("background: return to ${decision.name.lowercase()} ($origin) from $current")
+        delay(350)   // بگذار اپ مقصد کارش (ذخیره‌ی زنگ، شروع پخش) را تمام کند
+        val ok = when (decision) {
+            BackgroundPolicy.Return.HOME -> performGlobalAction(GLOBAL_ACTION_HOME)
+            BackgroundPolicy.Return.OWN_APP -> try {
+                startActivity(android.content.Intent(this, MainActivity::class.java)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)); true
+            } catch (_: Exception) { false }
+            BackgroundPolicy.Return.RELAUNCH -> try {
+                val i = packageManager.getLaunchIntentForPackage(origin)
+                if (i != null) { startActivity(i.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)); true } else performGlobalAction(GLOBAL_ACTION_BACK)
+            } catch (_: Exception) { performGlobalAction(GLOBAL_ACTION_BACK) }
+            BackgroundPolicy.Return.NONE -> false
+        }
+        if (!ok) speaker.log("background: return failed")
+    }
+
+    /** کارت تأیید داخل اپ: آیا صفحه‌ی ولورا الان جلوست و کسی گوش می‌دهد؟ */
+    fun confirmInApp(): Boolean = inApp() && listeners.isNotEmpty()
+
+    fun notifyConfirm(p: ConfirmPrompt?) = runOnMain { listeners.toList().forEach { it.onConfirm(p) } }
 
     fun inApp() = try { rootInActiveWindow?.packageName?.toString() == packageName } catch (_: Exception) { false }
 
@@ -767,8 +821,9 @@ class AgentService : AccessibilityService() {
         val doSpeak = speak && !(callPlaced && inPhoneCall())
         lastReplyText = text
         lastInterruption = null
+        lastTaskSuccess = success
         DastyarApp.app.chat.add("assistant", text)
-        runOnMain { listeners.toList().forEach { it.onReply(text) } }
+        runOnMain { listeners.toList().forEach { it.onReply(text); it.onTaskResult(text, success) } }
         val inApp = inApp()
         if (doSpeak && prefs.speakReplies) {
             if (!inApp) overlay.showSpeaking(text)
@@ -838,6 +893,14 @@ class AgentService : AccessibilityService() {
         /** وضعیت گفت‌وگوی صوتی: listening / thinking / speaking / error / idle */
         fun onVoiceState(state: String, text: String) {}
         fun onLevel(level: Float) {}
+        /** کار تازه شروع شد (کارت اقدام) */
+        fun onTaskStart(request: String) {}
+        /** یک ابزار اجرا شد: نام، توضیح کوتاه و نتیجه (کارت اقدام) */
+        fun onAction(tool: String, desc: String, result: String, app: String) {}
+        /** تأیید در انتظار (کارت تأیید داخل اپ)؛ null یعنی بسته شد */
+        fun onConfirm(prompt: ConfirmPrompt?) {}
+        /** جواب نهایی با موفق/ناموفق */
+        fun onTaskResult(text: String, success: Boolean) {}
     }
 
     companion object {

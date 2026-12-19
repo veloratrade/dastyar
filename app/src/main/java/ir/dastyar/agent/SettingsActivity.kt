@@ -243,8 +243,11 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(cl)
 
         // ───── ایجنت
-        root.addView(UiKit.section(this, "ایجنت"))
+        root.addView(UiKit.section(this, "دستیار"))
         val ag = UiKit.card(this)
+        val swBg = MaterialSwitch(this).apply { isChecked = prefs.backgroundTasks; setOnCheckedChangeListener { _, b -> prefs.backgroundTasks = b } }
+        ag.addView(UiKit.settingRow(this, "اجرای کارها در پس‌زمینه", "آهنگ و زنگ بدون بیرون بردنت از برنامه‌ای که توشی؛ بعد از کار روی برنامه‌ی دیگر، برمی‌گردی همون‌جا", swBg))
+        ag.addView(UiKit.divider(this))
         val swShot = MaterialSwitch(this).apply { isChecked = prefs.sendScreenshot; setOnCheckedChangeListener { _, b -> prefs.sendScreenshot = b } }
         ag.addView(UiKit.settingRow(this, "اسکرین‌شات هوشمند", "وقتی صفحه عوض شد فرستاده می‌شود (فیلد رمز هرگز)", swShot))
         ag.addView(UiKit.divider(this))
@@ -286,6 +289,19 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(mm)
         renderMemSummary()
 
+        // ───── درباره‌ی ولورا
+        root.addView(UiKit.section(this, "درباره‌ی ولورا"))
+        val about = UiKit.card(this)
+        about.addView(UiKit.row(this).apply {
+            addView(UiKit.logoBadge(ctx, 56).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = UiKit.dp(ctx, 14) })
+            val col = UiKit.column(ctx)
+            col.addView(UiKit.text(ctx, "ولورا", 18f, UiKit.PRIMARY2, true))
+            val ver = BuildConfig.VERSION_NAME
+            col.addView(UiKit.text(ctx, "نسخه‌ی " + FaDigits.toFa(ver) + " · ساخته‌ی تیم ولورا", 13f, UiKit.MUTED))
+            addView(col)
+        })
+        root.addView(about)
+
         // ───── عیب‌یابی
         DastyarApp.app.lastCrash()?.let { crash ->
             root.addView(UiKit.section(this, "عیب‌یابی"))
@@ -309,12 +325,6 @@ class SettingsActivity : AppCompatActivity() {
         val content = ScrollView(this).apply { addView(root) }
         val shell = UiKit.column(ctx)
         shell.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
-        shell.addView(UiKit.dock(ctx, 2) { index ->
-            if (index == 2) content.scrollTo(0, 0) else {
-                startActivity(Intent(ctx, MainActivity::class.java).putExtra("velora_tab", index))
-                finish()
-            }
-        })
         setContentView(shell)
         // کارت‌ها پشت سر هم نرم وارد می‌شوند
         for (i in 0 until root.childCount) UiKit.fadeInUp(root.getChildAt(i), minOf(i, 12) * 22L)

@@ -69,6 +69,11 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("narrate_work", true)
         set(v) = sp.edit().putBoolean("narrate_work", v).apply()
 
+    /** «اجرای کارها در پس‌زمینه»: آهنگ/زنگ بدون جلو آوردن اپ، و برگشت به اپ قبلی بعد از کار روی اپ دیگر */
+    var backgroundTasks: Boolean
+        get() = sp.getBoolean("background_tasks", true)
+        set(v) = sp.edit().putBoolean("background_tasks", v).apply()
+
     var speakSteps: Boolean
         get() = sp.getBoolean("speak_steps", false)
         set(v) = sp.edit().putBoolean("speak_steps", v).apply()

@@ -59,6 +59,7 @@ object FaDigits {
         s.forEach { c -> val i = FA.indexOf(c).takeIf { it >= 0 } ?: AR.indexOf(c); append(if (i >= 0) ('0' + i) else c) }
     }
     fun toFa(n: Int): String = n.toString().map { if (it in '0'..'9') FA[it - '0'] else it }.joinToString("")
+    fun toFa(s: String): String = s.map { if (it in '0'..'9') FA[it - '0'] else it }.joinToString("")
 }
 
 /**

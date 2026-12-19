@@ -9,7 +9,7 @@ import android.view.View
 import android.view.animation.LinearInterpolator
 import kotlin.math.sin
 
-/** In-app artwork only. OrbStage continues to use the original OrbView. */
+/** گوی داخل اپ: آرت‌ورک velora_orb با میله‌های طلایی که با صدای واقعی میکروفون (level) و صدای در حال پخش (OutputLevel) می‌تپند. */
 class VeloraOrb(context: Context) : View(context) {
     private val art: Drawable = requireNotNull(context.getDrawable(R.drawable.velora_orb)).mutate()
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
@@ -42,7 +42,14 @@ class VeloraOrb(context: Context) : View(context) {
         art.setBounds(-radius, -radius, radius, radius)
     }
 
+    /** سطح صدای خروجی (همان صدایی که پخش می‌شود)؛ ‎-1 یعنی نامعلوم */
+    private var speakLevel = -1f
+
     override fun onDraw(canvas: Canvas) {
+        if (mode == OrbView.Mode.SPEAKING) {
+            val out = OutputLevel.current()
+            speakLevel = if (out < 0f) -1f else if (speakLevel < 0f) out else speakLevel * .5f + out * .5f
+        }
         val size = minOf(width,height).toFloat()
         canvas.translate(width / 2f, height / 2f)
         canvas.save()
@@ -59,7 +66,7 @@ class VeloraOrb(context: Context) : View(context) {
             val x = size * .028f * (i - 4)
             val strength = if (still) 1f else when (mode) {
                 OrbView.Mode.LISTENING -> .65f + level * .85f
-                OrbView.Mode.SPEAKING -> 1f + .4f * sin(phase * 6 + i)
+                OrbView.Mode.SPEAKING -> speakLevel.let { out -> if (out >= 0f) .5f + out * (1.0f + .25f * sin(phase * 9 + i)) else 1f + .4f * sin(phase * 6 + i) }
                 OrbView.Mode.THINKING -> .45f + .35f * sin(phase * 3 - i)
                 else -> .9f + .12f * sin(phase * 2 + i)
             }
