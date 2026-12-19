@@ -196,12 +196,28 @@ class OrbView(context: Context) : View(context) {
         c.rotate(spin)
         artDst.set(-ah, -ah, ah, ah)
         artPaint.colorFilter = if (mode == Mode.ERROR) errFilter else null
-        val idleDim = if (mode == Mode.IDLE && !ambient && !brand) 0.75f else 1f
-        val speakBoost = if (mode == Mode.SPEAKING) 0.85f + 0.15f * speakLevel else 1f
-        artPaint.alpha = (255 * bodyA * idleDim * speakBoost).toInt().coerceIn(0, 255)
+        // ۲.۲۶ (#5): نور هر حالت از OrbMotion (آرام = نور کم، گوش دادن = روشن، حرف زدن = با بلندی صدا)
+        val f = OrbMotion.frame(mode, t, level, speakLevel, static, ambient || brand)
+        artPaint.alpha = (255 * bodyA * f.brightness).toInt().coerceIn(0, 255)
         c.drawBitmap(b, null, artDst, artPaint)
         c.restore()
+        // هلال نورانی لبه هنگام گوش دادن
+        if (f.rim > 0.01f && bodyA > 0.05f) {
+            val e = r * 1.0f
+            rimArc.set(cx - e, cy - e, cx + e, cy + e)
+            val n = 16; val sweep = 160f
+            for (pass in 0 until 3) {
+                ring.strokeWidth = e * floatArrayOf(0.11f, 0.055f, 0.022f)[pass]
+                val pa = floatArrayOf(0.14f, 0.32f, 0.95f)[pass]
+                for (i in 0 until n) {
+                    val q = sin(PI.toFloat() * (i + 0.5f) / n)
+                    ring.color = withAlpha(if (pass == 2) col("#FFF3C9") else goldL, pa * f.rim * q * bodyA)
+                    c.drawArc(rimArc, f.rimAngle - sweep / 2 + i * sweep / n, sweep / n + 0.6f, false, ring)
+                }
+            }
+        }
     }
+    private val rimArc = android.graphics.RectF()
 
     // ───── گوی لوکس
     private var sphere: android.graphics.Bitmap? = null

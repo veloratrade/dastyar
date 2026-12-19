@@ -402,6 +402,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             else -> if (running) OrbView.Mode.THINKING else OrbView.Mode.IDLE
         }
         homeOrb.mode = m
+        homeOrb.ambient = prefs.wakeEnabled
         miniOrb.mode = if (m == OrbView.Mode.IDLE) OrbView.Mode.THINKING else m
     }
 
