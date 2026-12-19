@@ -6,6 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود** (طرح تأییدشده‌ی تنظیمات v2 با عددهای توخالی، مشخصات حافظه و تلفظ فارسی، تصمیم‌های کاربر).
 
 ---
 
@@ -171,4 +172,6 @@ Always report honestly what was compromised; if you loop more than twice on one 
 
 
 ## Next work
-See `docs/HANDOFF-2.29.3.md` (what 2.29.3 changed, what is untested on the SM-A266B, what remains, provider seams).
+**Start with `docs/HANDOFF-NEXT.md`** (user decisions of 2026-12-20, approved settings design v2, next-version spec, task order).
+Then `docs/HANDOFF-2.29.3.md` (what 2.29.3 changed, what is untested on the SM-A266B, what remains, provider seams).
+Reports: `docs/reports/audit-2.29.3.md`, `docs/reports/critic-review-release.md`. Spec: `docs/specs/memory-conversation-persian-speech.md`.
