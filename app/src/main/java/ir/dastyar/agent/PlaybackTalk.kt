@@ -294,7 +294,11 @@ object FollowUpPolicy {
  * بود کف ۳ و قله‌ی ۹ داد (۹ ثانیه کر ماند). اگر در [windowMs] اول صدک ۹۰ سطح زیر [lowRms] بماند، منبع «کم‌صدا» است و
  * منبع بعدی امتحان می‌شود (فقط پیش از شروع حرف؛ صدای اتاق ساکت با VOICE_RECOGNITION معمولاً ۵۰ تا ۲۰۰ است).
  */
-class LowSignalDetector(private val windowMs: Int = 500, private val lowRms: Double = 12.0) {
+/**
+ * ۲.۲۵.۳: آستانه ۱۲ → ۲۵: لاگ ۲.۲۵.۲ (۱۵:۰۲:۰۳) VOICE_COMMUNICATION با noise=5 و peak=20 «کم‌صدا» تشخیص داده نشد و ۲۰ ثانیه
+ * منتظر حرفی ماند که شنیده نمی‌شد (کف همین گوشی روی VOICE_RECOGNITION در اتاق ساکت ۴۰–۱۳۰ است).
+ */
+class LowSignalDetector(private val windowMs: Int = 500, private val lowRms: Double = 25.0) {
     enum class Verdict { PENDING, OK, LOW }
     private val levels = ArrayList<Double>()
     private var ms = 0

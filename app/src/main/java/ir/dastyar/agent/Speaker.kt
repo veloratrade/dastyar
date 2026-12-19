@@ -279,16 +279,29 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val refFeed = TtsRefFeeder(24000)
         try {
             t.play()
-            refFeed.begin(t); refFeed.push(pcm)
-            // اولین تکه نوشته شد = صدا از همین لحظه شروع می‌شود (MODE_STREAM)
-            val head = minOf(pcm.size, 4800)
-            if (!TrackWriter.writeAll(t, pcm.copyOfRange(0, head)) { isActive && track === t }) return@withContext false
-            onStarted?.invoke()
-            if (head < pcm.size && !TrackWriter.writeAll(t, pcm.copyOfRange(head, pcm.size)) { isActive && track === t }) return@withContext false
+            // ۲.۲۵.۳: «یه لحظه…» مثل جمله‌های Live: سطح پخش (OutputLevel، مرجع انرژی barge-in) و مرجع AEC تکه‌به‌تکه، هم‌زمان با
+            // نوشتن در AudioTrack. تا ۲.۲۵.۲ OutputLevel اصلاً پر نمی‌شد (ref=-1 → آستانه‌ی بی‌مرجع ۴۸۹) و پژواک خودِ «یه لحظه…»
+            // ۰٫۳–۰٫۶ ثانیه بعد از شروعش «حرف کاربر» تأیید و قطعش می‌کرد؛ Vosk/رونویسی همان پژواک را درخواست تازه می‌دید
+            // (لاگ ۱۵:۰۱:۳۶ → MODIFY با ۲۴ نویسه «یه لحظه دارم فکر می‌کنم»). کل PCM هم یک‌جا در مرجع نوشته می‌شد (live() بعد از ۱٫۵ ثانیه false).
+            val tt = t
+            OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
+            refFeed.begin(t)
+            var off = 0
+            var started = false
+            while (off < pcm.size) {
+                val len = minOf(AckAudio.CHUNK_BYTES, pcm.size - off)
+                OutputLevel.push(pcm, off, len)
+                refFeed.push(pcm, off, len)
+                if (!TrackWriter.writeAll(t, pcm.copyOfRange(off, off + len)) { isActive && track === t }) return@withContext false
+                // اولین تکه نوشته شد = صدا از همین لحظه شروع می‌شود (MODE_STREAM)
+                if (!started) { started = true; onStarted?.invoke() }
+                off += len
+            }
             val w = PlaybackWait((pcm.size / 2).toLong(), 24000, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
             while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) { refFeed.tick(); kotlinx.coroutines.delay(40) }
             true
         } catch (_: Exception) { false } finally {
+            OutputLevel.end()
             refFeed.end()
             try { t.stop() } catch (_: Exception) {}
             try { t.release() } catch (_: Exception) {}

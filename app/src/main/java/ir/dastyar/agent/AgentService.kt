@@ -529,6 +529,11 @@ class AgentService : AccessibilityService() {
                             if (ok) rawText = again!!
                         } else AudioDiag.log("stt", "latin words kept (${SttScript.strayLatin(rawText).joinToString(",")}; no persian alternative)")
                     }
+                    // ۲.۲۵.۳: مخاطب تماس به‌صورت عدد کوتاه («سارا 85 زنگ بزن») ولی Vosk اسم را شنیده بود → متن Vosk
+                    if (sttError == null) {
+                        val alt = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank()) firstVosk else stt.alt
+                        SttScript.digitCallee(rawText, alt)?.let { fixed -> AudioDiag.log("stt", "callee fix: digits in «$rawText» → «$fixed» (vosk/on-device heard a name)"); rawText = fixed }
+                    }
                     // اسم دستیار را از اول جمله بردار (کاربرها برای دستور دوم هم اغلب اول اسم را می‌گویند)؛
                     // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «ولورا» را دستور حساب کنی
                     val text0 = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) } else rawText
@@ -559,6 +564,12 @@ class AgentService : AccessibilityService() {
                         if (!ok) { releaseFocus(); quietEnd = true; break }
                     }
                     var text = text0
+                    // ۲.۲۵.۳: «حرف کاربر» وسط صدای ولورا که رونویسی‌اش همان جمله‌ی خود ولوراست = پژواک، نه درخواست
+                    if (text.isNotBlank() && SelfEcho.isEcho(text, heard.spokenAtBarge)) {
+                        AudioDiag.log("duplex", "interrupt transcript repeats Velora's own words (${text.length} chars) → self-echo, ignored")
+                        TurnFallback.log(TurnFallback.Drop.NOISE, "self-echo")
+                        turns++; continue
+                    }
                     if (text.isBlank()) {
                         // رونویسی خالی: اگر واقعاً صحبتی ضبط شده بود «نفهمیدم، دوباره بگو»؛ صدای خیلی کوتاه (تق/سرفه) فقط نادیده
                         if (TurnFallback.shouldSayDidntGet(heard.voicedMs)) {
@@ -849,6 +860,12 @@ class AgentService : AccessibilityService() {
         }
         val text = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(raw) { t, a -> VoiceText.stripWake(t, a) } else raw
         if (text.isBlank()) { AudioDiag.log("duplex", "during-task speech empty/only name → ignored, task continues"); replayHeldReply(); return null }
+        // ۲.۲۵.۳: لاگ ۲.۲۵.۲ (۱۵:۰۱:۳۶، ۱۵:۰۲:۵۳، ۱۵:۱۵:۴۸): پژواکِ «یه لحظه، دارم فکر می‌کنم…» رونویسی و MODIFY شد
+        if (SelfEcho.isEcho(text, r.spokenAtBarge)) {
+            AudioDiag.log("duplex", "during-task transcript repeats Velora's own words (${text.length} chars) → self-echo, ignored, task continues")
+            replayHeldReply()
+            return null
+        }
         val v = TaskInterrupt.decide(text, request, turnQueue.snapshot().map { it.label() }, recentContext()) { p -> gemini.quickText(p, maxTokens = 200, timeoutMs = TaskInterrupt.LLM_TIMEOUT_MS) }
         val ms = System.currentTimeMillis() - tStart
         speaker.log("duplex: user spoke during task → ${v.decision} (${v.source}, ${ms}ms)")
@@ -876,8 +893,8 @@ class AgentService : AccessibilityService() {
                 turnQueue.add(QueuedTurn(text, note = DuplexNote.queued(request)))
                 duplexMuted = false
                 val (_, sp) = DuplexNote.enqueueAck(turnQueue.size)
-                if (!inPhoneCall()) speaker.speak(sp)
-                replayHeldReply()
+                // ۲.۲۵.۳: جواب نگه‌داشته‌ی کار بعد از همین جمله (speak() تازه جمله‌ی در حال پخش را قطع می‌کرد)
+                if (!inPhoneCall()) speaker.speak(sp) { replayHeldReply() } else replayHeldReply()
             }
             TaskInterrupt.Decision.ANSWER -> {
                 duplexMuted = false
@@ -886,9 +903,10 @@ class AgentService : AccessibilityService() {
                     DastyarApp.app.chat.add("user", text)
                     DastyarApp.app.chat.add("assistant", v.reply)
                     runOnMain { listeners.toList().forEach { it.onReply(v.reply) } }
-                    if (!inPhoneCall()) speaker.speak(v.reply)
                 }
-                replayHeldReply()
+                // ۲.۲۵.۳: لاگ ۱۵:۰۱:۲۷: «speak: 20 chars» (جواب) و ۵ میلی‌ثانیه بعد «speak: 29 chars» (جواب نگه‌داشته‌ی کار) که جواب را
+                // قطع کرد. حالا جواب نگه‌داشته بعد از تمام شدن جواب کاربر گفته می‌شود.
+                if (v.reply.isNotBlank() && !inPhoneCall()) speaker.speak(v.reply) { replayHeldReply() } else replayHeldReply()
             }
         }
         return v.decision
@@ -941,6 +959,7 @@ class AgentService : AccessibilityService() {
             platformAec = android.media.audiofx.AcousticEchoCanceler.isAvailable())
         var snapAt = 0L
         var snapOk = true
+        var spokenAt = ""
         val cont = {
             val now = System.currentTimeMillis()
             val speaking = speaker.isSpeaking
@@ -955,6 +974,7 @@ class AgentService : AccessibilityService() {
                 onBargeIn = {
                     val now = System.currentTimeMillis()
                     val wasSpeaking = speaker.isSpeaking
+                    if (wasSpeaking) spokenAt = speaker.currentText
                     val replyText = lastReplyText
                     val frac = if (wasSpeaking) try { speaker.spokenFraction() } catch (_: Exception) { 1.0 } else 1.0
                     when (duplex.confirmed(now)) {
@@ -978,7 +998,7 @@ class AgentService : AccessibilityService() {
                 onSpeaker = onSpeaker,
                 haveRef = speaker.streamsPcm(),
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
-            )
+            )?.also { it.spokenAtBarge = spokenAt }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { AudioDiag.log("duplex", "capture error: ${e.message?.take(80)}"); delay(300); null }
     }
 
@@ -987,6 +1007,7 @@ class AgentService : AccessibilityService() {
         if (!speaker.isSpeaking) return null
         val onSpeaker = !headphonesOut()
         val replyText = lastReplyText
+        val spokenNow = speaker.currentText
         val r = try {
             AudioCapture.bargeIn(
                 stillSpeaking = { speaker.isSpeaking && sessionActive && !speaker.overdue() },
@@ -1002,7 +1023,7 @@ class AgentService : AccessibilityService() {
                 playbackRef = { OutputLevel.refRms() },
                 needAec = onSpeaker,
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
-            )
+            )?.also { it.spokenAtBarge = spokenNow }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         return r
     }

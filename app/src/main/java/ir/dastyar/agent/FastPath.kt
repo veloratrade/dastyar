@@ -372,6 +372,20 @@ object SttScript {
         return stray.size * 2 >= total || !hasPersian(gemini.replace(Regex("[A-Za-z'\\-]"), "").let { s -> WakeName.words().fold(s) { acc, w -> acc.replace(w, "") } })
     }
 
+    /**
+     * ۲.۲۵.۳: لاگ ۲.۲۵.۲ (۱۵:۰۱:۰۳، وسط آهنگ): Gemini «سارا 85 زنگ بزن.» نوشت و Vosk «سارا به یاسین زنگ بزن». مخاطبِ تماس
+     * عدد کوتاه (نه شماره تلفن) و در متن جایگزین (Vosk) اسم واقعی: متن جایگزین. null یعنی همان Gemini.
+     */
+    fun digitCallee(gemini: String, alt: String?): String? {
+        val a = alt?.trim().orEmpty()
+        if (a.isBlank() || !hasPersian(a)) return null
+        val g = CallIntent.parse(gemini) ?: return null
+        val who = FaDigits.toLatin(g.who).replace(" ", "")
+        if (who.isEmpty() || !who.all { it.isDigit() } || who.length > 4) return null
+        val o = CallIntent.parse(a) ?: return null
+        return if (o.who.any { it.isLetter() } && FaDigits.toLatin(o.who).none { it.isDigit() }) a else null
+    }
+
     const val PROMPT_RULE = " Write Persian speech ONLY in Persian (Arabic) script — never transliterate Persian words into Latin letters " +
         "(e.g. write «آهنگ بذار», never «ahang bezar» or «hang bizzar»). Keep Latin letters only for genuine English brand or app names (YouTube, Telegram)."
 }

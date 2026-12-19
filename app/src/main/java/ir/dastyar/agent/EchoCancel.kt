@@ -787,6 +787,18 @@ object AecMemory {
     const val TTL_MS = 30 * 60_000L
 
     @Synchronized fun get(key: String, now: Long = System.currentTimeMillis()): State? = map[key]?.takeIf { now - it.at < TTL_MS }
+
+    /**
+     * ۲.۲۵.۳: کدام اصلاح تأخیر برای ضبط بعد بماند. تا ۲.۲۵.۲ هر اصلاحی (حتی با ERLE=۰ و قفلِ غلط) ذخیره می‌شد.
+     * خوب (ERLE ≥ ۳ dB، یا قفل GCC همین ضبط با ERLE مثبت) → همین؛ رد شده یا بی‌اثر روی پژواک کافی → ۰ (پیش‌بینی مُهرها)؛
+     * وگرنه (پژواک کم دیده شد) همان قبلی.
+     */
+    fun keepCorrection(correction: Int, erleDb: Double, lockedHere: Boolean, farBlocks: Int, dropped: Boolean, prev: Int?): Int = when {
+        erleDb >= 3.0 || (lockedHere && erleDb > 0.5) -> correction
+        dropped -> 0
+        farBlocks >= AecStream.WARM_DELAY_CHECK_BLOCKS && erleDb < AecStream.WARM_DELAY_MIN_ERLE -> 0
+        else -> prev ?: correction
+    }
     @Synchronized fun put(key: String, s: State) { map[key] = s }
     @Synchronized fun clear() = map.clear()
 }
@@ -799,6 +811,10 @@ interface EchoRefSource {
     fun refIndexAt(nanos: Long): Long
     /** کپی [n] نمونه از اندیس [index]؛ جاهای ناموجود صفر. */
     fun read(index: Long, dst: DoubleArray, n: Int)
+    /** ۲.۲۵.۳: نگاشت زمان از مُهر دقیق AudioTrack است (نه تخمین از موقعیت پخش) */
+    val mappingPrecise: Boolean get() = true
+    /** ۲.۲۵.۳: شماره‌ی دوره‌ی پخش (هر AudioTrack تازه) */
+    val mappingEpoch: Int get() = 0
 }
 
 /**
@@ -878,10 +894,21 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
     var delayLocks = 0
         private set
 
+    /** ۲.۲۵.۳: اصلاح تأخیرِ حافظه که در همین ضبط با ERLE کم رد شد و به پیش‌بینی مُهرها (۰) برگشت */
+    var warmDelayDrops = 0
+        private set
+    /** ۲.۲۵.۳: پرش‌های نگاشت زمان (تخمینی ↔ دقیق) که فیلتر به‌جای پاک شدن جابه‌جا شد */
+    var mappingShifts = 0
+        private set
+    private var corrFromMemory = false
+    private var lastPrecise: Boolean? = null
+    private var lastEpoch = Int.MIN_VALUE
+
     init {
         outLen = 2 * block // تأخیر ثابت: همیشه خروجی کافی هست
         memKey?.let { AecMemory.get(it) }?.let { m ->
             correction = m.correction
+            corrFromMemory = m.correction != 0
             m.filter?.let { f -> aec.load(f); warm = true }
             m.coupling?.let { c -> nearEnd.loadCoupling(c) }
         }
@@ -895,7 +922,7 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         val goodFilter = erleDb >= AecMemory.MIN_ERLE_DB
         AecMemory.put(k, AecMemory.State(
             filter = if (goodFilter) aec.snapshot() else bestSnap ?: prev?.filter?.takeIf { erleDb > 0 && !divergedLately() },
-            correction = correction,
+            correction = AecMemory.keepCorrection(correction, erleDb, lock.changes > 0, farBlocks, warmDelayDrops > 0, prev?.correction),
             coupling = nearEnd.couplingSnapshot() ?: prev?.coupling,
             erleDb = erleDb, at = System.currentTimeMillis()))
     }
@@ -940,8 +967,8 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             processed += block
             val nanos = if (baseNanos > 0) baseNanos + (startIdx - baseIdx) * 62_500L else 0L
             alignRef(nanos)
-            src.read(refCursor, refB, block)
-            refCursor += block
+            // ۲.۲۵.۳: پیش از اولین نگاشت زمان، مرجع نامعلوم است (نه اندیس ۰ ِ حلقه که PCM کهنه بود)
+            if (refCursor < 0) refB.fill(0.0) else { src.read(refCursor, refB, block); refCursor += block }
             var mm = 0.0; var rm = 0.0
             for (k in 0 until block) { val a = kotlin.math.abs(micB[k]); if (a > mm) mm = a; val r = kotlin.math.abs(refB[k]); if (r > rm) rm = r }
             refMaxRing[refMaxPos] = rm; refMaxPos = (refMaxPos + 1) % refMaxRing.size
@@ -1000,15 +1027,21 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
 
     private fun alignRef(nanos: Long) {
         val predicted = if (nanos > 0) src.refIndexAt(nanos) else -1L
-        if (predicted < 0) { if (refCursor < 0) refCursor = 0; return }
+        if (predicted < 0) return
         val target = predicted + MARGIN - correction
-        if (refCursor < 0) { refCursor = target; return }
+        val precise = src.mappingPrecise; val ep = src.mappingEpoch
+        if (refCursor < 0) { refCursor = target; lastPrecise = precise; lastEpoch = ep; return }
         val diff = target - refCursor
-        // لرزش مُهرهای زمانی نادیده؛ پرش واقعی (آهنگ تازه، جابه‌جایی، توقف) → هم‌ترازی دوباره
+        // لرزش مُهرهای زمانی نادیده؛ پرش → هم‌ترازی دوباره
         if (kotlin.math.abs(diff) > RESYNC) {
             refCursor = target; resyncs++
-            if (kotlin.math.abs(diff) > block) aec.reset()
+            // ۲.۲۵.۳: پرشِ «نگاشت» (تخمین ↔ مُهر دقیق، یا جابه‌جایی نگاشت تخمینی در همان دوره) مسیر پژواک را عوض نکرده:
+            // فیلتر همان‌قدر جابه‌جا می‌شود. پرشِ «واقعی» (دوره‌ی تازه، گیر کردن پخش با مُهر دقیق) هم مسیر پژواک را عوض نکرده
+            // و فیلتر همان می‌ماند. تا ۲.۲۵.۲ هر پرش بیش از یک بلوک فیلتر را صفر می‌کرد: هر جمله‌ی Live که با track=false
+            // شروع و وسطش track=true می‌شد، فیلترِ گرم را از دست می‌داد (لاگ: resyncs=2–3، transfers=0، ERLE=۰).
+            if (ResyncPolicy.isMappingJump(ep == lastEpoch, lastPrecise, precise)) { aec.shiftSamples(-diff.toInt()); mappingShifts++ }
         }
+        lastPrecise = precise; lastEpoch = ep
     }
 
     private fun track() {
@@ -1023,6 +1056,16 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             // فیلترِ شروع گرم به این مسیر نمی‌خورد (گوشی جابه‌جا شد/بلندی عوض شد): از صفر
             if (++sinceSnap >= 30 && erleDb >= AecMemory.MIN_ERLE_DB && erleDb > bestErle + 1.0) { bestSnap = aec.snapshot(); bestErle = erleDb; sinceSnap = 0 }
             if (aec.loaded && farBlocks > 40) { poorRun = if (erleDb < -1.0) poorRun + 1 else 0; if (poorRun > 20) { aec.reset(); res.reset(); poorRun = 0; erleDb = 0.0; erleNum = 0.0; erleDen = 0.0; warmResets++ } }
+            // ۲.۲۵.۳: تأخیرِ حافظه که این‌جا هیچ پژواکی حذف نمی‌کند (و GCC هنوز قفل تازه‌ای نداده) غلط است: برگشت به پیش‌بینی
+            // مُهرها. لاگ ۲.۲۵.۲ (۱۵:۱۶–۱۵:۱۷): «delay 108.9ms from the last capture» + ERLE=0.0dB در ۱۰ ضبط پشت‌سرهم.
+            if (corrFromMemory && lock.changes == 0 && farBlocks == WARM_DELAY_CHECK_BLOCKS && erleDb < WARM_DELAY_MIN_ERLE && correction != 0) {
+                val fix = -correction
+                correction = 0
+                refCursor -= fix.toLong()
+                aec.shiftSamples(fix)
+                corrFromMemory = false
+                warmDelayDrops++
+            }
         }
         // تاریخچه برای GCC
         for (k in 0 until block) {
@@ -1031,7 +1074,9 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         }
         histFill = min(hist, histFill + block)
         sinceEstimate += block
-        if (histFill >= 8192 && sinceEstimate >= (if (delayLocks == 0) 8192 else 16000)) {
+        // ۲.۲۵.۳: تا اولین قفل هر ~۲۵۶ میلی‌ثانیه یک تخمین (قفل اول ۲ تخمین هم‌خوان می‌خواهد؛ با فاصله‌ی ۱ ثانیه قفل اول بعد از
+        // ~۱٫۵ ثانیه صدا می‌آمد و بیشتر جمله‌ها/قطع‌ها کوتاه‌تر بودند)
+        if (histFill >= 8192 && sinceEstimate >= (if (delayLocks == 0) 8192 else if (lock.changes == 0) 4096 else 16000)) {
             sinceEstimate = 0
             for (k in 0 until hist) { val p = (histPos + k) % hist; micLin[k] = micHist[p]; refLin[k] = refHist[p] }
             val lag = dly.estimate(micLin, refLin) ?: return
@@ -1062,5 +1107,18 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         /** ۲.۲۵.۲: سقف توقف پیوسته‌ی یادگیری به‌خاطر هم‌صحبتی (~۱ ثانیه) و بلوک‌های یادگیری اجباری بعد از آن */
         const val MAX_FREEZE = 60
         const val FORCE_LEARN = 20
+        /** ۲.۲۵.۳: بعد از این‌قدر بلوک پژواک (~۰٫۶ ثانیه) تأخیرِ حافظه با ERLE کمتر از [WARM_DELAY_MIN_ERLE] رد می‌شود */
+        const val WARM_DELAY_CHECK_BLOCKS = 40
+        const val WARM_DELAY_MIN_ERLE = 1.0
     }
+}
+
+/** ۲.۲۵.۳: پرش نگاشت زمانِ مرجع (منطق خالص، با تست) */
+object ResyncPolicy {
+    /**
+     * پرشِ نگاشت (نه پخش): همان دوره‌ی پخش، و نگاشت تخمینی بود یا همین الان بین تخمینی/دقیق عوض شد. آن‌وقت مسیر پژواک نسبت
+     * به مرجعِ واقعی همان است و فیلتر باید همان‌قدر جابه‌جا شود. پرش با مُهر دقیقِ پایدار یا در دوره‌ی تازه، خودِ پخش پریده است.
+     */
+    fun isMappingJump(sameEpoch: Boolean, wasPrecise: Boolean?, isPrecise: Boolean): Boolean =
+        sameEpoch && (wasPrecise != isPrecise || !isPrecise)
 }

@@ -383,6 +383,8 @@ object AckAudio {
     /** حداکثر ~۶ ثانیه صدا */
     const val MAX_BYTES = 24000 * 2 * 6
     const val MIN_BYTES = 24000 * 2 / 4
+    /** ۲.۲۵.۳: پخش محلی تکه‌به‌تکه (۱۰۰ میلی‌ثانیه) تا مرجع پژواک و سطح پخش هم‌زمان با صدا جلو بروند */
+    const val CHUNK_BYTES = 4800
 
     fun fileName(voice: String): String = "ack_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
 

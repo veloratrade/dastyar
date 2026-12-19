@@ -29,7 +29,10 @@ object AudioCapture {
      */
     class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0, val erleDb: Double = Double.NaN, val rawSnr: Double = 0.0,
                  /** ۲.۲۵.۲: کلمه‌های Vosk در حرف ضبط‌شده بعد از قطع (‎-1 = Vosk در دسترس نبود) و متنش (فقط لاگ) */
-                 val voskWords: Int = -1, val voskText: String = "")
+                 val voskWords: Int = -1, val voskText: String = "") {
+        /** ۲.۲۵.۳: جمله‌ای که ولورا لحظه‌ی قطع می‌گفت (برای رد «پژواک خودش» در رونویسی؛ SelfEcho) */
+        @Volatile var spokenAtBarge: String = ""
+    }
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
     class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
@@ -512,7 +515,7 @@ object AudioCapture {
                     vosk?.let { v -> v.feed(buf, n); iend?.words(v.words()) }
                     val energyEnd = eos.feed(rms > endThr, 20) && afterMs >= 600
                     // ۲.۲۵.۲: پایان با سکوتِ کلمه‌های Vosk (۷۰۰ میلی‌ثانیه) یا سقف ۸ ثانیه (InterruptEnd)
-                    if (iend?.feed(20, energyEnd) == true) {
+                    if (iend?.feed(20, energyEnd, voiced = rms > endThr) == true) {
                         if (iend?.reason == "silence") EndOfSpeech.learn(eos.longestResumedPause)
                         AudioDiag.log(tag, "interrupt capture end: ${iend?.reason} after ${afterMs}ms (vosk words=${if (vosk != null) iend?.words else "n/a"}, voiced=${voiced}ms)")
                         break

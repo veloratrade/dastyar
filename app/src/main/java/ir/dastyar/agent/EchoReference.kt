@@ -110,12 +110,33 @@ open class PlaybackEchoRef : EchoRefSource {
 
     /** شروع AudioTrack تازه با نرخ [outRate]؛ شماره‌ی دوره را برمی‌گرداند. */
     @Synchronized fun newEpoch(outRate: Int): Int {
+        // ۲.۲۵.۳: نمونه‌های دوره‌ی قبل که بعد از توقف هرگز پخش نشدند «مرده»‌اند (مرجع صفر)
+        if (stopAt < written) { deadFrom = stopAt; deadTo = written }
+        stopAt = Long.MAX_VALUE
         epoch++
         epochBase = written
         epochRate = outRate
         tsEpoch = -1
         return epoch
     }
+
+    /**
+     * ۲.۲۵.۳: از این اندیس به بعد (تا شروع دوره‌ی تازه) هیچ‌وقت پخش نشد: صدای قطع‌شده (barge-in، halt) یا «یه لحظه…»یی که
+     * یک‌جا در مرجع نوشته شده بود. لاگ ۲.۲۵.۲ (۱۵:۱۵:۵۰): بعد از قطع «یه لحظه…»، AEC همان PCMِ پخش‌نشده را مرجع می‌خواند،
+     * GCC روی حرف کاربر × مرجع بی‌ربط «قفل» شد (۱۰۸٫۹ms) و همین تأخیر غلط ۳۰ دقیقه در حافظه ماند (ERLE=۰ در همه‌ی ضبط‌های بعد).
+     */
+    @Volatile private var stopAt = Long.MAX_VALUE
+    @Volatile private var deadFrom = 0L
+    @Volatile private var deadTo = 0L
+
+    /** ۲.۲۵.۳: سوگیری نگاشت تخمینی (موقعیت پخش) نسبت به مُهر دقیق، فریم خروجی؛ از اولین مُهر دقیق هر دوره یاد گرفته می‌شود */
+    @Volatile var looseBiasFrames = 0L
+        private set
+    @Volatile private var haveBias = false
+    @Volatile private var tsBiasUsed = 0L
+
+    override val mappingPrecise: Boolean get() = precise
+    override val mappingEpoch: Int get() = epoch
 
     /** نمونه‌های مرجع ۱۶ کیلوهرتز (به ترتیب، از ابتدای دوره پیوسته) */
     @Synchronized fun append(ep: Int, samples: DoubleArray, n: Int, gain: Double) {
@@ -136,24 +157,53 @@ open class PlaybackEchoRef : EchoRefSource {
      */
     fun timestamp(ep: Int, frame: Long, nanos: Long, isPrecise: Boolean) {
         if (ep != epoch) return
+        val rate = epochRate
         if (isPrecise || tsEpoch != ep || precise) {
             if (!isPrecise && precise && tsEpoch == ep) return   // مُهر دقیق داریم؛ تخمین لازم نیست
-            tsFrame = frame; tsNanos = nanos; tsEpoch = ep; precise = isPrecise; looseLate = 0
+            // ۲.۲۵.۳: اولین مُهر دقیق بعد از نگاشت تخمینی همین دوره: فاصله‌ی دو نگاشت = سوگیری تخمین (تأخیر خروجی). لاگ ۲.۲۵.۲:
+            // جمله‌های Live با track=false شروع و وسطشان track=true می‌شدند؛ پرش نگاشت (resyncs=2–3) هم‌ترازی را عوض می‌کرد.
+            // سوگیری یاد گرفته‌شده از این به بعد از نگاشت تخمینی کم می‌شود تا دو نگاشت یکی باشند.
+            if (isPrecise && tsEpoch == ep && !precise) {
+                val looseAt = tsFrame + (nanos - tsNanos) * rate / 1_000_000_000L
+                val raw = looseAt + tsBiasUsed - frame
+                if (kotlin.math.abs(raw) < rate * 3L / 10) {
+                    looseBiasFrames = if (haveBias) (looseBiasFrames * 3 + raw) / 4 else raw
+                    haveBias = true
+                }
+            }
+            val bias = if (isPrecise) 0L else looseBiasFrames
+            tsFrame = frame - bias; tsBiasUsed = bias; tsNanos = nanos; tsEpoch = ep; precise = isPrecise; looseLate = 0
             return
         }
-        val rate = epochRate
-        val predicted = tsNanos + (frame - tsFrame) * 1_000_000_000L / rate
+        val f = frame - tsBiasUsed
+        val predicted = tsNanos + (f - tsFrame) * 1_000_000_000L / rate
         val d = nanos - predicted
-        if (d < -1_000_000L) { tsFrame = frame; tsNanos = nanos; looseLate = 0 }
-        else if (d > 50_000_000L) { if (++looseLate >= 3) { tsFrame = frame; tsNanos = nanos; looseLate = 0 } }
+        if (d < -1_000_000L) { tsFrame = f; tsNanos = nanos; looseLate = 0 }
+        else if (d > 50_000_000L) { if (++looseLate >= 3) { tsFrame = f; tsNanos = nanos; looseLate = 0 } }
         else looseLate = 0
     }
 
-    /** مکث/توقف: مُهر زمانی قبلی دیگر معتبر نیست (تا مُهر تازه، نگاشت زمان نامعلوم است) */
-    fun setPlaying(on: Boolean) { playing = on; if (!on) tsEpoch = -1 }
+    /**
+     * مکث/توقف: مُهر زمانی قبلی دیگر معتبر نیست (تا مُهر تازه، نگاشت زمان نامعلوم است).
+     * ۲.۲۵.۳: جای پخش در لحظه‌ی توقف نگه داشته می‌شود؛ مرجعِ بعد از آن (پخش‌نشده) تا ادامه‌ی پخش صفر خوانده می‌شود.
+     */
+    fun setPlaying(on: Boolean, nowNanos: Long = System.nanoTime()) {
+        if (on) { stopAt = Long.MAX_VALUE; playing = true; return }
+        val at = refIndexAt(nowNanos)
+        synchronized(this) { stopAt = if (at in 0..written) at else written }
+        playing = false
+        tsEpoch = -1
+    }
 
     /** پخش‌کننده‌ی داخلی همین حالا صدا به بلندگو می‌فرستد و مرجع تازه است */
-    fun live(): Boolean = playing && System.nanoTime() - lastWrite < 1_500_000_000L
+    fun live(): Boolean {
+        if (!playing) return false
+        val now = System.nanoTime()
+        if (now - lastWrite < 1_500_000_000L) return true
+        // ۲.۲۵.۳: Live تکه‌ها را تندتر از پخش می‌فرستد؛ تا وقتی نوشته‌شده‌ها هنوز پخش می‌شوند مرجع زنده است
+        val at = refIndexAt(now)
+        return at in 0 until written
+    }
 
     override fun refIndexAt(nanos: Long): Long {
         val ep: Int; val base: Long; val rate: Int
@@ -166,9 +216,11 @@ open class PlaybackEchoRef : EchoRefSource {
 
     @Synchronized override fun read(index: Long, dst: DoubleArray, n: Int) {
         val oldest = written - SIZE
+        val stop = stopAt; val df = deadFrom; val dt = deadTo
         for (i in 0 until n) {
             val k = index + i
-            dst[i] = if (k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] else 0.0
+            val dead = k >= stop || (k >= df && k < dt)
+            dst[i] = if (!dead && k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] else 0.0
         }
     }
 }

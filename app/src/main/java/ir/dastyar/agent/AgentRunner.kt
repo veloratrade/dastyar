@@ -527,7 +527,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 // گزارش صوتی کوتاه (فقط صدا) در تغییرهای معنادار، با فاصله و بی‌تکرار (WorkNarrator)
-                if (narrate && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
+                if (narrate && WorkNarrator.narrateStep(quick) && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
                     val phrase = WorkNarrator.phraseFor(call.name, call.args)
                     if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
                 }

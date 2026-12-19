@@ -42,6 +42,13 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
     companion object {
         const val ACK = "یه لَحظه، دارَم فِکر می‌کُنَم…"
 
+        /**
+         * ۲.۲۵.۳: مسیر سریع (یک فراخوانی و بلافاصله جواب محلی/سؤال) گزارش «دارم آهنگ رو پیدا می‌کنم» ندارد. لاگ ۲.۲۵.۲: «speak: 30 chars»
+         * و ۱۲۰–۳۵۰ میلی‌ثانیه بعد «speak: 72 chars» (سؤال آهنگ) یا جواب نهایی: گزارش نیمه‌کاره قطع می‌شد، اتصال گرمِ Live را
+         * مصرف می‌کرد و جواب اصلی با اتصال تازه ~۱٫۷ ثانیه دیرتر شروع می‌شد (turn→first audio 6.8–7.4s).
+         */
+        fun narrateStep(quick: Boolean): Boolean = !quick
+
         /** جمله‌ی محاوره‌ای برای یک اقدام؛ null یعنی ارزش گفتن ندارد (تپ/اسکرول معمولی، خواندن، صبر…). */
         fun phraseFor(tool: String, args: org.json.JSONObject, appLabel: (String) -> String? = { null }): String? = when (tool) {
             "open_app" -> args.optString("name").takeIf { it.isNotBlank() }?.let { n -> "دارَم ${appLabel(n) ?: n} رو باز می‌کُنَم." }
