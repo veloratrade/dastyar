@@ -38,6 +38,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun log(msg: String) {
         val line = java.text.SimpleDateFormat("HH:mm:ss", Locale.US).format(java.util.Date()) + " " + msg
         synchronized(diag) { diag.addLast(line); while (diag.size > DIAG_LINES) diag.removeFirst() }
+        AudioDiag.log("app", msg)
         // logcat فقط در نسخه‌ی debug (نسخه‌ی release هیچ چیزی در logcat نمی‌نویسد)
         if (BuildConfig.DEBUG) android.util.Log.d("VeloraTTS", msg)
     }

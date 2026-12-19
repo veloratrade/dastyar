@@ -1,0 +1,118 @@
+package ir.dastyar.agent
+
+import android.content.ContentValues
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
+import androidx.core.content.FileProvider
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/**
+ * گزارش «عیب‌یابی صدا»: حلقه‌ی رخدادهای ضبط/بیدارباش/نوبت (حداکثر [MAX] خط، فقط در حافظه) و وضعیت زنده.
+ * هیچ صدایی ذخیره نمی‌شود؛ از متن‌ها فقط طول/خالی بودن ثبت می‌شود (متن آخرین رونویسی فقط روی صفحه دیده می‌شود، در فایل نه).
+ */
+object AudioDiag {
+    const val MAX = 2000
+    private val ring = ArrayDeque<String>()
+    private val fmt = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    // وضعیت زنده (صفحه‌ی عیب‌یابی هر ۲۰۰ میلی‌ثانیه می‌خواند)
+    @Volatile var micRms = 0.0
+    @Volatile var micAt = 0L
+    @Volatile var micOwner = "—"
+    @Volatile var micSource = "—"
+    @Volatile var aecOn = false
+    @Volatile var aecDelayMs = 0.0
+    @Volatile var erleDb = 0.0
+    @Volatile var vad = "—"
+    @Volatile var lastWake = "—"
+    /** فقط برای نمایش روی صفحه (در فایل گزارش نوشته نمی‌شود) */
+    @Volatile var lastSttText = ""
+    @Volatile var lastSttInfo = "—"
+
+    fun mic(owner: String, rms: Double) { micOwner = owner; micRms = rms; micAt = System.currentTimeMillis() }
+
+    fun log(tag: String, msg: String) {
+        // SimpleDateFormat امن برای چند رشته نیست: داخل قفل
+        synchronized(ring) {
+            ring.addLast(fmt.format(Date()) + " [" + tag + "] " + msg)
+            while (ring.size > MAX) ring.removeFirst()
+        }
+    }
+
+    fun lines(): List<String> = synchronized(ring) { ring.toList() }
+
+    fun stt(path: String, chars: Int, audioMs: Long, error: String?, text: String) {
+        lastSttText = text
+        lastSttInfo = if (error != null) "خطا: ${error.take(80)}" else if (chars == 0) "خالی (${audioMs}ms صدا)" else "$chars نویسه از ${audioMs}ms صدا ($path)"
+        log("stt", if (error != null) "error after ${audioMs}ms audio: ${error.take(120)}" else "path=$path chars=$chars audio=${audioMs}ms")
+    }
+
+    fun report(ctx: Context): String {
+        val p = DastyarApp.app.prefs
+        val head = buildString {
+            append("Velora ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) — audio diagnostics\n")
+            append("device: ${Build.MANUFACTURER} ${Build.MODEL}, Android ${Build.VERSION.RELEASE} (SDK ${Build.VERSION.SDK_INT})\n")
+            append("wake: enabled=${p.wakeEnabled} sensitivity=${p.wakeSensitivity} screenOff=${p.wakeScreenOff} ownAec=${p.ownAec} listenVolume=${p.playerListenVolume}%\n")
+            append("platform effects: AEC=${try { android.media.audiofx.AcousticEchoCanceler.isAvailable() } catch (_: Throwable) { false }} " +
+                "NS=${try { android.media.audiofx.NoiseSuppressor.isAvailable() } catch (_: Throwable) { false }}\n")
+            append("now: mic=$micSource owner=$micOwner aec=$aecOn delay=${"%.1f".format(aecDelayMs)}ms ERLE=${"%.1f".format(erleDb)}dB vad=$vad lastWake=$lastWake lastStt=$lastSttInfo\n")
+            append("player: active=${LocalPlayer.active} playing=${LocalPlayer.isPlaying()} engine=${LocalPlayer.engineName()} held=${LocalPlayer.heldForListening}\n")
+            append("----\n")
+        }
+        return head + lines().joinToString("\n") + "\n"
+    }
+
+    /** ذخیره در Downloads/Velora-log.txt؛ Uri قابل‌اشتراک یا null */
+    fun save(ctx: Context): Uri? {
+        val text = report(ctx).toByteArray()
+        if (Build.VERSION.SDK_INT >= 29) {
+            try {
+                val cr = ctx.contentResolver
+                val coll = MediaStore.Downloads.EXTERNAL_CONTENT_URI
+                // نسخه‌ی قبلیِ خودمان پاک شود تا «Velora-log (1).txt» ساخته نشود
+                try { cr.delete(coll, "${MediaStore.MediaColumns.DISPLAY_NAME}=?", arrayOf(FILE)) } catch (_: Throwable) {}
+                val v = ContentValues().apply {
+                    put(MediaStore.MediaColumns.DISPLAY_NAME, FILE)
+                    put(MediaStore.MediaColumns.MIME_TYPE, "text/plain")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+                    put(MediaStore.MediaColumns.IS_PENDING, 1)
+                }
+                val uri = cr.insert(coll, v) ?: throw IllegalStateException("insert")
+                cr.openOutputStream(uri, "w")?.use { it.write(text) } ?: throw IllegalStateException("open")
+                v.clear(); v.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                cr.update(uri, v, null, null)
+                return uri
+            } catch (_: Throwable) {}
+        } else {
+            try {
+                @Suppress("DEPRECATION")
+                val dir = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                dir.mkdirs()
+                val f = File(dir, FILE)
+                f.writeBytes(text)
+                return FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+            } catch (_: Throwable) {}
+        }
+        // آخرین راه: پوشه‌ی موقت خود اپ (فقط برای اشتراک)
+        return try {
+            val f = File(ctx.cacheDir, FILE)
+            f.writeBytes(text)
+            FileProvider.getUriForFile(ctx, "${ctx.packageName}.files", f)
+        } catch (_: Throwable) { null }
+    }
+
+    fun shareIntent(uri: Uri): Intent = Intent.createChooser(
+        Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_STREAM, uri)
+            .putExtra(Intent.EXTRA_SUBJECT, "Velora audio log").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),
+        "ارسال گزارش ولورا"
+    ).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+
+    const val FILE = "Velora-log.txt"
+}

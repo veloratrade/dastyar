@@ -219,19 +219,58 @@ class WakeWordService : Service() {
             var owning = false
             try {
                 val min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                // حذف پژواک (AEC) + حذف نویز + کنترل بهره روی همان نشست ضبط؛ اگر VOICE_COMMUNICATION باز نشد، منبع‌های پشتیبان (MicPolicy)
                 // OwnCapture پیش از شروع ضبط، تا تغییر حالت صدایی که خود همین ضبط می‌سازد «تماس» حساب نشود (AudioModePolicy)
                 OwnCapture.begin()
                 owning = true
-                mic = MicSession.open(MicPolicy.wakeSources(), 16000, maxOf(min, 6400)) ?: throw IllegalStateException("mic")
-                val rec = mic.rec
-                rec.startRecording()
-                wlog("wake: listening (${mic.describe()}, playback=${MediaFocus.playbackActive(this@WakeWordService)})")
+                // پخش‌کننده‌ی ولورا از بلندگو پخش می‌کند: AEC خودمان با مرجع دقیق؛ منبع خطی (VOICE_RECOGNITION) بدون AGC/NS.
+                // وگرنه VOICE_COMMUNICATION + AEC/NS/AGC گوشی (MicPolicy). منبعی که فقط صفر بدهد، بعد از ۱ ثانیه با بعدی عوض می‌شود.
+                val ownMode = prefs.ownAec && EchoReference.live()
+                val sources = MicPolicy.wakeSources(ownMode)
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
+                var opened: MicSession? = null
+                var aec: OwnAecTap? = null
+                for (src in sources) {
+                    if (!loopRun) break
+                    val effects = !(ownMode && src != MicPolicy.VOICE_COMMUNICATION)
+                    val m = MicSession.open(listOf(src), 16000, maxOf(min, 6400), agc = effects, ns = effects) ?: continue
+                    micOpen = true
+                    m.rec.startRecording()
+                    // ۱ ثانیه‌ی اول: آیا این منبع واقعاً صدا می‌دهد؟
+                    val det = SilentCaptureDetector()
+                    val first = ArrayList<ShortArray>()
+                    var v = SilentCaptureDetector.Verdict.PENDING
+                    while (loopRun && v == SilentCaptureDetector.Verdict.PENDING) {
+                        val n = m.rec.read(buf, 0, buf.size)
+                        if (n <= 0) { Thread.sleep(20); v = det.feed(0.0, 20); continue }
+                        var sum = 0.0
+                        for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
+                        v = det.feed(kotlin.math.sqrt(sum / n), n * 1000 / 16000)
+                        first.add(buf.copyOf(n))
+                    }
+                    if (v == SilentCaptureDetector.Verdict.DEAD) {
+                        MicPolicy.markDead(src)
+                        AudioDiag.log("wake", "${MicPolicy.name(src)} delivered only silence for 1s (peak rms ${"%.1f".format(det.peak)}) → next source")
+                        m.release(); micOpen = false
+                        continue
+                    }
+                    MicPolicy.markWorking(src)
+                    opened = m
+                    aec = OwnAecTap(m.rec, "wake")
+                    // صدای همان ۱ ثانیه از دست نرود
+                    pendingFirst = first
+                    break
+                }
+                mic = opened ?: throw IllegalStateException("mic")
+                val rec = mic.rec
+                val tap = aec!!
+                AudioDiag.micSource = mic.describe()
+                wlog("wake: listening (${mic.describe()}, playback=${MediaFocus.playbackActive(this@WakeWordService)}, ownAec=$ownMode)")
+                AudioDiag.log("wake", "listening ${mic.describe()} ownAec=$ownMode")
                 // «ولورا، آهنگ فلان رو پخش کن» در یک نفس: صدای همین جمله (از پایان جمله‌ی قبلی) نگه داشته می‌شود و یک‌جا فرستاده می‌شود.
                 // تشخیص فقط روی «نتیجه‌ی نهایی» هر جمله است (نه حدس‌های ناتمام که مدام عوض می‌شوند).
                 val utter = ArrayDeque<ByteArray>()      // قاب‌های جمله‌ی فعلی (حداکثر ۱۵ ثانیه)
                 val lead = ArrayDeque<ByteArray>()       // ۳۰۰ میلی‌ثانیه‌ی پیش از شروع جمله
+                val recent = ArrayDeque<ShortArray>()    // ثانیه‌ی آخر (برای دادن دوباره به تشخیص‌گر بعد از شروع از نو)
                 val rms = ArrayDeque<Double>()
                 var capturing = false
                 val cap = java.io.ByteArrayOutputStream()
@@ -240,46 +279,74 @@ class WakeWordService : Service() {
                 var music = false
                 var silentFrames = 0
                 var utterFrames = 0
+                var modeMismatch = 0
                 var wakeText = ""          // متن Vosk جمله‌ای که اسم در آن بود
                 var wakeMusic = false
+                val firstFrames = pendingFirst; pendingFirst = null
+                var fi = 0
                 while (loopRun) {
-                    val n = rec.read(buf, 0, buf.size)
+                    val n: Int
+                    if (firstFrames != null && fi < firstFrames.size) {
+                        val f = firstFrames[fi++]; System.arraycopy(f, 0, buf, 0, f.size); n = f.size
+                    } else n = rec.read(buf, 0, buf.size)
                     if (n <= 0) { Thread.sleep(20); continue }
+                    // حذف پژواک پخش‌کننده‌ی خود ولورا (فقط وقتی پخش می‌کند؛ وگرنه بی‌هزینه)
+                    tap.process(buf, n)
                     val bytes = ByteArray(n * 2)
                     var sum = 0.0
                     for (i in 0 until n) { val v = buf[i].toInt(); sum += v.toDouble() * v; bytes[2 * i] = (v and 0xff).toByte(); bytes[2 * i + 1] = (v shr 8).toByte() }
                     val level = kotlin.math.sqrt(sum / n)
+                    AudioDiag.mic("wake", level)
                     frame++
                     // هر ثانیه بررسی پخش (موزیک ولورا یا صدای هر اپی مثل ویدیوی اینستاگرام؛ روی پخش پیوسته Vosk نتیجه‌ی نهایی نمی‌دهد؛ WakeArm)
                     if (frame % 10 == 1) {
                         val m = MediaFocus.playbackActive(this@WakeWordService)
                         if (m != music) wlog("wake: playback ${if (m) "started" else "stopped"} (stage-1 sensitivity ${WakeArm.sensitivity(prefs.wakeSensitivity, m)})")
                         music = m; playbackNow = m
+                        AudioDiag.aecOn = EchoReference.live() && tap.used
+                        // پخش‌کننده‌ی ولورا شروع/تمام شد: میکروفون با منبع مناسب دوباره باز شود (نه وسط ضبط دستور)
+                        val want = prefs.ownAec && EchoReference.live()
+                        modeMismatch = if (want != ownMode && !capturing) modeMismatch + 1 else 0
+                        if (modeMismatch >= 2) {
+                            AudioDiag.log("wake", "own player ${if (want) "started" else "stopped"} → reopening mic (ownAec=$want)")
+                            main.post { listening = false; resumeListening() }
+                            loopRun = false
+                            break
+                        }
                     }
                     // سکوت مطلق: میکروفون واقعاً صدایی نمی‌دهد (اندروید ضبط را بی‌صدا کرده یا میکروفون دست اپ دیگری است)
-                    if (WakeArm.isDigitalSilence(level)) {
+                    if (WakeArm.isDigitalSilence(level) && !tap.used) {
                         silentFrames++
                         if (silentFrames == WakeArm.SILENT_FRAMES_LIMIT) {
                             wlog("wake: mic delivers digital silence for ${silentFrames / 10}s (capture silenced?) → reopening")
+                            AudioDiag.log("wake", "digital silence for ${silentFrames / 10}s → reopening")
                             main.post { listening = false; main.postDelayed({ resumeListening() }, 1500) }
                             break
                         }
                     } else silentFrames = 0
                     if (!capturing) {
                         utter.addLast(bytes); if (utter.size > 150) { lead.addLast(utter.removeFirst()); if (lead.size > 3) lead.removeFirst() }
+                        recent.addLast(buf.copyOf(n)); if (recent.size > WakeArm.REFEED_FRAMES) recent.removeFirst()
                         utterFrames++
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
                         val final = r.acceptWaveForm(buf, n)
                         var json: String? = null
                         var hit = false
-                        if (final) { json = r.result; hit = wakeIn(json) }
+                        if (final) {
+                            json = r.result; hit = wakeIn(json)
+                            AudioDiag.lastWake = WakeMatcher.describeScore(WakeMatcher.parseAlternatives(json), prefs.wakePhrase)
+                            if (hit || frame % 5 == 0) AudioDiag.log("wake", "final: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}")
+                        }
                         else if (WakeArm.checkPartial(music, frame)) {
                             val p = WakeMatcher.parsePartial(r.partialResult)
                             if (p.isNotBlank()) { json = org.json.JSONObject().put("text", p).toString(); hit = wakeIn(json) }
                         }
                         if (hit) {
                             capturing = true
-                            wlog("wake: hit (${if (final) "final" else "partial"})${if (music) " under playback" else ""}")
+                            // پخش‌کننده‌ی ولورا همین لحظه کامل مکث می‌کند تا دستور بعد از اسم شنیده شود
+                            val paused = LocalPlayer.holdForListening()
+                            wlog("wake: hit (${if (final) "final" else "partial"})${if (music) " under playback" else ""}${if (paused) "; Velora player paused" else ""}")
+                            AudioDiag.log("wake", "HIT (${if (final) "final" else "partial"}) music=$music ownPaused=$paused ${tap.summary()}")
                             // روی موزیک فقط چند ثانیه‌ی آخر (اسم)، تا متن آهنگ رونویسی نشود
                             val keep = WakeArm.leadFrames(music)
                             val all = lead.toList() + utter.toList()
@@ -289,7 +356,7 @@ class WakeWordService : Service() {
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
                             // اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
                             val inline = WakeMatcher.hasWordsAfterWake(alts, prefs.wakePhrase)
-                            // روی موزیک آستانه بعد از آرام شدن آهنگ دوباره اندازه گرفته می‌شود (WakeCapture.forWake)
+                            // روی موزیک آستانه بعد از مکث/آرام شدن آهنگ دوباره اندازه گرفته می‌شود (WakeCapture.forWake)
                             wc = WakeCapture.forWake(noise, inline, music)
                             wakeMusic = music
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
@@ -299,11 +366,13 @@ class WakeWordService : Service() {
                             // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
                             utterFrames = 0
-                        } else if (WakeArm.shouldResetUtterance(music, utterFrames)) {
-                            // روی موزیک پیوسته جمله هیچ‌وقت تمام نمی‌شود: از نو (با نگه داشتن ۳۰۰ میلی‌ثانیه‌ی آخر)
+                        } else if (WakeArm.shouldResetUtterance(music, utterFrames, aecClean = tap.used && EchoReference.live())) {
+                            // روی موزیک پیوسته جمله هیچ‌وقت تمام نمی‌شود: از نو، و ثانیه‌ی آخر دوباره به تشخیص‌گر
+                            // (قبلاً فقط ۳۰۰ میلی‌ثانیه نگه داشته می‌شد و اسمی که روی مرز بود گم می‌شد)
                             try { r.reset() } catch (_: Throwable) {}
+                            for (f in recent) try { r.acceptWaveForm(f, f.size) } catch (_: Throwable) {}
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
-                            utterFrames = 0
+                            utterFrames = recent.size
                         }
                     } else {
                         cap.write(bytes)
@@ -315,6 +384,7 @@ class WakeWordService : Service() {
                             val voskText = (wakeText + " " + after).trim()
                             loopRun = false
                             val wm = wakeMusic
+                            AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms, inline words after name=${after.isNotBlank()}")
                             main.post { onWakeDone(pcm, voskText, wm) }
                             break
                         }
@@ -322,13 +392,18 @@ class WakeWordService : Service() {
                 }
             } catch (e: Throwable) {
                 wlog("wake: capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""} → retry in 4s")
+                AudioDiag.log("wake", "capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""}")
                 if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
             } finally {
                 try { mic?.release() } catch (_: Throwable) {}
+                micOpen = false
                 if (owning) OwnCapture.end()
             }
         }
     }
+
+    /** صدای ۱ ثانیه‌ی آزمایش منبع (به حلقه داده می‌شود تا از دست نرود) */
+    @Volatile private var pendingFirst: List<ShortArray>? = null
 
     private fun stopLoop() {
         loopRun = false
@@ -364,7 +439,8 @@ class WakeWordService : Service() {
         lastTrigger = System.currentTimeMillis()
         // وسط پخش (موزیک یا ویدیوی هر اپی)، صدا «آرام» می‌شود تا دستور بعد از اسم شنیده شود (بعد از گفت‌وگو برمی‌گردد)؛
         // اگر آرام کردن ممکن نشد، پخش موقتاً مکث می‌کند
-        if (music) wlog("wake under playback: focus ${MediaFocus.duckOrPause(this)}")
+        // وسط پخش: پخش‌کننده‌ی ولورا (همین الان در حلقه مکث شد) / اپ‌های دیگر با فوکوس موقت مکث می‌کنند تا دستور شنیده شود
+        if (music || LocalPlayer.heldForListening) wlog("wake under playback: ${MediaFocus.hold(this)}")
         SpeechLatency.mark("wake")
         // اتصال صدای Live همین حالا گرم شود تا جواب بی‌معطلی گفته شود
         try { DastyarApp.app.speaker.prewarm() } catch (_: Exception) {}
@@ -416,6 +492,17 @@ class WakeWordService : Service() {
         private const val WATCHDOG_MS = 5000L
         @Volatile private var running: WakeWordService? = null
         val isRunning get() = running != null
+
+        /** میکروفون حلقه‌ی بیدارباش الان باز است؟ */
+        @Volatile var micOpen = false
+            private set
+
+        /** صبر (حداکثر [maxMs]) تا حلقه‌ی بیدارباش میکروفون را رها کند؛ پیش از ضبط نوبت گفت‌وگو */
+        suspend fun awaitMicReleased(maxMs: Long) {
+            var w = 0L
+            while (micOpen && w < maxMs) { kotlinx.coroutines.delay(20); w += 20 }
+            if (micOpen) AudioDiag.log("turn", "wake loop still holds the mic after ${maxMs}ms")
+        }
 
         /** فقط وقتی اپ روی صفحه است صدا زده شود. */
         fun start(ctx: Context) {

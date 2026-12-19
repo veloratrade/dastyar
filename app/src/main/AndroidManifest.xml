@@ -201,6 +201,11 @@
             android:exported="false" />
 
         <activity
+            android:name=".AudioDiagActivity"
+            android:exported="false"
+            android:label="عیب‌یابی صدا" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings"

@@ -7,6 +7,7 @@ import android.media.MediaRecorder
 import android.media.audiofx.AcousticEchoCanceler
 import android.media.audiofx.NoiseSuppressor
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
@@ -36,8 +37,15 @@ object AudioCapture {
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
 
+    /** نتیجه‌ی یک تلاش ضبط با یک منبع */
+    private class Attempt(val result: Result?, val dead: Boolean)
+
     /**
      * @param waitForSpeechMs اگر در این مدت کسی حرف نزد، null برمی‌گردد.
+     *
+     * ۲.۲۳: پخش‌کننده‌ی ولورا موقع گوش دادن مکث است (MediaFocus.hold)، پس تصمیم‌ها با «پخش واقعاً شنیدنی» گرفته می‌شوند
+     * نه «فوکوس گرفته شده» ([TurnAudio]): منبع VOICE_RECOGNITION و VAD معمولی. اگر منبعی فقط صفر داد (میکروفون مرده)
+     * بعد از ~۱ ثانیه منبع بعدی امتحان می‌شود ([SilentCaptureDetector]). همه‌ی رخدادها در «عیب‌یابی صدا» ([AudioDiag]).
      */
     @SuppressLint("MissingPermission")
     suspend fun record(
@@ -48,35 +56,72 @@ object AudioCapture {
         onLevel: (Float) -> Unit = {},
         onSpeechStart: () -> Unit = {}
     ): Result? = withContext(Dispatchers.IO) {
+        // حلقه‌ی بیدارباش باید میکروفون را واقعاً رها کرده باشد (دو ضبط هم‌زمان روی بعضی گوشی‌ها یکی را بی‌صدا می‌کند)
+        WakeWordService.awaitMicReleased(900)
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50 // ۲۰ میلی‌ثانیه
-        // اگر موزیک در حال پخش است، منبع «تماس» با حذف پژواک استفاده شود تا صدای آهنگ دستور حساب نشود
-        // صدای خود ولورا که همین الان تمام شد «موزیک» حساب نشود؛ وگرنه نوبت بعد با VOICE_COMMUNICATION (صدای ضعیف‌تر
-        // و پردازش سنگین) ضبط می‌شد و حرف کاربر از آستانه رد نمی‌شد
-        // پخش هر اپی (موزیک، ویدیو، پخش‌کننده‌ی داخلی، حتی آرام‌شده) → VOICE_COMMUNICATION با حذف پژواک؛ وگرنه VOICE_RECOGNITION (MicPolicy)
-        val playback = LocalPlayer.isPlaying() || MediaFocus.held ||
-            (System.currentTimeMillis() - ownPlaybackEndedAt > 1500 && try { MediaFocus.playbackActive(DastyarApp.app) } catch (_: Throwable) { false })
+        val ownPlaying = LocalPlayer.isPlaying()
+        // صدای خود ولورا که همین الان تمام شد «پخش» حساب نشود
+        val otherAudible = !ownPlaying && System.currentTimeMillis() - ownPlaybackEndedAt > 1500 &&
+            try { MediaFocus.otherAudible(DastyarApp.app) } catch (_: Throwable) { false }
+        val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs)
+        AudioDiag.log("turn", "capture start ownPlaying=$ownPlaying otherAudible=$otherAudible held=${MediaFocus.state} " +
+            "sources=${plan.sources.joinToString("/") { MicPolicy.name(it) }} aec=${plan.ownAec} wait=${waitForSpeechMs}ms max=${plan.maxMs}ms")
         // OwnCapture پیش از باز کردن میکروفون: تغییر حالت صدایی که همین ضبط می‌سازد «تماس» حساب نشود
         OwnCapture.begin()
-        // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
-        val mic = MicSession.open(MicPolicy.sources(playback), RATE, maxOf(minBuf, frame * 2 * 10))
-            ?: run { kotlinx.coroutines.delay(400); MicSession.open(MicPolicy.sources(playback), RATE, maxOf(minBuf, frame * 2 * 10)) }
-            ?: run { OwnCapture.end(); throw Exception("میکروفون در دسترس نیست") }
-        val rec = mic.rec
-        try { DastyarApp.app.speaker.log("capture: ${mic.describe()} playback=$playback") } catch (_: Throwable) {}
+        try {
+            var idx = 0
+            while (idx < plan.sources.size) {
+                val src = plan.sources[idx]
+                val effects = !(plan.ownAec && src != MicPolicy.VOICE_COMMUNICATION)
+                // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست اپ دیگری است؛ یک بار دیگر صبر و تلاش
+                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = effects)
+                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = effects) }
+                if (mic == null) { AudioDiag.log("turn", "${MicPolicy.name(src)} would not open"); idx++; continue }
+                AudioDiag.micSource = mic.describe()
+                try { DastyarApp.app.speaker.log("capture: ${mic.describe()} ownPlaying=$ownPlaying otherAudible=$otherAudible") } catch (_: Throwable) {}
+                val a = try { captureWith(mic, plan, waitForSpeechMs, endSilenceMs, onLevel, onSpeechStart) } finally { mic.release() }
+                if (a.dead) {
+                    MicPolicy.markDead(src)
+                    AudioDiag.log("turn", "${MicPolicy.name(src)} delivered only silence for 1s → trying next source")
+                    idx++; continue
+                }
+                MicPolicy.markWorking(src)
+                return@withContext a.result
+            }
+            AudioDiag.log("turn", "no microphone source delivered audio")
+            throw MicSilencedException()
+        } finally {
+            OwnCapture.end()
+            AudioDiag.vad = "—"
+        }
+    }
 
+    private suspend fun captureWith(
+        mic: MicSession, plan: TurnAudio.Plan, waitForSpeechMs: Long, endSilenceMs: Long,
+        onLevel: (Float) -> Unit, onSpeechStart: () -> Unit
+    ): Attempt = coroutineScope {
+        val rec = mic.rec
+        val frame = RATE / 50
         val out = ByteArrayOutputStream()
         val pre = ArrayDeque<ByteArray>() // ۳۰۰ میلی‌ثانیه قبل از شروع صحبت هم نگه داشته می‌شود
         val buf = ShortArray(frame)
-        // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود
+        // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود؛
+        // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
         val now0 = System.currentTimeMillis()
-        val gate = VadGate(prior = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0)
+        val prior = if (plan.trustPrior && now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
+        val gate = VadGate(prior = prior)
+        val dead = SilentCaptureDetector()
+        val aec = if (plan.ownAec) OwnAecTap(rec, "turn") else null
+        val playbackEnd = if (plan.playbackSafeEnd) PlaybackSpeechEnd() else null
         var speaking = false
         var speechMs = 0L; var silenceMs = 0L; var elapsed = 0L; var voicedMs = 0L
         val onset = SpeechOnset()
         val eos = if (endSilenceMs < 0) EndOfSpeech(prior = EndOfSpeech.learnedPause) else null
         var readErrors = 0
         var voicedSum = 0.0; var voicedN = 0
+        var endReason = "timeout"
+        AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
             while (isActive) {
@@ -85,15 +130,22 @@ object AudioCapture {
                     // خطای خواندن: elapsed جلو می‌رود تا حلقه بی‌پایان نشود
                     if (n < 0 && ++readErrors >= 25) throw Exception("میکروفون قطع شد ($n)")
                     elapsed += 20
-                    if (!speaking && elapsed > waitForSpeechMs) return@withContext null
+                    if (dead.feed(0.0, 20) == SilentCaptureDetector.Verdict.DEAD && !speaking) return@coroutineScope Attempt(null, true)
+                    if (!speaking && elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms"); return@coroutineScope Attempt(null, false) }
                     kotlinx.coroutines.delay(20)
                     continue
                 }
                 readErrors = 0
                 elapsed += 20
+                // میکروفون مرده با سیگنال خام سنجیده می‌شود (قبل از AEC)
+                var raw = 0.0
+                for (i in 0 until n) raw += buf[i].toDouble() * buf[i]
+                if (!speaking && dead.feed(sqrt(raw / n), 20) == SilentCaptureDetector.Verdict.DEAD) return@coroutineScope Attempt(null, true)
+                aec?.process(buf, n)
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 val rms = sqrt(sum / n)
+                AudioDiag.mic("turn", rms)
                 val bytes = ByteArray(n * 2)
                 for (i in 0 until n) { bytes[2 * i] = (buf[i].toInt() and 0xff).toByte(); bytes[2 * i + 1] = (buf[i].toInt() shr 8).toByte() }
 
@@ -105,31 +157,37 @@ object AudioCapture {
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
-                    if (onset.feed(loud)) { speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear() }
-                    if (elapsed > waitForSpeechMs) return@withContext null
+                    if (onset.feed(loud)) {
+                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear()
+                        AudioDiag.vad = "speech"
+                        AudioDiag.log("turn", "speech onset at ${elapsed}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} rms=${rms.toInt()} prior=${prior.toInt()})")
+                    }
+                    if (elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} peak=${dead.peak.toInt()})"); return@coroutineScope Attempt(null, false) }
                 } else {
                     out.write(bytes)
                     if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20; voicedSum += rms; voicedN++ } else silenceMs += 20
+                    // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
+                    if (playbackEnd != null && playbackEnd.feed(rms, loud, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
-                    if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); break } }
+                    if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }
                     else {
                         val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
-                        if (silenceMs >= needed) break
+                        if (silenceMs >= needed) { endReason = "silence"; break }
                     }
-                    if (elapsed > maxMs) break
+                    if (elapsed > plan.maxMs) { endReason = "max ${plan.maxMs}ms"; break }
                 }
             }
         } finally {
-            mic.release()
-            OwnCapture.end()
-            // نویز برای نوبت بعد، با سقف رشد (NoisePrior)
-            if (gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
+            // نویز برای نوبت بعد، با سقف رشد (NoisePrior)؛ نویزِ روی پخش برای نوبت بعد (بی‌موزیک) ذخیره نمی‌شود
+            if (plan.trustPrior && gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
                 val prev = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
                 lastNoise = NoisePrior.next(prev, gate.floor); lastNoiseAt = System.currentTimeMillis()
             }
+            AudioDiag.vad = "—"
         }
         val snr = if (voicedN > 0 && gate.floor > 0) (voicedSum / voicedN) / gate.floor else 0.0
-        if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr)
+        AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)}${if (aec != null) " aec=" + aec.summary() else ""}")
+        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr), false)
     }
 
     /**
@@ -172,6 +230,7 @@ object AudioCapture {
         var silenceMs = 0L; var afterMs = 0L; var readErrors = 0
         // بعد از قطع صدای دستیار، پایان حرف با سطح نویز نوبت قبل سنجیده می‌شود
         val endThr = if (lastNoise > 0 && System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) maxOf(lastNoise * 2.6, 320.0) else 500.0
+        val ownAec = OwnAecTap(rec, "barge")
         OwnCapture.begin()
         try {
             rec.startRecording()
@@ -186,6 +245,8 @@ object AudioCapture {
                     continue
                 }
                 readErrors = 0
+                // اگر پخش‌کننده‌ی ولورا هم‌زمان از بلندگو پخش می‌کند، پژواکش با مرجع دقیق کم می‌شود
+                ownAec.process(buf, n)
                 var sum = 0.0
                 for (i in 0 until n) sum += buf[i].toDouble() * buf[i]
                 val rms = sqrt(sum / n)
@@ -276,13 +337,13 @@ class MicSession private constructor(
     companion object {
         /** منبع‌ها به ترتیب (MicPolicy) امتحان می‌شوند؛ null یعنی هیچ‌کدام باز نشد. */
         @SuppressLint("MissingPermission")
-        fun open(sources: List<Int>, rate: Int, bufBytes: Int, agc: Boolean = true): MicSession? {
+        fun open(sources: List<Int>, rate: Int, bufBytes: Int, agc: Boolean = true, ns: Boolean = true, aec: Boolean = true): MicSession? {
             for (src in sources) {
                 val r = try { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes) } catch (_: Throwable) { null } ?: continue
                 if (r.state != AudioRecord.STATE_INITIALIZED) { try { r.release() } catch (_: Throwable) {}; continue }
                 val id = r.audioSessionId
-                val a = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
-                val n = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
+                val a = if (aec && AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
+                val n = if (ns && NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
                 val g = if (agc && android.media.audiofx.AutomaticGainControl.isAvailable()) try { android.media.audiofx.AutomaticGainControl.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
                 return MicSession(r, src, a, n, g)
             }

@@ -174,6 +174,16 @@ class Prefs(context: Context) {
         get() = sp.getString("barge_in", "on") ?: "on"
         set(v) = sp.edit().putString("barge_in", v).apply()
 
+    /** حذف پژواک خود ولورا (مرجع دقیق پخش‌کننده‌ی داخلی) روی میکروفون بیدارباش وقتی آهنگ از بلندگو پخش می‌شود */
+    var ownAec: Boolean
+        get() = sp.getBoolean("own_aec", true)
+        set(v) = sp.edit().putBoolean("own_aec", v).apply()
+
+    /** بلندی پخش‌کننده‌ی ولورا وقتی بیدارباش روشن است (۵۰ تا ۱۰۰٪؛ پیش‌فرض ۱۰۰ = بدون کم کردن) */
+    var playerListenVolume: Int
+        get() = sp.getInt("player_listen_vol", 100).coerceIn(50, 100)
+        set(v) = sp.edit().putInt("player_listen_vol", v.coerceIn(50, 100)).apply()
+
     /** ۰ تا ۱۰۰؛ بیشتر = حساس‌تر */
     var wakeSensitivity: Int
         get() = sp.getInt("wake_sens", 60)

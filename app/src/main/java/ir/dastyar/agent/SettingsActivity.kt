@@ -146,6 +146,9 @@ class SettingsActivity : AppCompatActivity() {
                 .setPrimaryClip(android.content.ClipData.newPlainText("tts", DastyarApp.app.speaker.diagnostics()))
             Toast.makeText(ctx, "گزارش صدا کپی شد", Toast.LENGTH_SHORT).show()
         })
+        vc.addView(UiKit.withIcon(UiKit.secondaryButton(this, "عیب‌یابی صدا") {
+            startActivity(Intent(ctx, AudioDiagActivity::class.java))
+        }, R.drawable.ic_mic, UiKit.PRIMARY))
         root.addView(vc)
 
         // ───── بیدارباش

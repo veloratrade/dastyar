@@ -56,41 +56,68 @@ class PlaybackTalkTest {
     }
 
     // ───── میکروفون
-    @Test fun micSourcesPreferEchoCancelOverPlayback() {
-        assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.sources(playback = true).first())
-        assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.sources(playback = false).first())
+    @Test fun micSources() {
+        MicPolicy.resetMemory()
+        // پخش‌کننده‌ی ولورا مکث است/اپ دیگری شنیده نمی‌شود: صدای خطی و تمیز برای رونویسی
+        assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.forTurn(otherAudible = false).first())
+        assertEquals(listOf(MicPolicy.VOICE_RECOGNITION, MicPolicy.MIC, MicPolicy.VOICE_COMMUNICATION), MicPolicy.forTurn(false))
+        // اپ دیگری هنوز شنیده می‌شود: حذف پژواک گوشی اول
+        assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.forTurn(otherAudible = true).first())
         assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.wakeSources().first())
+        // AEC خود ولورا روی پخش داخلی: منبع خطی
+        assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.wakeSources(ownAec = true).first())
         assertTrue(MicPolicy.sources(true).contains(MicPolicy.MIC))
     }
 
-    // ───── آرام کردن و برگرداندن
-    @Test fun duckThenRestore() {
-        val m = DuckMachine()
-        assertEquals(DuckMachine.State.DUCKED, m.onListen(true, duck = { true }, pause = { error("no pause") }))
-        // دوباره گوش دادن چیزی را دوباره درخواست نمی‌کند
-        assertEquals(DuckMachine.State.DUCKED, m.onListen(true, duck = { error("again") }, pause = { error("again") }))
-        assertTrue(m.onRelease())
-        assertEquals(DuckMachine.State.IDLE, m.state)
-        assertFalse(m.onRelease())
+    @Test fun deadSourceMovesToTheEnd() {
+        MicPolicy.resetMemory()
+        MicPolicy.markDead(MicPolicy.VOICE_RECOGNITION)
+        assertEquals(listOf(MicPolicy.MIC, MicPolicy.VOICE_COMMUNICATION, MicPolicy.VOICE_RECOGNITION), MicPolicy.forTurn(false))
+        MicPolicy.markWorking(MicPolicy.VOICE_RECOGNITION)
+        assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.forTurn(false).first())
+        MicPolicy.resetMemory()
     }
 
-    @Test fun duckDeniedFallsBackToPause() {
-        val m = DuckMachine()
-        assertEquals(DuckMachine.State.PAUSED, m.onListen(true, duck = { false }, pause = { true }))
-        assertTrue(m.onRelease())
-        val n = DuckMachine()
-        assertEquals(DuckMachine.State.IDLE, n.onListen(true, duck = { false }, pause = { false }))
-        assertEquals(DuckMachine.State.IDLE, DuckMachine().onListen(false, duck = { error("nothing playing") }, pause = { error("x") }))
+    // ───── نگه داشتن پخش هنگام گوش دادن (ListenHold)
+    @Test fun ownPlayerIsPausedNotDucked() {
+        val m = ListenHold()
+        assertEquals(ListenHold.State.OWN_PAUSED, m.onListen(ownPlaying = true, ownHeld = false, otherPlaying = false,
+            pauseOwn = { true }, pauseOther = { error("not other") }, duckOther = { error("never duck own player") }))
+        // دوباره گوش دادن چیزی را دوباره درخواست نمی‌کند
+        assertEquals(ListenHold.State.OWN_PAUSED, m.onListen(true, false, false, { error("again") }, { error("again") }, { error("again") }))
+        assertEquals(ListenHold.State.OWN_PAUSED, m.onRelease())
+        assertEquals(ListenHold.State.IDLE, m.state)
+        assertEquals(ListenHold.State.IDLE, m.onRelease())
+    }
+
+    @Test fun ownPlayerAlreadyPausedByWakeLoop() {
+        val m = ListenHold()
+        assertEquals(ListenHold.State.OWN_PAUSED, m.onListen(false, ownHeld = true, otherPlaying = false, { error("x") }, { error("x") }, { error("x") }))
+    }
+
+    @Test fun otherAppsPausedThenDuckFallback() {
+        val m = ListenHold()
+        assertEquals(ListenHold.State.OTHER_PAUSED, m.onListen(false, false, true, { error("x") }, pauseOther = { true }, duckOther = { error("pause first") }))
+        val n = ListenHold()
+        assertEquals(ListenHold.State.OTHER_DUCKED, n.onListen(false, false, true, { error("x") }, { false }, { true }))
+        assertEquals(ListenHold.State.IDLE, ListenHold().onListen(false, false, true, { error("x") }, { false }, { false }))
+        assertEquals(ListenHold.State.IDLE, ListenHold().onListen(false, false, false, { error("x") }, { error("x") }, { error("x") }))
     }
 
     @Test fun commandOrder() {
-        val m = DuckMachine()
-        assertEquals(DuckMachine.Order.KEEP, m.beforeCommand(MediaCommands.Cmd.NEXT))
-        m.onListen(true, { true }, { true })
-        assertEquals(DuckMachine.Order.RELEASE_FIRST, m.beforeCommand(MediaCommands.Cmd.NEXT))
-        assertEquals(DuckMachine.Order.RELEASE_FIRST, m.beforeCommand(MediaCommands.Cmd.PREVIOUS))
-        assertEquals(DuckMachine.Order.RELEASE_AFTER, m.beforeCommand(MediaCommands.Cmd.PAUSE))
-        assertEquals(DuckMachine.Order.KEEP, m.beforeCommand(MediaCommands.Cmd.VOLUME_UP))
+        val m = ListenHold()
+        assertEquals(ListenHold.Order.KEEP, m.beforeCommand(MediaCommands.Cmd.NEXT))
+        m.onListen(false, false, true, { false }, { true }, { true })
+        assertEquals(ListenHold.Order.RELEASE_FIRST, m.beforeCommand(MediaCommands.Cmd.NEXT))
+        assertEquals(ListenHold.Order.RELEASE_FIRST, m.beforeCommand(MediaCommands.Cmd.PREVIOUS))
+        assertEquals(ListenHold.Order.RELEASE_AFTER, m.beforeCommand(MediaCommands.Cmd.PAUSE))
+        assertEquals(ListenHold.Order.KEEP, m.beforeCommand(MediaCommands.Cmd.VOLUME_UP))
+        // پخش‌کننده‌ی خودمان: خود فرمان پخش را تعیین می‌کند، بعد آزاد کردن (بی‌آن‌که آهنگ قبلی لحظه‌ای ادامه پیدا کند)
+        val o = ListenHold()
+        o.onListen(true, false, false, { true }, { false }, { false })
+        assertEquals(ListenHold.Order.RELEASE_AFTER, o.beforeCommand(MediaCommands.Cmd.NEXT))
+        assertEquals(ListenHold.Order.RELEASE_AFTER, o.beforeCommand(MediaCommands.Cmd.PAUSE))
+        assertEquals(ListenHold.Order.KEEP, o.beforeCommand(MediaCommands.Cmd.VOLUME_DOWN))
     }
 
     // ───── مسیر فرمان

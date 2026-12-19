@@ -149,8 +149,14 @@ object WakeArm {
     const val SILENT_FRAMES_LIMIT = 100
     fun isDigitalSilence(rms: Double): Boolean = rms < 1.0
 
-    /** روی موزیک پیوسته، جمله‌ای که بیش از این طول بکشد (بدون نتیجه‌ی نهایی) از نو شروع می‌شود. */
-    fun shouldResetUtterance(musicActive: Boolean, utterFrames: Int): Boolean = musicActive && utterFrames >= 80
+    /**
+     * روی موزیک پیوسته، جمله‌ای که بیش از این طول بکشد (بدون نتیجه‌ی نهایی) از نو شروع می‌شود (۸ ثانیه).
+     * وقتی AEC خود ولورا پژواک آهنگ را کم کرده، سکوت بین جمله‌ها برمی‌گردد و Vosk خودش جمله را می‌بندد؛ پس ۱۵ ثانیه.
+     * بعد از هر شروع دوباره، ثانیه‌ی آخر دوباره به تشخیص‌گر داده می‌شود ([REFEED_FRAMES]) تا اسمی که روی مرز بود گم نشود.
+     */
+    fun shouldResetUtterance(musicActive: Boolean, utterFrames: Int, aecClean: Boolean = false): Boolean =
+        musicActive && utterFrames >= (if (aecClean) 150 else 80)
+    const val REFEED_FRAMES = 10
 
     /** چند قاب از صدای قبل از اسم برای رونویسی نگه داشته شود (روی موزیک کوتاه، تا متن آهنگ رونویسی نشود). */
     fun leadFrames(musicActive: Boolean): Int = if (musicActive) 30 else 150

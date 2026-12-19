@@ -1,0 +1,243 @@
+package ir.dastyar.agent
+
+import android.media.AudioRecord
+import android.media.AudioTimestamp
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+
+/**
+ * تبدیل نرخ نمونه به ۱۶ کیلوهرتز با فیلتر sinc پنجره‌دار (پایین‌گذر ۷٫۲ کیلوهرتز) تا مرجع AEC همان طیفی را داشته باشد
+ * که میکروفونِ ۱۶ کیلوهرتزی می‌شنود (بدون تاخوردگی بسامدهای بالای آهنگ). منطق خالص، نگاشت دقیق:
+ * خروجی k متناظر با موقعیت k·inRate/16000 ورودی است (بی‌فاز).
+ */
+class Resampler16k(val inRate: Int) {
+    private val pass = inRate == OUT
+    /** بسامد قطع نسبت به نرخ ورودی (چرخه در نمونه) */
+    private val cf = 0.45 * min(inRate, OUT).toDouble() / inRate
+    /** نیم‌پهنای هسته (نمونه‌ی ورودی) */
+    private val half = if (pass) 0 else (ZERO_CROSSINGS / (2 * cf)).toInt() + 1
+    private val table: DoubleArray
+    private var buf = DoubleArray(4096)
+    private var bufStart = 0L     // اندیس مطلق اولین نمونه‌ی buf
+    private var bufLen = 0
+    private var outIdx = 0L       // اندیس خروجی بعدی
+
+    init {
+        val n = half * SUB + 1
+        table = DoubleArray(n)
+        for (i in 0 until n) {
+            val m = i.toDouble() / SUB
+            val x = 2 * cf * m
+            val sinc = if (x == 0.0) 1.0 else sin(PI * x) / (PI * x)
+            val w = 0.5 + 0.5 * cos(PI * m / half)   // هنینگ
+            table[i] = 2 * cf * sinc * w
+        }
+    }
+
+    private fun h(m: Double): Double {
+        val a = kotlin.math.abs(m) * SUB
+        val i = a.toInt()
+        if (i >= table.size - 1) return 0.0
+        val f = a - i
+        return table[i] * (1 - f) + table[i + 1] * f
+    }
+
+    /** [n] نمونه‌ی تک‌کاناله‌ی ورودی؛ خروجی‌های آماده به [emit] (در آرایه‌ی [out]) و تعدادشان برگردانده می‌شود. */
+    fun process(input: DoubleArray, n: Int, out: DoubleArray): Int {
+        if (pass) { val c = min(n, out.size); System.arraycopy(input, 0, out, 0, c); outIdx += c; return c }
+        if (bufLen + n > buf.size) buf = buf.copyOf(max(buf.size * 2, bufLen + n + 1024))
+        System.arraycopy(input, 0, buf, bufLen, n)
+        bufLen += n
+        val end = bufStart + bufLen   // اولین اندیس ناموجود
+        var produced = 0
+        while (produced < out.size) {
+            // موقعیت دقیق: outIdx·inRate/16000
+            val num = outIdx * inRate
+            val center = num / OUT
+            val frac = (num % OUT).toDouble() / OUT
+            if (center + half + 1 >= end) break
+            var s = 0.0
+            val lo = max(center - half, bufStart)
+            val hi = center + half + 1
+            var j = lo
+            while (j <= hi) {
+                s += buf[(j - bufStart).toInt()] * h((center + frac) - j)
+                j++
+            }
+            out[produced++] = s
+            outIdx++
+        }
+        // دور ریختن نمونه‌هایی که دیگر لازم نیستند
+        val keepFrom = (outIdx * inRate) / OUT - half - 2
+        val drop = (keepFrom - bufStart).toInt().coerceIn(0, bufLen)
+        if (drop > 0) {
+            System.arraycopy(buf, drop, buf, 0, bufLen - drop)
+            bufLen -= drop; bufStart += drop
+        }
+        return produced
+    }
+
+    companion object {
+        const val OUT = 16000
+        private const val ZERO_CROSSINGS = 8
+        private const val SUB = 128
+    }
+}
+
+/**
+ * مرجع پخش پخش‌کننده‌ی داخلی برای حذف پژواک: PCM واقعیِ رفته به بلندگو، تک‌کاناله و ۱۶ کیلوهرتز، با اندیس پیوسته،
+ * و نگاشت زمان به اندیس با مُهر زمانی AudioTrack (getTimestamp؛ اگر نبود موقعیت پخش). هر AudioTrack تازه یک «دوره» است.
+ */
+object EchoReference : EchoRefSource {
+    private const val SIZE = 1 shl 16      // ~۴ ثانیه
+    private val ring = DoubleArray(SIZE)
+    @Volatile var written = 0L
+        private set
+    private var epoch = 0
+    private var epochBase = 0L
+    private var epochRate = 44100
+    @Volatile private var tsEpoch = -1
+    @Volatile private var tsFrame = 0L
+    @Volatile private var tsNanos = 0L
+    @Volatile private var playing = false
+    @Volatile private var lastWrite = 0L
+    /** مُهر زمانی واقعی AudioTrack در دسترس بود (نه تخمین از موقعیت پخش) */
+    @Volatile var precise = false
+        private set
+
+    /** شروع AudioTrack تازه با نرخ [outRate]؛ شماره‌ی دوره را برمی‌گرداند. */
+    @Synchronized fun newEpoch(outRate: Int): Int {
+        epoch++
+        epochBase = written
+        epochRate = outRate
+        tsEpoch = -1
+        return epoch
+    }
+
+    /** نمونه‌های مرجع ۱۶ کیلوهرتز (به ترتیب، از ابتدای دوره پیوسته) */
+    @Synchronized fun append(ep: Int, samples: DoubleArray, n: Int, gain: Double) {
+        if (ep != epoch) return
+        for (i in 0 until n) {
+            ring[((written + i) and (SIZE - 1).toLong()).toInt()] = samples[i] * gain
+        }
+        written += n
+        lastWrite = System.nanoTime()
+    }
+
+    private var looseLate = 0
+
+    /**
+     * نگاشت «فریم پخش ↔ زمان». مُهر دقیق (getTimestamp) همان‌طور پذیرفته می‌شود. تخمین از موقعیت پخش پله‌ای و دیرتر از واقع است،
+     * پس زودترین نگاشت نگه داشته می‌شود و فقط اگر چند بار پشت‌سرهم خیلی دیرتر بود (گیر کردن پخش) جابه‌جا می‌شود؛ وگرنه لرزش
+     * چندمیلی‌ثانیه‌ای هر بار AEC را از نو هم‌تراز و فیلترش را پاک می‌کرد.
+     */
+    fun timestamp(ep: Int, frame: Long, nanos: Long, isPrecise: Boolean) {
+        if (ep != epoch) return
+        if (isPrecise || tsEpoch != ep || precise) {
+            if (!isPrecise && precise && tsEpoch == ep) return   // مُهر دقیق داریم؛ تخمین لازم نیست
+            tsFrame = frame; tsNanos = nanos; tsEpoch = ep; precise = isPrecise; looseLate = 0
+            return
+        }
+        val rate = epochRate
+        val predicted = tsNanos + (frame - tsFrame) * 1_000_000_000L / rate
+        val d = nanos - predicted
+        if (d < -1_000_000L) { tsFrame = frame; tsNanos = nanos; looseLate = 0 }
+        else if (d > 50_000_000L) { if (++looseLate >= 3) { tsFrame = frame; tsNanos = nanos; looseLate = 0 } }
+        else looseLate = 0
+    }
+
+    /** مکث/توقف: مُهر زمانی قبلی دیگر معتبر نیست (تا مُهر تازه، نگاشت زمان نامعلوم است) */
+    fun setPlaying(on: Boolean) { playing = on; if (!on) tsEpoch = -1 }
+
+    /** پخش‌کننده‌ی داخلی همین حالا صدا به بلندگو می‌فرستد و مرجع تازه است */
+    fun live(): Boolean = playing && System.nanoTime() - lastWrite < 1_500_000_000L
+
+    override fun refIndexAt(nanos: Long): Long {
+        val ep: Int; val base: Long; val rate: Int
+        synchronized(this) { ep = epoch; base = epochBase; rate = epochRate }
+        if (tsEpoch != ep || tsNanos == 0L) return -1
+        val outFrame = tsFrame + (nanos - tsNanos) * rate / 1_000_000_000L
+        if (outFrame < 0) return -1
+        return base + outFrame * Resampler16k.OUT / rate
+    }
+
+    @Synchronized override fun read(index: Long, dst: DoubleArray, n: Int) {
+        val oldest = written - SIZE
+        for (i in 0 until n) {
+            val k = index + i
+            dst[i] = if (k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] else 0.0
+        }
+    }
+}
+
+/** زمان ضبط هر نمونه‌ی میکروفون (System.nanoTime) با AudioRecord.getTimestamp؛ اگر نبود، زمان برگشت read. */
+class MicClock(private val rec: AudioRecord) {
+    private var frames = 0L
+    private val ts = AudioTimestamp()
+    private var lastPoll = 0L
+    private var anchorFrame = 0L
+    private var anchorNanos = 0L
+    var precise = false
+        private set
+
+    /** بعد از هر read با [n] نمونه: زمان ضبط نمونه‌ی اول همین read */
+    fun afterRead(n: Int): Long {
+        val now = System.nanoTime()
+        val first = frames
+        frames += n
+        if (now - lastPoll > 500_000_000L) {
+            lastPoll = now
+            val ok = try { rec.getTimestamp(ts, AudioTimestamp.TIMEBASE_MONOTONIC) == AudioRecord.SUCCESS } catch (_: Throwable) { false }
+            if (ok && ts.nanoTime > 0) { anchorFrame = ts.framePosition; anchorNanos = ts.nanoTime; precise = true }
+        }
+        if (precise) return anchorNanos + (first - anchorFrame) * 62_500L
+        // بدون مُهر زمانی: زمان برگشت read دیرتر از ضبط واقعی و لرزان است؛ زودترین نگاشت پیوسته نگه داشته می‌شود
+        val measured = now - n * 62_500L
+        if (looseAnchor == 0L) { looseAnchor = measured; looseFrame = first; return measured }
+        val predicted = looseAnchor + (first - looseFrame) * 62_500L
+        val d = measured - predicted
+        if (d < -1_000_000L || d > 80_000_000L) { looseAnchor = measured; looseFrame = first; return measured }
+        return predicted
+    }
+    private var looseAnchor = 0L
+    private var looseFrame = 0L
+}
+
+/**
+ * AEC روی یک ضبط میکروفون (بیدارباش، نوبت گفت‌وگو یا barge-in) وقتی پخش‌کننده‌ی داخلی ولورا از بلندگو پخش می‌کند.
+ * هزینه فقط وقتی پخش داخلی هست؛ وضعیت برای صفحه‌ی «عیب‌یابی صدا» منتشر می‌شود.
+ */
+class OwnAecTap(rec: AudioRecord, private val tag: String) {
+    private val clock = MicClock(rec)
+    private val stream = AecStream(EchoReference)
+    private var lastReport = 0L
+    private var lastCorr = 0
+    var used = false
+        private set
+
+    /** [buf] در جا پاک می‌شود اگر پخش داخلی هست (یا این ضبط قبلاً با AEC شروع شده تا خروجی پیوسته بماند). */
+    fun process(buf: ShortArray, n: Int) {
+        val t = clock.afterRead(n)
+        if (!used && !(EchoReference.live() && enabled())) return
+        if (!used) { used = true; AudioDiag.log(tag, "own AEC on (timestamps: track=${EchoReference.precise}, mic=${clock.precise})") }
+        stream.process(buf, n, t)
+        val now = System.currentTimeMillis()
+        AudioDiag.aecOn = EchoReference.live()
+        if (now - lastReport > 1000) {
+            lastReport = now
+            AudioDiag.aecDelayMs = stream.delayMs
+            AudioDiag.erleDb = stream.erleDb
+            if (stream.correction != lastCorr) {
+                AudioDiag.log(tag, "AEC delay corrected to ${"%.1f".format(stream.delayMs)} ms (GCC locks=${stream.delayLocks})")
+                lastCorr = stream.correction
+            }
+        }
+    }
+
+    private fun enabled(): Boolean = try { DastyarApp.app.prefs.ownAec } catch (_: Throwable) { true }
+
+    fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms resyncs=${stream.resyncs} transfers=${stream.aec.transfers}"
+}

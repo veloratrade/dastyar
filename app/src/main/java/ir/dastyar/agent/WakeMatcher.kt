@@ -78,6 +78,16 @@ object WakeMatcher {
         return alternatives.take(k).any { (text, score) -> score >= top - margin && containsJoined(text, targets) }
     }
 
+    /** برای «عیب‌یابی صدا»: اسم در چندمین حدس Vosk بود و فاصله‌ی امتیازش از بهترین حدس (بدون خود متن) */
+    fun describeScore(alternatives: List<Pair<String, Double>>, phrase: String): String {
+        if (alternatives.isEmpty()) return "no result"
+        val targets = spotTargets(phrase)
+        val top = alternatives.first().second
+        val i = alternatives.indexOfFirst { containsJoined(it.first, targets) }
+        return if (i < 0) "name not in ${alternatives.size} guesses (top score ${"%.2f".format(top)})"
+        else "name in guess #${i + 1}/${alternatives.size}, score gap ${"%.2f".format(top - alternatives[i].second)}"
+    }
+
     /**
      * مرحله‌ی ۲: متن دقیق (رونویسی آنلاین) باید خود کلمه را داشته باشد، به‌صورت کلمه(های) کامل و پشت سر هم.
      * «و لورا»، «فلورا»، «ولوراها» یا «لورا» قبول نیست. برای پیش‌فرض، «Velora» لاتین هم قبول است.

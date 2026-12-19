@@ -273,8 +273,9 @@ class AgentService : AccessibilityService() {
      */
     fun talkNow() = runOnMain {
         if (sessionActive) return@runOnMain
-        val playback = MediaFocus.playbackActive(this)
-        if (playback) speaker.log("talk over media: focus ${MediaFocus.duckOrPause(this)}")
+        val playback = MediaFocus.playbackActive(this) || LocalPlayer.heldForListening
+        // پخش‌کننده‌ی ولورا کامل مکث می‌شود، اپ‌های دیگر با فوکوس موقت (ListenHold)
+        if (playback) speaker.log("talk over media: ${MediaFocus.hold(this)}")
         if (!startVoiceSession(fromWake = false, wakeMusic = playback)) MediaFocus.release(this)
     }
 
@@ -351,7 +352,10 @@ class AgentService : AccessibilityService() {
                         AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
-                            waitForSpeechMs = if (pendingQ) 20_000L else minOf(9000L, remaining).coerceAtLeast(3000L),
+                            // وقتی پخش‌کننده‌ی ولورا به‌خاطر همین گفت‌وگو مکث است، بعد از جواب کوتاه‌تر منتظر می‌ماند تا آهنگ زودتر برگردد
+                            waitForSpeechMs = if (pendingQ) 20_000L
+                                else if (turns > 0 && MediaFocus.state == ListenHold.State.OWN_PAUSED) minOf(5000L, remaining).coerceAtLeast(3000L)
+                                else minOf(9000L, remaining).coerceAtLeast(3000L),
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             onSpeechStart = { runOnMain { setVoice("listening", "دارم گوش می‌دم…") } }
                         )
@@ -419,6 +423,7 @@ class AgentService : AccessibilityService() {
                     val rawText = stt.text
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
+                    AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
                     if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     if (sttError != null && mediaFollowUp) { speaker.log("session: follow-up over media not transcribed; closing quietly"); releaseFocus(); quietEnd = true; break }
                     if (sttError != null) {
@@ -699,7 +704,7 @@ class AgentService : AccessibilityService() {
     private fun takeFocus() {
         // اگر موزیک پخش می‌شود (یا از لحظه‌ی بیدار شدن آرام شده)، فقط «آرام» بماند (duck)، نه مکث؛
         // تا «بعدی/قطع کن» روی همان پخش کار کند و بعد از گفت‌وگو آهنگ خودبه‌خود با صدای کامل ادامه پیدا کند
-        if (MediaFocus.held || MediaFocus.playbackActive(this)) { speaker.log("session: focus ${MediaFocus.duckOrPause(this)}"); return }
+        if (MediaFocus.held || LocalPlayer.heldForListening || MediaFocus.playbackActive(this)) { speaker.log("session: focus ${MediaFocus.hold(this)}"); return }
         try { if (!hasFocus) hasFocus = getSystemService(android.media.AudioManager::class.java).requestAudioFocus(focusReq) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) {}
     }
     private fun releaseFocus() {
@@ -716,11 +721,11 @@ class AgentService : AccessibilityService() {
         val since = if (MediaFocus.lastMediaSeenAt == 0L) -1L else System.currentTimeMillis() - MediaFocus.lastMediaSeenAt
         val cmd = MediaCommands.parse(text) ?: return tryLocalSong(text, music, since)
         if (!MediaCommands.shouldHandleLocally(cmd, music, since, runner.hasPendingQuestion)) return false
-        // بعدی/قبلی/پخش: اول صدا برگردد؛ مکث: اول مکث بعد برگرداندن؛ صدا: آرام بماند (DuckMachine)
+        // بعدی/قبلی/پخش: اول صدا برگردد؛ مکث: اول مکث بعد برگرداندن؛ صدا: آرام بماند (ListenHold)
         val order = MediaFocus.orderFor(cmd)
-        if (order == DuckMachine.Order.RELEASE_FIRST) releaseFocus()
+        if (order == ListenHold.Order.RELEASE_FIRST) releaseFocus()
         val res = try { actions.music.control(cmd.action) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
-        if (order == DuckMachine.Order.RELEASE_AFTER) releaseFocus()
+        if (order == ListenHold.Order.RELEASE_AFTER) releaseFocus()
         val ok = !res.startsWith("خطا") && !res.startsWith("NOT_PLAYING")
         val label = if (ok) cmd.label else "نشد: ${cmd.label.substringBefore(' ')}"
         speaker.log("local media: ${cmd.action} → ${res.take(60)}")
@@ -744,6 +749,8 @@ class AgentService : AccessibilityService() {
         val q = MediaCommands.parseSong(text) ?: return false
         if (!MediaCommands.shouldPlaySongLocally(music, since, runner.hasPendingQuestion)) return false
         val pkg = BackgroundMedia.controllerPkg?.takeIf { MediaFocus.lastOwnerLocal == false && MusicIntent.isStreaming(it) && apps.installed(it) }
+        // آهنگ تازه: آهنگِ مکث‌شده‌ی قبلی لحظه‌ای ادامه پیدا نکند
+        LocalPlayer.cancelHold()
         releaseFocus()
         currentRequest = text
         val res = try { actions.music.play(q, pkg?.let { apps.label(it) } ?: "", "music", text) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
