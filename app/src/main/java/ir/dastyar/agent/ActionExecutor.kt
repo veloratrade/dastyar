@@ -25,6 +25,33 @@ class ActionExecutor(private val service: AgentService) {
     /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
     val calls = CallGuard()
 
+    /** ۲.۲۸: زمان‌بندی تماس (schedule_task / list_tasks / cancel_task) */
+    val sched by lazy { ir.dastyar.agent.schedule.run.ScheduleActions(service) }
+
+    /**
+     * ۲.۲۸ (P4): اجرای تماسِ زمان‌بندی‌شده از همان هندلرهای place_call/smart_call (بدون هندلر تکراری).
+     * اعتماد = [VoiceTrust.SCHEDULED]: شاهد صوتیِ آخرین نوبت استفاده نمی‌شود، security.typed() صدا زده نمی‌شود، چیزی به گفت‌وگو اضافه نمی‌شود.
+     * قفل: [LockTier.gateScheduled] (مخاطب + PREAUTHORIZED ⇒ مجاز حتی روی قفل؛ شماره‌ی خام ⇒ هرگز خودکار).
+     * تأیید: فقط همان شماره‌ای که هنگام زمان‌بندی تأیید شد (dial:/smartcall:/fallback به همان شماره)؛ هیچ صفحه‌ی اجازه‌ای باز نمی‌شود.
+     */
+    suspend fun executeScheduled(op: ir.dastyar.agent.schedule.ScheduledCallOp, trust: VoiceTrust.Evidence = VoiceTrust.SCHEDULED): String {
+        lastRisk = SafetyGuard.Risk.CALL
+        val tier = if (op.contact) LockTier.Tier.CONTACT_CALL else LockTier.Tier.UNLOCK
+        val g = LockTier.gateScheduled(tier, op.preauthorized, trust)
+        AudioDiag.log("schedule", "execute ${if (op.smart) "smart_call" else "place_call"} tier=$tier gate=$g ${trust.describe()} locked=${service.security.locked()}")
+        if (g != LockTier.Gate.ALLOW) return LockTier.LOCKED_RESULT
+        val intl = PhoneUtil.international(op.number)
+        val authorized: suspend (SafetyGuard.Risk, String, String, String) -> Boolean = { risk, target, _, _ ->
+            risk == SafetyGuard.Risk.CALL && (target == "dial:$intl" || target == SmartCallText.FALLBACK_TARGET + intl || target.startsWith("smartcall:$intl|"))
+        }
+        // CallGuard تازه برای همین occurrence (یک شماره‌گیری)
+        val guard = CallGuard().also { it.newTask("scheduled") }
+        // ۲.۲۸.۱: سیمی که هنگام زمان‌بندی انتخاب شد (گوشی دوسیم «هر بار بپرس»)
+        val acct = if (op.simAccountId.isNotBlank()) SimProbe.handle(op.simAccountComponent, op.simAccountId) else null
+        return if (op.smart) comm.smartCall(op.number, op.goal, 0, authorized, guard, interactive = false, labelOverride = op.label, account = acct)
+        else comm.placeCall(op.number, 0, authorized, guard, interactive = false, labelOverride = op.label, account = acct)
+    }
+
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
     fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
 
@@ -171,7 +198,8 @@ class ActionExecutor(private val service: AgentService) {
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
             "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
-                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls) }
+                calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls,
+                    simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }
             "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL
                 calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
@@ -179,6 +207,9 @@ class ActionExecutor(private val service: AgentService) {
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
                 } }
             "set_alarm" -> setAlarm(a)
+            "schedule_task" -> { lastRisk = SafetyGuard.Risk.CALL; sched.fromModel(a) }
+            "list_tasks" -> sched.list()
+            "cancel_task" -> sched.cancel(a.optString("id"), a.optString("who"))
             "flashlight" -> flashlight(a.optBoolean("on", true))
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"))
@@ -416,7 +447,11 @@ class ActionExecutor(private val service: AgentService) {
             .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, m)
             .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
         if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
-        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
+        // ۲.۲۸: آلارم تکراری هفتگی (Calendar.SUNDAY=1 … SATURDAY=7)
+        val days = a.optJSONArray("days")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optInt(it, -1).takeIf { d -> d in 1..7 } }.distinct() } ?: emptyList()
+        if (days.isNotEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, ArrayList(days))
+        val rep = if (days.isEmpty()) "" else " (تکراری: ${days.size} روز در هفته)"
+        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد$rep.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
     }
 
     private fun flashlight(on: Boolean): String = try {

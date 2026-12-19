@@ -35,7 +35,8 @@ object CallIntent {
 
     fun parse(text: String): Call? {
         // ۲.۲۵.۱: اسم بیدارباشِ تنظیم‌شده (مثلاً «سارا»)، نه فقط «ولورا»
-        val t = lead.replace(n(WakeName.stripLead(n(text))), "").trim()
+        // ۲.۲۸.۱: گفتار روزمره به شکل پایه (CallNorm: «ب»، «یه زنگ به X بزن»، «مامانمو بگیر»، پرکننده‌ها …)
+        val t = lead.replace(n(CallNorm.normalize(n(WakeName.stripLead(n(text)))).text), "").trim()
         if (t.isEmpty()) return null
         toWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
         withWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
@@ -55,6 +56,11 @@ object CallIntent {
     private fun build(whoRaw: String, tailRaw: String): Call? {
         val who = whoRaw.trim().trimEnd('،', ',')
         if (who.isEmpty() || who in pronounOnly || who in notWho || badWho.containsMatchIn(who) || who.split(' ').size > 5) return null
+        // ۲.۲۸ (رفع باگ ممیزی): زمان داخل اسم مخاطب نرود («به سارا فردا زنگ بزن» → who=«سارا فردا»)؛ تماسِ زمان‌دار مال ScheduleIntent است
+        // (عدد تنها مثل «۸۵» همان مخاطب/شماره است و SttScript.digitCallee جایگزینش می‌کند؛ فقط کنار اسم، زمان حساب می‌شود)
+        val whoWords = who.split(' ')
+        if (whoWords.size > 1 && whoWords.any { ir.dastyar.agent.schedule.TimeExprFa.isTimeToken(it) }) return null
+        if (whoWords.size == 1 && whoWords[0].none { it.isDigit() || it in '۰'..'۹' } && ir.dastyar.agent.schedule.TimeExprFa.isTimeToken(whoWords[0])) return null
         val tail = tailRaw.trim()
         if (tail.isEmpty() || tail.split(' ').all { it in soft }) return Call(who, "")
         if (!goalHead.containsMatchIn(tail)) return null

@@ -303,6 +303,19 @@ class SettingsActivity : AppCompatActivity() {
         ag.addView(UiKit.divider(this))
         // گزارش اقدام‌ها: فقط زمان، ابزار، اپ، دسته‌ی ریسک و نتیجه؛ بدون هیچ متن تایپ‌شده یا متن صفحه
         ag.addView(UiKit.settingRow(this, "گزارش اقدام‌ها", "رمزگذاری‌شده و بدون محتوا (فقط نوع اقدام، اپ و نتیجه)", null) { showActionLog() })
+        // ۲.۲۸: کارهای زمان‌بندی‌شده (تماس سر وقت)
+        ag.addView(UiKit.settingRow(this, "کارهای زمان‌بندی‌شده", "تماس‌های زمان‌بندی‌شده، سابقه‌ی اجرا، لغو؛ و اجازه‌ی آلارم دقیق", null) {
+            startActivity(android.content.Intent(this, ir.dastyar.agent.schedule.ui.ScheduledTasksActivity::class.java))
+        })
+        // ۲.۲۸.۱: اسم‌های یادگرفته‌ی مخاطب («مامانم» ⇒ مخاطب) و سیم‌کارت تماس ولورا
+        ag.addView(UiKit.settingRow(this, "اسم‌های یادگرفته‌ی مخاطب", "مثلاً «مامانم» ⇒ مخاطبی که یک بار انتخاب کردی؛ ویرایش یا حذف", null) { showAliases() })
+        ag.addView(UiKit.settingRow(this, "سیم‌کارت تماس ولورا", "وقتی گوشی «هر بار بپرس» است؛ لمس = برگشت به پیش‌فرض گوشی", null) {
+            val cur = SimChoice.decode(prefs.callSim)
+            android.app.AlertDialog.Builder(this).setTitle("سیم‌کارت تماس ولورا")
+                .setMessage(if (cur == null) "تنظیم نشده (هر بار پرسیده می‌شود)." else "سیم ${FaDigits.toFa(cur.third)}. پاک شود؟")
+                .setPositiveButton(if (cur == null) "باشه" else "پاک کن") { _, _ -> if (cur != null) prefs.callSim = "" }
+                .setNegativeButton("بستن", null).show()
+        })
         root.addView(ag)
 
         // ───── حافظه ولورا
@@ -635,5 +648,23 @@ class SettingsActivity : AppCompatActivity() {
                 done(false)
             }
         }
+    }
+
+    /** ۲.۲۸.۱: فهرست اسم‌های یادگرفته؛ لمس = تغییر اسم یا حذف */
+    private fun showAliases() {
+        val list = ContactAliases.decode(prefs.contactAliases)
+        if (list.isEmpty()) {
+            android.app.AlertDialog.Builder(this).setTitle("اسم‌های یادگرفته").setMessage("هنوز چیزی یاد نگرفتم. وقتی بگی «به مامانم زنگ بزن» و از بین مخاطب‌ها یکی رو انتخاب کنی، این‌جا می‌آید.")
+                .setPositiveButton("باشه", null).show(); return
+        }
+        val items = list.map { "«${it.key}» ⇒ ${it.label}" }.toTypedArray()
+        android.app.AlertDialog.Builder(this).setTitle("اسم‌های یادگرفته").setItems(items) { _, i ->
+            val a = list[i]
+            val input = android.widget.EditText(this).apply { setText(a.key) }
+            android.app.AlertDialog.Builder(this).setTitle("«${a.key}» ⇒ ${a.label}").setView(input)
+                .setPositiveButton("ذخیره‌ی اسم") { _, _ -> val t = input.text.toString().trim(); if (t.isNotBlank()) prefs.contactAliases = ContactAliases.rename(prefs.contactAliases, a.key, t) }
+                .setNeutralButton("حذف") { _, _ -> prefs.contactAliases = ContactAliases.remove(prefs.contactAliases, a.key) }
+                .setNegativeButton("بستن", null).show()
+        }.setNegativeButton("بستن", null).show()
     }
 }

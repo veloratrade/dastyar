@@ -123,8 +123,21 @@ object ContactChoice {
         return parts.joinToString(" ")
     }
 
+    /** ۲.۲۸.۱: نامزدهای اسمِ شبیه (نه چند شماره‌ی یک اسم): «منظورت مامان جونه یا مادربزرگ؟» */
+    const val CANDIDATES_HEAD = "MULTIPLE (similar names): چند مخاطب شبیه این اسم پیدا شد:"
+    fun isCandidates(result: String) = result.startsWith(CANDIDATES_HEAD)
+
+    private fun copula(name: String): String = if (name.endsWith("ه") || name.endsWith("ی") || name.endsWith("ا") || name.endsWith("و")) "$name‌ست" else "${name}ه"
+
     /** (متن، گفتار): «کدوم یوسف؟ اولی موبایل آخرش ۴۱۹، یا دومی …» */
-    fun question(who: String, rows: List<Row>): Pair<String, String> {
+    fun question(who: String, rows: List<Row>, candidates: Boolean = false): Pair<String, String> {
+        if (candidates) {
+            val shown = rows.take(3)
+            val labels = shown.map { r -> if (shown.count { FaText.norm(it.name) == FaText.norm(r.name) } > 1) "${r.name} ${r.type} آخرش ${FaDigits.toFa(r.last)}" else r.name }
+            val spokenL = shown.map { r -> if (shown.count { FaText.norm(it.name) == FaText.norm(r.name) } > 1) "${r.name} ${r.type} آخرش ${FaNumber.spokenDigits(r.last)}" else r.name }
+            if (shown.size == 1) return "منظورت ${copula(labels[0])}؟" to "مَنظورِت ${copula(spokenL[0])}؟"
+            return "منظورت ${copula(labels[0])} یا ${labels.drop(1).joinToString(" یا ")}؟" to "مَنظورِت ${copula(spokenL[0])} یا ${spokenL.drop(1).joinToString(" یا ")}؟"
+        }
         val shown = rows.take(4)
         val head = if (sameNames(shown)) "کدوم شماره‌ی ${shown[0].name}؟" else "کدوم $who؟"
         val ords = listOf("اولی", "دومی", "سومی", "چهارمی")
@@ -177,6 +190,9 @@ object ContactChoice {
             nw.isNotEmpty() && nw.any { w -> words.any { it == VoiceText.normFa(w) } }
         }
         if (nameHits.size == 1) return Pick.Index(nameHits[0].index, "name")
+        // ۲.۲۸.۱: «آره»، «آره همون»، «همون اولی‌ه» (نامزد اول؛ سؤال «منظورت X ـه؟»)
+        if (words.size <= 3 && words.any { it in setOf("آره", "اره", "بله", "آرە", "همون", "همین", "اوهوم", "آهان", "yes", "اوکی") } &&
+            words.none { it in setOf("نه", "نخیر", "خیر", "نچ") }) return Pick.Index(rows[0].index, "yes-first")
         // فقط «نه» (بی انتخاب): زنگ نزن
         if (words.size <= 3 && words.any { it in setOf("نه", "نخیر", "خیر", "نچ", "no", "na", "nah") }) return Pick.Cancel
         return Pick.Unknown
@@ -193,7 +209,10 @@ object ContactChoice {
 object FastIntent {
     sealed class Intent {
         data class Timer(val seconds: Int) : Intent()
-        data class Alarm(val hour: Int, val minute: Int) : Intent()
+        /** @param days ۲.۲۸: آلارم تکراری هفتگی (java.util.Calendar.SUNDAY=1 … SATURDAY=7) برای AlarmClock.EXTRA_DAYS */
+        data class Alarm(val hour: Int, val minute: Int, val days: List<Int> = emptyList()) : Intent()
+        /** ۲.۲۸: آلارم برای روزی بیش از ۲۴ ساعت بعد («سه روز دیگه ساعت ۹»، «پنجشنبه» وقتی فردا نیست): اپ ساعت تاریخ نمی‌گیرد؛ جواب صادقانه */
+        data class AlarmLater(val hour: Int, val minute: Int, val whenLabel: String) : Intent()
         /** آهنگ بی‌اسم: آهنگ‌های گوشی (درهم) */
         object PlayAny : Intent()
     }
@@ -202,7 +221,7 @@ object FastIntent {
     private val playVerb = setOf("بذار", "بزار", "بذارید", "بزارید", "پخش", "پلی", "play", "بزن", "بخون")
     private val playFill = setOf("یه", "یک", "یدونه", "کن", "بکن", "لطفا", "برام", "واسم", "برامون", "دیگه", "خب", "حالا", "رو", "را")
 
-    fun parse(text: String, nowH: Int = 12, nowM: Int = 0): Intent? {
+    fun parse(text: String, nowH: Int = 12, nowM: Int = 0, now: java.time.LocalDateTime? = null): Intent? {
         val t = WakeName.stripLead(text)
         val n = FaDigits.toLatin(VoiceText.normFa(t))
         if (n.isBlank()) return null
@@ -211,8 +230,40 @@ object FastIntent {
         // «یه آهنگ بذار» / «موزیک پخش کن»: فقط کلمه‌های پخش و پرکننده
         if (w.any { it in playNoun } && w.any { it in playVerb } && w.all { it in playNoun || it in playVerb || it in playFill }) return Intent.PlayAny
         timer(n)?.let { return Intent.Timer(it) }
-        alarm(n, nowH, nowM)?.let { return it }
+        val nowDt = now ?: java.time.LocalDate.now().atTime(nowH, nowM)
+        alarm(n, nowDt.hour, nowDt.minute)?.let { a -> return withDate(n, a, nowDt) }
         return null
+    }
+
+    /**
+     * ۲.۲۸ (رفع باگ ممیزی): تاریخ و تکرار دیگر بی‌صدا دور انداخته نمی‌شود.
+     *  - «هر روز ۸»، «هر دوشنبه ۱۰» → آلارم تکراری هفتگی (EXTRA_DAYS)؛
+     *  - «فردا ۸ صبح»، «پنجشنبه ۸»: فقط اگر همان زمان ۲۴ ساعت آینده است (اپ ساعت نزدیک‌ترین «۸:۰۰» را می‌گذارد) آلارم عادی؛
+     *  - وگرنه AlarmLater (جواب صادقانه؛ آلارم اشتباه گذاشته نمی‌شود).
+     */
+    fun withDate(n: String, a: Intent.Alarm, now: java.time.LocalDateTime): Intent {
+        val f = ir.dastyar.agent.schedule.TimeExprFa.scan(n) ?: return a
+        val explicitPeriod = f.period != ir.dastyar.agent.schedule.TimeExprFa.Period.NONE || Regex("صبح|بامداد|ظهر|عصر|شب").containsMatchIn(n)
+        // تاریخ/تکرار بی صبح/شب: ۱ تا ۱۱ = صبح (آلارم)، نه «نزدیک‌ترین» به الان
+        fun h(): Int = if (!explicitPeriod && f.hour != null && f.hour in 1..11) f.hour else a.hour
+        when (val r = f.rec) {
+            is ir.dastyar.agent.schedule.TimeExprFa.Rec.Weekly -> return Intent.Alarm(h(), a.minute, r.days.map { calDay(it) }.sorted())
+            ir.dastyar.agent.schedule.TimeExprFa.Rec.Daily -> return Intent.Alarm(h(), a.minute, (1..7).toList())
+            else -> {}
+        }
+        if (!f.hasDate) return a
+        val date = ir.dastyar.agent.schedule.TimeExprFa.dateOf(f, now.toLocalDate()) ?: return Intent.AlarmLater(h(), a.minute, ir.dastyar.agent.schedule.TimeExprFa.dayLabel(f, now.toLocalDate()))
+        val target = date.atTime(h(), a.minute)
+        val mins = java.time.Duration.between(now, target).toMinutes()
+        return if (mins in 1..24 * 60) Intent.Alarm(h(), a.minute) else Intent.AlarmLater(h(), a.minute, ir.dastyar.agent.schedule.TimeExprFa.dayLabel(f, now.toLocalDate()))
+    }
+
+    private fun calDay(d: java.time.DayOfWeek): Int = (d.value % 7) + 1   // MONDAY(1)→2 … SUNDAY(7)→1
+
+    fun alarmLaterReply(a: Intent.AlarmLater): Pair<String, String> {
+        val hh = FaDigits.toFa("%02d:%02d".format(a.hour, a.minute))
+        return "آلارم ${a.whenLabel} ساعت $hh رو نمی‌تونم مستقیم بذارم؛ اپ ساعت فقط آلارم ۲۴ ساعت آینده یا آلارم تکراری هفتگی رو قبول می‌کنه. نزدیک‌تر بهش دوباره بگو، یا خودت توی اپ ساعت بذار." to
+            "آلارمِ ${a.whenLabel} رو نِمی‌تونَم مُستَقیم بِذارَم؛ اَپِ ساعَت فَقَط بَرایِ بیست و چهار ساعَتِ آینده قَبول می‌کُنه."
     }
 
     private fun num(s: String): Int? = s.toIntOrNull() ?: FaNumber.numbers(s).singleOrNull()?.toIntOrNull()
@@ -308,7 +359,12 @@ object FastIntent {
         return "تایمر ${parts.joinToString(" و ") { it.first }} گذاشتم." to "تایمِرِ ${parts.joinToString(" و ") { it.second }} گُذاشتَم."
     }
 
-    fun alarmReply(h: Int, m: Int): Pair<String, String> {
+    fun alarmReply(h: Int, m: Int, days: List<Int> = emptyList()): Pair<String, String> {
+        if (days.isNotEmpty()) {
+            val (t, sp) = alarmReply(h, m)
+            val which = if (days.size == 7) "هر روز" else "هر " + days.joinToString(" و ") { listOf("یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه")[it - 1] }
+            return t.replace("آلارم ساعت", "آلارم $which ساعت") to sp.replace("آلارمِ ساعَتِ", "آلارمِ $which ساعَتِ")
+        }
         val hh = "%02d:%02d".format(h, m)
         val h12 = (h % 12).let { if (it == 0) 12 else it }
         val part = when (h) { in 4..11 -> "صبح"; in 12..15 -> "ظهر"; in 16..19 -> "عصر"; else -> "شب" }

@@ -28,6 +28,14 @@
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <!-- PDF و اسناد در اندروید ۱۱+ فقط با «دسترسی به همه‌ی فایل‌ها» دیده می‌شوند (نسخه‌ی سایدلود؛ کاربر خودش روشن می‌کند) -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- 2.28: موتور کارهای زمان‌بندی‌شده (تماس سر وقت). آلارم دقیق: SCHEDULE_EXACT_ALARM (کاربر می‌دهد/پس می‌گیرد) و
+         USE_EXACT_ALARM (اندروید ۱۳+ خودکار؛ سیاست Play آن را به اپ ساعت/تقویم محدود می‌کند — توزیع فعلی سایدلود است).
+         بدون آلارم دقیق: setWindow ده‌دقیقه‌ای و هشدار صادقانه. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
     <queries>
         <intent>
@@ -231,6 +239,41 @@
         <receiver
             android:name=".LocalPlayerReceiver"
             android:exported="false" />
+
+        <!-- 2.28: کارهای زمان‌بندی‌شده -->
+        <activity
+            android:name=".schedule.ui.ScheduledTasksActivity"
+            android:exported="false"
+            android:label="کارهای زمان‌بندی‌شده" />
+
+        <!-- لمس «زنگ بزن» در اعلان: عمداً بدون showWhenLocked (اول باز کردن قفل) -->
+        <activity
+            android:name=".schedule.run.ScheduledCallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Dastyar.Transparent" />
+
+        <receiver
+            android:name=".schedule.run.ScheduleAlarmReceiver"
+            android:exported="false" />
+
+        <receiver
+            android:name=".schedule.run.ScheduleActionReceiver"
+            android:exported="false" />
+
+        <!-- فقط broadcastهای محافظت‌شده‌ی سیستم (برنامه‌ی دیگری نمی‌تواند بفرستد)؛ action در کد هم بررسی می‌شود -->
+        <receiver
+            android:name=".schedule.run.ScheduleSystemReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <service
             android:name=".MicHoldService"

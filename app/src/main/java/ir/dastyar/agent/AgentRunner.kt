@@ -47,7 +47,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid()
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid() || schedPendingValid()
 
     /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
     private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
@@ -56,6 +56,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** ۲.۲۵.۲: «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک پخشش کنم؟» محلی؛ جواب نوبت بعد همین‌جا */
     private var songOffer: SongOffer.Offer? = null
     private fun songOfferValid() = songOffer?.let { System.currentTimeMillis() - it.at < SongOffer.WAIT_MS } == true
+    /** ۲.۲۸: تماسِ زمان‌دار منتظر جواب یک سؤال («فردا ساعت چند؟»، «۷ صبح یا ۷ شب؟»، «کدوم سارا؟») */
+    private data class SchedPending(val call: CallIntent.Call, val found: ir.dastyar.agent.schedule.TimeExprFa.Found,
+                                    val at: ir.dastyar.agent.schedule.TimeExprFa.Result.At?, val rows: List<ContactChoice.Row>,
+                                    val request: String, val asked: ir.dastyar.agent.schedule.TimeExprFa.AskKind?, val time: Long, val needWho: Boolean = false)
+    private var schedPending: SchedPending? = null
+    private fun schedPendingValid() = schedPending?.let { System.currentTimeMillis() - it.time < QuestionApproval.CALL_APPROVAL_MS } == true
     /** سؤال در انتظارِ «کار سبک» بود (جوابش هم با مدل سریع) */
     private var pendingLight = false
 
@@ -69,7 +75,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null }
+    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null; schedPending = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -142,7 +148,17 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     private suspend fun runInner(request: String, fromApp: Boolean, hint: String, memOn: Boolean) {
         val maxSteps = prefs.maxSteps.coerceIn(1, MAX_TASK_STEPS)
-        val continuing = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS
+        // ۲.۲۸.۱: هر نوبتی که فعل تماس دارد یک خط [schedule] parse (فقط شناسه‌ی الگو و تصمیم؛ نه اسم، نه شماره)
+        val ana: ir.dastyar.agent.schedule.ScheduleIntent.Analysis? = if (CallNorm.mentionsCall(request)) try {
+            ir.dastyar.agent.schedule.ScheduleIntent.analyze(request, java.time.LocalDateTime.now(),
+                SimChoice.KNOWN_CARRIERS + (SimProbe.list(service)?.map { it.carrier }?.filter { it.isNotBlank() }.orEmpty()))
+        } catch (e: CancellationException) { throw e } catch (_: Exception) { null } else null
+        val pendingQ = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS
+        ana?.let { AudioDiag.log("schedule", it.logLine() + (if (pendingQ) " pendingQuestion=true" else "") + (if (it.sim != null) " simInRequest=true" else "")) }
+        // لاگ ۲.۲۸.۰: دستور کامل تماس وقتی مدل سؤالی پرسیده بود («continuing task») اصلاً به مسیر محلی نمی‌رسید
+        val freshCall = ana != null && (ana.parsed != null || ana.immediate != null)
+        if (pendingQ && freshCall) { AudioDiag.log("schedule", "pending model question dropped: turn is a complete call command"); pending = null; pendingCall = null }
+        val continuing = pendingQ && !freshCall
         // چند نوبت آخر به‌صورت پیام‌های واقعی user/model ، نه فقط متنی ته دستورالعمل سیستم
         val recent = if (memOn && !continuing) try { mem.recentTurns() } catch (_: Exception) { emptyList() } else emptyList()
         // تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)؛ نوبت‌هایی که جدا رفته‌اند این‌جا تکرار نمی‌شوند
@@ -276,6 +292,47 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
         }
 
+        // ۲.۲۸.۱: «این سیم رو یادم بمونه؟» → «آره»
+        service.actions.sched.rememberOffer?.let { (sim, at) ->
+            service.actions.sched.rememberOffer = null
+            if (System.currentTimeMillis() - at < 2 * 60_000L && !freshCall) {
+                when (VoiceText.yesNoVerdict(request)) {
+                    "yes" -> { prefs.callSim = SimChoice.encode(sim); AudioDiag.log("schedule", "sim remembered slot${sim.slot}")
+                        schedReply(memOn, "باشه، از این به بعد تماس‌های ولورا با ${sim.label()} زده می‌شه (از تنظیمات عوض می‌شه).", "باشه، اَز این بِه بَعد با سیمِ ${LocalFacts.words(sim.slot)} زَنگ می‌زَنَم."); return }
+                    "no" -> { schedReply(memOn, "باشه، فقط برای همین تماس.", "باشه."); return }
+                }
+            }
+        }
+        // ۲.۲۸.۱: جواب «با کدوم سیم‌کارت؟» («سیم‌کارت دو»، «دومی»، «۲»، «با خط دوم بگیر»، «همون ایرانسله»، «آره همون») — محلی، حتی اگر مدل پرسیده بود
+        if (service.actions.sched.pendingSimValid() && !freshCall) {
+            val ps = service.actions.sched.pendingSim!!
+            val r = try { service.actions.sched.answerSim(request) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+            if (r != null) {
+                pending = null; pendingCall = null
+                if (schedResult(ps.call, null, ps.at, r, ps.source, memOn)) return
+                firstUserText += "\n(برنامه سیم‌کارت را از جواب کاربر گرفت و schedule_task را زد؛ نتیجه: $r)"
+            } else if (SimChoice.parseAnswer(request) == null && !continuing) service.actions.sched.pendingSim = null
+        }
+        // ۲.۲۸: جواب سؤالِ زمان‌بندی تماس (ساعت؟ / صبح یا شب؟ / کدوم سارا؟) — محلی، بی‌مدل
+        val sched = schedPending?.takeIf { schedPendingValid() }
+        schedPending = null
+        if (!continuing && pick == null && sched != null) {
+            val (done, note) = schedFollowUp(sched, request, memOn)
+            if (done) return
+            note?.let { firstUserText += "\n$it" }
+        }
+        // ۲.۲۸: «فردا ساعت ۷ به سارا زنگ بزن» → زمان‌بندی (هرگز تماس فوری)؛ پیش از localFast و localCall
+        if (!continuing && pick == null && sched == null) ana?.parsed?.let { p ->
+            service.speaker.log("route: local schedule (${p.result.javaClass.simpleName}) (no model call)")
+            val (done, note) = runSchedule(p.call, p.found, p.result, 0, request, memOn, ana.sim)
+            if (done) return
+            note?.let { firstUserText += "\n$it" }
+        }
+        if (!continuing && pick == null) localAlarmLater(request)?.let { (text, sp) ->
+            service.speaker.log("route: local alarm beyond 24h → honest reply (no model call)")
+            narrator.finalStarted(); memEnd(memOn, text, success = false)
+            service.onReply(text, sp, success = false); return
+        }
         // ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار» بی‌مدل
         if (!continuing && pick == null) localFast(request)?.let { (call, done) ->
             service.speaker.log("route: local ${call.name} (fast intent, no model call)")
@@ -291,13 +348,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         }
 
         // تماس: انتخاب ابزار بدون مدل («زنگ بزن به … و بپرس …» → smart_call، «به … زنگ بزن» → place_call)
-        if (!continuing && pick == null) localCall(request)?.let { (ci, offered) ->
+        if (!continuing && pick == null) (ana?.immediate?.let { it to Offer("") } ?: localCall(request))?.let { (ci, offered) ->
             if (offered.prevRequest.isNotEmpty()) {
                 // «آره» به پیشنهاد تماسِ جواب قبلی: همان یک تأیید تماس است و درخواست اصلی، دستور تماسِ این کار
                 service.actions.calls.newTask(offered.prevRequest)
                 service.actions.approveFromQuestion(SafetyGuard.Risk.CALL, null)
             }
-            val call = FunctionCall(null, ci.tool, JSONObject().put("who", ci.who).apply { if (ci.smart) put("goal", ci.goal) })
+            val call = FunctionCall(null, ci.tool, JSONObject().put("who", ci.who).apply { if (ci.smart) put("goal", ci.goal)
+                when (val sr = ana?.sim) { is SimChoice.Ref.Slot -> put("sim", "سیم ${sr.n}"); is SimChoice.Ref.Carrier -> put("sim", sr.name); else -> {} } })
             service.speaker.log("route: local ${ci.tool}${if (offered.prevRequest.isNotEmpty()) " (after offer)" else ""} (no model call)")
             service.notifyStep(if (ci.smart) "آماده‌سازی تماس هوشمند…" else "آماده‌سازی تماس…")
             val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
@@ -311,8 +369,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
             // ۲.۲۵.۱: چند مخاطب/شماره: «کدوم یوسف؟» همین‌جا، بی‌مدل (لاگ ۲.۲۵: ۹ ثانیه مدل سنگین فقط برای همین سؤال)
             val rows = ContactChoice.parseRows(r)
-            if (rows.size >= 2) {
-                val (q, qs) = ContactChoice.question(ci.who, rows)
+            if (rows.size >= 2 || (rows.size == 1 && ContactChoice.isCandidates(r))) {
+                val (q, qs) = ContactChoice.question(ci.who, rows, ContactChoice.isCandidates(r))
                 localPick = LocalPick(ci, rows, request, System.currentTimeMillis())
                 service.speaker.log("route: local contact question (${rows.size} matches, no model call)")
                 narrator.finalStarted()
@@ -439,6 +497,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 narrator.finalStarted()
                 // پاسخ بی‌ابزار و بی‌متن: پیام روشن به‌جای خطای کلی
                 if (turn.text.isBlank()) { TurnFallback.log(TurnFallback.Drop.MODEL_EMPTY); memEnd(memOn, TurnFallback.MODEL_EMPTY, success = false); service.onReply(TurnFallback.MODEL_EMPTY, TurnFallback.MODEL_EMPTY_SPOKEN, success = false) }
+                else if (unbackedClaim(turn.text, turnStart, memOn)) {}
                 else { memEnd(memOn, turn.text); service.onReply(turn.text) }
                 return
             }
@@ -504,6 +563,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
                         val msg = StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." }
+                        if (unbackedClaim(msg + " " + call.args.optString("speech"), turnStart, memOn)) return
                         val sp = call.args.optString("speech")
                         // همان جمله‌ای که say همین الان گفت دوباره گفته نشود (فقط نوشته می‌شود)
                         val repeat = spoken.alreadySaid(sp.ifBlank { msg }) || spoken.alreadySaid(msg)
@@ -645,14 +705,145 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     private data class Offer(val prevRequest: String)
 
+    /**
+     * ۲.۲۸.۱: مدل گفت «زنگ می‌زنم/زمان‌بندی کردم» ولی نتیجه‌ی تأییدشده‌ی ابزار نیست → شکست؛ اول مسیر محلی روی درخواست اصلی،
+     * وگرنه جواب صادقانه. true = جواب داده شد (ادعای مدل گفته نشد).
+     */
+    private suspend fun unbackedClaim(text: String, turnStart: Long, memOn: Boolean): Boolean {
+        val kind = ClaimGuard.unbacked(text, service.actions.calls.hasDialed, service.actions.sched.lastCreatedAt >= turnStart) ?: return false
+        val req = service.actions.calls.request.ifBlank { service.currentRequest }
+        val a = try { ir.dastyar.agent.schedule.ScheduleIntent.analyze(req, java.time.LocalDateTime.now()) } catch (_: Exception) { null }
+        AudioDiag.log("schedule", "model claimed ${kind.name.lowercase()} without a tool result → ${if (a?.parsed != null) "local schedule" else if (a?.immediate != null) "local call" else "honest failure"} (${a?.logLine() ?: "no parse"})")
+        a?.parsed?.let { p -> val (done, _) = runSchedule(p.call, p.found, p.result, 0, req, memOn, a.sim); if (done) return true }
+        a?.immediate?.let { ci ->
+            val call = FunctionCall(null, ci.tool, JSONObject().put("who", ci.who).apply { if (ci.smart) put("goal", ci.goal) })
+            val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+            log(call.name, service.foregroundPackage() ?: "", r)
+            CallIntent.reply(ci, r, ActionExecutor.REJECTED)?.let { rep -> narrator.finalStarted(); memEnd(memOn, rep.text, success = rep.success); service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success); return true }
+        }
+        val t = if (kind == ClaimGuard.Kind.SCHEDULE) "زمان‌بندی نشد؛ متوجه نشدم دقیقاً کِی و به کی. مثلاً بگو «ساعت هفت و نیم به مامانم زنگ بزن»."
+            else "زنگ نزدم؛ متوجه نشدم به کی. مثلاً بگو «به مامانم زنگ بزن»."
+        narrator.finalStarted(); memEnd(memOn, t, success = false)
+        service.onReply(t, if (kind == ClaimGuard.Kind.SCHEDULE) "زَمان‌بَندی نَشُد؛ دوباره بِگو کِی و بِه کی زَنگ بِزَنَم." else "زَنگ نَزَدَم؛ دوباره بِگو بِه کی.", success = false)
+        return true
+    }
+
+    private fun schedReply(memOn: Boolean, text: String, speech: String?, success: Boolean = true, asked: Boolean = false) {
+        narrator.finalStarted()
+        memEnd(memOn, text, success = success, asked = asked)
+        service.onReply(text, speech, success = success)
+    }
+
+    /**
+     * ۲.۲۸: زمان‌بندی تماس از مسیر محلی. (پاسخ داده شد؟، یادداشت برای مدل)
+     * دروازه‌ی قفل همان place_call است (مخاطب ⇒ CONTACT_CALL، شماره‌ی خام ⇒ UNLOCK)؛ کارت تأیید همیشه نشان داده می‌شود.
+     */
+    private suspend fun runSchedule(call: CallIntent.Call, found: ir.dastyar.agent.schedule.TimeExprFa.Found, res: ir.dastyar.agent.schedule.TimeExprFa.Result,
+                                    choice: Int, request: String, memOn: Boolean, simRef: SimChoice.Ref? = null): Pair<Boolean, String?> {
+        when (res) {
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.Ask -> {
+                schedPending = SchedPending(call, found, null, emptyList(), request, res.kind, System.currentTimeMillis())
+                schedReply(memOn, res.question, res.speech, asked = true); return true to null
+            }
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.Past -> {
+                schedPending = SchedPending(call, found, null, emptyList(), request, ir.dastyar.agent.schedule.TimeExprFa.AskKind.NEED_TIME, System.currentTimeMillis())
+                schedReply(memOn, "این ساعت امروز گذشته؛ برای کِی زمان‌بندی کنم؟", "این ساعَت اِمروز گُذَشته؛ بَرایِ کِی بِذارَم؟", asked = true); return true to null
+            }
+            ir.dastyar.agent.schedule.TimeExprFa.Result.None -> return false to null
+            is ir.dastyar.agent.schedule.TimeExprFa.Result.At -> {
+                service.security.gate("schedule_task", JSONObject().put("who", call.who))?.let { g ->
+                    CallIntent.reply(call, g, ActionExecutor.REJECTED)?.let { rep -> schedReply(memOn, rep.text.replace("این تماس", "زمان‌بندی این تماس"), rep.speech, success = false); return true to null }
+                }
+                service.notifyStep("زمان‌بندی تماس…")
+                val actor = if (service.currentFromApp) ir.dastyar.agent.schedule.Actor.USER_TYPED else ir.dastyar.agent.schedule.Actor.USER_VOICE
+                val r = try { service.actions.sched.schedule(call, res, choice, actor, request, simRef) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                return if (schedResult(call, found, res, r, request, memOn)) true to null
+                    else false to "(برنامه برای «${call.who}» schedule_task را امتحان کرد؛ نتیجه: $r — تماس فوری نزن.)"
+            }
+        }
+    }
+
+    /** ۲.۲۸.۱: نتیجه‌ی ScheduleActions.schedule → جواب محلی. true = جواب داده شد. «زمان‌بندی کردم» فقط با VERIFIED (ذخیره + آلارم + بازخوانی) */
+    private suspend fun schedResult(call: CallIntent.Call, found: ir.dastyar.agent.schedule.TimeExprFa.Found?, res: ir.dastyar.agent.schedule.TimeExprFa.Result.At,
+                                    r: String, request: String, memOn: Boolean): Boolean {
+        val fc = FunctionCall(null, "schedule_task", JSONObject().put("who", call.who).put("when", res.at.toString()))
+        log("schedule_task", service.foregroundPackage() ?: "", r)
+        memTool(memOn, fc, r)
+        val rows = ContactChoice.parseRows(r)
+        val cand = ContactChoice.isCandidates(r)
+        val sa = ir.dastyar.agent.schedule.run.ScheduleActions
+        AudioDiag.log("schedule", "local result=${r.substringBefore(':').substringBefore(' ').take(24)}${if (rows.isNotEmpty()) " rows=${rows.size}${if (cand) " candidates" else ""}" else ""}")
+        when {
+            r.startsWith(FinishGate.VERIFIED) -> { schedReply(memOn, service.actions.sched.replyOf(r), service.actions.sched.lastSpeech) }
+            r == ActionExecutor.REJECTED -> schedReply(memOn, "باشه، زمان‌بندی نکردم.", "باشه، نَذاشتَم.", success = false)
+            r.startsWith(sa.NEED_SIM) -> {
+                val q = r.removePrefix(sa.NEED_SIM + ":").substringBefore(" — ").trim()
+                val ps = service.actions.sched.pendingSim
+                val sp = ps?.let { SimChoice.question(it.sims, it.suggested).second } ?: q
+                schedReply(memOn, q, sp, asked = true)
+            }
+            r.startsWith(sa.FAILED_SAVE) -> schedReply(memOn, "زمان‌بندی نشد: کار ذخیره یا آلارمش ثبت نشد. دوباره بگو تا دوباره امتحان کنم.", "زَمان‌بَندی نَشُد؛ دوباره بِگو.", success = false)
+            rows.size >= 2 || (rows.size == 1 && cand) -> {
+                val (q, qs) = ContactChoice.question(call.who, rows, cand)
+                schedPending = SchedPending(call, found ?: ir.dastyar.agent.schedule.TimeExprFa.Found(), res, rows, request, null, System.currentTimeMillis())
+                schedReply(memOn, q, qs, asked = true)
+            }
+            r.startsWith("NOT_FOUND") -> {
+                // ۲.۲۸.۱: «اسم دقیق را بگو» نه؛ جواب نوبت بعد (هر شکلی از اسم) همان مخاطب حساب می‌شود
+                schedPending = SchedPending(call, found ?: ir.dastyar.agent.schedule.TimeExprFa.Found(), res, emptyList(), request, null, System.currentTimeMillis(), needWho = true)
+                schedReply(memOn, "«${call.who}» رو توی مخاطب‌ها پیدا نکردم؛ به چه اسمی ذخیره‌ش کردی؟", "تویِ مُخاطَب‌ها پِیداش نَکَردَم؛ بِه چه اِسمی ذَخیره‌ش کَردی؟", asked = true)
+            }
+            r.startsWith("NEED_PERMISSION") -> schedReply(memOn, "برای زمان‌بندی تماس، اجازه‌ی مخاطبین لازمه.", "بَرایِ زَمان‌بَندیِ تَماس، اِجازه‌یِ مُخاطَبین لازِمه.", success = false)
+            r.startsWith("PAST") || r.startsWith("TOO_FAR") -> schedReply(memOn, "این زمان رو نمی‌تونم بذارم (گذشته، همین الان، یا بیش از یک سال بعده). کِی زنگ بزنم؟", null, success = false)
+            else -> return false
+        }
+        return true
+    }
+
+    /** جواب نوبت بعد به سؤال زمان‌بندی؛ اگر ربطی نداشت (دستور تازه)، (false, null) و نوبت عادی ادامه می‌دهد */
+    private suspend fun schedFollowUp(sp: SchedPending, request: String, memOn: Boolean): Pair<Boolean, String?> {
+        val now = java.time.LocalDateTime.now()
+        if (sp.rows.isNotEmpty() && sp.at != null) {
+            return when (val p = ContactChoice.pick(request, sp.rows)) {
+                is ContactChoice.Pick.Cancel -> { schedReply(memOn, "باشه، زمان‌بندی نکردم.", "باشه، نَذاشتَم.", success = false); true to null }
+                is ContactChoice.Pick.Index -> runSchedule(sp.call, sp.found, sp.at, p.index, sp.request, memOn, CallNorm.normalize(sp.request).sim)
+                else -> false to null
+            }
+        }
+        // ۲.۲۸.۱: مخاطب پیدا نشده بود: جواب (هر شکلی از اسم) همان مخاطب است
+        if (sp.needWho && sp.at != null) {
+            val who = CallNorm.normalize(request).text.removePrefix("به ").removeSuffix(" زنگ بزن").trim()
+            if (who.isBlank() || Regex("^(ولش کن|بیخیال|لغو|کنسل|نه)").containsMatchIn(FaText.norm(who))) { schedReply(memOn, "باشه، زمان‌بندی نکردم.", "باشه، نَذاشتَم.", success = false); return true to null }
+            if (who.split(' ').size > 4) return false to null
+            return runSchedule(sp.call.copy(who = who), sp.found, sp.at, 0, sp.request, memOn)
+        }
+        // ۲.۲۸.۱: «نه بابا ساعت هشت» = اصلاح زمان، نه لغو؛ لغو فقط وقتی جواب زمانی ندارد
+        val fu = ir.dastyar.agent.schedule.ScheduleIntent.followUp(sp.found, request, now)
+        if (fu == null && (VoiceText.yesNoVerdict(request) == "no" || Regex("^(ولش کن|بیخیال|لغو|کنسل)").containsMatchIn(FaText.norm(request)))) {
+            schedReply(memOn, "باشه، زمان‌بندی نکردم.", "باشه، نَذاشتَم.", success = false); return true to null
+        }
+        val (f, res) = fu ?: return false to null
+        if (res is ir.dastyar.agent.schedule.TimeExprFa.Result.Ask && res.kind == sp.asked) {
+            schedReply(memOn, "متوجه نشدم کِی؛ کامل بگو، مثلاً «فردا ساعت ۷ عصر به ${sp.call.who} زنگ بزن».", null, success = false); return true to null
+        }
+        return runSchedule(sp.call, f, res, 0, sp.request, memOn)
+    }
+
     /** ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار»: (فراخوانی ابزار، سازنده‌ی جواب (متن، گفتار، با صدا؟)) */
+    /** ۲.۲۸: «سه روز دیگه ساعت ۹ آلارم بذار»: اپ ساعت تاریخ نمی‌گیرد → جواب صادقانه (متن، گفتار) */
+    private fun localAlarmLater(request: String): Pair<String, String>? =
+        (FastIntent.parse(request, now = java.time.LocalDateTime.now()) as? FastIntent.Intent.AlarmLater)?.let { FastIntent.alarmLaterReply(it) }
+
     private fun localFast(request: String): Pair<FunctionCall, (String) -> Triple<String, String?, Boolean>>? {
-        val now = java.util.Calendar.getInstance()
-        return when (val fi = FastIntent.parse(request, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE))) {
+        val now = java.time.LocalDateTime.now()
+        return when (val fi = FastIntent.parse(request, now.hour, now.minute, now)) {
             is FastIntent.Intent.Timer -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "timer").put("seconds", fi.seconds).put("description", "تایمر")) to
                 { _: String -> FastIntent.timerReply(fi.seconds).let { Triple(it.first, it.second, true) } }
-            is FastIntent.Intent.Alarm -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "alarm").put("hour", fi.hour).put("minute", fi.minute).put("description", "آلارم")) to
-                { _: String -> FastIntent.alarmReply(fi.hour, fi.minute).let { Triple(it.first, it.second, true) } }
+            is FastIntent.Intent.Alarm -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "alarm").put("hour", fi.hour).put("minute", fi.minute).put("description", "آلارم")
+                .apply { if (fi.days.isNotEmpty()) put("days", JSONArray(fi.days)) }) to
+                { _: String -> FastIntent.alarmReply(fi.hour, fi.minute, fi.days).let { Triple(it.first, it.second, true) } }
+            // ۲.۲۸: جواب صادقانه جدا (localAlarmLater)؛ این‌جا هرگز آلارمِ روز اشتباه گذاشته نمی‌شود
+            is FastIntent.Intent.AlarmLater -> null
             // آهنگ: روی خود آهنگ حرف زده نمی‌شود (مثل پخش محلیِ وسط موزیک)
             FastIntent.Intent.PlayAny -> FunctionCall(null, "play_media", JSONObject().put("query", "").put("kind", "music").put("description", "پخش آهنگ")) to
                 { _: String -> Triple(LocalPlayer.title.takeIf { it.isNotBlank() }?.let { "پخش «$it»" } ?: "پخش شد.", null, false) }

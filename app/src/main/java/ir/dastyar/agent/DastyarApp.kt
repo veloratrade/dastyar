@@ -17,6 +17,8 @@ class DastyarApp : Application() {
         try { CallMonitor.start(this) } catch (_: Throwable) {}
         // نسخه‌ی تازه: مدل‌هایی که نسخه‌ی قبل کنار گذاشته بود دوباره امتحان می‌شوند
         try { ModelQuota.resetOnUpgrade(prefs.memKV(), BuildConfig.VERSION_CODE) } catch (_: Throwable) {}
+        // ۲.۲۸: کارهای زمان‌بندی‌شده: بعد از مرگ فرایند / force-stop / به‌روزرسانی، اجرای یتیم بسته و آلارم‌ها دوباره ثبت می‌شوند
+        try { ir.dastyar.agent.schedule.run.ScheduleBootstrap.onAppStart(this) } catch (_: Throwable) {}
         // ثبت آخرین خطای برنامه برای عیب‌یابی (در تنظیمات نمایش داده می‌شود)
         val prev = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->

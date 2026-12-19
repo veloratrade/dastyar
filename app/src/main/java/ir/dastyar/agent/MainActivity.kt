@@ -699,7 +699,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 }
             }
         }
-        val labels = ConfirmSheet.buttons(p.risk)
+        val labels = ConfirmSheet.buttons(p.risk).let { if (ConfirmLabels.isSchedule(p.title)) listOf(ConfirmLabels.SCHEDULE) + it.drop(1) else it }
         card.addView(UiKit.primaryButton(this, labels[0]) { answer(true) }.apply {
             layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
         })
@@ -711,7 +711,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(8) }
         })
         card.addView(row)
-        card.addView(UiKit.text(this, ConfirmLabels.footer(p.risk), 11f, "#8C8577").apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
+        card.addView(UiKit.text(this, if (ConfirmLabels.isSchedule(p.title)) "بدون تأیید تو هیچ تماسی زمان‌بندی نمی‌شه" else ConfirmLabels.footer(p.risk), 11f, "#8C8577").apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
         return card
     }
 

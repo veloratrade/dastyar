@@ -3,6 +3,8 @@ import java.util.Properties
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+    // ۲.۲۸: Room (کارهای زمان‌بندی‌شده)
+    id("com.google.devtools.ksp")
 }
 
 // امضا: از keystore.properties محلی یا متغیرهای محیطی (GitHub Actions) خوانده می‌شود.
@@ -20,8 +22,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "71").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.27.1"
+        versionCode = (System.getenv("VERSION_CODE") ?: "81").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.28.1"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -54,6 +56,10 @@ android {
     testOptions { unitTests.isReturnDefaultValues = true }
 }
 
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 dependencies {
     implementation("androidx.core:core-ktx:1.12.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
@@ -65,6 +71,10 @@ dependencies {
     // تشخیص آفلاین کلمه‌ی بیدارباش
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // ۲.۲۸: پایگاه کارهای زمان‌بندی‌شده (ستون‌های حساس با کلید Keystore رمزگذاری می‌شوند؛ SQLCipher نه)
+    implementation("androidx.room:room-runtime:2.6.1")
+    implementation("androidx.room:room-ktx:2.6.1")
+    ksp("androidx.room:room-compiler:2.6.1")
 
     testImplementation("junit:junit:4.13.2")
     // org.json واقعی برای تست خواندن نتیجه‌ی Vosk (نسخه‌ی اندروید در تست JVM فقط stub است)

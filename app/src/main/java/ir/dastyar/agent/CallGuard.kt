@@ -19,12 +19,15 @@ class CallGuard {
     fun check(currentRequest: String): String? {
         if (dialed) return ALREADY_CALLED + ": در همین کار یک بار به $dialedLabel زنگ زده شده؛ دوباره شماره گرفته نمی‌شود. " +
             "به کاربر فقط همان نتیجه‌ی تماس قبلی را بگو و کار را تمام کن."
-        if (!explicitCommand(taskRequest) && !explicitCommand(currentRequest))
+        // ۲.۲۸.۱: گفتار روزمره هم دستور صریح است («مامانمو بگیر»، «شماره‌ی مامانو بگیر»)
+        if (!CallNorm.mentionsCall(taskRequest) && !CallNorm.mentionsCall(currentRequest))
             return NO_CALL_COMMAND + ": کاربر دستور تماس نداده؛ تماسی گرفته نشد. اگر واقعاً تماس می‌خواهد، از او بپرس."
         return null
     }
 
     fun onDialed(label: String) { dialed = true; dialedLabel = label }
+    /** ۲.۲۸: درخواست اصلی همین کار (schedule_task فقط وقتی خود کاربر دستور تماس + زمان داده) */
+    val request get() = taskRequest
     val hasDialed get() = dialed
 
     companion object {

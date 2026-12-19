@@ -186,6 +186,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("call_aware_mic", true)
         set(v) = sp.edit().putBoolean("call_aware_mic", v).apply()
 
+    /** ۲.۲۸.۱: نام‌های مستعار یادگرفته‌ی مخاطب («مامانم» ⇒ LOOKUP_KEY)؛ JSON ([ContactAliases]) */
+    var contactAliases: String
+        get() = sp.getString("contact_aliases", "[]") ?: "[]"
+        set(v) = sp.edit().putString("contact_aliases", v).apply()
+
+    /** ۲.۲۸.۱: سیم‌کارت تماسِ ولورا (component|id|slot|subId از [SimChoice.encode])؛ خالی = پیش‌فرض گوشی */
+    var callSim: String
+        get() = sp.getString("call_sim", "") ?: ""
+        set(v) = sp.edit().putString("call_sim", v).apply()
+
     /** اجازه‌ی اختیاری «وضعیت تلفن» یک بار پرسیده شده؟ */
     var phoneStateAsked: Boolean
         get() = sp.getBoolean("phone_state_asked", false)

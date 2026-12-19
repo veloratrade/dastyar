@@ -68,9 +68,10 @@ object Tools {
             obj("mode" to str("photo یا video", listOf("photo", "video")), describe, required = listOf("mode", "description"))))
         put(fn("open_url", "یک لینک یا جستجوی گوگل را در مرورگر باز کن.",
             obj("url" to str("آدرس کامل یا عبارت جستجو"), describe, required = listOf("url", "description"))))
-        put(fn("set_alarm", "آلارم یا تایمر را مستقیم و در پس‌زمینه با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها و بدون بیرون بردن کاربر از اپی که در آن است؛ هرگز برای زنگ، اپ ساعت را باز نکن). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds.",
+        put(fn("set_alarm", "آلارم یا تایمر را مستقیم و در پس‌زمینه با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها و بدون بیرون بردن کاربر از اپی که در آن است؛ هرگز برای زنگ، اپ ساعت را باز نکن). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds. اپ ساعت تاریخ نمی‌گیرد: آلارم فقط برای ۲۴ ساعت آینده، یا تکراری هفتگی با days («هر روز» = هر ۷ روز). برای روزی دورتر («سه روز دیگه»، «پنجشنبه‌ی هفته‌ی بعد») set_alarm نزن و صادقانه بگو مستقیم نمی‌شود.",
             obj("kind" to str("alarm یا timer", listOf("alarm", "timer")), "hour" to int("ساعت ۰ تا ۲۳ (آلارم). اگر کاربر صبح/شب نگفت، نزدیک‌ترین زمانِ بعد از الان"),
-                "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
+                "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "days" to JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "INTEGER"))
+                    .put("description", "اختیاری، فقط آلارم تکراری: روزهای هفته با شماره‌ی java.util.Calendar (۱=یکشنبه، ۲=دوشنبه، … ۷=شنبه)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
                 required = listOf("kind", "description"))))
         put(fn("flashlight", "چراغ‌قوه‌ی گوشی را روشن یا خاموش کن.",
             obj("on" to bool("true = روشن، false = خاموش"), describe, required = listOf("on", "description"))))
@@ -84,11 +85,23 @@ object Tools {
             obj("file" to str("شناسه‌ی فایل از find_file/pick_file، مثل f1"), "app" to str("اسم اپ مقصد؛ اگر خالی باشد انتخابگر اشتراک باز می‌شود"),
                 "message" to str("اختیاری: متنی که کاربر خواسته همراه فایل فرستاده شود"), describe, required = listOf("file", "description"))))
         put(fn("place_call", "مستقیم به یک مخاطب یا شماره زنگ بزن (بدون گشتن در اپ مخاطبین). مخاطب را از دفترچه پیدا می‌کند؛ اگر چند شماره بود MULTIPLE برمی‌گرداند و تو بپرس. خودش یک بار تأیید می‌گیرد. نتیجه فقط «در حال شماره‌گیری» یا «شماره‌گیر باز شد» است؛ هرگز نمی‌گوید طرف جواب داده.",
-            obj("who" to str("اسم مخاطب همان‌طور که کاربر گفت، یا شماره"), "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE بعد از جواب کاربر"), describe,
+            obj("who" to str("اسم مخاطب عیناً همان‌طور که کاربر گفت («مامانم»، «مادرم»، «داداش علی»)، یا شماره؛ برنامه اسم گفتاری و نسبت را خودش پیدا می‌کند"),
+                "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE بعد از جواب کاربر"),
+                "sim" to str("اختیاری: فقط اگر کاربر سیم گفت، همان کلمه‌ها («سیم ۲»، «ایرانسل»)"), describe,
                 required = listOf("who", "description"))))
         put(fn("smart_call", "تماس هوشمند: ولورا خودش به مخاطب زنگ می‌زند، اول تماس خودش را دستیار هوش مصنوعی معرفی می‌کند و برای هدف کاربر با طرف مقابل حرف می‌زند (مثلاً «زنگ بزن به رستوران و بپرس امشب جا دارن»). خودش یک بار تأیید می‌گیرد. اگر ممکن نباشد، دلیل را می‌گوید و با تأیید کاربر تماس عادی می‌گیرد (SMART_CALL_UNAVAILABLE).",
             obj("who" to str("اسم مخاطب همان‌طور که کاربر گفت، یا شماره"), "goal" to str("دقیقاً چه بپرسد/بگوید، به فارسی و کامل (مثلاً «بپرس امشب ساعت ۹ برای دو نفر میز خالی دارن؟»)"),
                 "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("who", "goal", "description"))))
+        put(fn("schedule_task", "تماس در آینده را زمان‌بندی کن («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت هفت و نیم ب مادرم زنگ بزن»، «یه ربع دیگه به داداشم زنگ بزن»، «هر روز ۹ صبح به مامان زنگ بزن»، «ساعت ۴ زنگ بزن به علی و بپرس …»). وقتی جمله فعل تماس (زنگ/تماس/بگیر) و زمان دارد همین ابزار را بزن، نه متن. تا نتیجه با VERIFIED برنگشته هرگز نگو «زمان‌بندی کردم» یا «زنگ می‌زنم». NEED_SIM ⇒ سؤال سیم را با ask_user بپرس و بعد با sim دوباره بزن. هرگز برای دستورِ زمان‌دار place_call/smart_call نزن. مخاطب همین الان پیدا می‌شود (MULTIPLE ⇒ با ask_user بپرس و بعد با choice دوباره بزن) و برنامه خودش کارت تأیید (کی و کِی دقیق) نشان می‌دهد؛ جداگانه تأیید نگیر. فعلاً فقط تماس زمان‌بندی می‌شود (یادآور/پیام/آلارمِ روز دیگر نه).",
+            obj("op" to str("call (تماس عادی) یا smart_call (ولورا خودش بپرسد/بگوید)", listOf("call", "smart_call")), "who" to str("اسم مخاطب همان‌طور که کاربر گفت، یا شماره"),
+                "goal" to str("فقط برای smart_call: دقیقاً چه بپرسد/بگوید"), "time_text" to str("کلمه‌های زمانِ خود کاربر، عیناً (مثلاً «ساعت هفت و نیم»، «یه ربع دیگه»، «فردا صبح ساعت ۸»). همیشه بفرست؛ برنامه خودش دقیق حساب می‌کند"),
+                "when" to str("اختیاری: زمان محلی به شکل 2026-12-20T19:30. هرگز ساعت «اکنون» را نگذار؛ «هفت و نیم» یعنی دقیقه‌ی ۳۰. اگر مطمئن نیستی نفرست و فقط time_text بده"),
+                "sim" to str("اختیاری: فقط اگر کاربر سیم گفت یا به سؤال «با کدوم سیم‌کارت؟» جواب داد، همان کلمه‌ها («سیم دو»، «دومی»، «ایرانسل»)"),
+                "recurrence" to str("none (پیش‌فرض)، daily یا weekly", listOf("none", "daily", "weekly")), "weekdays" to str("برای weekly: روزها به انگلیسی، مثل mon,thu"),
+                "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("op", "who", "time_text", "description"))))
+        put(fn("list_tasks", "فهرست کارهای زمان‌بندی‌شده‌ی فعال (تماس‌ها) را بگیر.", obj(describe, required = emptyList())))
+        put(fn("cancel_task", "یک کار زمان‌بندی‌شده را لغو کن (با id از list_tasks، یا اسم مخاطب). اگر MULTIPLE_TASKS برگشت بپرس کدام.",
+            obj("id" to str("اختیاری: شناسه‌ی کوتاه از list_tasks"), "who" to str("اختیاری: اسم مخاطب"), describe, required = listOf("description"))))
         put(fn("send_message", "پیامک (یا واتساپ اگر کاربر گفت) را مستقیم برای مخاطب/شماره آماده کن. یک بار تأیید گرفته می‌شود؛ بعد دکمه‌ی ارسال را با risk=send_message تپ کن (دوباره پرسیده نمی‌شود) و فرستاده شدن را روی صفحه ببین. برای تلگرام/ایتا/بله از راه معمول (باز کردن اپ و چت) برو.",
             obj("who" to str("اسم مخاطب یا شماره"), "text" to str("متن پیام، اول‌شخص و تمیز"), "app" to str("sms (پیش‌فرض) یا whatsapp", listOf("sms", "whatsapp")),
                 "choice" to int("اختیاری: شماره‌ی ردیف از فهرست MULTIPLE"), describe, required = listOf("who", "text", "description"))))
@@ -130,7 +143,21 @@ object Tools {
 
     /** ابزارهای مستقیم (یک‌قدمی) که بدون دیدن صفحه کار می‌کنند */
     val QUICK_TOOLS = setOf("open_app", "play_media", "media_control", "open_url", "camera", "global_action", "place_call", "smart_call",
-        "send_message", "set_alarm", "flashlight", "remember", "forget", "ask_user", "finish")
+        "send_message", "set_alarm", "flashlight", "remember", "forget", "ask_user", "finish", "schedule_task", "list_tasks", "cancel_task")
+
+    /**
+     * ۲.۲۸: «اکنون» برای مدل (تاریخ میلادی و شمسی، روز هفته، ساعت، منطقه‌ی زمانی دستگاه) تا «فردا ساعت ۷» را درست حساب کند.
+     * منطق خالص (با تست): [now] و [zone] از بیرون.
+     */
+    fun nowLine(now: java.time.LocalDateTime = java.time.LocalDateTime.now(), zone: java.time.ZoneId = java.time.ZoneId.systemDefault()): String {
+        val (jy, jm, jd) = Jalali.fromGregorian(now.year, now.monthValue, now.dayOfMonth)
+        val wd = ir.dastyar.agent.schedule.TimeExprFa.weekdayFa(now.dayOfWeek)
+        return "اکنون: $wd ${FaDigits.toFa(jd)} ${ir.dastyar.agent.schedule.JalaliCal.monthName(jm)} ${FaDigits.toFa(jy)} (${now.toLocalDate()}، ${now.dayOfWeek.name.lowercase()})، " +
+            "ساعت ${"%02d:%02d".format(now.hour, now.minute)}، منطقه‌ی زمانی ${zone.id}."
+    }
+
+    /** ۲.۲۸: قاعده‌ی زمان‌بندی (هر دو دستورالعمل) */
+    const val SCHEDULE_RULE = "- هرگز در متن یا finish نگو «زنگ می‌زنم/زدم» یا «زمان‌بندی کردم» مگر نتیجه‌ی place_call/smart_call/schedule_task همین الان با VERIFIED آمده باشد؛ بدون ابزار، ادعا ممنوع است (برنامه ادعای بی‌ابزار را رد می‌کند). جمله‌ی گفتاری («یه زنگ به مامانم بزن»، «مامانمو بگیر»، «شماره‌ی بابامو بگیر») هم دستور تماس است.\n- دستورِ زمان‌دار برای آینده («فردا ساعت ۷ به سارا زنگ بزن»، «ساعت ۴ زنگ بزن و بپرس …»، «هر روز ۹ صبح …») → schedule_task با time_text (کلمه‌های زمان خود کاربر)؛ هرگز همین الان place_call یا smart_call نزن. اگر ساعت یا صبح/شب مبهم است فقط همان را کوتاه بپرس. «کارهای زمان‌بندی‌شده چیه؟» → list_tasks؛ «لغوش کن» → cancel_task. یادآور، پیام یا آلارمِ روزِ دیگر فعلاً زمان‌بندی نمی‌شود؛ صادقانه بگو."
 
     val quickDeclarations: JSONArray = JSONArray().apply {
         for (i in 0 until declarations.length()) declarations.getJSONObject(i).let { if (it.getString("name") in QUICK_TOOLS) put(it) }
@@ -149,10 +176,12 @@ object Tools {
         return """
 تو «ولورا» (Velora) هستی، دستیار صوتی گوشی اندروید کاربر. اگر پرسید کی هستی: «من ولورا هستم، ساخته‌ی تیم ولورا.» فقط اگر مستقیم درباره‌ی مدل پرسید بگو از Gemini گوگل استفاده می‌کنی.
 ${if (memory.isNotBlank()) "\n===== حافظه =====\n$memory\n===== پایان حافظه =====\n" else ""}
+${nowLine()}
 زبان: $lang. سریع و کوتاه جواب بده (یکی دو جمله)، محاوره‌ای و خودمونی تهرانی، بدون ایموجی؛ در speech اعداد را با حروف بنویس.
 - گپ یا سؤال عمومی: مستقیم finish با جواب.
 - دستور یک‌قدمی: همان ابزار (place_call، smart_call، send_message، play_media، media_control، set_alarm، flashlight، open_app، open_url، camera، global_action) و finish را با هم در یک نوبت بفرست. say نفرست.
 - «به فلانی زنگ بزن» → place_call؛ «زنگ بزن و بپرس/بگو …» → smart_call. «پیامک بده» → send_message (بعدش برنامه صفحه را برایت می‌فرستد).
+$SCHEDULE_RULE
 - برای ارسال، تماس یا پرداخت خودت اجازه نگیر؛ برنامه خودش یک بار می‌پرسد.
 - اگر کار به دیدن صفحه یا چند قدم داخل یک اپ نیاز دارد (پیام در تلگرام، جستجو در یک اپ، خواندن صفحه، تنظیمات…) فقط escalate بزن؛ چیزی از کاربر نپرس.
 - فقط اگر بخشی از درخواست واقعاً نامفهوم است، با ask_user کوتاه همان را بپرس.
@@ -176,6 +205,7 @@ ${backgroundRules(prefs)}
 
         return """
 تو «ولورا» (Velora) هستی: یک ایجنت که گوشی اندرویدِ کاربر را به‌جای او کنترل می‌کند.
+${nowLine()}
 
 هویت:
 - اسمت «ولورا» است. اگر کاربر پرسید کی هستی، کی تو را ساخته یا چطور ساخته شدی، بگو: «من ولورا هستم، ساخته‌ی تیم ولورا.»
@@ -238,6 +268,7 @@ ${backgroundRules(prefs)}
 - هرگز با تپ روی شماره‌گیر، مخاطبین یا دکمه‌ی سبز تماس زنگ نزن (برنامه رد می‌کند)؛ تماس فقط با place_call یا smart_call.
 - «به فلانی زنگ بزن» → place_call (نه گشتن در اپ مخاطبین). اگر MULTIPLE برگشت با ask_user بپرس کدام شماره و بعد place_call با choice همان ردیف. تأیید را خود برنامه می‌گیرد؛ تو جداگانه با ask_user تأیید نگیر.
 - درباره‌ی تماس فقط همان را بگو که نتیجه‌ی place_call گفته: «دارم به … زنگ می‌زنم» (در حال شماره‌گیری) یا «شماره‌گیر رو باز کردم، دکمه‌ی سبز رو خودت بزن». باز شدن شماره‌گیر یعنی هنوز تماسی گرفته نشده. هرگز نگو «جواب داد»، «وصل شد»، «اشغال بود» یا «رد کرد»؛ این‌ها را نمی‌دانی.
+$SCHEDULE_RULE
 - «زنگ بزن به فلانی و بپرس/بگو …» (کاربر می‌خواهد خود ولورا با طرف حرف بزند) → smart_call با goal دقیق. فقط «زنگ بزن به فلانی» بدون کار برای ولورا → place_call.
   smart_call خودش دقیقاً یک بار تأیید می‌گیرد؛ قبلش با ask_user اجازه نگیر. اگر SMART_CALL_UNAVAILABLE برگشت، تماس عادی همان‌جا (با همان یک تأیید) گرفته شده: place_call را دوباره نزن، فقط صادقانه بگو چرا ولورا خودش نمی‌تواند حرف بزند.
   هرگز بدون دستور صریح کاربر («زنگ بزن»، «تماس بگیر») place_call یا smart_call نزن، و در یک کار دوباره شماره نگیر (ALREADY_CALLED). نتیجه‌ی تماس هوشمند را حدس نزن؛ بعد از تماس خودش در گفت‌وگو می‌آید.
