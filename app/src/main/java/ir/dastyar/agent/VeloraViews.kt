@@ -156,17 +156,16 @@ class WaveBars(ctx: Context, private val base: FloatArray, private val barPx: ()
     var colorTop = Color.rgb(255, 226, 140); var colorBottom = Color.rgb(206, 142, 32)
     var active = false; set(v) { field = v; if (!v) { for (i in hist.indices) hist[i] = 0f }; invalidate() }
     private val hist = FloatArray(base.size)
-    private var phase = 0f
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val r = RectF()
     init { importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO }
-    fun push(level: Float) { System.arraycopy(hist, 1, hist, 0, hist.size - 1); hist[hist.size - 1] = level.coerceIn(0f, 1f); phase += 0.6f; invalidate() }
+    fun push(level: Float) { System.arraycopy(hist, 1, hist, 0, hist.size - 1); hist[hist.size - 1] = level.coerceIn(0f, 1f); invalidate() }
     override fun onDraw(c: Canvas) {
         val bar = barPx(); val gap = gapPx(); val cy = height / 2f; val h = height.toFloat()
         var x = 0f
         for (i in base.indices) {
-            val lv = if (active) (0.25f + 0.75f * max(hist[i], 0.15f)) * (0.85f + 0.15f * kotlin.math.sin(phase + i)) else 1f
-            val hh = max(bar, base[i] * h * lv)
+            // زنده: هر میله = سطح صدای یک لحظه (تاریخچه‌ی ۱۶ نمونه)، مثل موج پیش‌نمایش گوش دادن؛ بیکار: شکل ثابت طرح
+            val hh = if (active) max(bar, hist[i] * h) else max(bar, base[i] * h)
             r.set(x, cy - hh / 2, x + bar, cy + hh / 2)
             p.shader = LinearGradient(0f, r.top, 0f, r.bottom, colorTop, colorBottom, Shader.TileMode.CLAMP)
             c.drawRoundRect(r, bar / 2, bar / 2, p)

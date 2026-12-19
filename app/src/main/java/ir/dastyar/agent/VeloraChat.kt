@@ -344,10 +344,24 @@ class VeloraChatScreen(
         isEnabled = !preview; isFocusable = !preview
     }
 
+    /** راهنمای جوهری (مثل compose): medium ۴۱، خاکستری گرم، راست‌چین تا ۳۰ پیکسل پیش از پیکان ارسال */
+    val hintText = InkText(ctx, VeloraSpec.T(false, C.FONT, Color.rgb(150, 146, 140), VeloraSpec.Anchor.RIGHT, 0f, 0f), { px(C.FONT) }).apply {
+        text = "از ولورا بپرسید..."; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    init {
+        input.setHintTextColor(Color.TRANSPARENT)
+        input.setTextColor(android.content.res.ColorStateList.valueOf(cream))
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { hintText.visibility = if (s.isNullOrEmpty()) View.VISIBLE else View.INVISIBLE }
+        })
+    }
+
     private val composer = object : ViewGroup(ctx) {
         private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val body = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.argb(225, 8, 7, 6) }
-        init { setWillNotDraw(false); addView(mic); addView(wave); addView(input); addView(sendBtn) }
+        init { setWillNotDraw(false); addView(mic); addView(wave); addView(hintText); addView(input); addView(sendBtn) }
         private val kk get() = C.CAP_W / (816 * S) * k
         private val cx0 get() = width / 2f - root.capW / 2
         private val ccy get() = (1533 - 1440) * S * kk
@@ -365,6 +379,7 @@ class VeloraChatScreen(
             val il = mcx + px(C.MIC_D) / 2 + px(30f) + ww + px(16f)
             val ir = sx - px(20f)
             input.measure(MeasureSpec.makeMeasureSpec(max(1, (ir - il).roundToInt()), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(px(130f).roundToInt(), MeasureSpec.EXACTLY))
+            hintText.measure(MeasureSpec.makeMeasureSpec(max(1, (sx - px(30f) - il).roundToInt()), MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(px(130f).roundToInt(), MeasureSpec.EXACTLY))
         }
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val cy = ccy
@@ -375,6 +390,7 @@ class VeloraChatScreen(
             sendBtn.layout((scx - sendBtn.measuredWidth / 2f).roundToInt(), (cy - sendBtn.measuredHeight / 2f).roundToInt(), (scx + sendBtn.measuredWidth / 2f).roundToInt(), (cy + sendBtn.measuredHeight / 2f).roundToInt())
             val il = wl + wave.measuredWidth + px(16f).roundToInt()
             input.layout(il, (cy - input.measuredHeight / 2f).roundToInt(), il + input.measuredWidth, (cy + input.measuredHeight / 2f).roundToInt())
+            hintText.layout(il, (cy - hintText.measuredHeight / 2f).roundToInt(), il + hintText.measuredWidth, (cy + hintText.measuredHeight / 2f).roundToInt())
         }
         override fun onDraw(c: Canvas) {
             val ih = 154 * S * kk

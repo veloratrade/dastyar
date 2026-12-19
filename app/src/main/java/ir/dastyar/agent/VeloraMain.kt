@@ -264,6 +264,20 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { cb.send(); true } else false }
         inputLayer.add(this, "input", 400f, 1488f, t.x + 4, 1584f)
     }
+    /**
+     * راهنمای «از ولورا بپرسید...» با همان جای‌گذاری جوهری compose (hint خودِ EditText در نمای CI تیره و بالا کشیده می‌شد)؛
+     * با تایپ پنهان می‌شود. hint خود EditText برای TalkBack می‌ماند اما بی‌رنگ است.
+     */
+    val hintText = inkText("hint").also { it.text = "از ولورا بپرسید..."; it.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO; inputLayer.add(it, "input", textRect(txt("hint"))) }
+    init {
+        input.setHintTextColor(Color.TRANSPARENT)
+        input.setTextColor(android.content.res.ColorStateList.valueOf(UiKit.c(UiKit.TEXT)))
+        input.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(s: android.text.Editable?) { hintText.visibility = if (s.isNullOrEmpty()) View.VISIBLE else View.INVISIBLE }
+        })
+    }
 
     // ───────── ترتیب لایه‌ها: محتوا (محو می‌شود) ← اُرب و پرده ← نوار ورودی (همیشه زنده)
     init {

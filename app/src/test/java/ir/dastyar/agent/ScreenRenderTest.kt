@@ -93,6 +93,15 @@ class ScreenRenderTest {
         assert(f.overflow <= 0.5f) { "main screen overflows by ${f.overflow}px" }
     }
 
+    /** متن تایپ‌شده در نوار ورودی (رنگ متن و دکمه‌ی ارسال داخل حلقه) */
+    @Test fun mainTyping() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        val m = main(a)
+        m.input.setText("برام آهنگ آروم بذار"); m.inputText(true)
+        shoot(a, m.root, "main_typing.png")
+    }
+
     @Test fun mainListening() {
         assumeTrue(System.getenv("VELORA_SHOT") == "1")
         val a = activity()
