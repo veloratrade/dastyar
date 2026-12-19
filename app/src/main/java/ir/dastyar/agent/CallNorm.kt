@@ -106,47 +106,88 @@ object CallNorm {
 }
 
 /**
- * ۲.۲۸.۱: مخاطب نسبی («مادرم»، «مامانم»، «بابام»، «داداشم») → اسم‌هایی که معمولاً در مخاطب‌ها ذخیره می‌شوند (منطق خالص).
+ * مخاطب نسبی («مادرم»، «مامانم»، «بابام»، «داداشم»، «خاله‌م»، «مامان‌بزرگ») → اسم‌هایی که معمولاً در مخاطب‌ها ذخیره می‌شوند (منطق خالص).
  * نوع نسبت با ContactsContract.CommonDataKinds.Relation هم جست‌وجو می‌شود (CommActions).
+ *
+ * hark-fixes: (۱) relationType ها با ثابت‌های واقعی اندروید جور شد (قبلاً MOTHER=6 بود که TYPE_FRIEND است ⇒ «دوست» مادر حساب می‌شد؛
+ * TYPE_MOTHER=8)؛ (۲) نسبت‌های تازه: مادربزرگ/پدربزرگ (مامان‌بزرگ، بی‌بی، بابابزرگ، آقاجون)، خاله، عمه، دایی، عمو؛ همسر با
+ * «خانمم/شوهرم/آقامون»؛ «دد/ددی»؛ (۳) احترام‌واژه چسبیده یا جدا («مادرجان»، «مامان عزیزم»، «مادر جونم») و پسوند ملکی
+ * («ـم/ـت/ـش/ـمون/ـو/ـمو») پیش از تطبیق حذف می‌شود.
  */
 object Relation {
-    enum class Kind(val relationType: Int, val fa: String) { MOTHER(6, "مادر"), FATHER(5, "پدر"), BROTHER(2, "برادر"), SISTER(13, "خواهر"), SPOUSE(14, "همسر") }
+    /** relationType = ثابت ContactsContract.CommonDataKinds.Relation.TYPE_* (۰ = نوع استاندارد ندارد، فقط برچسب سفارشی) */
+    enum class Kind(val relationType: Int, val fa: String) {
+        MOTHER(8, "مادر"), FATHER(5, "پدر"), BROTHER(2, "برادر"), SISTER(13, "خواهر"), SPOUSE(14, "همسر"),
+        GRANDMOTHER(0, "مادربزرگ"), GRANDFATHER(0, "پدربزرگ"),
+        AUNT_MATERNAL(0, "خاله"), AUNT_PATERNAL(0, "عمه"), UNCLE_MATERNAL(0, "دایی"), UNCLE_PATERNAL(0, "عمو");
+        val grand get() = this == GRANDMOTHER || this == GRANDFATHER
+    }
 
-    private val names: Map<Kind, List<String>> = mapOf(
-        Kind.MOTHER to listOf("مامان", "مادر", "مامانی", "مادرجون", "مامان جون", "مادر جون", "ماما", "ننه", "مامی", "mom", "mother", "mommy", "mama", "maman", "madar", "mum"),
-        Kind.FATHER to listOf("بابا", "پدر", "بابایی", "پدرجون", "بابا جون", "پدر جون", "بابی", "dad", "father", "daddy", "papa", "baba", "pedar"),
-        Kind.BROTHER to listOf("داداش", "برادر", "داداشی", "brother", "bro", "dadash"),
-        Kind.SISTER to listOf("خواهر", "آبجی", "ابجی", "خواهری", "آجی", "اجی", "sister", "sis", "abji"),
-        Kind.SPOUSE to listOf("همسر", "همسرم", "عشقم", "wife", "husband")
+    /** نوع‌های دیگری که اندروید برای همین نسبت دارد (TYPE_DOMESTIC_PARTNER=4، TYPE_PARTNER=10 ⇒ همسر) */
+    fun kindOfType(type: Int): Kind? = when (type) { 4, 10 -> Kind.SPOUSE; 0 -> null; else -> Kind.values().firstOrNull { it.relationType == type } }
+
+    private val names: Map<Kind, List<String>> = linkedMapOf(
+        // ترتیب مهم است: نسبت‌های «بزرگ» پیش از مادر/پدر بررسی می‌شوند
+        Kind.GRANDMOTHER to listOf("مادربزرگ", "مادر بزرگ", "مامان بزرگ", "مامانبزرگ", "مامان جون بزرگ", "بی بی", "بیبی", "ننه جون", "عزیز جون", "grandma", "grandmother", "granny", "nana", "mamanbozorg", "bibi"),
+        Kind.GRANDFATHER to listOf("پدربزرگ", "پدر بزرگ", "بابا بزرگ", "بابابزرگ", "آقاجون", "آقا جون", "آقاجان", "آقا جان", "آقابزرگ", "آقا بزرگ", "grandpa", "grandfather", "babajoon", "bababozorg", "aghajoon"),
+        Kind.MOTHER to listOf("مامان", "مادر", "مامانی", "ماما", "ننه", "مامی", "mom", "mother", "mommy", "mama", "maman", "madar", "mum", "mami"),
+        Kind.FATHER to listOf("بابا", "پدر", "بابایی", "بابی", "دد", "ددی", "dad", "father", "daddy", "papa", "baba", "pedar", "dady"),
+        Kind.BROTHER to listOf("داداش", "برادر", "داداشی", "brother", "bro", "dadash", "baradar"),
+        Kind.SISTER to listOf("خواهر", "آبجی", "ابجی", "خواهری", "آجی", "اجی", "sister", "sis", "abji", "khahar"),
+        Kind.SPOUSE to listOf("همسر", "خانمم", "خانومم", "شوهرم", "شوهر", "عشقم", "عیالم", "آقامون", "اقامون", "خانم خونه", "wife", "husband", "hubby", "honey", "eshgham"),
+        Kind.AUNT_MATERNAL to listOf("خاله", "خاله جون", "khale", "khaleh"),
+        Kind.AUNT_PATERNAL to listOf("عمه", "عمه جون", "ammeh", "ameh"),
+        Kind.UNCLE_MATERNAL to listOf("دایی", "دایی جون", "daei", "dayi", "daee"),
+        Kind.UNCLE_PATERNAL to listOf("عمو", "عمو جون", "amoo", "amu")
     )
-    private val possessive = listOf("م", "ام", "مون", "ی")
+    /** احترام‌واژه‌ها (جدا یا چسبیده به آخر): «مادرجان»، «مامان جونم»، «خاله عزیزم» */
+    private val honor = listOf("عزیزم", "عزیز", "جونم", "جانم", "جون", "جان", "جونی")
+    /** پسوند ملکی/گفتاری: «مادرم»، «مامانت»، «باباش»، «داداشمون»، «مامانو»، «مامانمو» */
+    private val possessive = listOf("مونو", "مون", "مو", "ام", "م", "ت", "ش", "و", "ی", "ه")
 
     fun allWords(): Set<String> = names.values.flatten().map { FaText.norm(it) }.toSet()
 
-    /** «مادرم» / «مامانم» / «مامان» / «مادر من» → MOTHER؛ «مامان بزرگ» نه */
-    fun of(whoRaw: String): Kind? {
-        val w = FaText.norm(whoRaw).removeSuffix(" من").removeSuffix(" رو").removeSuffix(" را").trim()
-        if (w.contains("بزرگ")) return null
-        for ((k, list) in names) for (n in list) {
-            val nn = FaText.norm(n)
-            if (w == nn || w.lowercase() == nn) return k
-            if (possessive.any { w == nn + it }) return k
-            // «مامانمو» (STT) پیش از CallNorm
-            if (w == nn + "مو" || w == nn + "و") return k
+    private fun j(s: String) = FaText.norm(s).lowercase().replace('آ', 'ا').replace(" ", "")
+
+    /** شکل‌های ممکن پرسش (چسبیده، بی فاصله): خودش، بی احترام‌واژه، بی پسوند ملکی، هر دو */
+    internal fun forms(whoRaw: String): List<String> {
+        var w = FaText.norm(whoRaw).lowercase().trim()
+        for (tail in listOf(" من", " رو", " را", " منو")) w = w.removeSuffix(tail).trim()
+        val out = LinkedHashSet<String>()
+        fun addPoss(x: String) {
+            out.add(x)
+            for (p in possessive) if (x.length - p.length >= 2 && x.endsWith(p)) out.add(x.removeSuffix(p))
         }
+        var x = w.replace('آ', 'ا').replace(" ", "")
+        addPoss(x)
+        // احترام‌واژه‌ی آخر (شاید چند بار: «مامان جون عزیزم»)
+        repeat(2) { for (h in honor) { val hn = h.replace('آ', 'ا'); if (x.length - hn.length >= 2 && x.endsWith(hn)) { x = x.removeSuffix(hn); addPoss(x) } } }
+        return out.toList()
+    }
+
+    /** «مادرم» / «مامانم» / «مامان» / «مادر من» / «مادرجان» → MOTHER؛ «مامان بزرگ» → GRANDMOTHER؛ «خاله‌م» → AUNT_MATERNAL */
+    fun of(whoRaw: String): Kind? {
+        val fs = forms(whoRaw)
+        for ((k, list) in names) for (n in list) { val nn = j(n); if (fs.any { it == nn }) return k }
         return null
     }
 
     /** اسم‌هایی که برای این نسبت در مخاطب‌ها جست‌وجو می‌شوند (ترتیب: رایج‌تر اول) */
-    fun aliases(k: Kind): List<String> = names.getValue(k).filter { it != "همسرم" && it != "عشقم" } + (if (k == Kind.SPOUSE) listOf("عشقم", "خانمم", "آقامون") else emptyList())
+    fun aliases(k: Kind): List<String> = names.getValue(k)
 
-    /** اسم مخاطب با این نسبت جور است؟ (کل واژه، نه «مامان بزرگ»/«مادربزرگ») */
+    /** اسم مخاطب با این نسبت جور است؟ (کل واژه یا چند واژه‌ی پشت‌سرهم؛ «مامان بزرگ» برای MOTHER نه) */
     fun contactMatches(contactName: String, k: Kind): Boolean {
-        val c = FaText.norm(contactName).lowercase()
-        if (c.contains("بزرگ") || c.contains("grand")) return false
-        val words = c.split(' ', '-', '_', '.').filter { it.isNotBlank() }
-        val joined = c.replace(" ", "")
-        return aliases(k).any { a -> val an = FaText.norm(a).lowercase(); words.any { it == an || possessive.any { p -> it == an + p } } || joined == an.replace(" ", "") }
+        val c = FaText.norm(contactName).lowercase().replace('آ', 'ا')
+        val grandish = c.contains("بزرگ") || c.contains("grand") || c.contains("بی بی") || c.contains("بیبی") || c.contains("اقاجون") || c.contains("اقا جون") || c.contains("اقاجان")
+        if (!k.grand && (k == Kind.MOTHER || k == Kind.FATHER) && grandish) return false
+        val words = c.split(' ', '-', '_', '.', '(', ')').filter { it.isNotBlank() }
+        // هر توالی ۱ تا ۳ واژه‌ی اسم، چسبیده، با پسوند/احترام‌واژه حذف‌شده
+        val spans = HashSet<String>()
+        for (i in words.indices) for (len in 1..3) if (i + len <= words.size) {
+            val span = words.subList(i, i + len).joinToString(" ")
+            spans.addAll(forms(span))
+        }
+        return aliases(k).any { a -> j(a) in spans }
     }
 }
 
@@ -201,7 +242,9 @@ object SimChoice {
     fun parseAnswer(raw: String, carriers: List<String> = emptyList()): Ref? {
         val t = FaDigits.toLatin(FaText.norm(raw)).lowercase().replace(Regex("[؟?!،,.؛]"), " ").replace("سیمکارت", "سیم کارت").replace(Regex("\\s+"), " ").trim()
         val words = t.split(' ').filter { it.isNotBlank() }
-        val fill = setOf("با", "از", "همون", "همین", "آره", "اره", "بله", "اون", "بگیر", "بگیرش", "بزن", "زنگ", "لطفا", "ی", "رو", "اونی", "که", "باشه", "خب", "دیگه", "سیم", "کارت", "خط", "اسلات", "sim", "شماره", "بابا", "یه", "برو")
+        val fill = setOf("با", "از", "همون", "همین", "آره", "اره", "بله", "اون", "بگیر", "بگیرش", "بزن", "زنگ", "لطفا", "ی", "رو", "اونی", "که", "باشه", "خب", "دیگه", "سیم", "کارت", "خط", "اسلات", "sim", "شماره", "بابا", "یه", "برو",
+            // hark-fixes: «با سیم‌کارت دو تماس بگیر»، «این بار با ایرانسل بزنش» هم جواب سیم است (قبلاً «تماس» جواب را باطل می‌کرد)
+            "تماس", "بگیرید", "بگیرین", "بزنش", "بزنید", "بزنین", "دوباره", "کن", "بکن", "این", "بار", "اینبار", "پس", "ممنون", "مرسی", "call")
         // ساعت یا مخاطب نیست: فقط واژه‌های سیم
         for (w in words) {
             val core = w.removeSuffix("ه").let { if (it in ordinal || it in KNOWN_CARRIERS) it else w }

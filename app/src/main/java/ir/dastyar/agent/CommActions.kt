@@ -15,10 +15,16 @@ class CommActions(private val service: AgentService) {
     companion object {
         /** سقف انتظار برای دیدن شروع تماس بعد از ACTION_CALL */
         const val DIAL_EVIDENCE_MS = 9000L
+        const val SIM_NOT_FOUND = "SIM_NOT_FOUND"
+        const val SIM_UNKNOWN = "SIM_UNKNOWN"
     }
 
     /** @param lookupKey ۲.۲۸: ContactsContract LOOKUP_KEY (تماس زمان‌بندی‌شده مخاطب را با همین کلید و hash شماره دوباره پیدا می‌کند) */
     data class Num(val name: String, val number: String, val type: String, val lookupKey: String = "")
+
+    /** hark-fixes: آخرین مقصد تماس (شماره‌ی حل‌شده + اسم گفتاری) برای دنباله‌ها؛ فقط در RAM */
+    data class LastTarget(val number: String, val name: String, val at: Long)
+    @Volatile var lastTarget: LastTarget? = null
 
     private fun typeFa(t: Int) = when (t) {
         ContactsContract.CommonDataKinds.Phone.TYPE_MOBILE -> "موبایل"; ContactsContract.CommonDataKinds.Phone.TYPE_HOME -> "خانه"
@@ -72,14 +78,15 @@ class CommActions(private val service: AgentService) {
         val rel = HashMap<String, MutableSet<Relation.Kind>>()
         try {
             service.contentResolver.query(ContactsContract.Data.CONTENT_URI,
-                arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2),
+                arrayOf(ContactsContract.Data.CONTACT_ID, ContactsContract.Data.MIMETYPE, ContactsContract.Data.DATA1, ContactsContract.Data.DATA2, ContactsContract.Data.DATA3),
                 "${ContactsContract.Data.MIMETYPE} IN (?, ?)", arrayOf(ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE, ContactsContract.CommonDataKinds.Relation.CONTENT_ITEM_TYPE), null)?.use { c ->
                 while (c.moveToNext()) {
                     val v = c.getString(2) ?: continue
                     if (c.getString(1) == ContactsContract.CommonDataKinds.Nickname.CONTENT_ITEM_TYPE) { ids[c.getLong(0)]?.let { nick[it] = v } }
                     else {
                         // فیلد Relation (معمولاً روی مخاطب خودِ کاربر): «مادر: مریم» ⇒ مخاطب «مریم» مادر است
-                        val kind = Relation.Kind.values().firstOrNull { it.relationType == c.getInt(3) } ?: continue
+                        // hark-fixes: نوع با ثابت‌های واقعی اندروید (TYPE_MOTHER=8، نه ۶ که «دوست» است) و برچسب سفارشی («خاله»، «مامان‌بزرگ»)
+                        val kind = Relation.kindOfType(c.getInt(3)) ?: c.getString(4)?.let { Relation.of(it) } ?: continue
                         val target = ContactMatch.base(v)
                         names.forEach { (lk, n) -> if (ContactMatch.base(n) == target) rel.getOrPut(lk) { HashSet() }.add(kind) }
                     }
@@ -141,9 +148,27 @@ class CommActions(private val service: AgentService) {
         val (num, msg) = resolve(who, choice)
         if (num == null) { AudioDiag.log("call", "stage=resolve result=${msg?.substringBefore(':')?.take(24) ?: "?"}"); return msg ?: "خطا" }
         val label = labelOverride ?: if (num.type.isNotBlank()) "${num.name}، ${num.type}" else num.number
-        if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label زنگ بزنم؟", "بِه ${num.name} زَنگ بِزَنَم؟")) {
+        val spokenName = labelOverride?.substringBefore('،')?.takeIf { it.isNotBlank() && !PhoneUtil.looksLikeNumber(it) } ?: num.name
+        // hark-fixes: سیمی که کاربر صریح گفت پیش از تأیید حل می‌شود (در کارت تأیید دیده شود؛ سیمِ نامعتبر بی‌صدا نادیده گرفته نشود)
+        var refSim: SimChoice.Sim? = null
+        if (account == null && simRef != null) {
+            var sims0 = SimProbe.list(service)
+            if (sims0 == null && interactive && HelperActivity.ensure(service, "برای تماس با سیم‌کارتی که گفتی، ولورا به اجازه‌ی «وضعیت تلفن» نیاز دارد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE))
+                sims0 = SimProbe.list(service)
+            if (sims0 == null) { AudioDiag.log("call", "stage=sim result=no-phone-state"); return "$SIM_UNKNOWN: اجازه‌ی «وضعیت تلفن» نیست؛ سیم‌کارت‌ها خوانده نشد و زنگ نزدم. به کاربر بگو اجازه را بدهد یا بی سیم مشخص بگوید." }
+            refSim = SimChoice.resolve(simRef, sims0)
+            if (refSim == null) {
+                AudioDiag.log("call", "stage=sim result=not-found sims=${sims0.size}")
+                return "$SIM_NOT_FOUND: سیم‌کارتی که کاربر گفت روی گوشی پیدا نشد. سیم‌های فعال: " +
+                    sims0.joinToString("، ") { it.label() }.ifBlank { "فقط یک سیم" } + ". زنگ نزدم؛ از کاربر بپرس با کدام."
+            }
+        }
+        val simNote = refSim?.let { " با ${it.label()}" }.orEmpty()
+        if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label$simNote زنگ بزنم؟", "بِه $spokenName زَنگ بِزَنَم؟" + (refSim?.let { " با سیمِ ${LocalFacts.words(it.slot)}" }.orEmpty()))) {
             AudioDiag.log("call", "stage=confirm result=rejected"); return ActionExecutor.REJECTED
         }
+        // hark-fixes: مقصد آخرین تماس برای دنباله‌ها («با سیم‌کارت دو تماس بگیر»، «دوباره زنگ بزن») — فقط در حافظه‌ی اپ، نه دیسک
+        if (interactive) lastTarget = LastTarget(PhoneUtil.clean(num.number), spokenName, System.currentTimeMillis())
         val had = HelperActivity.has(service, Manifest.permission.CALL_PHONE)
         val canCall = if (interactive) HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
             else had
@@ -158,7 +183,7 @@ class CommActions(private val service: AgentService) {
         }
         // ۲.۲۸.۱: سیم‌کارت: صریح (کار زمان‌بندی‌شده/«با سیم دو») ← سیمِ ذخیره‌شده‌ی ولورا (وقتی گوشی «هر بار بپرس» است)
         val sims = SimProbe.list(service)
-        val acct = account ?: simRef?.let { r -> sims?.let { SimChoice.resolve(r, it) } }?.let { SimProbe.handle(it.accountComponent, it.accountId) }
+        val acct = account ?: (refSim ?: simRef?.let { r -> sims?.let { SimChoice.resolve(r, it) } })?.let { SimProbe.handle(it.accountComponent, it.accountId) }
             ?: if (sims != null && SimProbe.needsChoice(service, sims)) SimChoice.findSaved(service.prefs.callSim, sims)?.let { SimProbe.handle(it.accountComponent, it.accountId) } else null
         val slot = acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
         val dialer = try { service.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage ?: "?" } catch (_: Throwable) { "?" }
@@ -226,7 +251,8 @@ class CommActions(private val service: AgentService) {
      * اگر ممکن نیست (helper خاموش، اندروید قدیمی، گوشی پشتیبانی نمی‌کند، Wi-Fi Calling)، صادقانه می‌گوید چرا و با تأیید کاربر تماس عادی می‌گیرد.
      */
     suspend fun smartCall(who: String, goal: String, choice: Int, confirm: suspend (SafetyGuard.Risk, String, String, String) -> Boolean, guard: CallGuard? = null,
-                          interactive: Boolean = true, labelOverride: String? = null, account: android.telecom.PhoneAccountHandle? = null): String {
+                          interactive: Boolean = true, labelOverride: String? = null, account: android.telecom.PhoneAccountHandle? = null,
+                          simRef: SimChoice.Ref? = null): String {
         if (goal.isBlank()) return "خطا: goal خالی است؛ بپرس از طرف مقابل دقیقاً چه بپرسم/بگویم، یا اگر فقط تماس می‌خواهد place_call بزن."
         val (num0, msg) = resolve(who, choice)
         if (num0 == null) return msg ?: "خطا"
@@ -240,12 +266,12 @@ class CommActions(private val service: AgentService) {
             if (!confirm(SafetyGuard.Risk.CALL, SmartCallText.FALLBACK_TARGET + intl, "تماس هوشمند الان در دسترس نیست: $why\nبه $label تماس عادی بگیرم؟ (صحبت با خودتان)",
                     SmartCallText.offerSpeech(why.orEmpty()))) return ActionExecutor.REJECTED
             // همان یک تأیید بالا: تماس عادی دیگر پرسیده نمی‌شود
-            val r = placeCall(num.number, 0, always, guard, interactive, labelOverride, account)
+            val r = placeCall(num.number, 0, always, guard, interactive, labelOverride ?: num.name, account, simRef)
             return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."
         }
         if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
                 "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
-        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride, account) }
+        val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride ?: num.name, account, simRef) }
         if (!r.startsWith(FinishGate.VERIFIED)) return r
         return "${FinishGate.VERIFIED} تماس هوشمند با $label فرستاده شد؛ ولورا بعد از جواب دادن طرف مقابل خودش را دستیار هوش مصنوعی معرفی می‌کند و حرف می‌زند. " +
             "صفحه‌ی تماس هوشمند رونویسی زنده و دکمه‌های «خودم ادامه می‌دم» و «قطع تماس» را دارد؛ نتیجه بعد از تماس در گفت‌وگو می‌آید. " +

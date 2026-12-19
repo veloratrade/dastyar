@@ -107,7 +107,9 @@ object PermissionProbe {
     private fun has(ctx: Context, p: String) = ContextCompat.checkSelfPermission(ctx, p) == PackageManager.PERMISSION_GRANTED
 
     fun sim(ctx: Context): SimPolicy.Verdict {
-        val def = try { SubscriptionManager.getDefaultVoiceSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID } catch (_: Throwable) { false }
+        // hark-fixes: پیش‌فرضِ TelecomManager هم حساب است (بعضی گوشی‌ها فقط آن را تنظیم می‌کنند)
+        val def = (try { SubscriptionManager.getDefaultVoiceSubscriptionId() != SubscriptionManager.INVALID_SUBSCRIPTION_ID } catch (_: Throwable) { false }) ||
+            ir.dastyar.agent.SimProbe.defaultOutgoing(ctx) != null
         val active = if (has(ctx, Manifest.permission.READ_PHONE_STATE)) try { ctx.getSystemService(SubscriptionManager::class.java).activeSubscriptionInfoCount } catch (_: Throwable) { null } else null
         @Suppress("DEPRECATION")
         val slots = try { val tm = ctx.getSystemService(TelephonyManager::class.java); if (Build.VERSION.SDK_INT >= 30) tm.activeModemCount else tm.phoneCount } catch (_: Throwable) { 1 }

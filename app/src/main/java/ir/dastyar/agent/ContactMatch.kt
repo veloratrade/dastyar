@@ -24,11 +24,14 @@ object ContactMatch {
     const val WEAK = 0.55
     const val GAP = 0.12
 
-    private val honor = setOf("جان", "جون", "جونم", "جانم", "عزیز", "عزیزم", "خانم", "خانوم", "آقا", "اقا")
+    private val honor = setOf("جان", "جون", "جونم", "جانم", "جونی", "عزیز", "عزیزم", "خانم", "خانوم", "آقا", "اقا")
     private val suffixes = listOf("مون", "مو", "تو", "شو", "م", "ت", "ش", "و", "ی")
 
     /** شکل پایه‌ی یک اسم: حروف یکسان، بی اعراب، بی نیم‌فاصله، کوچک */
-    fun base(s: String): String = FaText.norm(s).lowercase().replace('آ', 'ا').replace('ة', 'ه').replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+    fun base(s: String): String = digits(FaText.norm(s)).lowercase().replace('آ', 'ا').replace('ة', 'ه').replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+
+    /** ارقام فارسی/عربی → لاتین («علی ۲» = «علی 2») */
+    fun digits(s: String): String = buildString(s.length) { for (ch in s) append(when (ch) { in '۰'..'۹' -> '0' + (ch - '۰'); in '٠'..'٩' -> '0' + (ch - '٠'); else -> ch }) }
 
     /** کلمه‌های اسم بی احترام‌واژه‌ها («مامان جون» ⇒ «مامان») */
     private fun core(s: String): List<String> = base(s).split(' ').filter { it.isNotBlank() && it !in honor }
@@ -82,7 +85,7 @@ object ContactMatch {
         if (rel != null) {
             if (rel in c.relationOf && 0.95 > best) { best = 0.95; why = "relation-field" }
             else if (Relation.contactMatches(c.name, rel) || (c.nickname.isNotBlank() && Relation.contactMatches(c.nickname, rel))) { if (0.9 > best) { best = 0.9; why = "relation-name" } }
-            else if (best >= 0.68 && base(c.name).contains("بزرگ")) { best = minOf(best, 0.6); why = "relation-grand" }
+            else if (!rel.grand && best >= 0.68 && base(c.name).contains("بزرگ")) { best = minOf(best, 0.6); why = "relation-grand" }
         }
         return if (best >= WEAK) Scored(c, best, why) else null
     }
@@ -99,7 +102,12 @@ object ContactMatch {
         val second = ranked.getOrNull(1)?.score ?: 0.0
         // چند مخاطب با همان اسم دقیق (دو «سارا»): همه نامزدند (سؤال «کدوم سارا؟»)
         val exactSame = ranked.count { it.score >= 1.0 }
-        return if (top.score >= STRONG && exactSame <= 1 && top.score - second >= GAP) Result(Kind.STRONG, listOf(top))
+        // hark-fixes: یک تطبیق دقیق یکتا («مامان» و مخاطبی دقیقاً «مامان») بر نزدیک‌های «کلمه‌ای/نسبی» می‌چربد؛ قبلاً با فاصله‌ی ۰٫۱
+        // («مریم» ⇔ «خاله مریم») باز هم سؤال می‌شد
+        // ولی وقتی نفر دوم هم با همان نسبت جور است («مامان جون» و «مامانی» برای «مامانم») باز هم پرسیده می‌شود
+        val secondRel = ranked.getOrNull(1)?.why?.let { it == "relation-name" || it == "relation-field" } == true
+        val uniqueExact = top.score >= 1.0 && exactSame == 1 && !secondRel && top.why.let { it == "exact" || it == "nick-exact" || it == "alias" }
+        return if (uniqueExact || (top.score >= STRONG && exactSame <= 1 && top.score - second >= GAP)) Result(Kind.STRONG, listOf(top))
         else Result(Kind.CANDIDATES, ranked.take(3))
     }
 }

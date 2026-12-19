@@ -87,8 +87,20 @@ object TaskExecutor {
             }
             MisfirePolicy.Decision.RUN -> {}
         }
-        val probe = PermissionProbe.snapshot(ctx)
+        var probe = PermissionProbe.snapshot(ctx)
         Schedule.log("pre ${Schedule.short(t.id)} ${PermissionProbe.describe(probe)} policy=${t.policy}")
+        // hark-fixes (لاگ ۲.۲۸.۰، ۱۹:۲۳:۰۰ «NEEDS_USER/NONE NO_DEFAULT_SIM»): کاری که بی سیمِ ذخیره‌شده ساخته شده (نسخه‌ی قبل، یا گوشی
+        // آن موقع سیم پیش‌فرض داشت) روی گوشی دوسیمِ «هر بار بپرس» دیگر بی‌صدا رها نمی‌شود: سیمِ ذخیره‌شده‌ی ولورا، وگرنه سیم ۱؛ و در
+        // اعلان نتیجه گفته می‌شود با کدام سیم زده شد.
+        var fallbackSim: ir.dastyar.agent.SimChoice.Sim? = null
+        val p0 = t.params
+        if (p0 != null && !p0.raw && p0.simAccountId.isBlank() && probe.sim == ir.dastyar.agent.schedule.SimPolicy.Verdict.NEEDS_USER) {
+            val sims = ir.dastyar.agent.SimProbe.list(ctx)
+            if (!sims.isNullOrEmpty()) {
+                fallbackSim = ir.dastyar.agent.schedule.SimPolicy.fallback(sims, ir.dastyar.agent.SimChoice.findSaved(ir.dastyar.agent.DastyarApp.app.prefs.callSim, sims))
+                fallbackSim?.let { probe = probe.copy(sim = ir.dastyar.agent.schedule.SimPolicy.Verdict.OK); Schedule.log("sim fallback ${Schedule.short(t.id)} → slot${it.slot} (no phone default, none stored)") }
+            }
+        }
         when (val pre = ScheduledCallPolicy.pre(t, probe, repo.authValid(t))) {
             is ScheduledCallPolicy.Pre.Blocked -> { close(ctx, repo, t, r, TaskRepository.Outcome(RunState.BLOCKED_BY_PERMISSION, summary = pre.fa, error = pre.code), offerTap = false); return }
             is ScheduledCallPolicy.Pre.NeedsUser -> { close(ctx, repo, t, r, TaskRepository.Outcome(RunState.NEEDS_USER, summary = pre.fa, error = pre.code), offerTap = pre.offerTapToCall); return }
@@ -109,9 +121,10 @@ object TaskExecutor {
         val svc = AgentService.instance
         if (svc == null) { close(ctx, repo, t, r, TaskRepository.Outcome(RunState.BLOCKED_BY_PERMISSION, summary = "سرویس دسترس‌پذیری ولورا خاموش است؛ تماس با $name زده نشد.", error = "ACCESSIBILITY_OFF"), offerTap = false); return }
         val op = ScheduledCallOp(smart = t.op == OpType.SMART_CALL, number = number, label = name, goal = p.goal, contact = !p.raw, preauthorized = repo.authValid(t),
-            simAccountComponent = p.simAccountComponent, simAccountId = p.simAccountId)
+            simAccountComponent = fallbackSim?.accountComponent ?: p.simAccountComponent, simAccountId = fallbackSim?.accountId ?: p.simAccountId)
         val res = try { svc.actions.executeScheduled(op) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.javaClass.simpleName}" }
-        val o = ScheduledCallPolicy.outcomeOf(res, op.smart, name)
+        val o0 = ScheduledCallPolicy.outcomeOf(res, op.smart, name)
+        val o = fallbackSim?.let { fs -> o0.copy(summary = o0.summary + " " + ir.dastyar.agent.schedule.SimPolicy.fallbackNote(fs.label())) } ?: o0
         close(ctx, repo, t, r, o, offerTap = false)
         if (o.stage == RunStage.INITIATED) watchEnd(repo, t, r, name)
     }

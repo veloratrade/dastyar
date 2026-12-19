@@ -160,7 +160,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (pendingQ && freshCall) { AudioDiag.log("schedule", "pending model question dropped: turn is a complete call command"); pending = null; pendingCall = null }
         val continuing = pendingQ && !freshCall
         // چند نوبت آخر به‌صورت پیام‌های واقعی user/model ، نه فقط متنی ته دستورالعمل سیستم
-        val recent = if (memOn && !continuing) try { mem.recentTurns() } catch (_: Exception) { emptyList() } else emptyList()
+        // hark-fixes: حافظه‌ی خاموش ⇒ چند نوبت تازه‌ی همین گفت‌وگو (ChatHistory)؛ قبلاً هیچ تاریخچه‌ای نمی‌رفت و دنباله‌ها گم می‌شد
+        val recent = if (continuing) emptyList() else if (memOn) try { mem.recentTurns() } catch (_: Exception) { emptyList() }
+            else try { ChatHistory.pairs(DastyarApp.app.chat.messages, System.currentTimeMillis(), request) } catch (_: Exception) { emptyList() }
         // تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)؛ نوبت‌هایی که جدا رفته‌اند این‌جا تکرار نمی‌شوند
         val memory = if (memOn) mem.systemBlock(skipRecent = if (continuing) MemoryStore.RECENT_TURNS else recent.size) else ""
         val coref = if (memOn) mem.resolve(request) else null
@@ -345,6 +347,33 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.onReply(text, sp, speak = speak); return
             }
             firstUserText += "\n(برنامه همین الان ${call.name} را اجرا کرد؛ نتیجه: $r)"
+        }
+
+        // hark-fixes: دنباله‌ی تماس قبلی («با سیم‌کارت دو تماس بگیر»، «با ایرانسل بگیرش»، «دوباره زنگ بزن») — همان مخاطب، بی‌مدل.
+        // قبلاً این جمله مخاطب نداشت (decision=none:no-callee) و به مدل می‌رسید که مخاطب قبلی را نمی‌دانست.
+        if (pick == null && !freshCall && !service.actions.sched.pendingSimValid()) service.actions.comm.lastTarget?.takeIf { CallFollowUp.valid(it.at) }?.let { last ->
+            val fu = CallFollowUp.parse(request, SimProbe.list(service)?.map { it.carrier }?.filter { it.isNotBlank() }.orEmpty()) ?: return@let
+            val simRef = (fu as? CallFollowUp.Kind.WithSim)?.ref
+            service.speaker.log("route: local call follow-up (${if (simRef != null) "sim=" + simRef.javaClass.simpleName else "redial"}) (no model call)")
+            pending = null; pendingCall = null
+            service.actions.calls.newTask(request)
+            service.notifyStep("آماده‌سازی تماس…")
+            val call = FunctionCall(null, "place_call", JSONObject().put("who", last.name).apply { if (simRef != null) put("sim", request) })
+            val r = try { service.actions.redial(last, simRef) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+            log(call.name, service.foregroundPackage() ?: "", r)
+            memTool(memOn, call, r)
+            val rep = when {
+                r.startsWith(CommActions.SIM_NOT_FOUND) -> CallIntent.Reply("این سیم‌کارت رو روی گوشی پیدا نکردم؛ " + r.substringAfter("سیم‌های فعال: ").substringBefore(". زنگ") + " فعاله. با کدوم بگیرم؟", null, success = false)
+                r.startsWith(CommActions.SIM_UNKNOWN) -> CallIntent.Reply("برای انتخاب سیم‌کارت اجازه‌ی «وضعیت تلفن» لازمه؛ زنگ نزدم.", null, success = false)
+                else -> CallIntent.reply(CallIntent.Call(last.name, ""), r, ActionExecutor.REJECTED)
+            }
+            if (rep != null) {
+                narrator.finalStarted()
+                memEnd(memOn, rep.text, success = rep.success, asked = r.startsWith(CommActions.SIM_NOT_FOUND))
+                service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success)
+                return
+            }
+            firstUserText += "\n(این جمله دنباله‌ی تماس قبلی با «${last.name}» بود؛ برنامه همین الان place_call را زد؛ نتیجه: $r)"
         }
 
         // تماس: انتخاب ابزار بدون مدل («زنگ بزن به … و بپرس …» → smart_call، «به … زنگ بزن» → place_call)

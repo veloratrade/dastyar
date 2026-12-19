@@ -44,7 +44,8 @@ object ScheduledCallPolicy {
                 return Pre.NeedsUser("SIM_GONE", "${prm.simLabel.ifBlank { "سیم‌کارت انتخاب‌شده" }} الان روی گوشی فعال نیست؛ تماس با ${prm.name} خودکار زده نشد. برای زنگ زدن لمس کن.", true)
             return Pre.Go
         }
-        if (p.sim == SimPolicy.Verdict.NEEDS_USER) return Pre.NeedsUser("NO_DEFAULT_SIM", "سیم‌کارت پیش‌فرض تماس تنظیم نیست؛ تماس با ${prm.name} خودکار زده نشد. برای زنگ زدن لمس کن.", true)
+        // به این‌جا فقط وقتی می‌رسد که سیم‌ها هم خوانده نشد (اجازه‌ی «وضعیت تلفن» نیست)؛ وگرنه TaskExecutor سیم جایگزین می‌دهد
+        if (p.sim == SimPolicy.Verdict.NEEDS_USER) return Pre.NeedsUser("NO_DEFAULT_SIM", "سیم‌کارت پیش‌فرض تماس تنظیم نیست و ولورا اجازه‌ی «وضعیت تلفن» را برای انتخاب سیم ندارد؛ تماس با ${prm.name} خودکار زده نشد. برای زنگ زدن لمس کن.", true)
         return Pre.Go
     }
 
@@ -101,6 +102,12 @@ object SimPolicy {
      * @param activeSims تعداد سیم فعال (null اگر اجازه‌ی وضعیت تلفن نیست)
      * @param slots تعداد شکاف/مودم
      */
+    /** hark-fixes: سیمِ جایگزین برای کار بی‌سیم روی گوشی «هر بار بپرس»: سیم ذخیره‌شده‌ی ولورا، وگرنه کمترین شکاف (سیم ۱) */
+    fun fallback(sims: List<ir.dastyar.agent.SimChoice.Sim>, saved: ir.dastyar.agent.SimChoice.Sim?): ir.dastyar.agent.SimChoice.Sim? =
+        saved?.takeIf { s -> sims.any { it.accountId == s.accountId } } ?: sims.minByOrNull { it.slot }
+
+    fun fallbackNote(label: String) = "(با $label زده شد، چون سیم پیش‌فرض تماس تنظیم نیست و هنگام زمان‌بندی سیمی انتخاب نشده بود؛ «سیم تماس ولورا» از تنظیمات عوض می‌شود.)"
+
     fun decide(defaultVoiceValid: Boolean, activeSims: Int?, slots: Int): Verdict = when {
         defaultVoiceValid -> Verdict.OK
         activeSims != null -> if (activeSims <= 1) Verdict.OK else Verdict.NEEDS_USER

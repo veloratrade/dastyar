@@ -238,6 +238,8 @@ object AudioCapture {
                     if (elapsed > plan.maxMs) { endReason = "max ${plan.maxMs}ms"; break }
                 }
             }
+            // hark-fixes: حلقه با لغو (دکمه‌ی کارت تأیید، پایان گفت‌وگو) تمام شد، نه با پایان انتظار؛ لاگ قبلاً «timeout» بعد از ۱ تا ۳ ثانیه می‌نوشت
+            if (!isActive && endReason == "timeout") endReason = "cancelled"
         } finally {
             // نویز برای نوبت بعد، با سقف رشد (NoisePrior)؛ نویزِ روی پخش برای نوبت بعد (بی‌موزیک) ذخیره نمی‌شود
             if (plan.trustPrior && gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
