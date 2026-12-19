@@ -100,7 +100,8 @@ class TaskInterruptTest {
     @Test fun promptCarriesQueue() {
         val p = TaskInterrupt.prompt("آهنگ پخش کن", listOf("تلگرام رو ببین", "به مامان زنگ بزن"), "ساعت چنده")
         assertTrue(p.contains("تلگرام رو ببین") && p.contains("به مامان زنگ بزن"))
-        assertTrue(p.indexOf("تلگرام رو ببین") < p.indexOf("به مامان زنگ بزن"))
+        val q = p.substring(p.indexOf("Pending queue"))
+        assertTrue(q.indexOf("تلگرام رو ببین") < q.indexOf("به مامان زنگ بزن"))
         assertTrue(TaskInterrupt.prompt("x", emptyList(), "y").contains("(empty)"))
     }
 
