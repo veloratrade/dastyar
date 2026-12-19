@@ -67,12 +67,26 @@ The wake second-stage turn keeps the old plain transcription (it needs the liter
 with a one-line description and a badge (فعال / غیرفعال / نیاز به دسترسی; states are sample data). The script measures every
 text and fails on overflow or < 11 sp. No settings UI was changed except moving the orb picker under «صدا و گوی».
 
+### 7. Device bug added this round: «آهنگ (خود گوشی) بذار» on the lock screen → «نمی‌شه، گوشی قفله»
+Cause — **suspected, not confirmed** (no device log was available): with «اجرای کارها در پس‌زمینه» off, `BackgroundPolicy.musicRoutes`
+put `FOREGROUND_INTENT` first, so `playLocal` sent ACTION_VIEW to Samsung Music, which starts behind the keyguard and does not
+play; `NOT_PLAYING` then told the model to *look at the screen and tap Play* — `read_screen`/`tap` are `Tier.UNLOCK`, so the
+gate said «برای این کار قفل گوشی رو باز کن» and returned `LOCKED_RESULT` («گوشی قفل است…») → the model blamed the lock.
+Also possible: missing READ_MEDIA_AUDIO → `HelperActivity.ensure` prompt invisible behind the keyguard (60 s silent wait, then no tracks).
+`play_media` kind=music itself was OPEN (confirmed from code); a non-"music" audio kind would have been UNLOCK (now fixed too).
+Fix: locked + local tracks ⇒ `IN_APP_PLAYER` only, regardless of the background setting; named player ⇒ MediaBrowser → in-app →
+foreground only after `UnlockGate` with a spoken reason; online songs likewise; missing permission while locked ⇒ spoken unlock
+request first; locked `NOT_PLAYING` text never sends the model to screen tools and says not to blame the lock; `LockTier`
+treats every audio kind (music/audio/song/…) as OPEN; lock model-hint updated; route + gate decisions logged (`player` lines in
+«عیب‌یابی صدا»). Tests: `LockedMusicTest`.
+
 ## Not tested on the Samsung SM-A266B (everything is CI/Robolectric/unit-tested only)
 - Whether the reported "dead buttons" were exactly the orb-scrim lock (most likely, from code).
 - Overlay handover when leaving/returning mid-session; the assistant-button path (`VoiceLaunchActivity`) orb count.
 - Media-key resume of Spotify/YouTube Music; Samsung clock fallback; keyboard «ارسال» on Samsung keyboard.
 - Which physical mic VOICE_RECOGNITION uses and real RMS at 0.3/1/2 m; whether `setPreferredMicrophoneFieldDimension` has any effect on One UI 7; whether the lower VAD floor (150) causes false starts with TV/echo.
 - Context STT quality/latency on real Persian speech; the JSON mode with the user's chosen models; how often the confirmation fires.
+- Lock-screen music: LocalPlayer start behind the keyguard (foreground-service start from the accessibility service), UnlockGate prompt.
 - Shortcut question flow end-to-end (question → answer → action), EXIF on a real camera photo.
 
 ## Remaining

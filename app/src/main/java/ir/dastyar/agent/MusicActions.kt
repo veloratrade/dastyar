@@ -84,7 +84,7 @@ class MusicActions(private val service: AgentService) {
             AudioDiag.log("player", "not-playing verdict overridden: own player $own")
             return ok("«${LocalPlayer.title}» با پخش‌کننده‌ی داخلی ولورا در حال پخش است.")
         }
-        lastVerified = false; return "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». صفحه را ببین و اگر آهنگ/دکمه‌ی پخش دیده می‌شود تپش کن و بعد media_control با status بزن؛ وگرنه صادقانه بگو نتونستم پخش رو شروع کنم (success=false)." }
+        lastVerified = false; return LockedMusic.notPlayingText(msg, UnlockGate.locked(service)) }
 
     data class Track(val uri: Uri, val title: String)
 
@@ -125,9 +125,28 @@ class MusicActions(private val service: AgentService) {
         return playLocal(query, namedPkg, source)
     }
 
+    /** ۲.۲۹.۳: دلیل گفته‌شده + صفحه‌ی باز کردن قفل؛ true = حالا باز است */
+    private suspend fun unlockFor(reason: String, spoken: String): Boolean {
+        try { service.notifyStep(reason); service.speaker.speak(spoken) } catch (_: Throwable) {}
+        val ok = UnlockGate.request(service)
+        AudioDiag.log("player", "locked: unlock requested ($reason) → ${if (ok) "unlocked" else "not unlocked"}")
+        return ok
+    }
+
     private suspend fun playLocal(query: String, namedPkg: String?, source: MusicIntent.Source): String {
         val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
-        HelperActivity.ensure(service, "ولورا برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
+        // ۲.۲۹.۳: پنجره‌ی اجازه (HelperActivity) روی صفحه‌ی قفل دیده نمی‌شود و ۶۰ ثانیه بی‌صدا منتظر می‌ماند:
+        // اجازه هست ← بی‌درنگ؛ نیست و قفل است ← اول با دلیل گفته‌شده قفل باز شود؛ باز نشد ← نتیجه‌ی صادق (نه «قفل است» کلی)
+        val locked0 = UnlockGate.locked(service)
+        when (LockedMusic.permission(HelperActivity.has(service, audioPerm), locked0)) {
+            LockedMusic.Perm.HAVE -> {}
+            LockedMusic.Perm.PROMPT -> HelperActivity.ensure(service, "ولورا برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
+            LockedMusic.Perm.UNLOCK_THEN_PROMPT -> {
+                if (!unlockFor("برای اجازه‌ی «موسیقی و صدا» قفل گوشی را باز کنید…", "بَرایِ دادنِ اِجازه‌یِ موسیقی، قُفلِ گوشی رو باز کُن."))
+                    { lastVerified = false; return LockedMusic.PERM_NEEDS_UNLOCK }
+                HelperActivity.ensure(service, "ولورا برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
+            }
+        }
         val player = namedPkg ?: service.apps.localMusicPlayer()
         val generic = MusicIntent.isLocalPlayerName(query) || query.isBlank() || source == MusicIntent.Source.LOCAL && localTracksAny(query).isEmpty() && query.split(" ").size <= 3
         val tracks = if (generic) emptyList() else localTracksAny(query)
@@ -136,9 +155,32 @@ class MusicActions(private val service: AgentService) {
         val list = if (tracks.isNotEmpty()) tracks else localTracks("")
         // ۰. پس‌زمینه: آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی (هیچ اپی باز نمی‌شود)، یا MediaBrowser پخش‌کننده‌ی گوشی
         val bg = service.prefs.backgroundTasks
+        val locked = UnlockGate.locked(service)
         val routes = BackgroundPolicy.musicRoutes(bg, local = true, haveTracks = list.isNotEmpty(), namedPlayer = namedPkg != null,
-            hasBrowser = player != null && BackgroundMedia.browserService(service, player) != null)
+            hasBrowser = player != null && BackgroundMedia.browserService(service, player) != null, locked = locked)
+        AudioDiag.log("player", "local music: locked=$locked background=$bg tracks=${list.size} generic=$generic player=${player ?: "—"} routes=${routes.joinToString("/")}")
+        // ۲.۲۹.۳: پشت قفل ترتیب همان routes است: MediaBrowser ← پخش‌کننده‌ی داخلی ← (فقط با باز کردن قفل) اپ پخش‌کننده
+        if (locked && routes != listOf(BackgroundPolicy.MusicRoute.IN_APP_PLAYER)) {
+            for (r in routes) when (r) {
+                BackgroundPolicy.MusicRoute.MEDIA_BROWSER -> if (player != null && BackgroundMedia.playFromSearch(service, player, if (generic) "" else query) && waitPlaying(4500)) {
+                    AudioDiag.log("player", "locked: route MEDIA_BROWSER ok"); return ok("آهنگ در ${service.apps.label(player)} در پس‌زمینه پخش شد (اپ جلو نیامد).") }
+                BackgroundPolicy.MusicRoute.IN_APP_PLAYER -> {
+                    val q = if (generic) list.shuffled() else list
+                    if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS)) {
+                        AudioDiag.log("player", "locked: route IN_APP_PLAYER ok"); return ok("«${LocalPlayer.title}» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی ولورا پخش شد (گوشی قفل ماند).") }
+                }
+                BackgroundPolicy.MusicRoute.FOREGROUND_INTENT -> {
+                    val label = player?.let { service.apps.label(it) } ?: "پخش‌کننده"
+                    if (!unlockFor("برای باز کردن $label قفل گوشی را باز کنید…", "بَرایِ باز کَردَنِ $label، قُفلِ گوشی رو باز کُن.")) {
+                        lastVerified = false; return LockedMusic.foregroundNeedsUnlock(label)
+                    }
+                    AudioDiag.log("player", "locked: unlocked → FOREGROUND_INTENT ($label)")
+                    break
+                }
+            }
+        }
         if (routes == listOf(BackgroundPolicy.MusicRoute.IN_APP_PLAYER)) {
+            AudioDiag.log("player", "route IN_APP_PLAYER (locked=$locked)")
             val q = if (generic) list.shuffled() else list
             // ۲.۲۴: منتظر اولین بافر واقعی (یا «در حال شروع» بی‌خطا) تا مسیریاب پیش از شروع پخش به کار روی صفحه نرود
             if (LocalPlayer.play(service, q.map { it.uri }, q.map { it.title }) && LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS))
@@ -181,9 +223,15 @@ class MusicActions(private val service: AgentService) {
         // پس‌زمینه: اول MediaBrowser (اپ جلو نمی‌آید)؛ اگر اپ اتصال را رد کرد، راه قدیمی و بعد برگشت خودکار به اپ قبلی (AgentService)
         if (target != null && query.isNotBlank()) {
             val routes = BackgroundPolicy.musicRoutes(service.prefs.backgroundTasks, local = false, haveTracks = false, namedPlayer = pkg != null,
-                hasBrowser = BackgroundMedia.browserService(service, target) != null)
+                hasBrowser = BackgroundMedia.browserService(service, target) != null, locked = UnlockGate.locked(service))
+            AudioDiag.log("player", "online music: locked=${UnlockGate.locked(service)} target=$target routes=${routes.joinToString("/")}")
             if (BackgroundPolicy.MusicRoute.MEDIA_BROWSER in routes && BackgroundMedia.playFromSearch(service, target, query) && waitPlaying(5000))
                 return ok("«$query» در ${service.apps.label(target)} در پس‌زمینه پخش شد (اپ جلو نیامد).")
+        }
+        // ۲.۲۹.۳: پشت قفل اپ آنلاین جلو نمی‌آید: اول با دلیل گفته‌شده قفل باز شود
+        if (UnlockGate.locked(service)) {
+            val label = target?.let { service.apps.label(it) } ?: "اپ موزیک"
+            if (!unlockFor("برای باز کردن $label قفل گوشی را باز کنید…", "بَرایِ باز کَردَنِ $label، قُفلِ گوشی رو باز کُن.")) { lastVerified = false; return LockedMusic.foregroundNeedsUnlock(label) }
         }
         if (target != null && query.isNotBlank()) {
             val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query)
@@ -286,4 +334,25 @@ object TrackTitle {
         val parts = listOf(t, a).filter { it.isNotBlank() && !broken(it) }
         return parts.joinToString(" – ").ifBlank { file.ifBlank { t } }
     }
+}
+
+
+/**
+ * ۲.۲۹.۳: آهنگ خود گوشی روی صفحه‌ی قفل (منطق خالص، با تست). گزارش گوشی: «آهنگ بذار» روی قفل ← «نمی‌شه چون گوشی قفله».
+ */
+object LockedMusic {
+    enum class Perm { HAVE, PROMPT, UNLOCK_THEN_PROMPT }
+    fun permission(has: Boolean, locked: Boolean): Perm = when { has -> Perm.HAVE; locked -> Perm.UNLOCK_THEN_PROMPT; else -> Perm.PROMPT }
+
+    const val PERM_NEEDS_UNLOCK = "NOT_PLAYING: اجازه‌ی «موسیقی و صدا» هنوز داده نشده و پنجره‌ی اجازه روی صفحه‌ی قفل نشان داده نمی‌شود؛ کاربر قفل را باز نکرد. " +
+        "کوتاه بگو: «برای پخش آهنگ‌های گوشی یک بار باید اجازه‌ی موسیقی رو بدی؛ قفل رو باز کن و دوباره بگو.» ابزار دیگری نزن؛ finish با success=false."
+
+    fun foregroundNeedsUnlock(label: String) = "NOT_PLAYING: آهنگ فقط با باز کردن $label پخش می‌شد و $label روی صفحه‌ی قفل باز نمی‌شود؛ کاربر قفل را باز نکرد. " +
+        "کوتاه بگو: «برای پخش با $label قفل گوشی رو باز کن.» ابزار دیگری نزن؛ finish با success=false."
+
+    /** نتیجه‌ی «پخش نشد»: روی قفل هرگز دستور تپ روی صفحه نمی‌دهد (ابزار صفحه پشت قفل UNLOCK است ← مدل قفل را مقصر می‌دانست) */
+    fun notPlayingText(msg: String, locked: Boolean): String =
+        if (locked) "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». علت همین جمله است، نه قفل گوشی: آن را به قفل نسبت نده و ابزار صفحه (read_screen/tap) نزن. " +
+            "صادقانه و کوتاه بگو نتونستم پخش رو شروع کنم و علت را بگو (success=false)."
+        else "NOT_PLAYING: $msg موزیک الان پخش نمی‌شود؛ هرگز نگو «داره پخش می‌شه». صفحه را ببین و اگر آهنگ/دکمه‌ی پخش دیده می‌شود تپش کن و بعد media_control با status بزن؛ وگرنه صادقانه بگو نتونستم پخش رو شروع کنم (success=false)."
 }

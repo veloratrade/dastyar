@@ -21,8 +21,18 @@ object BackgroundPolicy {
      * @param namedPlayer کاربر اسم یک پخش‌کننده را آورده («با سامسونگ موزیک پخش کن»)
      * @param hasBrowser اپ مقصد سرویس MediaBrowser دارد
      */
-    fun musicRoutes(enabled: Boolean, local: Boolean, haveTracks: Boolean, namedPlayer: Boolean, hasBrowser: Boolean): List<MusicRoute> {
+    fun musicRoutes(enabled: Boolean, local: Boolean, haveTracks: Boolean, namedPlayer: Boolean, hasBrowser: Boolean, locked: Boolean = false): List<MusicRoute> {
         val out = ArrayList<MusicRoute>()
+        // ۲.۲۹.۳ (گزارش گوشی: «آهنگ گوشی روی صفحه‌ی قفل پخش نشد»): پشت قفل هیچ اپی جلو نمی‌آید (FOREGROUND_INTENT پشت
+        // keyguard باز می‌شود و پخش نمی‌کند)، پس راه‌های پس‌زمینه اول‌اند حتی وقتی «اجرای کارها در پس‌زمینه» خاموش است.
+        // اپ نام‌برده: MediaBrowser همان اپ، بعد پخش‌کننده‌ی داخلی؛ FOREGROUND_INTENT فقط آخر و فقط بعد از باز کردن قفل (UnlockGate).
+        if (locked) {
+            if (local && haveTracks && !namedPlayer) return listOf(MusicRoute.IN_APP_PLAYER)
+            if (hasBrowser) out.add(MusicRoute.MEDIA_BROWSER)
+            if (local && haveTracks) out.add(MusicRoute.IN_APP_PLAYER)
+            out.add(MusicRoute.FOREGROUND_INTENT)
+            return out
+        }
         if (local) {
             // موزیک خود گوشی با پخش‌کننده‌ی داخلی هیچ‌وقت اپ دیگری را باز نمی‌کند
             if (enabled && haveTracks && !namedPlayer) return listOf(MusicRoute.IN_APP_PLAYER)
@@ -35,6 +45,9 @@ object BackgroundPolicy {
         out.add(MusicRoute.FOREGROUND_INTENT)
         return out
     }
+
+    /** ۲.۲۹.۳: پشت قفل، FOREGROUND_INTENT فقط بعد از باز کردن قفل (UnlockGate با دلیل گفته‌شده) */
+    fun needsUnlock(route: MusicRoute, locked: Boolean): Boolean = locked && route == MusicRoute.FOREGROUND_INTENT
 
     enum class Return { NONE, RELAUNCH, HOME, OWN_APP }
 

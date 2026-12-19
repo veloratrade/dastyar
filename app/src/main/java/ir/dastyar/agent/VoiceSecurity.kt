@@ -189,13 +189,17 @@ object LockTier {
         "به کاربر کوتاه بگو برای این کار، وقتی پخشی نیست دوباره بگوید یا آن را تایپ کند. ابزار دیگری امتحان نکن؛ finish کن."
 
     private val open = setOf("say", "media_control", "set_alarm", "flashlight", "wait")
+    /** play_media با این kindها صوتی است (خالی = پیش‌فرض music) */
+    val AUDIO_KINDS = setOf("", "music", "audio", "song", "songs", "track", "podcast", "radio", "آهنگ", "موزیک", "موسیقی")
 
     /** شماره‌ی تلفن (نه اسم مخاطب): «غریبه» */
     fun isRawNumber(who: String): Boolean = who.count { it.isDigit() || it in '۰'..'۹' || it in '٠'..'٩' } >= 5
 
     fun classify(tool: String, who: String = "", kind: String = "", action: String = ""): Tier = when {
         tool in open -> Tier.OPEN
-        tool == "play_media" -> if (kind.isBlank() || kind == "music") Tier.OPEN else Tier.UNLOCK
+        // ۲.۲۹.۳: هر نوع صوتی (music/audio/song/…) مثل music آزاد؛ فقط ویدیو (صفحه را نشان می‌دهد) قفل می‌خواهد.
+        // اپی که پشت قفل باید جلو بیاید را خود MusicActions با UnlockGate (و دلیل گفته‌شده) درخواست می‌کند.
+        tool == "play_media" -> if (kind.trim().lowercase() in AUDIO_KINDS) Tier.OPEN else Tier.UNLOCK
         tool == "global_action" -> if (action == "lock_screen") Tier.OPEN else Tier.UNLOCK
         tool == "place_call" || tool == "smart_call" -> if (who.isBlank() || isRawNumber(who)) Tier.UNLOCK else Tier.CONTACT_CALL
         // ۲.۲۸: زمان‌بندی تماس هم‌سطح خود تماس است؛ فهرست/لغو کارها (اسم مخاطب‌ها) فقط با گوشیِ باز
@@ -235,7 +239,8 @@ object LockTier {
     /** یادداشت برای مدل وقتی گوشی قفل است (تا قدم بیهوده برندارد و اطلاعات شخصی را بلند نگوید) */
     fun modelHint(strict: Boolean): String = if (strict)
         "(یادداشت برنامه: گوشی قفل است. هر ابزاری اول باز کردن قفل می‌خواهد؛ اطلاعات شخصی (حافظه، مخاطب‌ها، پیام‌ها) را بلند نگو.)"
-    else "(یادداشت برنامه: گوشی قفل است. بدون باز کردن قفل فقط کارهای ساده انجام می‌شود: جواب کوتاه/ساعت، تایمر و آلارم، آهنگ و کنترل پخش، چراغ‌قوه" +
+    else "(یادداشت برنامه: گوشی قفل است. بدون باز کردن قفل فقط کارهای ساده انجام می‌شود: جواب کوتاه/ساعت، تایمر و آلارم، آهنگ و کنترل پخش (play_media پشت قفل هم کار می‌کند؛ " +
+        "اگر نتیجه‌اش NOT_PLAYING/NOT_FOUND بود علت همان متن است، آن را به قفل نسبت نده و برای آهنگ ابزار صفحه نزن)، چراغ‌قوه" +
         " و تماس با مخاطب ذخیره‌شده. پیام، تماس با شماره‌ی ناشناس، پرداخت و هر کار روی صفحه اول باز کردن قفل می‌خواهد (برنامه خودش صفحه‌ی قفل را نشان می‌دهد)." +
         " اطلاعات شخصی (حافظه، مخاطب‌ها، پیام‌ها) را بلند نگو.)"
 }
