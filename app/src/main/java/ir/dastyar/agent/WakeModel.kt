@@ -22,38 +22,53 @@ object WakeModel {
     fun isReady(ctx: Context, phrase: String) = File(dir(ctx, phrase), "conf/model.conf").exists() ||
         File(dir(ctx, phrase), "am").exists()
 
-    suspend fun download(ctx: Context, phrase: String, progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
-        val n = name(phrase)
+    suspend fun download(ctx: Context, phrase: String, progress: (Int) -> Unit) = downloadModel(ctx, name(phrase), progress)
+
+    /** دانلود و باز کردن یک مدل Vosk به filesDir/vosk/[n] (۲.۲۷: مدل گوینده هم از همین راه) */
+    suspend fun downloadModel(ctx: Context, n: String, progress: (Int) -> Unit) = withContext(Dispatchers.IO) {
         val url = "https://alphacephei.com/vosk/models/$n.zip"
         val http = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(120, TimeUnit.SECONDS).build()
         val tmp = File(ctx.cacheDir, "$n.zip")
-        http.newCall(Request.Builder().url(url).build()).execute().use { r ->
-            if (!r.isSuccessful) throw Exception("دانلود مدل ناموفق بود (${r.code})")
-            val body = r.body ?: throw Exception("پاسخ خالی")
-            val total = body.contentLength().coerceAtLeast(1)
-            body.byteStream().use { input ->
-                tmp.outputStream().use { out ->
-                    val buf = ByteArray(64 * 1024)
-                    var read = 0L; var last = -1
-                    while (true) {
-                        val k = input.read(buf); if (k < 0) break
-                        out.write(buf, 0, k); read += k
-                        val p = (read * 90 / total).toInt()
-                        if (p != last) { last = p; progress(p) }
+        val base = File(ctx.filesDir, "vosk"); base.mkdirs()
+        // ۲.۲۷: باز کردن در پوشه‌ی موقت و جابه‌جایی در آخر. قبلاً مستقیم در پوشه‌ی مدل باز می‌شد و isReady با اولین فایل‌ها
+        // (conf/model.conf) «آماده» می‌گفت؛ قطع شدن دانلود/باز کردن وسط کار، مدل نیمه‌کاره‌ای می‌گذاشت که دیگر هیچ‌وقت دوباره دانلود نمی‌شد.
+        val stage = File(base, ".stage-$n")
+        try {
+            http.newCall(Request.Builder().url(url).build()).execute().use { r ->
+                if (!r.isSuccessful) throw Exception("دانلود مدل ناموفق بود (${r.code})")
+                val body = r.body ?: throw Exception("پاسخ خالی")
+                val total = body.contentLength()
+                body.byteStream().use { input ->
+                    tmp.outputStream().use { out ->
+                        val buf = ByteArray(64 * 1024)
+                        var read = 0L; var last = -1
+                        while (true) {
+                            val k = input.read(buf); if (k < 0) break
+                            out.write(buf, 0, k); read += k
+                            // اندازه‌ی نامعلوم (‎-1): پیشرفت گزارش نمی‌شود (قبلاً read*90/1 عددهای خیلی بزرگ می‌داد)
+                            if (total > 0) { val p = (read * 90 / total).toInt().coerceIn(0, 90); if (p != last) { last = p; progress(p) } }
+                        }
                     }
                 }
             }
-        }
-        val base = File(ctx.filesDir, "vosk"); base.mkdirs()
-        ZipInputStream(tmp.inputStream().buffered()).use { zin ->
-            while (true) {
-                val e = zin.nextEntry ?: break
-                val f = File(base, e.name)
-                if (!f.canonicalPath.startsWith(base.canonicalPath)) continue
-                if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { zin.copyTo(it) } }
+            stage.deleteRecursively(); stage.mkdirs()
+            ZipInputStream(tmp.inputStream().buffered()).use { zin ->
+                while (true) {
+                    val e = zin.nextEntry ?: break
+                    val f = File(stage, e.name)
+                    // ۲.۲۷: مسیر بیرون از پوشه (zip slip): «vosk2/…» هم با startsWith(«vosk») رد نمی‌شد
+                    if (!f.canonicalPath.startsWith(stage.canonicalPath + File.separator)) continue
+                    if (e.isDirectory) f.mkdirs() else { f.parentFile?.mkdirs(); f.outputStream().use { zin.copyTo(it) } }
+                }
             }
+            val unpacked = File(stage, n).takeIf { it.isDirectory } ?: stage
+            val dest = File(base, n)
+            dest.deleteRecursively()
+            if (!unpacked.renameTo(dest)) { unpacked.copyRecursively(dest, overwrite = true) }
+        } finally {
+            tmp.delete()
+            stage.deleteRecursively()
         }
-        tmp.delete()
         progress(100)
     }
 }
