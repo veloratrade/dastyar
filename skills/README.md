@@ -139,3 +139,7 @@ Always report honestly what was compromised; if you loop more than twice on one 
   reversible mid-flight.
 - Pixel diff exists (`compare_render.py`, MAE); a next step is running it inside CI and posting the heat-maps on the PR.
 - Test sizes: 1080×2400@420 dpi, 1080×2160@480 dpi, 1080×1920@480 dpi (360×640 dp) with 3-button nav.
+
+
+## Next work
+See `docs/HANDOFF-2.29.3.md` for the open issues after 2.29.2 device testing.
