@@ -1,0 +1,418 @@
+package ir.dastyar.agent
+
+/**
+ * ۲.۲۵.۱: مسیر سریع محلی برای دستورهای رایج (منطق خالص، با تست واحد).
+ *
+ * لاگ ۲.۲۵: «سارا زنگ بزن یوسف» از بیدارباش تا اولین صدا ۱۴٫۳ ثانیه طول کشید: قدم سریع MULTIPLE گرفت و کار به مدل سنگین
+ * (gemini-4-helium، ۹ ثانیه) رفت تا فقط بپرسد «کدوم یوسف؟». حالا:
+ *  - تماس («زنگ بزن یوسف»، «یوسف رو زنگ بزن») محلی تجزیه و مخاطب محلی پیدا می‌شود ([CallIntent])؛ چند مخاطب → «کدوم یوسف؟ …»
+ *    محلی ([ContactChoice]) و جواب («اولی»، «موبایل»، «آخرش ۴۱۹»، «رضایی») هم محلی؛
+ *  - تایمر/آلارم و «یه آهنگ بذار» بی‌مدل ([FastIntent])؛
+ *  - کار ساده‌ی یک‌قدمی که جواب ابزارش فقط یک سؤال لازم دارد (MULTIPLE، NOT_FOUND…) با مدل سبک ([ModelRoute])؛ مدل سنگین فقط
+ *    برای کار چندقدمی روی صفحه.
+ */
+
+/** اسم بیدارباشِ تنظیم‌شده (کاربر ممکن است «ولورا» را مثلاً «سارا» کرده باشد). AgentService مقدارش را از تنظیمات می‌گذارد. */
+object WakeName {
+    @Volatile var phrase: String = WakeMatcher.DEFAULT_PHRASE
+
+    /** کلمه‌های اسم (نرمال‌شده)؛ «ولورا/velora» همیشه هم اسم حساب می‌شوند (کلمه‌ی پرکننده‌اند، نه دستور) */
+    @Volatile private var cache: Pair<String, Set<String>>? = null
+    fun words(p: String = phrase): Set<String> {
+        cache?.let { if (it.first == p) return it.second }
+        val w = (WakeMatcher.aliases(p.ifBlank { WakeMatcher.DEFAULT_PHRASE }) + listOf(WakeMatcher.DEFAULT_PHRASE, "velora"))
+            .flatMap { VoiceText.normFa(it).split(' ') }.filter { it.isNotBlank() }.toSet()
+        cache = p to w
+        return w
+    }
+
+    fun isName(word: String, p: String = phrase): Boolean = VoiceText.normFa(word) in words(p)
+
+    /** اسم (و «،» بعدش) از اول جمله برداشته می‌شود: «سارا، زنگ بزن یوسف» → «زنگ بزن یوسف» */
+    fun stripLead(text: String, p: String = phrase): String {
+        var t = text.trim()
+        val names = (WakeMatcher.aliases(p.ifBlank { WakeMatcher.DEFAULT_PHRASE }) + listOf(WakeMatcher.DEFAULT_PHRASE, "velora")).distinct()
+            .sortedByDescending { it.length }
+        var changed = true
+        while (changed) {
+            changed = false
+            for (n in names) {
+                if (n.isBlank()) continue
+                if (t.startsWith(n, ignoreCase = true) && (t.length == n.length || !t[n.length].isLetter())) {
+                    t = t.substring(n.length).trimStart(' ', '،', ',', '\u200c'); changed = true
+                }
+            }
+        }
+        return t
+    }
+}
+
+/** عدد فارسی به رقم: «۴۱۹»، «419»، «چهارصد و نوزده»، «چهار یک نه» (رقم‌به‌رقم) */
+object FaNumber {
+    private val ones = mapOf("صفر" to 0, "یک" to 1, "دو" to 2, "سه" to 3, "چهار" to 4, "چار" to 4, "پنج" to 5, "شش" to 6, "شیش" to 6, "هفت" to 7,
+        "هشت" to 8, "نه" to 9, "ده" to 10, "یازده" to 11, "دوازده" to 12, "سیزده" to 13, "چهارده" to 14, "پانزده" to 15, "پونزده" to 15,
+        "شانزده" to 16, "شونزده" to 16, "هفده" to 17, "هیفده" to 17, "هجده" to 18, "هیجده" to 18, "نوزده" to 19)
+    private val tens = mapOf("بیست" to 20, "سی" to 30, "چهل" to 40, "پنجاه" to 50, "شصت" to 60, "هفتاد" to 70, "هشتاد" to 80, "نود" to 90)
+    private val hundreds = mapOf("صد" to 100, "یکصد" to 100, "دویست" to 200, "سیصد" to 300, "چهارصد" to 400, "پانصد" to 500, "پونصد" to 500,
+        "ششصد" to 600, "شیشصد" to 600, "هفتصد" to 700, "هشتصد" to 800, "نهصد" to 900)
+
+    /** یک کلمه‌ی عددی (۰ تا ۹۰۰) */
+    fun word(w: String): Int? = ones[w] ?: tens[w] ?: hundreds[w]
+
+    /** همه‌ی عددهای متن به ترتیب (رقم‌ها، و دنباله‌ی کلمه‌های عددی) */
+    fun numbers(text: String): List<String> {
+        val t = FaDigits.toLatin(VoiceText.normFa(text))
+        val out = ArrayList<String>()
+        Regex("[0-9]+").findAll(t).forEach { out.add(it.value) }
+        // کلمه‌ها: «چهارصد و نوزده» = 419؛ «چهار یک نه» = 419 (رقم‌به‌رقم)
+        val w = t.split(' ').filter { it.isNotBlank() }
+        var i = 0
+        while (i < w.size) {
+            if (w[i] !in ones && w[i] !in tens && w[i] !in hundreds) { i++; continue }
+            var j = i
+            val seq = ArrayList<String>()
+            while (j < w.size && (w[j] in ones || w[j] in tens || w[j] in hundreds || (w[j] == "و" && j + 1 < w.size && (w[j + 1] in ones || w[j + 1] in tens)))) { seq.add(w[j]); j++ }
+            val vals = seq.filter { it != "و" }
+            val allDigits = vals.size >= 2 && vals.all { (ones[it] ?: 99) <= 9 } && !seq.contains("و")
+            if (allDigits) out.add(vals.joinToString("") { ones[it].toString() })
+            else {
+                var sum = 0
+                for (v in vals) sum += hundreds[v] ?: tens[v] ?: ones[v] ?: 0
+                out.add(sum.toString())
+            }
+            i = j
+        }
+        return out
+    }
+
+    /** رقم‌به‌رقم برای گفتن («۴۱۹» → «چهار یک نه») */
+    fun spokenDigits(digits: String): String = digits.filter { it.isDigit() }.map { LocalFacts.words(it - '0') }.joinToString(" ")
+}
+
+/** انتخاب بین چند مخاطب/شماره‌ی MULTIPLE، بی‌مدل. */
+object ContactChoice {
+    data class Row(val index: Int, val name: String, val type: String, val last: String, val number: String)
+
+    sealed class Pick {
+        data class Index(val index: Int, val why: String) : Pick()
+        object Cancel : Pick()
+        object Unknown : Pick()
+    }
+
+    private val rowRe = Regex("^\\s*(\\d+)\\.\\s+(.+?)\\s+\\((.+?)، آخرش (\\d+)\\)\\s*(.*)$")
+
+    /** ردیف‌های نتیجه‌ی «MULTIPLE: …» (CommActions.rows) */
+    fun parseRows(result: String): List<Row> {
+        if (!result.startsWith("MULTIPLE")) return emptyList()
+        return result.lines().mapNotNull { l -> rowRe.matchEntire(FaDigits.toLatin(l.trim()))?.let { m ->
+            Row(m.groupValues[1].toInt(), m.groupValues[2].trim(), m.groupValues[3].trim(), m.groupValues[4], m.groupValues[5].trim())
+        } }
+    }
+
+    private fun sameNames(rows: List<Row>) = rows.map { FaText.norm(it.name) }.distinct().size == 1
+
+    /** برچسب هر ردیف برای سؤال: اسم (اگر فرق دارند)، نوع (اگر کمک می‌کند)، سه رقم آخر */
+    private fun label(r: Row, rows: List<Row>, spoken: Boolean): String {
+        val sameName = rows.count { FaText.norm(it.name) == FaText.norm(r.name) } > 1
+        val parts = ArrayList<String>()
+        if (!sameNames(rows)) parts.add(r.name)
+        if (sameName) {
+            parts.add(r.type)
+            parts.add("آخرش " + if (spoken) FaNumber.spokenDigits(r.last) else FaDigits.toFa(r.last))
+        }
+        return parts.joinToString(" ")
+    }
+
+    /** (متن، گفتار): «کدوم یوسف؟ اولی موبایل آخرش ۴۱۹، یا دومی …» */
+    fun question(who: String, rows: List<Row>): Pair<String, String> {
+        val shown = rows.take(4)
+        val head = if (sameNames(shown)) "کدوم شماره‌ی ${shown[0].name}؟" else "کدوم $who؟"
+        val ords = listOf("اولی", "دومی", "سومی", "چهارمی")
+        val text = head + " " + shown.mapIndexed { i, r -> "${ords[i]}: ${label(r, shown, false)}" }.joinToString("، ") + (if (rows.size > 4) "، …" else "") + "؟"
+        val speech = head + " " + shown.mapIndexed { i, r -> "${ords[i]} ${label(r, shown, true)}" }.joinToString("، یا ") + "؟"
+        return text to speech
+    }
+
+    private val ordinals = listOf(
+        setOf("اولی", "اول", "اولین", "اولیه", "اولیش", "اولیو", "یکمی", "یکم", "اولیرو"),
+        setOf("دومی", "دوم", "دومین", "دومیه", "دومیش", "دومیو", "دومیرو"),
+        setOf("سومی", "سوم", "سومین", "سومیه", "سومیش", "سومیو"),
+        setOf("چهارمی", "چهارم", "چهارمین"),
+        setOf("پنجمی", "پنجم", "پنجمین"),
+        setOf("ششمی", "ششم", "ششمین")
+    )
+    private val lastW = setOf("آخری", "اخری", "آخرین", "اخرین", "آخریه", "آخریش", "اخریش")
+    private val typeW = mapOf("موبایل" to "موبایل", "همراه" to "موبایل", "موبایلش" to "موبایل", "خونه" to "خانه", "خانه" to "خانه", "خونش" to "خانه",
+        "خونه‌ش" to "خانه", "کار" to "محل کار", "شرکت" to "محل کار", "محل" to "محل کار", "دفتر" to "محل کار")
+    private val cancelW = listOf("هیچکدوم", "هیچ کدوم", "هیچکدام", "هیچ کدام", "بیخیال", "ولش", "کنسل", "نمیخوام", "زنگ نزن")
+
+    fun pick(answer: String, rows: List<Row>): Pick {
+        if (rows.isEmpty()) return Pick.Unknown
+        val n = VoiceText.normFa(answer)
+        if (n.isBlank()) return Pick.Unknown
+        val words = n.split(' ').filter { it.isNotBlank() }
+        if (cancelW.any { (" $n ").contains(" ${VoiceText.normFa(it)} ") }) return Pick.Cancel
+        // سه رقم آخر (یا بیشتر) شماره
+        val nums = FaNumber.numbers(answer)
+        for (num in nums) if (num.length >= 2) {
+            val hits = rows.filter { it.last.endsWith(num) || it.number.filter { c -> c.isDigit() }.endsWith(num) }
+            if (hits.size == 1) return Pick.Index(hits[0].index, "digits $num")
+        }
+        // ترتیب: «اولی»، «دومی»…، «آخری»
+        ordinals.forEachIndexed { i, set -> if (words.any { it in set }) return if (i < rows.size) Pick.Index(rows[i].index, "ordinal ${i + 1}") else Pick.Unknown }
+        if (words.any { it in lastW }) return Pick.Index(rows.last().index, "last")
+        // «شماره‌ی ۲»، «ردیف دو»، یا فقط «دو»
+        val small = nums.mapNotNull { it.toIntOrNull() }.filter { it in 1..rows.size }
+        if (small.size == 1 && words.size <= 3) return Pick.Index(rows[small[0] - 1].index, "row ${small[0]}")
+        // نوع شماره (موبایل/خانه/کار) اگر فقط یکی همان نوع است
+        val types = words.mapNotNull { typeW[it] }.distinct()
+        if (types.size == 1) {
+            val hits = rows.filter { it.type == types[0] }
+            if (hits.size == 1) return Pick.Index(hits[0].index, "type ${types[0]}")
+        }
+        // کلمه‌ای از اسم که فقط در یک ردیف هست («رضایی»)
+        val common = rows.map { FaText.norm(it.name).split(' ').toSet() }.reduce { a, b -> a intersect b }
+        val nameHits = rows.filter { r ->
+            val nw = FaText.norm(r.name).split(' ').filter { it.isNotBlank() && it !in common }
+            nw.isNotEmpty() && nw.any { w -> words.any { it == VoiceText.normFa(w) } }
+        }
+        if (nameHits.size == 1) return Pick.Index(nameHits[0].index, "name")
+        // فقط «نه» (بی انتخاب): زنگ نزن
+        if (words.size <= 3 && words.any { it in setOf("نه", "نخیر", "خیر", "نچ", "no", "na", "nah") }) return Pick.Cancel
+        return Pick.Unknown
+    }
+
+    /** یادداشت برای مدل وقتی جواب محلی فهمیده نشد */
+    fun hint(request: String, rows: List<Row>, tool: String): String =
+        "(یادداشت برنامه: این جواب کاربر به سؤال «کدوم؟» برای درخواست «$request» است. ردیف‌ها:\n" +
+            rows.joinToString("\n") { "${it.index}. ${it.name} (${it.type}، آخرش ${it.last})" } +
+            "\nاگر معلوم است کدام ردیف، $tool را با choice همان ردیف بزن (انتخاب کاربر همان تأیید است)؛ وگرنه کوتاه دوباره بپرس.)"
+}
+
+/** دستورهای یک‌قدمیِ بی‌مدل: تایمر، آلارم، «یه آهنگ بذار» (بی‌اسم). */
+object FastIntent {
+    sealed class Intent {
+        data class Timer(val seconds: Int) : Intent()
+        data class Alarm(val hour: Int, val minute: Int) : Intent()
+        /** آهنگ بی‌اسم: آهنگ‌های گوشی (درهم) */
+        object PlayAny : Intent()
+    }
+
+    private val playNoun = setOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "آهنگی", "اهنگی", "موزیکی", "ترانه", "music", "song")
+    private val playVerb = setOf("بذار", "بزار", "بذارید", "بزارید", "پخش", "پلی", "play", "بزن", "بخون")
+    private val playFill = setOf("یه", "یک", "یدونه", "کن", "بکن", "لطفا", "برام", "واسم", "برامون", "دیگه", "خب", "حالا", "رو", "را")
+
+    fun parse(text: String, nowH: Int = 12, nowM: Int = 0): Intent? {
+        val t = WakeName.stripLead(text)
+        val n = FaDigits.toLatin(VoiceText.normFa(t))
+        if (n.isBlank()) return null
+        val w = n.split(' ').filter { it.isNotBlank() && !WakeName.isName(it) }
+        if (w.isEmpty() || w.size > 12) return null
+        // «یه آهنگ بذار» / «موزیک پخش کن»: فقط کلمه‌های پخش و پرکننده
+        if (w.any { it in playNoun } && w.any { it in playVerb } && w.all { it in playNoun || it in playVerb || it in playFill }) return Intent.PlayAny
+        timer(n)?.let { return Intent.Timer(it) }
+        alarm(n, nowH, nowM)?.let { return it }
+        return null
+    }
+
+    private fun num(s: String): Int? = s.toIntOrNull() ?: FaNumber.numbers(s).singleOrNull()?.toIntOrNull()
+
+    /** «تایمر ۵ دقیقه»، «یه تایمر ده دقیقه‌ای بذار»، «۲۰ ثانیه تایمر»، «تایمر نیم ساعت»، «تایمر یک ساعت و نیم» */
+    fun timer(n0: String): Int? {
+        val n = (" $n0 ").replace(" یه ", " یک ").trim()
+        if (!n.contains("تایمر") && !Regex("دیگه (بیدارم|خبرم|صدام) کن").containsMatchIn(n)) return null
+        if (n.contains("آلارم") || n.contains("الارم")) return null
+        var total = 0
+        var found = false
+        if (Regex("(^| )نیم ساعت").containsMatchIn(n) && !Regex("ساعت و نیم").containsMatchIn(n)) { total += 1800; found = true }
+        if (Regex("(یه|یک) ربع").containsMatchIn(n)) { total += 900; found = true }
+        val unit = Regex("([0-9]+|[^ ]+(?: و [^ ]+)?) ?(ساعت|دقیقه|ثانیه)(?:ای|ه ای|یی)?( و نیم)?")
+        for (m in unit.findAll(n)) {
+            val raw = m.groupValues[1]
+            val v = num(raw) ?: num(raw.substringAfterLast(' ')) ?: continue
+            val mul = when (m.groupValues[2]) { "ساعت" -> 3600; "دقیقه" -> 60; else -> 1 }
+            total += v * mul + (if (m.groupValues[3].isNotEmpty()) mul / 2 else 0)
+            found = true
+        }
+        return if (found && total in 1..24 * 3600) total else null
+    }
+
+    /** «آلارم ساعت ۷ بذار»، «ساعت شش و نیم صبح بیدارم کن»، «آلارم ۶:۳۰» → ساعت ۲۴ساعته (نزدیک‌ترین زمانِ بعد از الان اگر صبح/شب نگفت) */
+    fun alarm(n: String, nowH: Int, nowM: Int): Intent.Alarm? {
+        val cue = Regex("آلارم|الارم|هشدار|ساعت ?زنگ|بیدارم کن|کوک کن").containsMatchIn(n)
+        if (!cue || n.contains("تایمر")) return null
+        val w = n.split(' ').filter { it.isNotBlank() }
+        fun numAt(i: Int): Int? = w.getOrNull(i)?.let { it.toIntOrNull() ?: FaNumber.word(it) }
+        var h: Int? = null
+        var min = 0
+        Regex("(^| )([0-9]{1,2})[:.]([0-9]{2})( |$)").find(n)?.let { m -> h = m.groupValues[2].toInt(); min = m.groupValues[3].toInt() }
+        if (h == null) {
+            val si = w.indices.firstOrNull { w[it] == "ساعت" && numAt(it + 1) != null }
+            var k = if (si != null) si + 1 else w.indices.firstOrNull { w[it].toIntOrNull() != null } ?: return null
+            var hv = numAt(k) ?: return null
+            // «بیست و سه»
+            if (hv == 20 && w.getOrNull(k + 1) == "و" && (numAt(k + 2) ?: 99) in 1..3) { hv += numAt(k + 2)!!; k += 2 }
+            h = hv
+            // «۶:۳۰» (دونقطه در نرمال‌سازی فاصله شد): «6 30»
+            val nextDigits = w.getOrNull(k + 1)
+            if (nextDigits != null && nextDigits.length == 2 && nextDigits.toIntOrNull() in 0..59 && w[k].toIntOrNull() != null) min = nextDigits.toInt()
+            else if (w.getOrNull(k + 1) == "و") {
+                val nx = w.getOrNull(k + 2)
+                when {
+                    nx == "نیم" -> min = 30
+                    nx == "ربع" -> min = 15
+                    numAt(k + 2) != null -> {
+                        var mv = numAt(k + 2)!!
+                        if (mv >= 20 && mv % 10 == 0 && w.getOrNull(k + 3) == "و" && (numAt(k + 4) ?: 99) in 1..9) mv += numAt(k + 4)!!
+                        min = mv
+                    }
+                }
+            }
+            if (Regex("ربع (به|کم)").containsMatchIn(n) && min == 0) { min = 45; hv -= 1; h = (hv + 24) % 24 }
+        }
+        var hh = h ?: return null
+        if (hh !in 0..23 || min !in 0..59) return null
+        val period = when {
+            Regex("صبح|بامداد").containsMatchIn(n) -> "am"
+            Regex("بعدازظهر|بعد از ظهر|عصر").containsMatchIn(n) -> "pm"
+            n.contains("ظهر") -> "noon"
+            n.contains("شب") -> "night"
+            else -> ""
+        }
+        hh = when (period) {
+            "am" -> if (hh == 12) 0 else hh
+            "pm" -> if (hh < 12) hh + 12 else hh
+            "noon" -> if (hh in 1..4) hh + 12 else hh
+            "night" -> when { hh == 12 -> 0; hh in 5..11 -> hh + 12; else -> hh }
+            else -> if (hh in 1..12) nearest(hh, min, nowH, nowM) else hh
+        }
+        return Intent.Alarm(hh % 24, min)
+    }
+
+    /** ۷ بدون صبح/شب: نزدیک‌ترین ۷:۰۰ یا ۱۹:۰۰ بعد از الان */
+    fun nearest(h12: Int, min: Int, nowH: Int, nowM: Int): Int {
+        val now = nowH * 60 + nowM
+        val a = (h12 % 12) * 60 + min
+        val b = a + 12 * 60
+        fun ahead(x: Int) = (x - now + 24 * 60) % (24 * 60)
+        return if (ahead(a) <= ahead(b)) h12 % 12 else h12 % 12 + 12
+    }
+
+    /** (متن، گفتار) برای تایمر */
+    fun timerReply(sec: Int): Pair<String, String> {
+        val h = sec / 3600; val m = (sec % 3600) / 60; val s = sec % 60
+        val parts = ArrayList<Pair<String, String>>()
+        if (h > 0) parts.add("${FaDigits.toFa(h)} ساعت" to "${LocalFacts.words(h)} ساعَت")
+        if (m > 0) parts.add("${FaDigits.toFa(m)} دقیقه" to "${LocalFacts.words(m)} دَقیقه")
+        if (s > 0) parts.add("${FaDigits.toFa(s)} ثانیه" to "${LocalFacts.words(s)} ثانیه")
+        return "تایمر ${parts.joinToString(" و ") { it.first }} گذاشتم." to "تایمِرِ ${parts.joinToString(" و ") { it.second }} گُذاشتَم."
+    }
+
+    fun alarmReply(h: Int, m: Int): Pair<String, String> {
+        val hh = "%02d:%02d".format(h, m)
+        val h12 = (h % 12).let { if (it == 0) 12 else it }
+        val part = when (h) { in 4..11 -> "صبح"; in 12..15 -> "ظهر"; in 16..19 -> "عصر"; else -> "شب" }
+        val spokenMin = if (m == 0) "" else if (m == 30) " و نیم" else " و ${LocalFacts.words(m)} دَقیقه"
+        return "آلارم ساعت ${FaDigits.toFa(hh)} گذاشتم." to "آلارمِ ساعَتِ ${LocalFacts.words(h12)}$spokenMin $part رو گُذاشتَم."
+    }
+}
+
+/**
+ * کدام مدل برای این قدم (منطق خالص، با تست): مسیر سریع و «کار سبک» با مدل سریع (gemini-3.5-flash-lite)؛ مدل سنگین فقط برای
+ * کار چندقدمی روی صفحه. کار سبک = مسیر سریع به‌خاطر نتیجه‌ای به مسیر کار رفته که فقط یک سؤال یا انتخاب لازم دارد.
+ */
+object ModelRoute {
+    private val askPrefixes = listOf("MULTIPLE", "NOT_FOUND", "AMBIGUOUS", "BAD_CHOICE", "NEED_PERMISSION", "NEED_")
+
+    /** نتیجه‌های ابزارِ قدم سریع فقط سؤال/انتخاب می‌خواهند؟ (بدون ابزار handoff مثل send_message/camera) */
+    fun lightFollowUp(results: List<Pair<String, String>>, handoff: Set<String>): Boolean =
+        results.isNotEmpty() && results.none { it.first in handoff } && results.any { r -> askPrefixes.any { r.second.startsWith(it) } } &&
+            results.all { r -> askPrefixes.any { r.second.startsWith(it) } || r.second.startsWith(FinishGate.VERIFIED) || r.first == "say" }
+
+    /** کار سبک دیگر سبک نیست: مدل صفحه خواست، یا روی صفحه کاری کرد */
+    private val heavyTools = setOf("tap", "tap_xy", "long_press", "swipe", "type_text", "scroll", "read_page", "escalate", "global_action", "find_file", "pick_file", "share_file")
+    fun staysLight(calls: List<String>): Boolean = calls.none { it in heavyTools }
+
+    fun model(quick: Boolean, light: Boolean, quickModel: String, taskModel: String): String = if (quick || light) quickModel else taskModel
+}
+
+/** خط فارسی در رونویسی Gemini (لاگ ۲.۲۵: «سارا hang bizzar» به‌جای «سارا آهنگ بذار»). */
+object SttScript {
+    /** اسم‌های برند/اپ که لاتینشان طبیعی است */
+    private val brands = setOf("youtube", "telegram", "instagram", "whatsapp", "spotify", "google", "gmail", "chrome", "chatgpt", "gemini", "wifi", "wi-fi",
+        "bluetooth", "sms", "pdf", "ok", "okay", "app", "android", "samsung", "iphone", "x", "twitter", "netflix", "snapp", "digikala", "eitaa", "rubika",
+        "soundcloud", "velora", "play", "music", "yt", "tv", "gps", "usb", "dm", "ai")
+
+    private fun latinWords(t: String): List<String> = Regex("[A-Za-z][A-Za-z'\\-]*").findAll(t).map { it.value.lowercase() }.toList()
+    private fun hasPersian(t: String) = t.any { it in '\u0600'..'\u06FF' }
+
+    /** کلمه‌های لاتینی که برند نیستند (حرف فارسیِ آوانویسی‌شده) */
+    fun strayLatin(t: String, wake: String = WakeName.phrase): List<String> {
+        val wakeLatin = latinWords(wake).toSet()
+        return latinWords(t).filter { it !in brands && it !in wakeLatin && it.length >= 2 }
+    }
+
+    /**
+     * متن نهایی: اگر Gemini کلمه‌ی لاتینِ غیربرند دارد و متن فارسیِ جایگزین (Vosk/روی گوشی) هست، جایگزین؛ وگرنه همان Gemini.
+     * @return (متن، دلیل یا null)
+     */
+    fun choose(gemini: String, alt: String?): Pair<String, String?> {
+        val stray = strayLatin(gemini)
+        if (stray.isEmpty()) return gemini to null
+        val a = alt?.trim().orEmpty()
+        if (a.isNotBlank() && hasPersian(a) && strayLatin(a).isEmpty()) return a to "latin in gemini (${stray.take(3).joinToString(",")}) → persian alternative"
+        return gemini to null
+    }
+
+    /** باید دوباره (با دستور سخت‌گیرتر) رونویسی شود؟ وقتی بیشترِ متن لاتینِ غیربرند است و جایگزینی نیست */
+    fun needsReask(gemini: String): Boolean {
+        val stray = strayLatin(gemini)
+        if (stray.isEmpty()) return false
+        val total = gemini.split(Regex("\\s+")).count { it.isNotBlank() }
+        return stray.size * 2 >= total || !hasPersian(gemini.replace(Regex("[A-Za-z'\\-]"), "").let { s -> WakeName.words().fold(s) { acc, w -> acc.replace(w, "") } })
+    }
+
+    /**
+     * ۲.۲۵.۳: لاگ ۲.۲۵.۲ (۱۵:۰۱:۰۳، وسط آهنگ): Gemini «سارا 85 زنگ بزن.» نوشت و Vosk «سارا به یاسین زنگ بزن». مخاطبِ تماس
+     * عدد کوتاه (نه شماره تلفن) و در متن جایگزین (Vosk) اسم واقعی: متن جایگزین. null یعنی همان Gemini.
+     */
+    fun digitCallee(gemini: String, alt: String?): String? {
+        val a = alt?.trim().orEmpty()
+        if (a.isBlank() || !hasPersian(a)) return null
+        val g = CallIntent.parse(gemini) ?: return null
+        val who = FaDigits.toLatin(g.who).replace(" ", "")
+        if (who.isEmpty() || !who.all { it.isDigit() } || who.length > 4) return null
+        val o = CallIntent.parse(a) ?: return null
+        return if (o.who.any { it.isLetter() } && FaDigits.toLatin(o.who).none { it.isDigit() }) a else null
+    }
+
+    const val PROMPT_RULE = " Write Persian speech ONLY in Persian (Arabic) script — never transliterate Persian words into Latin letters " +
+        "(e.g. write «آهنگ بذار», never «ahang bezar» or «hang bizzar»). Keep Latin letters only for genuine English brand or app names (YouTube, Telegram)."
+}
+
+/**
+ * ۲.۲۵.۱: جواب بله/نه‌ی تأیید، اول محلی (منطق خالص، با تست). لاگ ۲.۲۵: «verdict=unclear (4 chars via gemini)» بدون متن؛
+ * احتمالاً «بله؟» (پرسشی) یا آوانویسی لاتین («bale»، «areh»). حالا: (۱) متن Gemini با واژه‌نامه (شامل آوانویسی لاتین)،
+ * (۲) متن روی گوشی اگر Gemini پرسشی ننوشته بود، (۳) «بله؟/آره؟» کوتاهِ پرسشی بی‌فراخوانی مدل دوباره پرسیده می‌شود،
+ * (۴) فقط بقیه به Gemini.
+ */
+object ConfirmLocal {
+    data class Local(val verdict: String, val source: String)
+
+    private fun isShortQuestion(t: String): Boolean {
+        val raw = t.trim()
+        return (raw.endsWith("؟") || raw.endsWith("?")) && VoiceText.normFa(raw).split(' ').count { it.isNotBlank() } <= 2
+    }
+
+    fun verdict(text: String, alt: String = ""): Local? {
+        VoiceText.yesNoVerdict(text)?.let { return Local(it, "local:text") }
+        if (alt.isNotBlank() && !isShortQuestion(text)) VoiceText.yesNoVerdict(alt)?.let { return Local(it, "local:on-device") }
+        return null
+    }
+
+    /** مدل هم برای «بله؟» تنها «unclear» می‌گوید: بی‌معطلی دوباره بپرس */
+    fun skipModel(text: String): Boolean = isShortQuestion(text)
+
+    /** متن، نرمال‌شده و نویسه‌ها برای لاگ جواب مبهم */
+    fun describe(text: String): String = "text=«$text» norm=«${VoiceText.normFa(text)}» codepoints=${VoiceText.codepoints(text)}"
+}

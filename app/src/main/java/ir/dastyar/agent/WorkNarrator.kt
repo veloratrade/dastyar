@@ -42,6 +42,13 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
     companion object {
         const val ACK = "یه لَحظه، دارَم فِکر می‌کُنَم…"
 
+        /**
+         * ۲.۲۵.۳: مسیر سریع (یک فراخوانی و بلافاصله جواب محلی/سؤال) گزارش «دارم آهنگ رو پیدا می‌کنم» ندارد. لاگ ۲.۲۵.۲: «speak: 30 chars»
+         * و ۱۲۰–۳۵۰ میلی‌ثانیه بعد «speak: 72 chars» (سؤال آهنگ) یا جواب نهایی: گزارش نیمه‌کاره قطع می‌شد، اتصال گرمِ Live را
+         * مصرف می‌کرد و جواب اصلی با اتصال تازه ~۱٫۷ ثانیه دیرتر شروع می‌شد (turn→first audio 6.8–7.4s).
+         */
+        fun narrateStep(quick: Boolean): Boolean = !quick
+
         /** جمله‌ی محاوره‌ای برای یک اقدام؛ null یعنی ارزش گفتن ندارد (تپ/اسکرول معمولی، خواندن، صبر…). */
         fun phraseFor(tool: String, args: org.json.JSONObject, appLabel: (String) -> String? = { null }): String? = when (tool) {
             "open_app" -> args.optString("name").takeIf { it.isNotBlank() }?.let { n -> "دارَم ${appLabel(n) ?: n} رو باز می‌کُنَم." }
@@ -62,5 +69,34 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
             "tap", "tap_xy" -> if (args.optString("risk") == "send_message") "دارَم می‌فِرِستَم." else null
             else -> null
         }
+    }
+}
+
+/**
+ * ۲.۲۵: زمان‌سنجی «یه لحظه…» (منطق خالص، با تست): از تصمیم مسیر (route) تا شروع واقعی صدای محلی.
+ * هدف: کمتر از ~۳۰۰ میلی‌ثانیه بعد از route (قدم اول با تأخیر [FIRST_STEP_DELAY_MS] شروع می‌شود).
+ */
+object AckTiming {
+    const val FIRST_STEP_DELAY_MS = 100L
+    @Volatile var routeAt = 0L
+
+    /**
+     * ۲.۲۵.۱: شروع قدمِ همین کار. لاگ ۲.۲۵ (۱۲:۵۸:۵۵) «27226ms after route decision» نشان می‌داد: ack در قدم ۲، بعد از تأیید
+     * صوتی و ۹ ثانیه انتظار شروع تماس، گفته شد و زمان از route ِ قدم ۱ حساب شده بود. حالا از شروع همان قدم هم گزارش می‌شود.
+     */
+    @Volatile var stepAt = 0L
+    @Volatile var step = 0
+
+    fun markRoute(now: Long = System.currentTimeMillis()) { routeAt = now; stepAt = 0L; step = 0 }
+
+    fun markStep(n: Int, now: Long = System.currentTimeMillis()) { step = n; stepAt = now }
+
+    fun sinceRoute(now: Long): Long = if (routeAt > 0 && now >= routeAt && now - routeAt < 120_000) now - routeAt else -1
+
+    fun startedLine(now: Long, requestedAt: Long): String {
+        val r = sinceRoute(now)
+        val s = if (stepAt > 0 && now >= stepAt && now - stepAt < 120_000) now - stepAt else -1
+        return "latency: ack local first audio ${now - requestedAt}ms after request" +
+            (if (s >= 0) ", ${s}ms after step $step started" else "") + (if (r >= 0) ", ${r}ms after route decision" else "")
     }
 }

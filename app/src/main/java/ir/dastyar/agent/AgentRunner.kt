@@ -23,7 +23,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** کارهای پس‌زمینه‌ی حافظه (استخراج واقعیت‌ها، خلاصه) */
     private val bg = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO + kotlinx.coroutines.SupervisorJob())
     /** «یه لحظه…» در مسیر کار بی‌معطلی (صدای آماده‌ی محلی، Speaker.speakAck)، نه بعد از ۱ ثانیه انتظار مدل */
-    private val narrator = WorkNarrator(ackAfterMs = 200)
+    // ۲.۲۵.۱: مهلت ack باید ≤ تأخیر قدم اول باشد؛ با ۲۰۰ در برابر ۱۰۰ «یه لحظه…» در قدم اول هرگز گفته نمی‌شد
+    private val narrator = WorkNarrator(ackAfterMs = AckTiming.FIRST_STEP_DELAY_MS)
 
     /** اگر درخواست فقط «باز کردن یک برنامه» است، اسم برنامه را برمی‌گرداند. */
     private fun openAppTarget(req: String): String? {
@@ -46,7 +47,17 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid()
+
+    /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
+    private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
+    private var localPick: LocalPick? = null
+    private fun localPickValid() = localPick?.let { System.currentTimeMillis() - it.at < QuestionApproval.CALL_APPROVAL_MS } == true
+    /** ۲.۲۵.۲: «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک پخشش کنم؟» محلی؛ جواب نوبت بعد همین‌جا */
+    private var songOffer: SongOffer.Offer? = null
+    private fun songOfferValid() = songOffer?.let { System.currentTimeMillis() - it.at < SongOffer.WAIT_MS } == true
+    /** سؤال در انتظارِ «کار سبک» بود (جوابش هم با مدل سریع) */
+    private var pendingLight = false
 
     /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
     private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
@@ -58,7 +69,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null }
+    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -169,6 +180,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!fromApp) service.overlay.showRunning(request)
         val turnStart = System.currentTimeMillis()
 
+        // ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟»: جواب محلی، بی هیچ فراخوانی مدل
+        if (!continuing) LocalFacts.presence(request)?.let { (text, sp) ->
+            narrator.finalStarted()
+            service.speaker.log("latency: local presence ${System.currentTimeMillis() - turnStart}ms (no model call)")
+            memEnd(memOn, text)
+            service.onReply(text, sp)
+            return
+        }
         // ساعت، تاریخ، باتری: بدون هیچ فراخوانی مدل
         if (!continuing) LocalFacts.kind(request)?.let { k ->
             localAnswer(k)?.let { (text, sp) ->
@@ -196,8 +215,83 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             firstUserText += "\n(نتیجه‌ی تلاش برنامه برای باز کردن «$target»: $r)"
         }
 
+        // ۲.۲۵.۱: جواب «کدوم یوسف؟» محلی
+        val pick = localPick
+        localPick = null
+        if (!continuing && pick != null && System.currentTimeMillis() - pick.at < QuestionApproval.CALL_APPROVAL_MS) {
+            val p = ContactChoice.pick(request, pick.rows)
+            service.speaker.log("route: local contact pick → ${when (p) { is ContactChoice.Pick.Index -> "row ${p.index} (${p.why})"; ContactChoice.Pick.Cancel -> "cancel"; else -> "unclear → quick model" }} (no model call)")
+            when (p) {
+                is ContactChoice.Pick.Cancel -> {
+                    narrator.finalStarted(); memEnd(memOn, "باشه، زنگ نزدم.", success = false)
+                    service.onReply("باشه، زنگ نزدم.", "باشه، زَنگ نَزَدَم.", success = false); return
+                }
+                is ContactChoice.Pick.Index -> {
+                    // انتخاب کاربر از فهرستِ «کدوم؟» همان یک تأیید تماس است (مثل choice در place_call)
+                    service.actions.calls.newTask(pick.request)
+                    service.actions.approveFromQuestion(SafetyGuard.Risk.CALL, null)
+                    val call = FunctionCall(null, pick.call.tool, JSONObject().put("who", pick.call.who).put("choice", p.index).apply { if (pick.call.smart) put("goal", pick.call.goal) })
+                    service.notifyStep(if (pick.call.smart) "آماده‌سازی تماس هوشمند…" else "آماده‌سازی تماس…")
+                    val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                    log(call.name, service.foregroundPackage() ?: "", r)
+                    memTool(memOn, call, r)
+                    CallIntent.reply(pick.call, r, ActionExecutor.REJECTED)?.let { rep ->
+                        narrator.finalStarted(); memEnd(memOn, rep.text, success = rep.success)
+                        service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success); return
+                    }
+                    firstUserText += "\n(برنامه همین الان ${call.name} را با who=«${pick.call.who}» و choice=${p.index} اجرا کرد؛ نتیجه: $r)"
+                }
+                else -> {
+                    service.actions.calls.newTask(pick.request)
+                    firstUserText += "\n" + ContactChoice.hint(pick.request, pick.rows, pick.call.tool)
+                }
+            }
+        }
+
+        // ۲.۲۵.۲: جواب «از یوتیوب موزیک پخشش کنم؟» محلی
+        val offer = songOffer?.takeIf { songOfferValid() }
+        songOffer = null
+        if (!continuing && offer != null) {
+            val a = SongOffer.answer(request, offer)
+            service.speaker.log("route: local song offer answer → ${when (a) { is SongOffer.Answer.App -> a.label; SongOffer.Answer.No -> "no"; else -> "unclear → normal turn" }} (no model call)")
+            when (a) {
+                is SongOffer.Answer.No -> {
+                    narrator.finalStarted(); memEnd(memOn, "باشه، پخشش نکردم.", success = false)
+                    service.onReply("باشه، پخشش نکردم.", "باشه، پَخشِش نَکَردَم.", success = false); return
+                }
+                is SongOffer.Answer.App -> {
+                    val call = FunctionCall(null, "play_media", JSONObject().put("query", offer.query).put("app", a.label).put("kind", "music").put("description", "پخش «${offer.query}» از ${a.label}"))
+                    service.notifyStep("پخش «${offer.query}» از ${a.label}…")
+                    val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                    log(call.name, service.foregroundPackage() ?: "", r)
+                    memTool(memOn, call, r)
+                    if (r.startsWith(FinishGate.VERIFIED)) {
+                        val t = "«${offer.query}» رو از ${a.label} پخش کردم."
+                        narrator.finalStarted(); memEnd(memOn, t)
+                        service.onReply(t, "«${offer.query}» رو اَز ${a.label} پَخش کَردَم."); return
+                    }
+                    firstUserText += "\n(کاربر گفت آهنگ «${offer.query}» را از ${a.label} پخش کن؛ برنامه همین الان play_media را با app=«${a.label}» زد؛ نتیجه: $r)"
+                }
+                else -> {}
+            }
+        }
+
+        // ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار» بی‌مدل
+        if (!continuing && pick == null) localFast(request)?.let { (call, done) ->
+            service.speaker.log("route: local ${call.name} (fast intent, no model call)")
+            val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+            log(call.name, service.foregroundPackage() ?: "", r)
+            memTool(memOn, call, r)
+            if (r.startsWith(FinishGate.VERIFIED)) {
+                val (text, sp, speak) = done(r)
+                narrator.finalStarted(); memEnd(memOn, text)
+                service.onReply(text, sp, speak = speak); return
+            }
+            firstUserText += "\n(برنامه همین الان ${call.name} را اجرا کرد؛ نتیجه: $r)"
+        }
+
         // تماس: انتخاب ابزار بدون مدل («زنگ بزن به … و بپرس …» → smart_call، «به … زنگ بزن» → place_call)
-        if (!continuing) localCall(request)?.let { (ci, offered) ->
+        if (!continuing && pick == null) localCall(request)?.let { (ci, offered) ->
             if (offered.prevRequest.isNotEmpty()) {
                 // «آره» به پیشنهاد تماسِ جواب قبلی: همان یک تأیید تماس است و درخواست اصلی، دستور تماسِ این کار
                 service.actions.calls.newTask(offered.prevRequest)
@@ -215,7 +309,18 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success)
                 return
             }
-            // چند شماره، پیدا نشد، …: نتیجه به مدل داده می‌شود تا بپرسد (ابزار تماس دوباره بی‌دستور زده نمی‌شود)
+            // ۲.۲۵.۱: چند مخاطب/شماره: «کدوم یوسف؟» همین‌جا، بی‌مدل (لاگ ۲.۲۵: ۹ ثانیه مدل سنگین فقط برای همین سؤال)
+            val rows = ContactChoice.parseRows(r)
+            if (rows.size >= 2) {
+                val (q, qs) = ContactChoice.question(ci.who, rows)
+                localPick = LocalPick(ci, rows, request, System.currentTimeMillis())
+                service.speaker.log("route: local contact question (${rows.size} matches, no model call)")
+                narrator.finalStarted()
+                memEnd(memOn, q, asked = true)
+                service.onReply(q, qs)
+                return
+            }
+            // پیدا نشد، …: نتیجه به مدل داده می‌شود تا بپرسد (ابزار تماس دوباره بی‌دستور زده نمی‌شود)
             firstUserText += "\n(برنامه همین الان ${call.name} را با who=«${ci.who}»${if (ci.smart) " و goal=«${ci.goal}»" else ""} اجرا کرد؛ نتیجه: $r)"
         }
 
@@ -223,8 +328,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         var mode = if (continuing) RequestRoute.Mode.TASK else RequestRoute.classify(request)
         val aboutScreen = !continuing && RequestRoute.aboutScreen(request)
         var firstTaskLook = true
+        // ۲.۲۵.۱: کار سبک (سؤالِ ساده‌ی بعد از قدم سریع، یا جواب همان سؤال) با مدل سریع؛ مدل سنگین فقط برای کار روی صفحه
+        var light = continuing && pendingLight
+        if (light) firstTaskLook = false
+        pendingLight = false
         val quickSystem by lazy { Tools.quickPrompt(prefs, memory) }
-        service.speaker.log("route: ${mode.name.lowercase()}")
+        AckTiming.markRoute()
+        service.speaker.log("route: ${mode.name.lowercase()} (${if (continuing) "continuing task" else RequestRoute.why(request)})${if (light) " light → ${prefs.quickModel}" else ""}")
         // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
         if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
@@ -234,6 +344,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val stepStart = contents.length()
             val stepUserText = firstUserText
 
+            AckTiming.markStep(step)
             val tRead = System.currentTimeMillis()
             var state = if (quick) quickState() else service.readScreen()
             // تپ زده شد ولی صفحه هنوز همان است (لیست از شبکه دیر پر می‌شود): یک بار دیگر کمی صبر و دوباره خواندن
@@ -281,8 +392,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
                 // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
-                delay(if (step == 1) 250 else 1000)
-                if (!quick && narrate && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() && narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
+                delay(if (step == 1) AckTiming.FIRST_STEP_DELAY_MS else 1000)
+                // ۲.۲۵.۱: نه در کار سبک (جواب ~۱ ثانیه بعد می‌آید و «یه لحظه…» ۳ ثانیه‌ای جلویش را می‌گرفت)، نه بعد از گرفتن تماس
+                if (!quick && !light && narrate && !service.actions.calls.hasDialed && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() &&
+                    narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
                 while (true) {
                     delay(1000)
                     val sec = (System.currentTimeMillis() - t0) / 1000
@@ -290,9 +403,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     service.overlay.setStatus(msg); service.notifyStep(msg)
                 }
             }
-            val model = if (quick) prefs.quickModel else prefs.model
+            val model = ModelRoute.model(quick, light, prefs.quickModel, prefs.model)
             val turn = try {
                 if (quick) gemini.generate(quickSystem, trimmed(contents, head), Tools.quickDeclarations, model, ThinkingPolicy.Want.MINIMAL, QUICK_MAX_TOKENS, quick = true)
+                else if (light) gemini.generate(system, trimmed(contents, head), Tools.declarations, model, ThinkingPolicy.Want.MINIMAL)
                 else gemini.generate(system, trimmed(contents, head), Tools.declarations, model, ThinkingPolicy.taskWant(prefs.thinking))
             } catch (e: GeminiException) {
                 if (!e.quotaToday) throw e
@@ -302,13 +416,18 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.onReply(ModelQuota.TODAY_TEXT, ModelQuota.TODAY_SPEECH, success = false)
                 return
             } finally { ticker.cancel() }
-            service.speaker.log("latency: step $step ${mode.name.lowercase()} ${gemini.lastModel.ifBlank { model }} model=${System.currentTimeMillis() - t0}ms screen=${readMs}ms${if (shot != null) " +shot" else ""} total=${System.currentTimeMillis() - turnStart}ms")
+            service.speaker.log("latency: step $step ${mode.name.lowercase()}${if (light) "(light)" else ""} ${gemini.lastModel.ifBlank { model }} model=${System.currentTimeMillis() - t0}ms screen=${readMs}ms${if (shot != null) " +shot" else ""} total=${System.currentTimeMillis() - turnStart}ms")
             contents.put(turn.rawContent)
 
             val calls = turn.calls
+            if (light && !ModelRoute.staysLight(calls.map { it.name })) {
+                light = false
+                service.speaker.log("route: light → full task model (${calls.joinToString(",") { it.name }})")
+            }
             // مسیر سریع ولی مدل صفحه می‌خواهد: همین نوبت، بی‌سؤال، با صفحه و ابزارهای کامل ادامه
             if (quick && calls.any { it.name == "escalate" || it.name !in Tools.QUICK_TOOLS }) {
-                service.speaker.log("route: quick → task (${calls.joinToString(",") { it.name }})")
+                service.speaker.log("route: quick → task (${calls.joinToString(",") { it.name }}: model asked for the screen)")
+                AckTiming.markRoute()
                 while (contents.length() > stepStart) contents.remove(contents.length() - 1)
                 firstUserText = stepUserText
                 mode = RequestRoute.Mode.TASK
@@ -395,6 +514,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     }
                     "ask_user" -> {
                         pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis(); pendingHead = head
+                        pendingLight = light
                         val q = StepLabels.clean(call.args.optString("question"))
                         val qs = call.args.optString("speech")
                         val repeat = spoken.alreadySaid(qs.ifBlank { q }) || spoken.alreadySaid(q)
@@ -407,7 +527,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 // گزارش صوتی کوتاه (فقط صدا) در تغییرهای معنادار، با فاصله و بی‌تکرار (WorkNarrator)
-                if (narrate && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
+                if (narrate && WorkNarrator.narrateStep(quick) && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
                     val phrase = WorkNarrator.phraseFor(call.name, call.args)
                     if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
                 }
@@ -450,6 +570,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // اگر مدل چند تابع فرستاد ولی بعضی اجرا نشدند (بعد از finish و ...)، برایشان هم پاسخ بده
             lastCalls = results
             lastResult = results.lastOrNull()?.second ?: ""
+            // ۲.۲۵.۲: آهنگ روی گوشی نیست: یک سؤال کوتاه محلی (نه مدل سنگین با لمس روی صفحه)
+            results.firstOrNull { SongOffer.isLocalNotFound(it.first.name, it.second) }?.let { (c, r) ->
+                val q = SongOffer.queryOf(r) ?: ArtistNames.normalize(c.args.optString("query"))
+                val pkgs = SongOffer.PREFERRED.filter { service.apps.installed(it) }.take(2)
+                val labels = pkgs.associateBy { service.apps.label(it) }
+                val (t, sp) = SongOffer.question(q, labels.keys.toList())
+                service.speaker.log("route: local song not found → ${if (labels.isEmpty()) "no online app installed" else "asking (${labels.keys.joinToString("/")})"} (no model call)")
+                narrator.finalStarted()
+                if (labels.isEmpty()) { memEnd(memOn, t, success = false); service.onReply(t, sp, success = false); return }
+                songOffer = SongOffer.Offer(q, labels.keys.toList(), System.currentTimeMillis())
+                memEnd(memOn, t, asked = true)
+                service.onReply(t, sp)
+                return
+            }
             // مسیر سریع دقیقاً یک فراخوانی است: یا جواب محلی و پایان، یا رفتن به مسیر کار (QuickTurn)
             if (quick) when (QuickTurn.next(results.map { it.first.name to it.second }, quickHandoff)) {
                 QuickTurn.Next.REPLY_LOCAL -> {
@@ -490,7 +624,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 }
                 QuickTurn.Next.TASK -> {
                     val why = results.firstOrNull { it.first.name in quickHandoff }?.first?.name ?: results.lastOrNull()?.second?.substringBefore(':')?.take(40) ?: "?"
-                    service.speaker.log("route: quick → task (follow-up: $why)")
+                    // ۲.۲۵: کدام ابزار و چه نتیجه‌ای کار را به مسیر صفحه برد (عیب‌یابی «چرا اپ موزیک باز شد»)
+                    // ۲.۲۵.۱: نتیجه فقط یک سؤال/انتخاب لازم دارد (MULTIPLE، NOT_FOUND…): همان مدل سریع، بی اسکرین‌شات
+                    light = ModelRoute.lightFollowUp(results.map { it.first.name to it.second }, quickHandoff)
+                    if (light) firstTaskLook = false
+                    service.speaker.log("route: quick → task (follow-up: $why)${if (light) " light → ${prefs.quickModel}" else ""} ${RouteLog.detail(results.map { it.first.name to it.second })}")
+                    AckTiming.markRoute()
                     mode = RequestRoute.Mode.TASK
                     ModelHistory.forOtherModel(contents)
                 }
@@ -505,6 +644,21 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     private data class Offer(val prevRequest: String)
+
+    /** ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار»: (فراخوانی ابزار، سازنده‌ی جواب (متن، گفتار، با صدا؟)) */
+    private fun localFast(request: String): Pair<FunctionCall, (String) -> Triple<String, String?, Boolean>>? {
+        val now = java.util.Calendar.getInstance()
+        return when (val fi = FastIntent.parse(request, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE))) {
+            is FastIntent.Intent.Timer -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "timer").put("seconds", fi.seconds).put("description", "تایمر")) to
+                { _: String -> FastIntent.timerReply(fi.seconds).let { Triple(it.first, it.second, true) } }
+            is FastIntent.Intent.Alarm -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "alarm").put("hour", fi.hour).put("minute", fi.minute).put("description", "آلارم")) to
+                { _: String -> FastIntent.alarmReply(fi.hour, fi.minute).let { Triple(it.first, it.second, true) } }
+            // آهنگ: روی خود آهنگ حرف زده نمی‌شود (مثل پخش محلیِ وسط موزیک)
+            FastIntent.Intent.PlayAny -> FunctionCall(null, "play_media", JSONObject().put("query", "").put("kind", "music").put("description", "پخش آهنگ")) to
+                { _: String -> Triple(LocalPlayer.title.takeIf { it.isNotBlank() }?.let { "پخش «$it»" } ?: "پخش شد.", null, false) }
+            null -> null
+        }
+    }
 
     /** دستور تماس محلی: خودِ درخواست، یا «آره» به پیشنهاد تماسی که جواب قبلی داده بود. */
     private fun localCall(request: String): Pair<CallIntent.Call, Offer>? {

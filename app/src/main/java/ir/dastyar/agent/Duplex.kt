@@ -44,16 +44,21 @@ object DuplexPolicy {
         return true
     }
 
-    data class Gate(val needMs: Int, val onsetMs: Int, val echoMargin: Double, val strictWhenNoRef: Boolean)
+    /**
+     * ۲.۲۵: [minAbs] کف مطلق آستانه. تا ۲.۲۴ همیشه ۹۰۰ بود؛ روی VOICE_COMMUNICATION (AEC + NS گوشی + NLMS خودمان) صدای
+     * کاربر بعد از حذف پژواک اغلب زیر ۹۰۰ است و در لاگ دستگاه وسط یک TTS ۱۹٫۹ ثانیه‌ای حتی یک «شروع احتمالی» هم ثبت نشد.
+     * با مرجع PCM، آستانه‌ی واقعی را پژواک باقی‌مانده تعیین می‌کند (OwnVoiceGate: ضریب جفت‌شدگی × مرجع × حاشیه)، پس کف پایین‌تر امن است.
+     */
+    data class Gate(val needMs: Int, val onsetMs: Int, val echoMargin: Double, val strictWhenNoRef: Boolean, val minAbs: Double = 900.0)
 
     /**
      * پارامترهای VAD گفت‌وگوی هم‌زمان. با مرجع PCM صدای ولورا (و AEC): حرف پیوسته‌ی ۲۰۰ میلی‌ثانیه کافی است (قطع TTS در
      * ~۲۲۰-۲۶۰ میلی‌ثانیه). بدون مرجع روی بلندگو سخت‌گیرتر (۲۵۰ + ۱۰۰ OwnVoiceGate). با هدفون پژواکی نیست.
      */
     fun gate(haveRef: Boolean, onSpeaker: Boolean, platformAec: Boolean): Gate = when {
-        !onSpeaker -> Gate(needMs = 160, onsetMs = 60, echoMargin = 1.5, strictWhenNoRef = false)
-        haveRef -> Gate(needMs = 200, onsetMs = 60, echoMargin = if (platformAec) 2.2 else 2.6, strictWhenNoRef = true)
-        else -> Gate(needMs = 250, onsetMs = 80, echoMargin = if (platformAec) 2.4 else 3.0, strictWhenNoRef = true)
+        !onSpeaker -> Gate(needMs = 160, onsetMs = 60, echoMargin = 1.5, strictWhenNoRef = false, minAbs = 400.0)
+        haveRef -> Gate(needMs = 200, onsetMs = 60, echoMargin = if (platformAec) 2.2 else 2.6, strictWhenNoRef = true, minAbs = if (platformAec) 450.0 else 600.0)
+        else -> Gate(needMs = 250, onsetMs = 80, echoMargin = if (platformAec) 2.4 else 3.0, strictWhenNoRef = true, minAbs = 900.0)
     }
 
     /** کمترین حرف واقعی برای اجرا: وسط حرف ولورا کوتاه‌تر؛ برای لغو کاری که بی‌صدا در جریان است بیشتر (صدای اتاق کار را نکُشد) */

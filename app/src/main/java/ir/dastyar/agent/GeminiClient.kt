@@ -1,6 +1,7 @@
 package ir.dastyar.agent
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -42,6 +43,45 @@ data class ModelTurn(
  */
 class GeminiClient(private val prefs: Prefs) {
     companion object {
+        /**
+         * ۲.۲۵.۲: یک کلاینت (و یک استخر اتصال) برای همه‌ی GeminiClient ها، با اتصال‌های زنده‌ی ۵ دقیقه‌ای؛
+         * گرم کردن اتصال ([prewarm]) در لحظه‌ی بیدارباش TLS/اتصال را پیش از رونویسی و مسیر سریع آماده می‌کند.
+         * (لاگ ۲.۲۵.۱: مدل سریع برای «هستی؟» ۵٫۵ ثانیه.)
+         */
+        val SHARED_HTTP: OkHttpClient = OkHttpClient.Builder()
+            .connectTimeout(12, TimeUnit.SECONDS)
+            .readTimeout(45, TimeUnit.SECONDS)
+            .writeTimeout(30, TimeUnit.SECONDS)
+            .callTimeout(60, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(5, 5, TimeUnit.MINUTES))
+            .build()
+
+        /**
+         * ۲.۲۵.۲: مسیر سریع (۱ تا ۴ کلمه) اگر تا این زمان جواب نداد، همان درخواست دوباره هم‌زمان فرستاده می‌شود و اولین جواب
+         * استفاده می‌شود (لاگ ۲.۲۵.۱: ۴٫۹ و ۵٫۵ ثانیه برای مدل سریع؛ معمولاً ~۰٫۹ ثانیه).
+         */
+        const val QUICK_HEDGE_MS = 2500L
+
+        @Volatile private var lastPrewarm = 0L
+        /** حداقل فاصله‌ی دو گرم کردن */
+        const val PREWARM_EVERY_MS = 20_000L
+
+        /** گرم کردن اتصال به سرور مدل (درخواست سبک فهرست مدل‌ها، بی‌انتظار). هرگز استثنا نمی‌دهد. */
+        fun prewarm(prefs: Prefs, now: Long = System.currentTimeMillis()) {
+            if (now - lastPrewarm < PREWARM_EVERY_MS) return
+            val key = prefs.apiKey
+            if (key.isBlank()) return
+            lastPrewarm = now
+            try {
+                val b = prefs.baseUrl.trimEnd('/').let { if (it.endsWith("/v1beta") || it.endsWith("/v1")) it else "$it/v1beta" }
+                val req = Request.Builder().url("$b/models?pageSize=1").header("x-goog-api-key", key).get().build()
+                SHARED_HTTP.newCall(req).enqueue(object : Callback {
+                    override fun onResponse(call: Call, response: Response) { try { response.close() } catch (_: Throwable) {} }
+                    override fun onFailure(call: Call, e: IOException) {}
+                })
+            } catch (_: Throwable) {}
+        }
+
         /** کش حافظه‌ای شماره‌ی thinkingConfig پذیرفته‌شده (کنار Prefs، برای نخواندن مکرر) */
         private val accepted = java.util.concurrent.ConcurrentHashMap<String, Int>()
         /** «off» در تنظیمات یعنی کمترین سطح فکر، نه «هیچ تنظیمی» (که مدل را به پیش‌فرض نامعلوم خودش می‌سپرد). */
@@ -65,12 +105,7 @@ class GeminiClient(private val prefs: Prefs) {
         }
     }
 
-    private val http = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(45, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .callTimeout(60, TimeUnit.SECONDS)
-        .build()
+    private val http = SHARED_HTTP
 
     private val json = "application/json; charset=utf-8".toMediaType()
 
@@ -172,7 +207,9 @@ class GeminiClient(private val prefs: Prefs) {
             if (i > 0) logThinking("fallback: using $m after ${models[i - 1]} (${skipWhy[models[i - 1]] ?: "failed"})")
             // امضای فکر مدل دیگر برای این مدل معتبر نیست
             val c = if (i > 0) JSONArray(contents.toString()).also { ModelHistory.forOtherModel(it) } else contents
-            when (val r = generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0)) {
+            val outcome = if (quick && i == 0) hedged(m) { generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = false) }
+                else generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0)
+            when (val r = outcome) {
                 is Outcome.Ok -> { lastModel = m; return r.turn }
                 Outcome.Quota -> quotaHit = true
                 Outcome.Unavailable -> {}
@@ -180,6 +217,19 @@ class GeminiClient(private val prefs: Prefs) {
         }
         if (quotaHit) throw GeminiException(ModelQuota.TODAY_TEXT, quotaToday = true)
         throw GeminiException("سرور Gemini شلوغ است. کمی بعد امتحان کنید.")
+    }
+
+    /** اولین جواب موفق از یک یا (بعد از [QUICK_HEDGE_MS]) دو درخواست هم‌زمان */
+    private suspend fun hedged(model: String, call: suspend () -> Outcome): Outcome = coroutineScope {
+        val a = async { call() }
+        val early = withTimeoutOrNull(QUICK_HEDGE_MS) { a.await() }
+        if (early != null) return@coroutineScope early
+        logThinking("quick: no answer from $model after ${QUICK_HEDGE_MS}ms → hedged second request")
+        val b = async { call() }
+        val first = kotlinx.coroutines.selects.select<Pair<Int, Outcome>> { a.onAwait { 0 to it }; b.onAwait { 1 to it } }
+        val result = if (first.second is Outcome.Ok) first.second else (if (first.first == 0) b else a).await()
+        a.cancel(); b.cancel()
+        result
     }
 
     private fun logThinking(msg: String) { try { DastyarApp.app.speaker.log(msg) } catch (_: Throwable) {} }
@@ -342,7 +392,7 @@ class GeminiClient(private val prefs: Prefs) {
         val key = prefs.apiKey
         if (key.isBlank()) throw GeminiException("کلید API وارد نشده است.")
         val prompt = "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
-            "Output only the transcript, nothing else. If there is no clear speech, output an empty string." +
+            "Output only the transcript, nothing else. If there is no clear speech, output an empty string." + SttScript.PROMPT_RULE +
             (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»" + (if (WakeMatcher.aliases(wakeWord).contains("Velora")) " (Velora)" else "") +
                 "; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said." else "")
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
@@ -430,7 +480,10 @@ class GeminiClient(private val prefs: Prefs) {
      * فراخوانی کوچک و ارزان با مدل lite (بله/نه، استخراج واقعیت‌ها، خلاصه‌ی گفت‌وگو). null یعنی خطا.
      * کمترین سطح فکر با زنجیره‌ی ThinkingPolicy (minimal → low → …).
      */
-    suspend fun quickText(prompt: String, maxTokens: Int = 256, temperature: Double = 0.0): String? = withContext(Dispatchers.IO) {
+    suspend fun quickText(prompt: String, maxTokens: Int = 256, temperature: Double = 0.0, timeoutMs: Long = 0L): String? =
+        if (timeoutMs > 0) withTimeoutOrNull(timeoutMs) { quickTextRaw(prompt, maxTokens, temperature) } else quickTextRaw(prompt, maxTokens, temperature)
+
+    private suspend fun quickTextRaw(prompt: String, maxTokens: Int, temperature: Double): String? = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) return@withContext null
         val model = pick(prefs.quickModel) ?: return@withContext null

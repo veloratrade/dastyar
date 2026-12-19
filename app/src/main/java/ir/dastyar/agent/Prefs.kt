@@ -113,6 +113,32 @@ class Prefs(context: Context) {
         get() = sp.getInt("orb_mini_y", -1)
         set(v) = sp.edit().putInt("orb_mini_y", v).apply()
 
+    /** 2.26 (#3): گوی انتخاب‌شده (OrbCatalog؛ پیش‌فرض دود طلایی) */
+    var orbStyle: String
+        get() = OrbCatalog.normalize(sp.getString("orb_style", OrbCatalog.DEFAULT))
+        set(v) = sp.edit().putString("orb_style", OrbCatalog.normalize(v)).apply()
+
+    /** 2.26 (#4): رنگ هر گوی (OrbTint.format) */
+    var orbTints: String
+        get() = sp.getString("orb_tints", "") ?: ""
+        set(v) = sp.edit().putString("orb_tints", v).apply()
+    fun orbTint(orb: String): String = OrbTint.parse(orbTints)[OrbCatalog.normalize(orb)] ?: OrbTint.ORIGINAL
+    fun setOrbTint(orb: String, tint: String) { orbTints = OrbTint.format(OrbTint.with(OrbTint.parse(orbTints), OrbCatalog.normalize(orb), tint)) }
+
+    /** 2.26 (#7): شهر ابزارک هوا (Open-Meteo؛ بدون اجازه‌ی مکان) و آخرین جواب */
+    var weatherCity: String
+        get() = (sp.getString("weather_city", HomeWidgets.DEFAULT_CITY) ?: HomeWidgets.DEFAULT_CITY).ifBlank { HomeWidgets.DEFAULT_CITY }
+        set(v) = sp.edit().putString("weather_city", v.trim()).apply()
+    var weatherCacheJson: String
+        get() = sp.getString("weather_cache", "") ?: ""
+        set(v) = sp.edit().putString("weather_cache", v).apply()
+    var weatherCacheAt: Long
+        get() = sp.getLong("weather_cache_at", 0L)
+        set(v) = sp.edit().putLong("weather_cache_at", v).apply()
+    var weatherCacheCity: String
+        get() = sp.getString("weather_cache_city", "") ?: ""
+        set(v) = sp.edit().putString("weather_cache_city", v).apply()
+
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String
@@ -188,6 +214,14 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("own_aec", true)
         set(v) = sp.edit().putBoolean("own_aec", v).apply()
 
+    /**
+     * ۲.۲۵.۲: AEC خود گوشی روی میکروفون گفت‌وگوی هم‌زمان (VOICE_RECOGNITION) به‌عنوان گزینه؛ AecArbiter با ERLE مؤثر بین آن و
+     * NLMS خودمان انتخاب می‌کند. خاموش = فقط NLMS خودمان (رفتار ۲.۲۵.۱).
+     */
+    var platformAecBarge: Boolean
+        get() = sp.getBoolean("platform_aec_barge", true)
+        set(v) = sp.edit().putBoolean("platform_aec_barge", v).apply()
+
     /** بلندی پخش‌کننده‌ی ولورا وقتی بیدارباش روشن است (۵۰ تا ۱۰۰٪؛ پیش‌فرض ۱۰۰ = بدون کم کردن) */
     var playerListenVolume: Int
         get() = sp.getInt("player_listen_vol", 100).coerceIn(50, 100)
@@ -204,8 +238,13 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("wake_screen_off", v).apply()
 
     var wakeSound: String
-        get() = sp.getString("wake_sound", "pro") ?: "pro"
+        get() = sp.getString("wake_sound", Earcon.SIGNATURE) ?: Earcon.SIGNATURE
         set(v) = sp.edit().putString("wake_sound", v).apply()
+
+    /** ۲.۲۶ (#9): صدای امضا وقتی کاری تمام شد */
+    var taskDoneSound: Boolean
+        get() = sp.getBoolean("task_done_sound", true)
+        set(v) = sp.edit().putBoolean("task_done_sound", v).apply()
 
     var wakeVibrate: Boolean
         get() = sp.getBoolean("wake_vibrate", true)
@@ -222,6 +261,27 @@ class Prefs(context: Context) {
             return liveModelFor(sp.getString("live_model", DEFAULT_LIVE_MODEL))
         }
         set(v) = sp.edit().putString("live_model", v).apply()
+
+    // ───── ۲.۲۷ امنیت و تشخیص صدا
+    /** #10: فقط به صدای صاحب گوشی جواب بده (بعد از ثبت صدا روشن می‌شود) */
+    var speakerVerify: Boolean
+        get() = sp.getBoolean("speaker_verify", false)
+        set(v) = sp.edit().putBoolean("speaker_verify", v).apply()
+
+    /** #10: بردارهای صدای ثبت‌شده (SpeakerVerify.encode)؛ رمزگذاری‌شده مثل بقیه‌ی تنظیمات */
+    var voiceprint: String
+        get() = sp.getString("voiceprint", "") ?: ""
+        set(v) = sp.edit().putString("voiceprint", v).apply()
+
+    /** #11: روی صفحه‌ی قفل هیچ کاری بدون باز کردن قفل (پیش‌فرض: کارهای ساده آزاد) */
+    var lockStrict: Boolean
+        get() = sp.getBoolean("lock_strict", false)
+        set(v) = sp.edit().putBoolean("lock_strict", v).apply()
+
+    /** #12: ضد پخش دوباره‌ی صدای ضبط‌شده */
+    var antiReplay: Boolean
+        get() = sp.getBoolean("anti_replay", true)
+        set(v) = sp.edit().putBoolean("anti_replay", v).apply()
 
     var onboardingDone: Boolean
         get() = sp.getBoolean("onboarding_done", false)

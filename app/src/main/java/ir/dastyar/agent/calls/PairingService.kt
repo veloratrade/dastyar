@@ -65,7 +65,7 @@ class PairingService : Service() {
     private fun notif(title: String, text: String, withInput: Boolean): android.app.Notification {
         val nm = getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CH) == null) nm.createNotificationChannel(NotificationChannel(CH, "جفت کردن ولورا", NotificationManager.IMPORTANCE_HIGH))
-        val b = NotificationCompat.Builder(this, CH).setSmallIcon(R.drawable.ic_v_mark).setContentTitle(title).setContentText(text)
+        val b = NotificationCompat.Builder(this, CH).setSmallIcon(R.drawable.ic_notif_velora).setContentTitle(title).setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text)).setOnlyAlertOnce(false).setPriority(NotificationCompat.PRIORITY_HIGH)
         if (withInput) {
             val ri = RemoteInput.Builder(KEY).setLabel("کد ۶ رقمی").build()

@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -23,6 +24,7 @@ import kotlinx.coroutines.launch
 class SettingsActivity : AppCompatActivity() {
     private val prefs get() = DastyarApp.app.prefs
     private lateinit var permsBox: LinearLayout
+    private var swSpeaker: MaterialSwitch? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -40,6 +42,10 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(UiKit.section(this, "راه‌اندازی و مجوزها"))
         permsBox = UiKit.card(this)
         root.addView(permsBox)
+
+        // ───── ۲.۲۶ (#3): گوی ولورا — ۱۹ گوی با پیش‌نمایش زنده
+        root.addView(UiKit.section(this, "گوی ولورا"))
+        root.addView(buildOrbPicker())
 
         // ───── هوش مصنوعی
         root.addView(UiKit.section(this, "هوش مصنوعی (Gemini)"))
@@ -192,6 +198,9 @@ class SettingsActivity : AppCompatActivity() {
         wk.addView(sndRow)
         val swVib = MaterialSwitch(this).apply { isChecked = prefs.wakeVibrate; setOnCheckedChangeListener { _, b -> prefs.wakeVibrate = b } }
         wk.addView(UiKit.settingRow(this, "لرزش کوتاه موقع بیدار شدن", null, swVib))
+        // ۲.۲۶ (#9): صدای امضای ولورا در پایان کار
+        val swDone = MaterialSwitch(this).apply { isChecked = prefs.taskDoneSound; setOnCheckedChangeListener { _, b -> prefs.taskDoneSound = b; if (b) Sounds.done(ctx) } }
+        wk.addView(UiKit.settingRow(this, "صدای امضا در پایان کار", "نت کوتاه ولورا وقتی کاری انجام شد", swDone))
         wk.addView(phrase)
         wk.addView(UiKit.secondaryButton(this, "ذخیره‌ی کلمه") {
             prefs.wakePhrase = phrase.text.toString()
@@ -213,6 +222,26 @@ class SettingsActivity : AppCompatActivity() {
         wk.addView(dlBar); wk.addView(wstatus)
         wstatus.text = if (prefs.wakeEnabled) (if (WakeWordService.isRunning) "✓ در حال گوش دادن" else "روشن") else "خاموش"
         root.addView(wk)
+
+        // ───── ۲.۲۷: امنیت و تشخیص صدا (#10 #11 #12)
+        root.addView(UiKit.section(this, "امنیت و تشخیص صدا"))
+        val sec = UiKit.card(this)
+        swSpeaker = MaterialSwitch(this).apply {
+            isChecked = prefs.speakerVerify && !SpeakerVerify.decode(prefs.voiceprint).isEmpty
+            setOnCheckedChangeListener { _, b ->
+                if (b && SpeakerVerify.decode(prefs.voiceprint).isEmpty) { isChecked = false; startActivity(Intent(ctx, VoiceEnrollActivity::class.java)); return@setOnCheckedChangeListener }
+                prefs.speakerVerify = b; AudioDiag.log("settings", "speakerVerify=$b")
+            }
+        }
+        sec.addView(UiKit.settingRow(this, "فقط به صدای من جواب بده", "صدای شما یک بار ثبت می‌شود و ولورا به صدای دیگران جواب نمی‌دهد؛ آفلاین، روی همین گوشی", swSpeaker))
+        sec.addView(UiKit.settingRow(this, "ثبت یا آزمایش صدای من", "چهار جمله‌ی کوتاه", null) { startActivity(Intent(ctx, VoiceEnrollActivity::class.java)) })
+        sec.addView(UiKit.divider(this))
+        val swReplay = MaterialSwitch(this).apply { isChecked = prefs.antiReplay; setOnCheckedChangeListener { _, b -> prefs.antiReplay = b; if (!b) ReplayStore.clear(ctx); AudioDiag.log("settings", "antiReplay=$b") } }
+        sec.addView(UiKit.settingRow(this, "ضد پخش صدای ضبط‌شده", "پخش دوباره‌ی ضبطِ یک دستور قبلی شما اجرا نمی‌شود؛ وقتی خود گوشی گفتار پخش می‌کند فقط کارهای ساده انجام می‌شود", swReplay))
+        sec.addView(UiKit.divider(this))
+        val swLock = MaterialSwitch(this).apply { isChecked = prefs.lockStrict; setOnCheckedChangeListener { _, b -> prefs.lockStrict = b; AudioDiag.log("settings", "lockStrict=$b") } }
+        sec.addView(UiKit.settingRow(this, "روی صفحه‌ی قفل هیچ کاری بی باز کردن قفل", "خاموش (پیش‌فرض): ساعت، تایمر، آلارم، آهنگ و تماس با مخاطب بدون باز کردن قفل؛ پیام، تماس با شماره‌ی ناشناس، پرداخت و هر کار روی صفحه فقط بعد از باز کردن قفل", swLock))
+        root.addView(sec)
 
         // ───── تماس و گفت‌وگو
         root.addView(UiKit.section(this, "تماس و گفت‌وگو"))
@@ -298,14 +327,15 @@ class SettingsActivity : AppCompatActivity() {
         // ───── درباره‌ی ولورا
         root.addView(UiKit.section(this, "درباره‌ی ولورا"))
         val about = UiKit.card(this)
-        about.addView(UiKit.row(this).apply {
-            addView(UiKit.logoBadge(ctx, 56).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = UiKit.dp(ctx, 14) })
-            val col = UiKit.column(ctx)
-            col.addView(UiKit.text(ctx, "ولورا", 18f, UiKit.PRIMARY2, true))
-            val ver = BuildConfig.VERSION_NAME
-            col.addView(UiKit.text(ctx, "نسخه‌ی " + FaDigits.toFa(ver) + " · ساخته‌ی تیم ولورا", 13f, UiKit.MUTED))
-            addView(col)
-        })
+        // ۲.۲۶ (#6): سربرگ «درباره» با نشان تأییدشده و نوشته‌ی VELORA
+        about.addView(android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.velora_lockup)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            adjustViewBounds = true
+            contentDescription = "نشان ولورا"
+        }, LinearLayout.LayoutParams(-1, UiKit.dp(ctx, 190)).apply { bottomMargin = UiKit.dp(ctx, 10) })
+        about.addView(UiKit.text(ctx, "ولورا", 18f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER })
+        about.addView(UiKit.text(ctx, "نسخه‌ی " + FaDigits.toFa(BuildConfig.VERSION_NAME) + " · ساخته‌ی تیم ولورا", 13f, UiKit.MUTED).apply { gravity = Gravity.CENTER })
         root.addView(about)
 
         // ───── عیب‌یابی
@@ -336,7 +366,124 @@ class SettingsActivity : AppCompatActivity() {
         for (i in 0 until root.childCount) UiKit.fadeInUp(root.getChildAt(i), minOf(i, 12) * 22L)
     }
 
-    override fun onResume() { super.onResume(); renderPerms() }
+    override fun onResume() {
+        super.onResume(); renderPerms()
+        // ۲.۲۷: بعد از برگشت از «ثبت صدای من»
+        swSpeaker?.let { sw -> val on = prefs.speakerVerify && !SpeakerVerify.decode(prefs.voiceprint).isEmpty; if (sw.isChecked != on) sw.isChecked = on }
+    }
+
+    // ───── انتخاب گوی (#3)
+    private lateinit var orbPreview: VeloraOrb
+    private lateinit var orbName: TextView
+    private val orbTiles = mutableListOf<Pair<String, View>>()
+
+    private fun buildOrbPicker(): LinearLayout {
+        val ctx = this
+        val card = UiKit.card(this)
+        val sel = prefs.orbStyle
+        // پیش‌نمایش زنده: همان گوی، همان حرکت خانه
+        orbPreview = VeloraOrb(this).apply {
+            orbId = sel; bars = false; mode = OrbView.Mode.IDLE
+            contentDescription = "پیش‌نمایش گوی"
+        }
+        card.addView(FrameLayout(this).apply {
+            addView(orbPreview, FrameLayout.LayoutParams(UiKit.dp(ctx, 168), UiKit.dp(ctx, 168), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(-1, UiKit.dp(ctx, 180)))
+        orbName = UiKit.text(this, OrbCatalog.byId(sel).fa, 15f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER }
+        card.addView(orbName, LinearLayout.LayoutParams(-1, -2))
+        for (g in OrbCatalog.Group.values()) {
+            card.addView(UiKit.text(this, g.fa, 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+            OrbCatalog.inGroup(g).forEach { o ->
+                val tile = UiKit.column(this).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4))
+                    isClickable = true; isFocusable = true
+                    contentDescription = "گوی " + o.fa
+                    val thumb = VeloraOrb(ctx).apply { orbId = o.id; bars = false; animate = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+                    addView(FrameLayout(ctx).apply {
+                        tag = "ring"
+                        setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                        addView(thumb, FrameLayout.LayoutParams(UiKit.dp(ctx, 58), UiKit.dp(ctx, 58)))
+                    })
+                    addView(UiKit.text(ctx, o.fa, 11f, UiKit.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 4), 0, 0) },
+                        LinearLayout.LayoutParams(UiKit.dp(ctx, 76), -2))
+                    setOnClickListener { pickOrb(o.id) }
+                }
+                orbTiles.add(o.id to tile)
+                row.addView(tile)
+            }
+            card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+        // ───── ردیف رنگ (#4): رنگ همین گوی، همان لحظه
+        card.addView(UiKit.text(this, "رنگ گوی", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) })
+        val tints = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        OrbTint.ALL.forEach { t ->
+            val sw = UiKit.column(this).apply {
+                gravity = Gravity.CENTER_HORIZONTAL
+                setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 2))
+                isClickable = true; isFocusable = true
+                contentDescription = "رنگ " + t.fa
+                addView(FrameLayout(ctx).apply {
+                    tag = "ring"
+                    setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                    addView(View(ctx).apply {
+                        background = android.graphics.drawable.GradientDrawable().apply {
+                            shape = android.graphics.drawable.GradientDrawable.OVAL
+                            if (t.rgb == null) { colors = intArrayOf(UiKit.c("#F5D27A"), UiKit.c("#A78BFA"), UiKit.c("#3FD8C8")); gradientType = android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT }
+                            else setColor(0xFF000000.toInt() or t.rgb)
+                            setStroke(UiKit.dp(ctx, 1), UiKit.c("#33FFFFFF"))
+                        }
+                    }, FrameLayout.LayoutParams(UiKit.dp(ctx, 30), UiKit.dp(ctx, 30)))
+                })
+                addView(UiKit.text(ctx, t.fa, 10f, UiKit.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 3), 0, 0) },
+                    LinearLayout.LayoutParams(UiKit.dp(ctx, 64), -2))
+                setOnClickListener { OrbArt.setTint(prefs.orbStyle, t.id); paintTints() }
+            }
+            tintViews.add(t.id to sw)
+            tints.addView(sw)
+        }
+        card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tints) })
+        paintOrbTiles()
+        paintTints()
+        return card
+    }
+
+    private val tintViews = mutableListOf<Pair<String, View>>()
+
+    private fun paintTints() {
+        val cur = prefs.orbTint(prefs.orbStyle)
+        tintViews.forEach { (id, v) ->
+            v.findViewWithTag<View>("ring").background = if (id == cur) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(UiKit.dp(this@SettingsActivity, 2), UiKit.c(UiKit.PRIMARY2))
+            } else null
+            v.isSelected = id == cur
+        }
+    }
+
+    private fun pickOrb(id: String) {
+        OrbArt.select(id)
+        orbPreview.orbId = id
+        orbName.text = OrbCatalog.byId(id).fa
+        // لحظه‌ای «گوش دادن» تا حرکت و نور گوی تازه دیده شود
+        orbPreview.mode = OrbView.Mode.LISTENING
+        orbPreview.removeCallbacks(previewIdle); orbPreview.postDelayed(previewIdle, 1400)
+        paintOrbTiles()
+        paintTints()
+    }
+
+    private val previewIdle = Runnable { if (::orbPreview.isInitialized) orbPreview.mode = OrbView.Mode.IDLE }
+
+    private fun paintOrbTiles() {
+        val sel = prefs.orbStyle
+        orbTiles.forEach { (id, tile) ->
+            val ring = tile.findViewWithTag<View>("ring")
+            ring.background = if (id == sel) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(UiKit.dp(this@SettingsActivity, 2), UiKit.c(UiKit.PRIMARY2))
+            } else null
+            tile.isSelected = id == sel
+        }
+    }
 
     override fun finish() {
         super.finish()

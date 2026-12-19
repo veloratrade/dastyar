@@ -2,7 +2,8 @@ name: Build signed APK
 
 on:
   push:
-    branches: [ main, master ]
+    # feature/**: فقط تست + ساخت APK به‌صورت artifact؛ انتشار نسخه/تگ فقط از main/master (پایین را ببینید)
+    branches: [ main, master, 'feature/**' ]
   # PRها: تست + ساخت APK و بارگذاری به‌عنوان artifact (بدون انتشار نسخه)
   pull_request:
     branches: [ main, master ]
@@ -64,9 +65,9 @@ jobs:
           path: Velora-${{ env.VER }}.apk
           retention-days: 14
 
-      # انتشار فقط با push به main/master (یا اجرای دستی)؛ PR هرگز نسخه/تگ منتشر نمی‌کند
+      # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند
       - name: Publish release
-        if: github.event_name != 'pull_request'
+        if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ env.VER }}

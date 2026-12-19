@@ -20,6 +20,11 @@ object CallIntent {
     private val toWho = Regex("^(?:به|ب)\\s+(.{1,48}?)\\s+$VERB(?:\\s+(.*))?$")
     private val withWho = Regex("^با\\s+(.{1,48}?)\\s+$VERB(?:\\s+(.*))?$")
     private val verbFirst = Regex("^$VERB\\s+(?:به|با)\\s+(.+)$")
+    /** ۲.۲۵.۱: «زنگ بزن یوسف» (بی «به»)، «یوسف رو زنگ بزن»، «مامان زنگ بزن» */
+    private val verbFirstBare = Regex("^$VERB\\s+(?!به\\s|با\\s|ب\\s)(.+)$")
+    private val objRo = Regex("^(.{1,40}?)\\s+(?:رو|را)\\s+$VERB(?:\\s+(.*))?$")
+    private val bare = Regex("^(\\S+(?:\\s\\S+)?)\\s+$VERB(?:\\s+(.*))?$")
+    private val notWho = setOf("یه", "یک", "دوباره", "الان", "بعدا", "فوری", "سریع", "لطفا", "حتما", "خودت", "برام", "واسم", "بعد", "فردا", "امشب", "بازم", "باز", "میشه", "زود")
     private val goalHead = Regex("^(?:و\\s+)?$PRONOUN$GOAL_VERB(?:\\s|$)")
     private val goalInside = Regex("\\s(?:و\\s+)?$PRONOUN$GOAL_VERB(?:\\s|$)")
     private val soft = setOf("لطفا", "الان", "همین الان", "سریع", "فوری", "ممنون", "مرسی", "دیگه", "برام", "واسم")
@@ -29,21 +34,27 @@ object CallIntent {
     private fun n(s: String) = FaDigits.toLatin(FaText.norm(s)).trimEnd('.', '!', '؟', '?', '،', ' ')
 
     fun parse(text: String): Call? {
-        val t = lead.replace(n(text), "").trim()
+        // ۲.۲۵.۱: اسم بیدارباشِ تنظیم‌شده (مثلاً «سارا»)، نه فقط «ولورا»
+        val t = lead.replace(n(WakeName.stripLead(n(text))), "").trim()
         if (t.isEmpty()) return null
         toWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
         withWho.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
-        verbFirst.matchEntire(t)?.let { m ->
-            val rest = m.groupValues[1]
-            val g = goalInside.find(rest)
-            return if (g == null) build(rest, "") else build(rest.substring(0, g.range.first), rest.substring(g.range.first))
-        }
+        verbFirst.matchEntire(t)?.let { m -> return splitGoal(m.groupValues[1]) }
+        verbFirstBare.matchEntire(t)?.let { m -> return splitGoal(m.groupValues[1]) }
+        objRo.matchEntire(t)?.let { m -> return build(m.groupValues[1], m.groupValues[2]) }
+        bare.matchEntire(t)?.let { m -> if (m.groupValues[1].split(' ').none { it in notWho }) return build(m.groupValues[1], m.groupValues[2]) }
         return null
+    }
+
+    private fun splitGoal(rest: String): Call? {
+        if (goalHead.containsMatchIn(rest)) return null
+        val g = goalInside.find(rest)
+        return if (g == null) build(rest, "") else build(rest.substring(0, g.range.first), rest.substring(g.range.first))
     }
 
     private fun build(whoRaw: String, tailRaw: String): Call? {
         val who = whoRaw.trim().trimEnd('،', ',')
-        if (who.isEmpty() || who in pronounOnly || badWho.containsMatchIn(who) || who.split(' ').size > 5) return null
+        if (who.isEmpty() || who in pronounOnly || who in notWho || badWho.containsMatchIn(who) || who.split(' ').size > 5) return null
         val tail = tailRaw.trim()
         if (tail.isEmpty() || tail.split(' ').all { it in soft }) return Call(who, "")
         if (!goalHead.containsMatchIn(tail)) return null
@@ -72,6 +83,11 @@ object CallIntent {
 
     fun reply(call: Call, result: String, rejected: String): Reply? = when {
         result == rejected -> Reply("باشه، زنگ نزدم.", null, speak = false, success = false)
+        // ۲.۲۷ (#11): تماس با شماره‌ی ناشناس (یا با صدای تأییدنشده) روی صفحه‌ی قفل و قفل باز نشد
+        result.startsWith(LockTier.SUSPECT_PREFIX) -> Reply("این دستور وسط پخش صدا از خود گوشی شنیده شد؛ برای امنیت زنگ نزدم. وقتی پخشی نیست دوباره بگو.",
+            "وَسَطِ پَخشِ صِدا شِنیدَم؛ بَرایِ اَمنیَّت زَنگ نَزَدَم. وَقتی پَخشی نیست دوباره بِگو.", success = false)
+        result.startsWith(LockTier.LOCKED_PREFIX) -> Reply("گوشی قفله؛ برای این تماس اول قفل گوشی رو باز کن و دوباره بگو.",
+            "گوشی قُفلِه؛ بَرایِ این تَماس اَوَّل قُفل رو باز کُن و دوباره بِگو.", success = false)
         result.startsWith("SMART_CALL_UNAVAILABLE") -> QuickTurn.fallbackReply(result).let { Reply(it.first, it.second, success = false) }
         result.startsWith(CallGuard.ALREADY_CALLED) -> Reply("تماس همین الان گرفته شده؛ دوباره زنگ نمی‌زنم.", null, success = false)
         result.startsWith(FinishGate.VERIFIED) && call.smart -> Reply("دارم به ${call.who} زنگ می‌زنم و خودم باهاش حرف می‌زنم؛ نتیجه رو بعد از تماس می‌گم.",

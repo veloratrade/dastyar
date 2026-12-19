@@ -54,3 +54,24 @@ object MusicIntent {
         return categoryMusic.firstOrNull { !isStreaming(it) && it in installed }
     }
 }
+
+/**
+ * ۲.۲۵: باز کردن پخش‌کننده‌ی موزیک گوشی با open_app به‌جای play_media (منطق خالص، با تست).
+ * لاگ ۲.۲۴ (۱۲:۱۸): کارِ صفحه سه قدم با اسکرین‌شات در «سامسونگ موزیک» گذراند، در حالی که پخش‌کننده‌ی داخلی ولورا (play_media)
+ * بی‌باز کردن هیچ اپی پخش می‌کند. وقتی هدف open_app همان پخش‌کننده‌ی گوشی است و کاربر صریحاً «باز کردن» نخواسته، یک بار
+ * (برای هر درخواست) به مدل گفته می‌شود play_media بزند.
+ */
+object MusicGuard {
+    const val PREFIX = "NOT_OPENED_USE_PLAY_MEDIA"
+    private val explicitOpen = Regex("باز ?کن|بازش ?کن|اجرا ?کن|اجراش ?کن|برو (تو|توی|داخل)|وارد .*شو|\\bopen\\b|\\blaunch\\b")
+
+    fun redirectOpenApp(targetIsLocalPlayer: Boolean, request: String, alreadyNudgedFor: String?): Boolean {
+        if (!targetIsLocalPlayer) return false
+        if (alreadyNudgedFor != null && alreadyNudgedFor == request) return false
+        return !explicitOpen.containsMatchIn(FaText.norm(request))
+    }
+
+    fun nudge(label: String): String = "$PREFIX: «$label» پخش‌کننده‌ی موزیک گوشی است؛ برای پخش آهنگ open_app و لمس صفحه لازم نیست. " +
+        "play_media بزن (آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی ولورا در پس‌زمینه پخش می‌شوند و کاربر همان‌جا که هست می‌ماند). " +
+        "فقط اگر کاربر صریحاً خواست خود اپ باز شود، دوباره open_app بزن."
+}

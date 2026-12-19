@@ -105,9 +105,17 @@ class MusicActions(private val service: AgentService) {
         out
     }
 
+    /** ۲.۲۵.۲: جست‌وجو با شکل‌های اسم خواننده (فارسی چسبانده‌شده، بعد لاتین برچسب فایل‌ها) */
+    private suspend fun localTracksAny(query: String): List<Track> {
+        for (v in ArtistNames.variants(query)) { val t = localTracks(v); if (t.isNotEmpty()) return t }
+        return emptyList()
+    }
+
     /** play_media */
-    suspend fun play(query: String, app: String, kind: String, request: String): String {
+    suspend fun play(query0: String, app: String, kind: String, request: String): String {
         lastVerified = null
+        // ۲.۲۵.۲: «شاد مهر» → «شادمهر» (ArtistNames)
+        val query = if (kind == "video") query0 else ArtistNames.normalize(query0)
         if (kind == "video") return playVideo(query)
         val named = app.isNotBlank()
         val source = MusicIntent.classify(request + " " + query, app)
@@ -121,8 +129,8 @@ class MusicActions(private val service: AgentService) {
         val audioPerm = if (Build.VERSION.SDK_INT >= 33) Manifest.permission.READ_MEDIA_AUDIO else Manifest.permission.READ_EXTERNAL_STORAGE
         HelperActivity.ensure(service, "ولورا برای پخش آهنگ‌های گوشی به اجازه‌ی «موسیقی و صدا» نیاز دارد", audioPerm)
         val player = namedPkg ?: service.apps.localMusicPlayer()
-        val generic = MusicIntent.isLocalPlayerName(query) || query.isBlank() || source == MusicIntent.Source.LOCAL && localTracks(query).isEmpty() && query.split(" ").size <= 3
-        val tracks = if (generic) emptyList() else localTracks(query)
+        val generic = MusicIntent.isLocalPlayerName(query) || query.isBlank() || source == MusicIntent.Source.LOCAL && localTracksAny(query).isEmpty() && query.split(" ").size <= 3
+        val tracks = if (generic) emptyList() else localTracksAny(query)
         if (!generic && tracks.isEmpty() && source == MusicIntent.Source.AUTO)
             return "NOT_FOUND: آهنگ «$query» روی خود گوشی پیدا نشد. یوتیوب/اسپاتیفای را خودسرانه باز نکن؛ با ask_user بپرس «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک (یا اپ آنلاین دیگری) پخشش کنم؟» و فقط اگر گفت آره، play_media را با app همان اپ بزن."
         val list = if (tracks.isNotEmpty()) tracks else localTracks("")

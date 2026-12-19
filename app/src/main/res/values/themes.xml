@@ -14,6 +14,10 @@
     <color name="success">#22C55E</color>
     <color name="glass">#A61F1B14</color>
     <color name="glass_line">#A63A3122</color>
+    <!-- ۲.۲۶: پالت طراحی (design/README.md) -->
+    <color name="brand_black">#0A0A0C</color>
+    <color name="brand_gold">#F5D27A</color>
+    <color name="brand_gold_deep">#8A6A1F</color>
 
     <style name="Theme.Dastyar" parent="Theme.Material3.Dark.NoActionBar">
         <item name="colorPrimary">@color/primary</item>
@@ -37,5 +41,9 @@
         <item name="android:windowNoTitle">true</item>
         <item name="android:backgroundDimEnabled">false</item>
         <item name="android:windowAnimationStyle">@null</item>
+    </style>
+    <!-- ۲.۲۶ (#6): صفحه‌ی شروع با نشان ولورا (فقط پنجره‌ی شروع؛ MainActivity بعد به Theme.Dastyar برمی‌گردد) -->
+    <style name="Theme.Dastyar.Launch" parent="Theme.Dastyar">
+        <item name="android:windowBackground">@drawable/splash_screen</item>
     </style>
 </resources>

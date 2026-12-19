@@ -260,13 +260,14 @@ class Speaker(context: Context, private val prefs: Prefs) {
         setSpeaking(true)
         job = scope.launch {
             if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
-            val played = playPcm24k(pcm)
-            log("latency: ack ${if (played) "local" else "local failed"} started in ${System.currentTimeMillis() - t0}ms")
+            // ۲.۲۵: «started in ~2.9 s» در ۲.۲۴ زمانِ پایانِ پخش بود (بعد از playPcm24k)، نه شروعش؛ حالا شروع واقعی جدا ثبت می‌شود
+            val played = playPcm24k(pcm) { log(AckTiming.startedLine(System.currentTimeMillis(), t0)) }
+            log("latency: ack ${if (played) "local" else "local failed"} finished after ${System.currentTimeMillis() - t0}ms")
             setSpeaking(false)
         }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
     }
 
-    private suspend fun playPcm24k(pcm: ByteArray): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun playPcm24k(pcm: ByteArray, onStarted: (() -> Unit)? = null): Boolean = withContext(Dispatchers.IO) {
         val t = try {
             val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
             AudioTrack.Builder()
@@ -278,12 +279,29 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val refFeed = TtsRefFeeder(24000)
         try {
             t.play()
-            refFeed.begin(t); refFeed.push(pcm)
-            if (!TrackWriter.writeAll(t, pcm) { isActive && track === t }) return@withContext false
+            // ۲.۲۵.۳: «یه لحظه…» مثل جمله‌های Live: سطح پخش (OutputLevel، مرجع انرژی barge-in) و مرجع AEC تکه‌به‌تکه، هم‌زمان با
+            // نوشتن در AudioTrack. تا ۲.۲۵.۲ OutputLevel اصلاً پر نمی‌شد (ref=-1 → آستانه‌ی بی‌مرجع ۴۸۹) و پژواک خودِ «یه لحظه…»
+            // ۰٫۳–۰٫۶ ثانیه بعد از شروعش «حرف کاربر» تأیید و قطعش می‌کرد؛ Vosk/رونویسی همان پژواک را درخواست تازه می‌دید
+            // (لاگ ۱۵:۰۱:۳۶ → MODIFY با ۲۴ نویسه «یه لحظه دارم فکر می‌کنم»). کل PCM هم یک‌جا در مرجع نوشته می‌شد (live() بعد از ۱٫۵ ثانیه false).
+            val tt = t
+            OutputLevel.begin(24000) { tt.playbackHeadPosition.toLong() and 0xffffffffL }
+            refFeed.begin(t)
+            var off = 0
+            var started = false
+            while (off < pcm.size) {
+                val len = minOf(AckAudio.CHUNK_BYTES, pcm.size - off)
+                OutputLevel.push(pcm, off, len)
+                refFeed.push(pcm, off, len)
+                if (!TrackWriter.writeAll(t, pcm.copyOfRange(off, off + len)) { isActive && track === t }) return@withContext false
+                // اولین تکه نوشته شد = صدا از همین لحظه شروع می‌شود (MODE_STREAM)
+                if (!started) { started = true; onStarted?.invoke() }
+                off += len
+            }
             val w = PlaybackWait((pcm.size / 2).toLong(), 24000, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
             while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) { refFeed.tick(); kotlinx.coroutines.delay(40) }
             true
         } catch (_: Exception) { false } finally {
+            OutputLevel.end()
             refFeed.end()
             try { t.stop() } catch (_: Exception) {}
             try { t.release() } catch (_: Exception) {}

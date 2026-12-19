@@ -64,6 +64,9 @@ class AudioDiagActivity : AppCompatActivity() {
         val sw = MaterialSwitch(this).apply { isChecked = prefs.ownAec; setOnCheckedChangeListener { _, b -> prefs.ownAec = b; AudioDiag.log("settings", "ownAec=$b") } }
         set.addView(UiKit.settingRow(this, "حذف پژواک آهنگ‌های ولورا", "بیدارباش وسط آهنگی که خود ولورا از بلندگو پخش می‌کند", sw))
         set.addView(UiKit.divider(this))
+        val swP = MaterialSwitch(this).apply { isChecked = prefs.platformAecBarge; setOnCheckedChangeListener { _, b -> prefs.platformAecBarge = b; AudioDiag.log("settings", "platformAecBarge=$b") } }
+        set.addView(UiKit.settingRow(this, "حذف پژواک گوشی هنگام قطع حرف", "خودکار: هر کدام (حذف پژواک گوشی یا ولورا) که پژواک را بیشتر کم کند", swP))
+        set.addView(UiKit.divider(this))
         val volLabel = UiKit.text(this, "", 13f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 10), 0, 0) }
         fun paintVol() { volLabel.text = "بلندی آهنگ‌های ولورا وقتی بیدارباش روشن است: ${prefs.playerListenVolume}٪" + if (prefs.playerListenVolume == 100) " (بدون تغییر)" else "" }
         paintVol()

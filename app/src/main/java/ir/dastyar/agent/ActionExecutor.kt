@@ -70,6 +70,8 @@ class ActionExecutor(private val service: AgentService) {
         val desc = a.optString("description")
         val modelRisk = SafetyGuard.parseModelRisk(a.optString("risk"))
         lastRisk = SafetyGuard.Risk.NONE
+        // ۲.۲۷ (#11): روی صفحه‌ی قفل فقط کارهای ساده؛ کار حساس اول صفحه‌ی باز کردن قفل (VoiceSecurityHub.gate)
+        service.security.gate(call.name, a)?.let { return it }
 
         fun element(): UiElement? = state.elements.getOrNull(a.optInt("index", -1))
 
@@ -476,6 +478,9 @@ class ActionExecutor(private val service: AgentService) {
      * open_app: مدل فقط اسم را می‌دهد؛ پکیج را AppMatcher (قطعی) انتخاب می‌کند. اگر مبهم بود حدس نمی‌زند و می‌پرسد.
      * بعد از باز کردن بررسی می‌کند که اپ جلو واقعاً همان پکیج باشد؛ وگرنه یک بار دیگر امتحان می‌کند.
      */
+    /** درخواستی که برایش یک بار گفته شد به‌جای باز کردن پخش‌کننده‌ی گوشی play_media بزند */
+    @Volatile private var lastMusicNudge: String? = null
+
     suspend fun openApp(name: String, rememberAs: String): String {
         val apps = service.apps
         val pkg: String = if (MusicIntent.isLocalPlayerName(name)) {
@@ -490,6 +495,14 @@ class ActionExecutor(private val service: AgentService) {
         }
         if (rememberAs.isNotBlank()) apps.remember(rememberAs, pkg)
         val label = apps.label(pkg)
+        // ۲.۲۵: پخش‌کننده‌ی موزیک گوشی برای پخش آهنگ باز نشود؛ play_media (پخش‌کننده‌ی داخلی ولورا) ترجیح دارد (MusicGuard)
+        val isLocalPlayer = MusicIntent.isLocalPlayerName(name) || try { pkg == apps.localMusicPlayer() } catch (_: Exception) { false }
+        val req = service.currentRequest
+        if (MusicGuard.redirectOpenApp(isLocalPlayer, req, lastMusicNudge)) {
+            lastMusicNudge = req
+            AudioDiag.log("music", "open_app($label) → asked model to use play_media (own player) instead; request=«${req.take(60)}»")
+            return MusicGuard.nudge(label)
+        }
         val launch = apps.launchIntent(pkg) ?: return "خطا: اپ «$label» قابل اجرا نیست."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         for (attempt in 0..1) {

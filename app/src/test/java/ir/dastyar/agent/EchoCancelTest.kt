@@ -224,4 +224,39 @@ class EchoCancelTest {
         for (k in 600 until 1600) { a += copy[k].toDouble() * copy[k]; b += p2[k].toDouble() * p2[k] }
         assertTrue(b > 0.8 * a && b < 1.2 * a)
     }
+
+    /** ۲.۲۵: مسیر پژواک ناگهان عوض شد (فیلتر غلط): خروجی هرگز از خود میکروفون بلندتر نیست و فیلتر از نو شروع می‌کند. */
+    @Test fun streamNeverAmplifiesWhenFilterDiverges() {
+        val n = fs * 9
+        val far = music(n, 3)
+        val echo = room(far, 512)
+        val rnd = Random(11)
+        val split = 5 * fs
+        val mic = DoubleArray(n) { t -> (if (t < split) echo[t] else -echo[t]) + rnd.nextGaussian() * 10 }
+        val t0 = 1_000_000_000L
+        val s = AecStream(FakeRef(far, t0), suppress = false)
+        val out = DoubleArray(n)
+        val chunk = ShortArray(1600)
+        var i = 0
+        while (i + 1600 <= n) {
+            for (k in 0 until 1600) chunk[k] = mic[i + k].coerceIn(-32768.0, 32767.0).toInt().toShort()
+            s.process(chunk, 1600, t0 + i * 62_500L)
+            for (k in 0 until 1600) out[i + k] = chunk[k].toDouble()
+            i += 1600
+        }
+        // پیش از تغییر حذف می‌کرد
+        var me = 0.0; var oe = 0.0
+        for (t in (4.0 * fs).toInt() until (4.9 * fs).toInt()) { me += mic[t] * mic[t]; oe += out[t + 512] * out[t + 512] }
+        assertTrue("ERLE before change ${10 * log10(me / oe)}", 10 * log10(me / oe) > 6.0)
+        // بعد از تغییر: هر پنجره‌ی ۱۰۰ میلی‌ثانیه‌ای حداکثر ~۱ dB بلندتر از میکروفون (بدون محافظ ~۶ dB)
+        var w = split
+        while (w + 1600 + 512 < n - 1600) {
+            var a = 0.0; var b = 0.0
+            for (t in w until w + 1600) { a += mic[t] * mic[t]; b += out[t + 512] * out[t + 512] }
+            assertTrue("window ${w / 16}ms: out/mic ${b / a}", b <= a * 1.35)
+            w += 1600
+        }
+        assertTrue(s.passthroughBlocks > 0)
+        assertTrue(s.divergenceResets > 0)
+    }
 }

@@ -13,8 +13,11 @@ import java.time.ZoneId
 object ModelQuota {
 
     const val K_EXHAUSTED = "quota_exhausted"
-    /** سقف انتظار هر درخواست مدل */
-    const val TIMEOUT_S = 20L
+    /**
+     * سقف انتظار هر درخواست مدل. ۲.۲۵.۳: ۲۰ → ۱۲ ثانیه: لاگ ۲.۲۵.۲ (۱۴:۵۱:۳۰، ۱۵:۰۲:۴۸) مدل کار دو بار ۲۰ ثانیه بی‌جواب ماند و
+     * قدم اول ۲۲ ثانیه شد (wake→first audio 24580ms)؛ مدل پشتیبان همان قدم را در ۱٫۵–۵ ثانیه جواب می‌داد.
+     */
+    const val TIMEOUT_S = 12L
     const val K_USAGE = "quota_usage"
     const val TODAY_TEXT = "سهمیه‌ی رایگان امروز Gemini تموم شد؛ فردا دوباره در خدمتم."
     const val TODAY_SPEECH = "سَهمیه‌یِ رایگانِ اِمروز تَموم شُد؛ فَردا دوبارِه دَر خِدمَتَم."

@@ -8,15 +8,19 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
 
-/** صداهای مخصوص ولورا (بیدار شدن و پایان گفت‌وگو). */
+/**
+ * صداهای مخصوص ولورا (بیدار شدن و پایان گفت‌وگو).
+ * ۲.۲۶ (#9): صدای امضای برند (earcon): آرپژ کوتاه شیشه‌ای هنگام بیدار شدن و نت فرود آرام هنگام پایان کار.
+ */
 object Sounds {
-    val WAKE = listOf("pro" to "ولورا", "chime" to "زنگوله", "soft" to "نرم", "bubble" to "حباب", "none" to "بی‌صدا")
+    val WAKE = listOf(Earcon.SIGNATURE to "امضا", "pro" to "ولورا", "chime" to "زنگوله", "soft" to "نرم", "bubble" to "حباب", "none" to "بی‌صدا")
 
     private fun res(name: String) = when (name) {
         "soft" -> R.raw.wake_soft
         "bubble" -> R.raw.wake_bubble
         "none" -> 0
         "chime" -> R.raw.wake_chime
+        Earcon.SIGNATURE -> R.raw.velora_earcon_wake
         else -> R.raw.wake_pro
     }
 
@@ -34,6 +38,9 @@ object Sounds {
             else -> play(ctx, R.raw.listen_end)
         }
     }
+
+    /** ۲.۲۶ (#9): صدای امضا در پایان کار (اگر روشن باشد) */
+    fun done(ctx: Context) { play(ctx, R.raw.velora_earcon_done) }
 
     /** نگه داشتن ارجاع تا پایان پخش، تا GC وسط صدا پاکش نکند. */
     private val live = java.util.Collections.synchronizedSet(mutableSetOf<MediaPlayer>())

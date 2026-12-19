@@ -47,6 +47,22 @@ object RequestRoute {
         return if (words <= 8 && !app) Mode.QUICK else Mode.TASK
     }
 
+    /** ۲.۲۵: چرا [classify] این مسیر را داد (برای لاگ «route: …»؛ همان ترتیب قاعده‌ها) */
+    fun why(text: String): String {
+        val t = n(text)
+        if (t.isEmpty()) return "empty → quick"
+        if (screenRef.containsMatchIn(t)) return "refers to the screen"
+        val words = t.split(' ').size
+        val inApp = inAppVerb.containsMatchIn(t)
+        val app = appNames.containsMatchIn(t)
+        if (multiStep.containsMatchIn(t)) return "multi-step wording"
+        if (app && (inApp || Regex("پیام|بفرست|بنویس|بگو").containsMatchIn(t))) return "message/in-app action in a named app"
+        if (deviceCmd.containsMatchIn(t) && !inApp && words <= 14) return "device command ($words words)"
+        if (inApp) return "in-app verb"
+        if (chat.containsMatchIn(t) && words <= 16) return "chat/question ($words words)"
+        return if (words <= 8 && !app) "short ($words words)" else if (app) "names an app" else "long request ($words words)"
+    }
+
     /** کار درباره‌ی همین صفحه است؟ (اسکرین‌شات از همان قدم اول) */
     fun aboutScreen(text: String): Boolean = screenRef.containsMatchIn(n(text))
 }
@@ -80,6 +96,32 @@ object LocalFacts {
             else -> null
         }
     }
+
+    /**
+     * ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟» — جواب محلی بی هیچ فراخوانی مدل (لاگ ۲.۲۵.۱: «سارا هستی؟» ۵٫۵ ثانیه مدل سریع و
+     * ۲۲٫۵ ثانیه تا اولین صدا). فقط وقتی کل جمله همین است (و حداکثر اسم دستیار/«خانم»/«عزیزم»)، نه «سلام، به مامان زنگ بزن».
+     * (متن، گفتار) یا null.
+     */
+    fun presence(text: String): Pair<String, String>? {
+        val t = FaText.norm(text).replace(Regex("[؟?!.،,]"), " ").replace(Regex("\\s+"), " ").trim()
+        if (t.isEmpty()) return null
+        val w = t.split(' ').filter { it.isNotBlank() && !WakeName.isName(it) && it !in presenceFillers }
+        if (w.isEmpty() || w.size > 5) return null
+        val s = w.joinToString(" ")
+        val greet = Regex("^(سلام|درود|سلامم|hi|hello|hey)( (عزیز|خوبی|خوبین|چطوری|وقت بخیر|وقتت بخیر|صبح بخیر|عصر بخیر|شب بخیر))?").find(s)
+        val rest = (if (greet != null) s.substring(greet.range.last + 1) else s).trim()
+        val hear = Regex("^(صدامو|صدام|صدای منو|منو) (داری|میشنوی|می شنوی|میاد|میره)( یا نه)?$|^(میشنوی|می شنوی)( صدامو)?$").matches(rest)
+        val here = Regex("^(هستی|اونجایی|اینجایی|بیداری|حاضری|آماده ای|آماده‌ای|اماده ای)( یا نه)?$").matches(rest)
+        return when {
+            hear -> "آره، صداتو دارم. بگو." to "آره، صِداتو دارَم. بِگو."
+            here -> "بله، اینجام. بگو." to "بَله، اینجام. بِگو."
+            greet != null && rest.isEmpty() ->
+                if (Regex("خوبی|خوبین|چطوری").containsMatchIn(s)) "سلام، ممنون! بگو چی کار کنم." to "سَلام، مَمنون! بِگو چی کار کُنَم."
+                else "سلام! بگو چی کار کنم." to "سَلام! بِگو چی کار کُنَم."
+            else -> null
+        }
+    }
+    private val presenceFillers = setOf("خانم", "خانوم", "جان", "جون", "عزیزم", "ولورا", "velora", "دیگه", "ببینم")
 
     private val ones = listOf("صفر", "یک", "دو", "سه", "چهار", "پنج", "شش", "هفت", "هشت", "نه", "ده", "یازده", "دوازده", "سیزده",
         "چهارده", "پانزده", "شانزده", "هفده", "هجده", "نوزده")
@@ -222,6 +264,12 @@ object ModelHistory {
  * مسیر سریع دقیقاً یک فراخوانی مدل است (منطق خالص، با تست): بعد از اجرای ابزارهای همان یک نوبت،
  * یا جواب محلی و پایان، یا رفتن به مسیر کار (با صفحه)؛ هرگز «قدم دوم سریع».
  */
+/** ۲.۲۵: خلاصه‌ی نتیجه‌ی ابزارهای مسیر سریع برای لاگ «route: quick → task» (منطق خالص، با تست) */
+object RouteLog {
+    fun detail(results: List<Pair<String, String>>): String =
+        results.joinToString("; ", prefix = "[", postfix = "]") { (name, res) -> "$name → ${res.replace('\n', ' ').take(90)}" }
+}
+
 object QuickTurn {
     enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, CALL_SENT, TASK }
 

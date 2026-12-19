@@ -38,7 +38,7 @@ object MediaCommands {
         if (n.isBlank()) return null
         val w = words(n)
         if (w.size > 6) return null
-        fun rest(used: Set<String>) = w.filter { it !in used && it !in filler }
+        fun rest(used: Set<String>) = w.filter { it !in used && it !in filler && !WakeName.isName(it) }
         // صدا
         val isVol = w.any { it in setOf("صدا", "صداشو", "صدای", "صدارو", "ولوم", "ولومو") } || w.any { it in setOf("بلندتر", "یواشتر", "آرومتر", "ارومتر", "louder", "quieter") }
         if (isVol) {
@@ -53,7 +53,7 @@ object MediaCommands {
             val pn = VoiceText.normFa(p)
             if (!(" $n ").contains(" $pn ")) return@any false
             val left = (" $n ").replace(" $pn ", " ").trim()
-            words(left).all { it in filler }
+            words(left).all { it in filler || WakeName.isName(it) }
         }
         if (phraseHit(pausePhrases)) return Cmd.PAUSE
         if (phraseHit(playPhrases)) return Cmd.PLAY
@@ -83,7 +83,7 @@ object MediaCommands {
         val verb = strong ?: soft ?: return null
         if (strong == null && w.none { it in songNoun }) return null
         val left = padded.replaceFirst(" ${VoiceText.normFa(verb)} ", " ")
-        val q = words(left).filter { it !in songDrop && it !in setOf("کن", "بکن", "پخش", "پلی") }
+        val q = words(left).filter { it !in songDrop && !WakeName.isName(it) && it !in setOf("کن", "بکن", "پخش", "پلی") }
         if (q.isEmpty() || q.size > 6) return null
         // «آهنگ بعدی رو بذار» و امثال آن فرمان‌اند، نه اسم آهنگ
         if (q.all { it in nextW || it in prevW || it in otherW || it in filler }) return null
