@@ -52,6 +52,16 @@ class ActionExecutor(private val service: AgentService) {
         else comm.placeCall(op.number, 0, authorized, guard, interactive = false, labelOverride = op.label, account = acct)
     }
 
+    /**
+     * hark-fixes: دنباله‌ی تماس قبلی («با سیم‌کارت دو تماس بگیر»، «دوباره زنگ بزن»): همان شماره‌ی حل‌شده، با سیم خواسته‌شده.
+     * CallGuard.check اینجا لازم نیست (خود کاربر همین الان دنباله‌ی صریح تماس را گفت)، ولی سقف «یک شماره‌گیری در هر کار» می‌ماند.
+     */
+    suspend fun redial(t: CommActions.LastTarget, simRef: SimChoice.Ref?): String {
+        lastRisk = SafetyGuard.Risk.CALL
+        if (calls.hasDialed) return CallGuard.ALREADY_CALLED + ": در همین کار یک بار شماره گرفته شده."
+        return comm.placeCall(t.number, 0, ::confirmDirect, calls, labelOverride = t.name, simRef = simRef)
+    }
+
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
     fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
 
@@ -201,7 +211,8 @@ class ActionExecutor(private val service: AgentService) {
                 calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls,
                     simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }
             "smart_call" -> { lastRisk = SafetyGuard.Risk.CALL
-                calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls) }
+                calls.check(service.currentRequest) ?: comm.smartCall(a.optString("who"), a.optString("goal"), a.optInt("choice", 0), ::confirmDirect, calls,
+                    simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
