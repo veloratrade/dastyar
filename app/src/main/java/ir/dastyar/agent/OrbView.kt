@@ -24,7 +24,7 @@ import kotlin.math.sin
  *  - فکر کردن: حلقه‌ی چرخان و ذره‌های طلایی که آرام دور گوی می‌چرخند؛
  *  - کار در اپ‌ها: گوی کوچک‌تر با درخشش پیشرفت (shimmer)؛
  *  - حرف زدن: تپش هم‌زمان با صدای واقعیِ در حال پخش (OutputLevel)؛
- * و هنگام بیدار شدن/خروج، برای لحظه‌ای به شکل «V» طلایی لوگو درمی‌آید (vMorph).
+ * و هنگام بیدار شدن/خروج، برای لحظه‌ای لوگوی تازه‌ی ولورا (velora_logo، گرد) با گوی cross-fade می‌شود (vMorph).
  */
 class OrbView(context: Context) : View(context) {
     enum class Mode { IDLE, LISTENING, THINKING, SPEAKING, WORKING, ERROR }
@@ -53,7 +53,7 @@ class OrbView(context: Context) : View(context) {
     var level: Float = 0f
         set(v) { field = field * 0.6f + v.coerceIn(0f, 1f) * 0.4f; if (!anim.isRunning) invalidate() }
 
-    /** ۰ = گوی، ۱ = نشان «V» طلایی (برای بیدار شدن و خروج) */
+    /** ۰ = گوی، ۱ = لوگوی ولورا (velora_logo) برای بیدار شدن و خروج */
     var vMorph: Float = 0f
         set(v) { field = v.coerceIn(0f, 1f); invalidate() }
 
@@ -62,7 +62,6 @@ class OrbView(context: Context) : View(context) {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val wave = Path()
-    private val vPath = Path()
     private val anim = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 4000; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
         addUpdateListener { t = (t + 0.016f) % 1000f; invalidate() }
@@ -169,8 +168,8 @@ class OrbView(context: Context) : View(context) {
             }
         }
 
-        // نشان «V» طلایی لوگو
-        if (morph > 0.01f) drawV(c, cx, cy, baseR * (0.85f + 0.15f * morph), morph)
+        // لوگوی ولورا (velora_logo) هنگام بیدار شدن/خروج
+        if (morph > 0.01f) drawLogo(c, cx, cy, baseR * (0.85f + 0.15f * morph), morph)
     }
 
     // ───── گوی جدید ولورا (همان آرت‌ورک داخل اپ: velora_orb) برای همه‌ی گوی‌ها، از جمله گوی شناور بیدارباش
@@ -280,23 +279,28 @@ class OrbView(context: Context) : View(context) {
         paint.shader = null
     }
 
-    private fun drawV(c: Canvas, cx: Float, cy: Float, s: Float, a: Float) {
-        vPath.reset()
-        vPath.moveTo(cx - 0.74f * s, cy - 0.56f * s)
-        vPath.lineTo(cx - 0.40f * s, cy - 0.56f * s)
-        vPath.lineTo(cx, cy + 0.26f * s)
-        vPath.lineTo(cx + 0.40f * s, cy - 0.56f * s)
-        vPath.lineTo(cx + 0.74f * s, cy - 0.56f * s)
-        vPath.lineTo(cx + 0.05f * s, cy + 0.70f * s)
-        vPath.lineTo(cx - 0.05f * s, cy + 0.70f * s)
-        vPath.close()
-        paint.shader = RadialGradient(cx, cy, s * 1.1f, intArrayOf(withAlpha(gold, 0.35f * a), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
+    // ───── لوگوی تازه‌ی ولورا (velora_logo) در دایره، هنگام بیدار شدن و خروج؛ با گوی cross-fade می‌شود (نشان قدیمی «V» دیگر کشیده نمی‌شود)
+    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_logo)?.mutate() } catch (_: Throwable) { null }
+    private val clip = Path()
+
+    private fun drawLogo(c: Canvas, cx: Float, cy: Float, s: Float, a: Float) {
+        val d = logo ?: return
+        val rr = s * 0.78f
+        // هاله‌ی طلایی نرم پشت لوگو
+        paint.shader = RadialGradient(cx, cy, s * 1.1f, intArrayOf(withAlpha(gold, 0.30f * a), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, s * 1.1f, paint)
-        paint.shader = LinearGradient(cx, cy - 0.6f * s, cx, cy + 0.7f * s, intArrayOf(goldL, gold, goldD), null, Shader.TileMode.CLAMP)
-        paint.alpha = (255 * a).toInt()
-        c.drawPath(vPath, paint)
-        paint.alpha = 255
         paint.shader = null
+        c.save()
+        clip.reset(); clip.addCircle(cx, cy, rr, Path.Direction.CW)
+        c.clipPath(clip)
+        d.setBounds((cx - rr).toInt(), (cy - rr).toInt(), (cx + rr).toInt(), (cy + rr).toInt())
+        d.alpha = (255 * a).toInt().coerceIn(0, 255)
+        d.draw(c)
+        c.restore()
+        // حاشیه‌ی طلایی کم‌رنگ (مثل UiKit.logoBadge)
+        ring.strokeWidth = rr * 0.04f
+        ring.color = withAlpha(goldL, 0.55f * a)
+        c.drawCircle(cx, cy, rr, ring)
     }
 
     companion object { const val TAU = (2 * PI).toFloat() }

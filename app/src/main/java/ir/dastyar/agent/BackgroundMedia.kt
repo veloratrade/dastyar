@@ -59,6 +59,7 @@ object BackgroundMedia {
             try {
                 val c = MediaController(ctx, browser.sessionToken)
                 if (query.isBlank()) c.transportControls.play() else c.transportControls.playFromSearch(query, Bundle())
+                controller = c; controllerPkg = pkg
                 hold(browser)
                 true
             } catch (_: Exception) {
@@ -66,6 +67,36 @@ object BackgroundMedia {
                 false
             }
         }
+    }
+
+    /** کنترل نشست آخرین اپی که ولورا در آن پخش کرد (بعد از بسته شدن اتصال MediaBrowser هم معتبر است تا نشست زنده است). */
+    @Volatile private var controller: MediaController? = null
+    @Volatile var controllerPkg: String? = null
+        private set
+
+    /** آن اپ الان پخش می‌کند (طبق نشست خودش)؟ */
+    fun controllerPlaying(): Boolean = try {
+        controller?.playbackState?.state.let { it == android.media.session.PlaybackState.STATE_PLAYING || it == android.media.session.PlaybackState.STATE_BUFFERING }
+    } catch (_: Exception) { false }
+
+    /**
+     * فرمان پخش مستقیم به نشست همان اپ (مطمئن‌تر از کلید رسانه که به «آخرین نشست» می‌رسد و بعضی اپ‌ها نادیده‌اش می‌گیرند).
+     * فقط وقتی آن اپ همین الان صاحب پخش است ([onlyIfPlaying]). true یعنی فرستاده شد.
+     */
+    fun transport(action: String, onlyIfPlaying: Boolean = true): Boolean {
+        val c = controller ?: return false
+        return try {
+            val st = c.playbackState?.state ?: return false
+            if (st == android.media.session.PlaybackState.STATE_NONE || st == android.media.session.PlaybackState.STATE_STOPPED || st == android.media.session.PlaybackState.STATE_ERROR) return false
+            if (onlyIfPlaying && !controllerPlaying() && action != "play") return false
+            val t = c.transportControls
+            when (action) {
+                "next" -> t.skipToNext(); "previous" -> t.skipToPrevious(); "pause" -> t.pause(); "stop" -> t.stop(); "play" -> t.play()
+                "toggle" -> if (controllerPlaying()) t.pause() else t.play()
+                else -> return false
+            }
+            true
+        } catch (_: Exception) { controller = null; false }
     }
 
     /** اتصال قبلی بسته و این یکی ۳۰ ثانیه نگه داشته می‌شود (بعضی اپ‌ها با قطع فوری اتصال پخش را رها می‌کنند). */

@@ -194,7 +194,13 @@ class MusicActions(private val service: AgentService) {
             if (p) service.mediaStarted = true
             return if (p) "${FinishGate.VERIFIED} موزیک الان واقعاً در حال پخش است." else "NOT_PLAYING: الان هیچ موزیکی پخش نمی‌شود."
         }
-        if (LocalPlayer.active) when (action) {
+        // فرمان به همان پخش‌کننده‌ای می‌رسد که واقعاً پخش می‌کند (MediaRoute): قبلاً اگر پخش‌کننده‌ی داخلی صف مکث‌شده داشت،
+        // «بعدی» وسط پخش اسپاتیفای آهنگ خود ولورا را روی آن پخش می‌کرد و اسپاتیفای عوض نمی‌شد
+        val localPlaying = LocalPlayer.isPlaying()
+        val otherPlaying = !localPlaying && (am.isMusicActive || BackgroundMedia.controllerPlaying())
+        val target = MediaRoute.target(LocalPlayer.active, localPlaying, otherPlaying, MediaFocus.lastOwnerLocal)
+        val local = target == MediaRoute.Target.LOCAL && LocalPlayer.active
+        if (local) when (action) {
             "pause", "stop" -> { if (action == "stop") LocalPlayer.stop(service) else LocalPlayer.pause(); return "انجام شد ($action)." }
             "play", "toggle" -> { if (LocalPlayer.isPlaying() && action == "toggle") LocalPlayer.pause() else LocalPlayer.resume() }
             "next" -> LocalPlayer.next(service)
@@ -206,7 +212,10 @@ class MusicActions(private val service: AgentService) {
             else -> null
         }
         if (code != null) {
-            if (!LocalPlayer.active) key(code)
+            if (!local) {
+                // اپ دیگر: اول نشست همان اپ (اگر ولورا پخشش کرده بود)، وگرنه کلید رسانه به نشست فعال
+                if (!BackgroundMedia.transport(action)) key(code)
+            }
             if (action in setOf("play", "next", "previous")) {
                 return if (waitPlaying(3000)) ok("انجام شد ($action).") else notPlaying("کلید $action فرستاده شد ولی")
             }

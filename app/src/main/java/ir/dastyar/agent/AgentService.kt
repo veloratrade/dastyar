@@ -267,13 +267,26 @@ class AgentService : AccessibilityService() {
     /** از دکمه‌ی صوتی یا کلمه‌ی بیدارباش */
     fun startVoiceCommand(fromWake: Boolean = false) = runOnMain { startVoiceSession(fromWake) }
 
-    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false) {
-        if (sessionActive) return
-        // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس)
+    /**
+     * «صحبت با ولورا» از اعلان (پخش‌کننده/بیدارباش)، تپ روی گوی یا دستیار پیش‌فرض: اگر چیزی پخش می‌شود اول آرام می‌شود
+     * (یا اگر نشد مکث موقت)، بعد گوش می‌دهد؛ بعد از گفت‌وگو صدا برمی‌گردد.
+     */
+    fun talkNow() = runOnMain {
+        if (sessionActive) return@runOnMain
+        val playback = MediaFocus.playbackActive(this)
+        if (playback) speaker.log("talk over media: focus ${MediaFocus.duckOrPause(this)}")
+        if (!startVoiceSession(fromWake = false, wakeMusic = playback)) MediaFocus.release(this)
+    }
+
+    /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
+    fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false): Boolean {
+        if (sessionActive) return true
+        // وسط تماس تلفنی میکروفون ولورا باز نمی‌شود (حریم خصوصی طرف تماس). پخش موزیک هرگز «تماس» نیست (AudioModePolicy).
         if (prefs.callAwareMic && CallMonitor.inCall()) {
+            speaker.log("session: refused (in call: ${CallMonitor.line})")
             if (!fromWake) runOnMain { overlay.showError("وسط تماس، میکروفون ولورا خاموش است؛ بعد از تماس دوباره صدام کن.") }
             MediaFocus.release(this)
-            return
+            return false
         }
         sessionActive = true
         endAfterReply = false
@@ -308,6 +321,8 @@ class AgentService : AccessibilityService() {
             var micRetries = 0
             var misses = 0   // نوبت‌های پشت‌سرهمِ نفهمیدن/خطای گفتار
             val idleLimit = 120_000L   // دو دقیقه بدون حرف کاربر → پایان خودکار
+            // بعد از شروع پخش: یک نوبت کوتاه گوش دادن روی موزیک (بدون نیاز به اسم)، با FollowUpPolicy
+            var mediaFollowUp = false
             try {
                 while (sessionActive) {
                     // صبر تا حرف دستیار تمام شود (و کمی بعدش تا صدای خودش ضبط نشود)
@@ -319,12 +334,20 @@ class AgentService : AccessibilityService() {
                     val pre = (if (turns == 0) firstPcm?.let { AudioCapture.Result(it) } else null) ?: bargePcm.also { bargePcm = null }
                     val pendingQ = runner.hasPendingQuestion
                     val remaining = idleLimit - (System.currentTimeMillis() - lastActive)
-                    if (pre == null && remaining <= 0 && !pendingQ) break
+                    if (pre == null && remaining <= 0 && !pendingQ && !mediaFollowUp) break
                     if (turns == 0 && pre == null && wakeMs > 0) delay(wakeMs + 80L)
                     if (turns == 0 && pre == null && !fromWake && offerPending()) { /* پرسیده شد؛ حالا گوش می‌دهد */ }
                     if (!sessionActive) break
                     var micFailed = false
-                    val heard = if (pre != null) pre else try {
+                    val heard = if (pre != null) pre else if (mediaFollowUp) (try {
+                        // روی موزیک با صدای کامل گوش می‌دهد (حذف پژواک)؛ همین که صحبتی شروع شد موزیک آرام می‌شود
+                        AudioCapture.record(
+                            waitForSpeechMs = FollowUpPolicy.WINDOW_MS,
+                            maxMs = FollowUpPolicy.MAX_MS,
+                            onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
+                            onSpeechStart = { runOnMain { MediaFocus.duck(this@AgentService); setVoice("listening", "دارم گوش می‌دم…") } }
+                        )
+                    } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) else try {
                         AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
@@ -349,6 +372,11 @@ class AgentService : AccessibilityService() {
                         if (inPhoneCall()) { quietEnd = true; null }
                         else { sayFallback("${TurnFallback.MIC}\n(${e.message})", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE); micFailed = true; null }
                     }
+                    if (heard == null && mediaFollowUp) {
+                        // کسی حرفی نزد: موزیک با صدای کامل ادامه دارد؛ گفت‌وگو بی‌صدا بسته و بیدارباش روی پخش آماده است
+                        speaker.log("session: no follow-up over media; closing quietly (wake word armed under playback)")
+                        quietEnd = true; break
+                    }
                     if (heard == null) {
                         if (inPhoneCall()) { quietEnd = true; break }
                         if (micFailed) break
@@ -366,7 +394,7 @@ class AgentService : AccessibilityService() {
                     // فرمان پخش در همان نفسِ اسم («سارا برو بعدی») وسط موزیک: با متن آفلاین Vosk، بدون Gemini و فوری
                     val voskCmd = if (turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank())
                         WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase)?.takeIf { it.isNotBlank() } else null
-                    if (voskCmd != null && MediaFocus.musicActive(this@AgentService) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                    if (voskCmd != null && (MediaFocus.held || MediaFocus.musicActive(this@AgentService)) && tryLocalMedia(voskCmd)) { quietEnd = true; break }
                     var sttError: Exception? = null
                     val tStt = System.currentTimeMillis()
                     // Gemini (با فکر کمینه و مدل پشتیبان هم‌زمان) و در صورت وجود، تشخیص فارسی روی خود گوشی؛ اولین جواب معتبر
@@ -392,6 +420,7 @@ class AgentService : AccessibilityService() {
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                    if (sttError != null && mediaFollowUp) { speaker.log("session: follow-up over media not transcribed; closing quietly"); releaseFocus(); quietEnd = true; break }
                     if (sttError != null) {
                         // خطای رونویسی: جمله‌ی کوتاه گفته و نوشته می‌شود؛ بعد از سه بار پشت‌سرهم گفت‌وگو بسته می‌شود
                         misses++
@@ -422,6 +451,8 @@ class AgentService : AccessibilityService() {
                     // اگر چیزی نماند، فقط صدا زده بود: همان‌جا گوش بده، نه این‌که «ولورا» را دستور حساب کنی
                     val text0 = if (prefs.wakePhrase.isNotBlank()) WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) } else rawText
                     if (rawText.isNotBlank() && text0.isBlank()) {
+                        // روی موزیک فقط اسم را گفت: از این‌جا یک نوبت عادی است (موزیک آرام می‌ماند)
+                        if (mediaFollowUp) { mediaFollowUp = false; MediaFocus.duck(this@AgentService) }
                         // فقط اسم: با «بله؟» معلوم شود که شنیده و حالا منتظر دستور است
                         // اگر کاری نیمه‌کاره مانده بود (گفت‌وگوی قبلی وسط کار قطع شد)، به‌جای بوق ادامه‌اش پیشنهاد می‌شود
                         if (turns == 0 && offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
@@ -433,6 +464,14 @@ class AgentService : AccessibilityService() {
                             delay(ms + 120L)
                         } else sayFallback(TurnFallback.NAME_ONLY, "بَله؟", TurnFallback.Drop.NAME_ONLY)
                         turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
+                    }
+                    if (mediaFollowUp) {
+                        mediaFollowUp = false
+                        val playbackNow = MediaFocus.held || MediaFocus.playbackActive(this@AgentService)
+                        val ok = FollowUpPolicy.accept(text0, playbackNow, MediaCommands.parse(text0) != null, MediaCommands.parseSong(text0) != null,
+                            wakeSaid = rawText.isNotBlank() && text0 != rawText, snr = heard.snr)
+                        speaker.log("session: follow-up over media accepted=$ok (snr=${"%.1f".format(heard.snr)})")
+                        if (!ok) { releaseFocus(); quietEnd = true; break }
                     }
                     var text = text0
                     if (text.isBlank()) {
@@ -511,17 +550,21 @@ class AgentService : AccessibilityService() {
                     if (bargePcm != null) { endAfterReply = false; mediaStarted = false; continue }
                     if (endAfterReply) { awaitSpeechEnd(); break }
                     if (mediaStarted) {
-                        // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو را بی‌سروصدا ببند؛ برای دستور بعدی دوباره صدا بزن
-                        speaker.log("session: closed quietly after media start; wake word re-arms under playback")
+                        // موزیک واقعاً پخش شد (isMusicActive تأیید کرد): گفت‌وگو بسته نمی‌شود؛ چند ثانیه روی موزیک (با حذف پژواک) گوش می‌دهد
+                        // تا «بعدی»، «قطع کن» یا درخواست دیگر بدون اسم هم شنیده شود؛ بعد بی‌صدا بسته و بیدارباش روی پخش آماده است.
                         awaitSpeechEnd()
-                        quietEnd = true
-                        break
+                        mediaStarted = false
+                        releaseFocus()   // آهنگ تازه با صدای کامل
+                        mediaFollowUp = true
+                        speaker.log("session: media started; listening ${FollowUpPolicy.WINDOW_MS}ms for a follow-up over playback")
+                        continue
                     }
                 }
             } finally {
                 finishSession()
             }
         }
+        return true
     }
 
     @Volatile private var endAfterReply = false
@@ -656,7 +699,7 @@ class AgentService : AccessibilityService() {
     private fun takeFocus() {
         // اگر موزیک پخش می‌شود (یا از لحظه‌ی بیدار شدن آرام شده)، فقط «آرام» بماند (duck)، نه مکث؛
         // تا «بعدی/قطع کن» روی همان پخش کار کند و بعد از گفت‌وگو آهنگ خودبه‌خود با صدای کامل ادامه پیدا کند
-        if (MediaFocus.held || MediaFocus.musicActive(this)) { MediaFocus.duck(this); return }
+        if (MediaFocus.held || MediaFocus.playbackActive(this)) { speaker.log("session: focus ${MediaFocus.duckOrPause(this)}"); return }
         try { if (!hasFocus) hasFocus = getSystemService(android.media.AudioManager::class.java).requestAudioFocus(focusReq) == android.media.AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) {}
     }
     private fun releaseFocus() {
@@ -669,13 +712,15 @@ class AgentService : AccessibilityService() {
      * true یعنی اجرا شد.
      */
     private suspend fun tryLocalMedia(text: String): Boolean {
-        val cmd = MediaCommands.parse(text) ?: return false
-        val music = MediaFocus.musicActive(this) || LocalPlayer.isPlaying()
+        val music = MediaFocus.held || MediaFocus.musicActive(this) || LocalPlayer.isPlaying()
         val since = if (MediaFocus.lastMediaSeenAt == 0L) -1L else System.currentTimeMillis() - MediaFocus.lastMediaSeenAt
+        val cmd = MediaCommands.parse(text) ?: return tryLocalSong(text, music, since)
         if (!MediaCommands.shouldHandleLocally(cmd, music, since, runner.hasPendingQuestion)) return false
-        // پخش/بعدی/قبلی: اول فوکوس آزاد شود تا پخش‌کننده با صدای کامل ادامه دهد
-        if (cmd != MediaCommands.Cmd.VOLUME_UP && cmd != MediaCommands.Cmd.VOLUME_DOWN) releaseFocus()
+        // بعدی/قبلی/پخش: اول صدا برگردد؛ مکث: اول مکث بعد برگرداندن؛ صدا: آرام بماند (DuckMachine)
+        val order = MediaFocus.orderFor(cmd)
+        if (order == DuckMachine.Order.RELEASE_FIRST) releaseFocus()
         val res = try { actions.music.control(cmd.action) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+        if (order == DuckMachine.Order.RELEASE_AFTER) releaseFocus()
         val ok = !res.startsWith("خطا") && !res.startsWith("NOT_PLAYING")
         val label = if (ok) cmd.label else "نشد: ${cmd.label.substringBefore(' ')}"
         speaker.log("local media: ${cmd.action} → ${res.take(60)}")
@@ -691,6 +736,30 @@ class AgentService : AccessibilityService() {
         }
         return true
     }
+    /**
+     * «آهنگ فلان رو بذار» وسط پخش: بدون مدل، مستقیم با MusicActions (اپ پخش فعلی اگر آنلاین است، وگرنه آهنگ‌های گوشی).
+     * اگر پخش تأیید نشد false (درخواست مثل قبل به مدل می‌رود تا بپرسد/راه دیگری برود).
+     */
+    private suspend fun tryLocalSong(text: String, music: Boolean, since: Long): Boolean {
+        val q = MediaCommands.parseSong(text) ?: return false
+        if (!MediaCommands.shouldPlaySongLocally(music, since, runner.hasPendingQuestion)) return false
+        val pkg = BackgroundMedia.controllerPkg?.takeIf { MediaFocus.lastOwnerLocal == false && MusicIntent.isStreaming(it) && apps.installed(it) }
+        releaseFocus()
+        currentRequest = text
+        val res = try { actions.music.play(q, pkg?.let { apps.label(it) } ?: "", "music", text) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+        speaker.log("local song: «$q» via ${pkg ?: "auto"} → ${res.take(60)}")
+        if (!res.startsWith(FinishGate.VERIFIED)) { mediaStarted = false; return false }
+        mediaStarted = false
+        val label = "پخش «$q»"
+        DastyarApp.app.chat.add("user", text)
+        DastyarApp.app.chat.add("assistant", label)
+        runOnMain {
+            listeners.toList().forEach { it.onReply(label) }
+            if (!inApp()) overlay.showDone(label, true) else overlay.hideAfter(0)
+        }
+        return true
+    }
+
     /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
     fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
 

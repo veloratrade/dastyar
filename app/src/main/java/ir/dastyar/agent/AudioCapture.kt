@@ -21,7 +21,8 @@ object AudioCapture {
     const val RATE = 16000
 
     /** @param voicedMs میلی‌ثانیه‌های «بلند» (صحبت) در ضبط؛ برای تشخیص «صحبت واقعی ولی رونویسی خالی» از نویز */
-    class Result(val pcm: ByteArray, val voicedMs: Long = 0L)
+    /** @param snr میانگین بلندی قاب‌های صحبت نسبت به کف نویز (روی موزیک: صدای آهنگ)؛ ۰ = نامعلوم. برای FollowUpPolicy */
+    class Result(val pcm: ByteArray, val voicedMs: Long = 0L, val snr: Double = 0.0)
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
     class MicSilencedException : Exception("میکروفون بی‌صدا شده است")
@@ -52,18 +53,17 @@ object AudioCapture {
         // اگر موزیک در حال پخش است، منبع «تماس» با حذف پژواک استفاده شود تا صدای آهنگ دستور حساب نشود
         // صدای خود ولورا که همین الان تمام شد «موزیک» حساب نشود؛ وگرنه نوبت بعد با VOICE_COMMUNICATION (صدای ضعیف‌تر
         // و پردازش سنگین) ضبط می‌شد و حرف کاربر از آستانه رد نمی‌شد
-        val musicOn = System.currentTimeMillis() - ownPlaybackEndedAt > 1500 &&
-            try { DastyarApp.app.getSystemService(android.media.AudioManager::class.java).isMusicActive } catch (_: Exception) { false }
-        val src = if (musicOn) MediaRecorder.AudioSource.VOICE_COMMUNICATION else MediaRecorder.AudioSource.VOICE_RECOGNITION
+        // پخش هر اپی (موزیک، ویدیو، پخش‌کننده‌ی داخلی، حتی آرام‌شده) → VOICE_COMMUNICATION با حذف پژواک؛ وگرنه VOICE_RECOGNITION (MicPolicy)
+        val playback = LocalPlayer.isPlaying() || MediaFocus.held ||
+            (System.currentTimeMillis() - ownPlaybackEndedAt > 1500 && try { MediaFocus.playbackActive(DastyarApp.app) } catch (_: Throwable) { false })
+        // OwnCapture پیش از باز کردن میکروفون: تغییر حالت صدایی که همین ضبط می‌سازد «تماس» حساب نشود
+        OwnCapture.begin()
         // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست حلقه‌ی بیدارباش (یا اپ دیگری) است؛ یک بار دیگر صبر و تلاش
-        fun open(): AudioRecord? {
-            val r = try { AudioRecord(src, RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10)) } catch (_: Exception) { null }
-            if (r != null && r.state != AudioRecord.STATE_INITIALIZED) { r.release(); return null }
-            return r
-        }
-        val rec = open() ?: run { kotlinx.coroutines.delay(400); open() } ?: throw Exception("میکروفون در دسترس نیست")
-        val ns = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
-        val aec = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true } } catch (_: Exception) { null } else null
+        val mic = MicSession.open(MicPolicy.sources(playback), RATE, maxOf(minBuf, frame * 2 * 10))
+            ?: run { kotlinx.coroutines.delay(400); MicSession.open(MicPolicy.sources(playback), RATE, maxOf(minBuf, frame * 2 * 10)) }
+            ?: run { OwnCapture.end(); throw Exception("میکروفون در دسترس نیست") }
+        val rec = mic.rec
+        try { DastyarApp.app.speaker.log("capture: ${mic.describe()} playback=$playback") } catch (_: Throwable) {}
 
         val out = ByteArrayOutputStream()
         val pre = ArrayDeque<ByteArray>() // ۳۰۰ میلی‌ثانیه قبل از شروع صحبت هم نگه داشته می‌شود
@@ -76,7 +76,7 @@ object AudioCapture {
         val onset = SpeechOnset()
         val eos = if (endSilenceMs < 0) EndOfSpeech(prior = EndOfSpeech.learnedPause) else null
         var readErrors = 0
-        OwnCapture.begin()
+        var voicedSum = 0.0; var voicedN = 0
         try {
             rec.startRecording()
             while (isActive) {
@@ -109,7 +109,7 @@ object AudioCapture {
                     if (elapsed > waitForSpeechMs) return@withContext null
                 } else {
                     out.write(bytes)
-                    if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20 } else silenceMs += 20
+                    if (loud) { silenceMs = 0; speechMs += 20; voicedMs += 20; voicedSum += rms; voicedN++ } else silenceMs += 20
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
                     if (eos != null) { if (eos.feed(loud, 20)) { EndOfSpeech.learn(eos.longestResumedPause); break } }
                     else {
@@ -120,16 +120,16 @@ object AudioCapture {
                 }
             }
         } finally {
+            mic.release()
             OwnCapture.end()
-            try { rec.stop() } catch (_: Exception) {}
-            rec.release(); ns?.release(); aec?.release()
             // نویز برای نوبت بعد، با سقف رشد (NoisePrior)
             if (gate.calibrated && gate.floor > 0 && gate.floor < 3000) {
                 val prev = if (now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
                 lastNoise = NoisePrior.next(prev, gate.floor); lastNoiseAt = System.currentTimeMillis()
             }
         }
-        if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs)
+        val snr = if (voicedN > 0 && gate.floor > 0) (voicedSum / voicedN) / gate.floor else 0.0
+        if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr)
     }
 
     /**
@@ -235,8 +235,58 @@ object AudioCapture {
 /** ضبط‌های در جریانِ خود ولورا (بیدارباش، نوبت گفت‌وگو، barge-in) برای AudioModePolicy */
 object OwnCapture {
     private var count = 0
+    /** شروع ضبط در جریان (۰ = ضبطی باز نیست) */
     @Volatile var since = 0L
         private set
-    @Synchronized fun begin() { if (count++ == 0) since = System.currentTimeMillis() }
-    @Synchronized fun end() { if (count > 0 && --count == 0) since = 0L }
+    /** شروع «زنجیره»ی ضبط‌ها: ضبط تازه‌ای که کمتر از HANDOFF_MS بعد از قبلی شروع شود ادامه‌ی همان است */
+    @Volatile var chainStart = 0L
+        private set
+    @Volatile var endedAt = 0L
+        private set
+    val active get() = since > 0
+    @Synchronized fun begin() {
+        if (count++ == 0) {
+            val now = System.currentTimeMillis()
+            if (chainStart == 0L || endedAt == 0L || now - endedAt > AudioModePolicy.HANDOFF_MS) chainStart = now
+            since = now
+        }
+    }
+    @Synchronized fun end() { if (count > 0 && --count == 0) { since = 0L; endedAt = System.currentTimeMillis() } }
+}
+
+/** باز کردن میکروفون با بهترین منبع و جلوه‌های موجود (حذف پژواک، حذف نویز، کنترل بهره). */
+class MicSession private constructor(
+    val rec: AudioRecord, val source: Int,
+    private val aec: AcousticEchoCanceler?, private val ns: NoiseSuppressor?, private val agc: android.media.audiofx.AutomaticGainControl?
+) {
+    val aecOn get() = try { aec?.enabled == true } catch (_: Throwable) { false }
+    val nsOn get() = try { ns?.enabled == true } catch (_: Throwable) { false }
+    val agcOn get() = try { agc?.enabled == true } catch (_: Throwable) { false }
+
+    fun describe() = "${MicPolicy.name(source)} aec=$aecOn ns=$nsOn agc=$agcOn"
+
+    fun release() {
+        try { rec.stop() } catch (_: Throwable) {}
+        try { aec?.release() } catch (_: Throwable) {}
+        try { ns?.release() } catch (_: Throwable) {}
+        try { agc?.release() } catch (_: Throwable) {}
+        try { rec.release() } catch (_: Throwable) {}
+    }
+
+    companion object {
+        /** منبع‌ها به ترتیب (MicPolicy) امتحان می‌شوند؛ null یعنی هیچ‌کدام باز نشد. */
+        @SuppressLint("MissingPermission")
+        fun open(sources: List<Int>, rate: Int, bufBytes: Int, agc: Boolean = true): MicSession? {
+            for (src in sources) {
+                val r = try { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes) } catch (_: Throwable) { null } ?: continue
+                if (r.state != AudioRecord.STATE_INITIALIZED) { try { r.release() } catch (_: Throwable) {}; continue }
+                val id = r.audioSessionId
+                val a = if (AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
+                val n = if (NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
+                val g = if (agc && android.media.audiofx.AutomaticGainControl.isAvailable()) try { android.media.audiofx.AutomaticGainControl.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
+                return MicSession(r, src, a, n, g)
+            }
+            return null
+        }
+    }
 }

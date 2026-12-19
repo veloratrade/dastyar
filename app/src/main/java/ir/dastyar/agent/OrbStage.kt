@@ -30,7 +30,7 @@ import kotlin.math.sin
 
 /**
  * صحنه‌ی وسط صفحه.
- *  - بیدار شدن: گوی به شکل «V» طلایی لوگو با فنر (overshoot) از صفر به وسط صفحه می‌آید، حلقه‌ی نور طلایی محو-به-واضح باز می‌شود،
+ *  - بیدار شدن: لوگوی ولورا (velora_logo) با فنر (overshoot) از صفر به وسط صفحه می‌آید، حلقه‌ی نور طلایی محو-به-واضح باز می‌شود،
  *    ذره‌های طلایی پخش می‌شوند و V به گوی تبدیل می‌شود (حدود ۶۰۰ میلی‌ثانیه؛ لرزش و صدای بیدار شدن همان لحظه پخش می‌شوند).
  *    پشت گوی صفحه کمی تاریک (و در اندروید ۱۲+ با blur پنجره کمی محو) می‌شود.
  *  - گوش دادن: نفس کشیدن و موج‌های هم‌زمان با بلندی صدای میکروفون؛ فکر کردن: حلقه و ذره‌های چرخان؛ حرف زدن: تپش با صدای در حال پخش.
@@ -46,6 +46,9 @@ class OrbStage(
     private val ctx: Context,
     private val prefs: Prefs,
     private val raiseCard: () -> Unit,
+    /** گوی بیکار است (نه گفت‌وگو، نه کار): تپ = «صحبت با ولورا» (موزیک آرام و گوش دادن) */
+    private val idle: () -> Boolean = { false },
+    private val onTalk: () -> Unit = {},
     private val onStop: () -> Unit
 ) {
     private val wm = ctx.getSystemService(WindowManager::class.java)
@@ -178,7 +181,7 @@ class OrbStage(
             val op = lp(startSize, touchable = true, cx = cx, cy = cy)
             wm.addView(r, op)
             orbRoot = r; orbLp = op
-            // کارت پایین (متن و ✕) باید بالای تاریکی بماند
+            // حباب زیرنویس پایین باید بالای تاریکی بماند
             raiseCard()
             true
         } catch (_: Exception) { removeWindows(); false }
@@ -257,7 +260,7 @@ class OrbStage(
                 sc?.alpha = SCRIM_A * (ms / 300f).coerceAtMost(1f)
                 if (burst) {
                     f.burst = (ms / 560f).coerceAtMost(0.999f)
-                    // «V» لوگو تا ۴۰۰ms، بعد نرم به گوی تبدیل می‌شود
+                    // لوگوی ولورا تا ۴۰۰ms، بعد نرم به گوی تبدیل می‌شود
                     orb.vMorph = if (ms < 400f) 1f else 1f - dec.getInterpolation(((ms - 400f) / 220f).coerceAtMost(1f))
                 }
                 f.invalidate()
@@ -285,6 +288,7 @@ class OrbStage(
     /** تپ: بزرگ ↔ کوچک */
     fun toggle() {
         if (!visible || exiting) return
+        if (idle()) { onTalk(); return }
         if (OrbGesture.toggle(size) == OrbGesture.Size.MINI) collapse() else { pinnedBig = true; expand() }
     }
 
@@ -376,7 +380,7 @@ class OrbStage(
         }
     }
 
-    /** لمس طولانی = توقف: تیک لرزشی + «V» ← فشرده شدن ← فرو رفتن با موج حلقه و محو شدن. */
+    /** لمس طولانی = توقف: تیک لرزشی + لوگوی ولورا ← فشرده شدن ← فرو رفتن با موج حلقه و محو شدن. */
     fun exit() {
         if (exiting) return
         if (!visible) { onStop(); return }

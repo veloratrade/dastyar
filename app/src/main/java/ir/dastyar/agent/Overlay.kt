@@ -43,7 +43,7 @@ object ConfirmLabels {
 
 /**
  * کارت شناور: در حالت بیکار هیچ چیز روی صفحه نیست.
- * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک کارت کوچک (متن و ✕) از پایین بالا می‌آید.
+ * وقتی دستیار گوش می‌دهد، فکر می‌کند، کار می‌کند یا حرف می‌زند، یک حباب زیرنویس کوچک (فقط متن) از پایین بالا می‌آید.
  * گوی فقط یکی است (OrbStage): بزرگ وسط صفحه یا کوچک و کشیدنی.
  */
 class Overlay(private val service: AgentService) {
@@ -55,7 +55,6 @@ class Overlay(private val service: AgentService) {
         set(v) { field = v; stageOrNull()?.setMode(v) }
     private lateinit var title: TextView
     private lateinit var status: TextView
-    private lateinit var stopBtn: TextView
     private lateinit var confirmRow: LinearLayout
     private lateinit var hint: TextView
     private var confirmId = 0L
@@ -65,14 +64,16 @@ class Overlay(private val service: AgentService) {
     private var shown = false
     private val hideRunnable = Runnable { hideNow() }
 
-    /** گوی واحد (OrbStage): تپ = بزرگ ↔ کوچک، لمس طولانی = توقف، مثل ✕. */
+    /** گوی واحد (OrbStage): تپ = بزرگ ↔ کوچک (وقتی بیکار است: صحبت با ولورا)، لمس طولانی = توقف. */
     private val stage by lazy {
-        OrbStage(service, service.prefs, raiseCard = { raiseCard() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
+        OrbStage(service, service.prefs, raiseCard = { raiseCard() },
+            idle = { !service.sessionActive && !service.isRunning },
+            onTalk = { service.talkNow() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
     }
     private var stageMade = false
     private fun stageOrNull(): OrbStage? = if (stageMade) stage else null
 
-    /** پنجره‌ی کارت را بالای تاریکی صحنه بیاور تا متن و ✕ واضح و قابل لمس بمانند. */
+    /** پنجره‌ی کارت را بالای تاریکی صحنه بیاور تا متن واضح و دکمه‌های تأیید قابل لمس بمانند. */
     private fun raiseCard() {
         val r = root ?: return
         try { wm.removeViewImmediate(r); wm.addView(r, params) } catch (_: Exception) {}
@@ -97,7 +98,7 @@ class Overlay(private val service: AgentService) {
         card = LinearLayout(service).apply {
             orientation = LinearLayout.VERTICAL
             layoutDirection = View.LAYOUT_DIRECTION_RTL
-            setPadding(dp(16), dp(12), dp(10), dp(12))
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             // حباب زیرنویس زیر گوی: متن لحظه‌ای + یک خط وضعیت
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#E615130F")); cornerRadius = dp(20).toFloat()
@@ -114,14 +115,8 @@ class Overlay(private val service: AgentService) {
         title = TextView(service).apply { textSize = 16f; typeface = Typeface.create(font, Typeface.BOLD); setTextColor(Color.parseColor("#F3EEE2")); maxLines = 3; gravity = Gravity.CENTER; textDirection = View.TEXT_DIRECTION_ANY_RTL }
         status = TextView(service).apply { textSize = 12f; typeface = font; setTextColor(Color.parseColor("#A99F8B")); maxLines = 3; gravity = Gravity.CENTER; setPadding(0, dp(4), 0, 0); textDirection = View.TEXT_DIRECTION_ANY_RTL }
         texts.addView(title); texts.addView(status)
-        stopBtn = TextView(service).apply {
-            text = "✕"; textSize = 16f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.parseColor("#33EF4444")) }
-            contentDescription = "توقف"
-            layoutParams = LinearLayout.LayoutParams(dp(36), dp(36))
-            setOnClickListener { service.stopAgent("متوقف شد.") ; hideNow(force = true) }
-        }
-        row.addView(texts); row.addView(stopBtn)
+        // دکمه‌ی ✕ زیر گوی برداشته شد (فقط حباب زیرنویس می‌ماند)؛ توقف: لمس طولانی گوی، «پایان گفت‌وگو» در اعلان، یا «بسه/تمومش کن»
+        row.addView(texts)
         confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
         // تأیید با صداست؛ اگر صدایی شنیده نشد یا کار از داخل اپ (تایپ) بود، این دو دکمه هم ظاهر می‌شوند
         confirmRow.addView(chip("انجام بده", "#D4AF37", "#1A1405") { confirmDeferred?.complete(true) })
@@ -203,12 +198,11 @@ class Overlay(private val service: AgentService) {
 
     private fun busyMode() = orbMode == OrbView.Mode.THINKING || orbMode == OrbView.Mode.WORKING
 
-    /** ✕ در حالت فکر کردن/کار کردن همیشه دیده شود (مخصوصاً وقتی تشخیص گفتار کار نمی‌کند). */
-    private fun syncStop() { if (busyMode()) stopBtn.visibility = View.VISIBLE }
+    private fun syncStop() { /* دکمه‌ی ✕ دیگر نمایش داده نمی‌شود؛ لمس طولانی گوی متوقف می‌کند */ }
 
     fun showListening(text: String) = ui {
         val fresh = !shown
-        // گوی بزرگ وسط صفحه: بیدار شدن تازه با «V» و ذره‌ها؛ نوبت بعدی گفت‌وگو فقط ورود نرم (از کوچک: بزرگ شدن)
+        // گوی بزرگ وسط صفحه: بیدار شدن تازه با لوگوی ولورا و ذره‌ها؛ نوبت بعدی گفت‌وگو فقط ورود نرم (از کوچک: بزرگ شدن)
         stageMade = true
         stage.enter(burst = fresh)
         orbMode = OrbView.Mode.LISTENING

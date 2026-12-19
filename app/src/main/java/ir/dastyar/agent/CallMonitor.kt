@@ -57,17 +57,35 @@ object CallMonitor {
 
     private fun am(): AudioManager? = app?.getSystemService(AudioManager::class.java)
 
-    /** حالت صدا: زنگ، تماس، تماس اینترنتی، غربالگری… (هر چیزی جز عادی). */
+    /** حالت صدا: زنگ، تماس، تماس اینترنتی، غربالگری… (هر چیزی جز عادی). حالتی که ضبط خود ولورا روی موزیک ساخته تماس نیست. */
     fun audioModeInCall(): Boolean = try {
         val m = am()?.mode ?: AudioManager.MODE_NORMAL
         val now = System.currentTimeMillis()
-        if (m != lastMode) { lastMode = m; modeChangedAt = now; log("audio mode → $m (own capture ${if (OwnCapture.since > 0) "${now - OwnCapture.since}ms" else "off"})") }
-        AudioModePolicy.isCall(m, modeChangedAt, OwnCapture.since)
+        if (m != lastMode) {
+            lastMode = m; modeChangedAt = now
+            // تصمیم «کار خود ولوراست؟» همین لحظه‌ی تغییر گرفته می‌شود و تا تغییر بعدی می‌ماند (AudioModePolicy.attributeChange)
+            ownMode = AudioModePolicy.attributeChange(m, now, OwnCapture.active, OwnCapture.chainStart, OwnCapture.endedAt, mediaPlaying())
+            log("audio mode → $m (own capture ${if (OwnCapture.active) "${now - OwnCapture.since}ms" else "off"}, attributed to Velora=$ownMode)")
+            ensurePoll()
+        }
+        val voice = AudioModePolicy.isCommunication(m) && voiceCallAudio()
+        AudioModePolicy.isCall(m, ownMode, voice)
     } catch (_: Exception) { false }
 
     @Volatile private var lastMode = AudioManager.MODE_NORMAL
     @Volatile private var modeChangedAt = 0L
+    @Volatile private var ownMode = false
     private fun log(m: String) { try { DastyarApp.app.speaker.log(m) } catch (_: Throwable) {} }
+
+    private fun usages(): List<Int> = try {
+        am()?.activePlaybackConfigurations?.map { it.audioAttributes.usage } ?: emptyList()
+    } catch (_: Throwable) { emptyList() }
+
+    /** صدای واقعی تماس (USAGE_VOICE_COMMUNICATION) الان پخش می‌شود؟ (صدای خود ولورا USAGE_MEDIA/ASSISTANT است) */
+    private fun voiceCallAudio(): Boolean = PlaybackUsage.voiceCall(usages())
+
+    /** موزیک/ویدیو در حال پخش (اپ دیگر یا پخش‌کننده‌ی داخلی ولورا) */
+    private fun mediaPlaying(): Boolean = try { LocalPlayer.isPlaying() || am()?.isMusicActive == true || PlaybackUsage.media(usages()) } catch (_: Throwable) { false }
 
     private fun audioModeIsCall(): Boolean = try { am()?.mode == AudioManager.MODE_IN_CALL } catch (_: Exception) { false }
 
@@ -81,7 +99,24 @@ object CallMonitor {
     private fun registerMode() {
         val a = am() ?: return
         if (Build.VERSION.SDK_INT >= 31) a.addOnModeChangedListener(app!!.mainExecutor) { evaluate() }
-        else main.postDelayed(poll, 1000)
+        else { polling = true; main.postDelayed(poll, 1000) }
+    }
+
+    /**
+     * اندروید ۱۲+ فقط با تغییر حالت خبر می‌دهد؛ ولی تا وقتی حالت عادی نیست باید هر ثانیه دوباره بررسی شود
+     * (مثلاً صدای تماس اینترنتی کمی بعد از تغییر حالت شروع می‌شود، یا تماس تمام شد).
+     */
+    @Volatile private var polling = false
+    private val modePoll = object : Runnable {
+        override fun run() {
+            evaluate()
+            if (lastMode != AudioManager.MODE_NORMAL || lastInCall) main.postDelayed(this, 1000) else polling = false
+        }
+    }
+    private fun ensurePoll() {
+        if (polling) return
+        polling = true
+        main.postDelayed(modePoll, 1000)
     }
 
     // ───── وضعیت خط (اختیاری)

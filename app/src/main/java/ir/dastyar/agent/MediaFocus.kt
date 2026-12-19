@@ -6,16 +6,19 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 
 /**
- * لحظه‌ی بیدار شدن وسط موزیک، موزیک قطع نمی‌شود بلکه «آرام» می‌شود (GAIN_TRANSIENT_MAY_DUCK) تا دستور شنیده شود؛
- * بعد از پایان گفت‌وگو صدا برمی‌گردد. چون پخش‌کننده‌ها با duck مکث نمی‌کنند، «بعدی/قطع کن» بعد از رها کردن فوکوس
- * دوباره خودبه‌خود پخش را از سر نمی‌گیرد.
+ * لحظه‌ی بیدار شدن (یا تپ «صحبت با ولورا») وسط موزیک، موزیک قطع نمی‌شود بلکه «آرام» می‌شود (GAIN_TRANSIENT_MAY_DUCK)
+ * تا دستور شنیده شود؛ اگر آرام کردن پذیرفته نشد مکث موقت (GAIN_TRANSIENT). بعد از پایان گفت‌وگو صدا برمی‌گردد/پخش ادامه پیدا می‌کند.
+ * پخش‌کننده‌ی داخلی ولورا مستقیم آرام می‌شود (نه فقط از راه فوکوس). وضعیت در [DuckMachine] (با تست).
  */
 object MediaFocus {
     private var req: AudioFocusRequest? = null
-    @Volatile var held = false
-        private set
+    private val machine = DuckMachine()
+    val held get() = machine.state != DuckMachine.State.IDLE
+    val state get() = machine.state
     /** آخرین باری که موزیک در حال پخش دیده شد (برای «پخش کن» بعد از توقف) */
     @Volatile var lastMediaSeenAt = 0L
+    /** لحظه‌ی آرام/مکث کردن، صاحب پخش پخش‌کننده‌ی داخلی ولورا بود؟ (null = نامعلوم) برای MediaRoute */
+    @Volatile var lastOwnerLocal: Boolean? = null
 
     fun musicActive(ctx: Context): Boolean = try {
         LocalPlayer.isPlaying() || ctx.getSystemService(AudioManager::class.java).isMusicActive
@@ -28,10 +31,8 @@ object MediaFocus {
         if (musicActive(ctx)) return true
         return try {
             if (DastyarApp.app.speaker.isSpeaking) return false
-            ctx.getSystemService(AudioManager::class.java).activePlaybackConfigurations.any {
-                val u = it.audioAttributes.usage
-                u == AudioAttributes.USAGE_MEDIA || u == AudioAttributes.USAGE_GAME || u == AudioAttributes.USAGE_UNKNOWN
-            }.also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
+            PlaybackUsage.media(ctx.getSystemService(AudioManager::class.java).activePlaybackConfigurations.map { it.audioAttributes.usage })
+                .also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
         } catch (_: Throwable) { false }
     }
 
@@ -46,26 +47,50 @@ object MediaFocus {
         if (ctx.getSystemService(AudioManager::class.java).requestAudioFocus(r) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) r else null
     } catch (_: Exception) { null }
 
+    private fun noteOwner(ctx: Context) {
+        val local = LocalPlayer.isPlaying()
+        if (local) lastOwnerLocal = true
+        else if (musicActive(ctx) || playbackActive(ctx)) lastOwnerLocal = false
+    }
+
+    /** آرام کردن پخش (اگر چیزی پخش می‌شود یا همین حالا آرام شده) */
     @Synchronized fun duck(ctx: Context): Boolean {
         if (held) return true
-        val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
-        held = r != null
-        if (held) req = r
+        duckOrPause(ctx)
         return held
     }
 
     /** آرام کردن پخش؛ اگر پذیرفته نشد، مکث موقت (GAIN_TRANSIENT). خروجی برای گزارش. */
     @Synchronized fun duckOrPause(ctx: Context): String {
         if (held) return "already held"
-        if (duck(ctx)) return "duck granted"
-        val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT) ?: return "duck and pause denied"
-        req = r; held = true
-        return "duck denied → transient pause"
+        noteOwner(ctx)
+        val localPlaying = LocalPlayer.isPlaying()
+        val playing = localPlaying || playbackActive(ctx)
+        val st = machine.onListen(playing,
+            duck = {
+                val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
+                if (r != null) { req = r; if (localPlaying) LocalPlayer.setDucked(true); true } else false
+            },
+            pause = {
+                val r = request(ctx, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                if (r != null) { req = r; true } else false
+            })
+        return when (st) {
+            DuckMachine.State.DUCKED -> "duck granted${if (localPlaying) " (Velora player volume lowered)" else ""}"
+            DuckMachine.State.PAUSED -> "duck denied → transient pause"
+            DuckMachine.State.IDLE -> if (playing) "duck and pause denied" else "nothing playing"
+        }
     }
 
+    /** ترتیب آزاد کردن فوکوس نسبت به فرمان سریع پخش (DuckMachine) */
+    fun orderFor(cmd: MediaCommands.Cmd): DuckMachine.Order = machine.beforeCommand(cmd)
+
     @Synchronized fun release(ctx: Context) {
-        val r = req ?: run { held = false; return }
-        try { ctx.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(r) } catch (_: Exception) {}
-        req = null; held = false
+        LocalPlayer.setDucked(false)
+        val had = machine.onRelease()
+        val r = req
+        req = null
+        if (r != null) try { ctx.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(r) } catch (_: Exception) {}
+        if (had) log("focus: music restored")
     }
 }

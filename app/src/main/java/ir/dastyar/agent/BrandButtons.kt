@@ -26,7 +26,7 @@ private val GOLD_D = Color.parseColor("#8A6A1F")
 private val INK = Color.parseColor("#120F08")
 
 /**
- * دکمه‌ی ورود به حالت صوتی: دیسک طلایی با نشان «V» مشکی، هاله‌ی گرمی که آرام نفس می‌کشد،
+ * دکمه‌ی ورود به حالت صوتی: لوگوی تازه‌ی ولورا در دایره، هاله‌ی گرمی که آرام نفس می‌کشد،
  * کوچک شدن هنگام فشار و موج طلایی. «حذف انیمیشن‌ها» = بدون نفس کشیدن.
  */
 class GoldVoiceButton(context: Context) : View(context) {
@@ -58,22 +58,28 @@ class GoldVoiceButton(context: Context) : View(context) {
         val gr = half * (0.9f + 0.1f * breath)
         p.shader = RadialGradient(cx, cy, gr, intArrayOf(withAlpha(GOLD, 0.35f + 0.2f * breath), Color.TRANSPARENT), floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP)
         c.drawCircle(cx, cy, gr, p)
-        // دیسک طلایی
-        p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, intArrayOf(GOLD_L, GOLD, GOLD_D), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, p)
-        // برق
-        p.shader = RadialGradient(cx - r * 0.3f, cy - r * 0.4f, r, intArrayOf(withAlpha(Color.WHITE, 0.35f), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
-        c.drawCircle(cx, cy, r, p)
+        // لوگوی تازه‌ی ولورا (velora_logo) در دایره، با حاشیه‌ی طلایی کم‌رنگ (نشان قدیمی «V» دیگر کشیده نمی‌شود)
         p.shader = null
-        // V
-        val s = r * 0.62f
-        v.reset()
-        v.moveTo(cx - 0.78f * s, cy - 0.5f * s); v.lineTo(cx - 0.42f * s, cy - 0.5f * s); v.lineTo(cx, cy + 0.36f * s)
-        v.lineTo(cx + 0.42f * s, cy - 0.5f * s); v.lineTo(cx + 0.78f * s, cy - 0.5f * s); v.lineTo(cx + 0.06f * s, cy + 0.78f * s)
-        v.lineTo(cx - 0.06f * s, cy + 0.78f * s); v.close()
-        p.color = INK
-        c.drawPath(v, p)
+        val d = logo
+        if (d != null) {
+            c.save()
+            v.reset(); v.addCircle(cx, cy, r, Path.Direction.CW)
+            c.clipPath(v)
+            d.setBounds((cx - r).toInt(), (cy - r).toInt(), (cx + r).toInt(), (cy + r).toInt())
+            d.draw(c)
+            c.restore()
+        } else {
+            p.shader = LinearGradient(cx - r, cy - r, cx + r, cy + r, intArrayOf(GOLD_L, GOLD, GOLD_D), null, Shader.TileMode.CLAMP)
+            c.drawCircle(cx, cy, r, p)
+            p.shader = null
+        }
+        ring.strokeWidth = r * 0.05f
+        ring.color = withAlpha(GOLD_L, 0.6f)
+        c.drawCircle(cx, cy, r, ring)
     }
+
+    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_logo)?.mutate() } catch (_: Throwable) { null }
+    private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 }
 
 /**

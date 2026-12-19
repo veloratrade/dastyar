@@ -68,6 +68,19 @@ class WakeWordService : Service() {
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(screenReceiver, f, Context.RECEIVER_NOT_EXPORTED) else registerReceiver(screenReceiver, f)
         CallMonitor.start(this)
         CallMonitor.addListener(callListener)
+        main.postDelayed(watchdog, WATCHDOG_MS)
+    }
+
+    /**
+     * نگهبان: هر چند ثانیه اگر سرویس روشن است ولی حلقه‌ی گوش دادن نیست و دلیلی برای خاموش ماندن نیست (گفت‌وگو، تماس، صفحه‌ی خاموش)،
+     * دوباره گوش می‌دهد. هر مسیری که فراموش کند بیدارباش را برگرداند (مثلاً بعد از پخش موزیک) دیگر ولورا را کر نمی‌گذارد.
+     */
+    @Volatile private var destroyed = false
+    private val watchdog = object : Runnable {
+        override fun run() {
+            if (running != null && rec != null && !listening && !loading) resumeListening()
+            if (!destroyed) main.postDelayed(this, WATCHDOG_MS)
+        }
     }
 
     /** شروع تماس: میکروفون فوراً رها شود. پایان تماس: دوباره گوش بده (اگر گفت‌وگویی در جریان نیست). */
@@ -119,6 +132,7 @@ class WakeWordService : Service() {
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true).setSilent(true)
             .setContentIntent(open)
+            .addAction(0, "صحبت با ولورا", PendingIntent.getActivity(this, 2, VoiceLaunchActivity.talkIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(0, "خاموش کردن", stop)
             .build()
     }
@@ -201,21 +215,18 @@ class WakeWordService : Service() {
         stopLoop()
         loopRun = true
         loopThread = thread(name = "wake-loop") {
-            var rec: android.media.AudioRecord? = null
+            var mic: MicSession? = null
             var owning = false
-            var aec: android.media.audiofx.AcousticEchoCanceler? = null
-            var ns: android.media.audiofx.NoiseSuppressor? = null
             try {
                 val min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
-                rec = android.media.AudioRecord(android.media.MediaRecorder.AudioSource.VOICE_COMMUNICATION, 16000,
-                    android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400))
-                if (rec.state != android.media.AudioRecord.STATE_INITIALIZED) throw IllegalStateException("mic")
-                if (android.media.audiofx.AcousticEchoCanceler.isAvailable()) aec = android.media.audiofx.AcousticEchoCanceler.create(rec.audioSessionId)?.apply { enabled = true }
-                if (android.media.audiofx.NoiseSuppressor.isAvailable()) ns = android.media.audiofx.NoiseSuppressor.create(rec.audioSessionId)?.apply { enabled = true }
-                rec.startRecording()
+                // حذف پژواک (AEC) + حذف نویز + کنترل بهره روی همان نشست ضبط؛ اگر VOICE_COMMUNICATION باز نشد، منبع‌های پشتیبان (MicPolicy)
+                // OwnCapture پیش از شروع ضبط، تا تغییر حالت صدایی که خود همین ضبط می‌سازد «تماس» حساب نشود (AudioModePolicy)
                 OwnCapture.begin()
                 owning = true
-                wlog("wake: listening (VOICE_COMMUNICATION, aec=${aec?.enabled == true}, ns=${ns?.enabled == true}, playback=${MediaFocus.playbackActive(this@WakeWordService)})")
+                mic = MicSession.open(MicPolicy.wakeSources(), 16000, maxOf(min, 6400)) ?: throw IllegalStateException("mic")
+                val rec = mic.rec
+                rec.startRecording()
+                wlog("wake: listening (${mic.describe()}, playback=${MediaFocus.playbackActive(this@WakeWordService)})")
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
                 // «ولورا، آهنگ فلان رو پخش کن» در یک نفس: صدای همین جمله (از پایان جمله‌ی قبلی) نگه داشته می‌شود و یک‌جا فرستاده می‌شود.
                 // تشخیص فقط روی «نتیجه‌ی نهایی» هر جمله است (نه حدس‌های ناتمام که مدام عوض می‌شوند).
@@ -313,9 +324,8 @@ class WakeWordService : Service() {
                 wlog("wake: capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""} → retry in 4s")
                 if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
             } finally {
+                try { mic?.release() } catch (_: Throwable) {}
                 if (owning) OwnCapture.end()
-                try { rec?.stop() } catch (_: Throwable) {}
-                try { aec?.release(); ns?.release(); rec?.release() } catch (_: Throwable) {}
             }
         }
     }
@@ -372,7 +382,15 @@ class WakeWordService : Service() {
             main.postDelayed({ resumeListening() }, 5000)
             return
         }
-        agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music)
+        val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music)
+        if (!started) {
+            // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
+            // نه این‌که ۱۵ ثانیه کر بماند
+            wlog("wake: session not started → re-arm now")
+            if (!agent.voiceSessionActive) MediaFocus.release(this)
+            main.postDelayed({ resumeListening() }, 800)
+            return
+        }
         main.postDelayed({ if (!agent.voiceSessionActive && !agent.isRunning) resumeListening() }, 15000)
     }
 
@@ -380,6 +398,8 @@ class WakeWordService : Service() {
 
     override fun onDestroy() {
         running = null
+        destroyed = true
+        main.removeCallbacks(watchdog)
         CallMonitor.removeListener(callListener)
         try { unregisterReceiver(screenReceiver) } catch (_: Exception) {}
         pauseListening()
@@ -393,6 +413,7 @@ class WakeWordService : Service() {
         private const val CHANNEL = "wake"
         private const val ID = 7001
         private const val ACTION_STOP = "stop"
+        private const val WATCHDOG_MS = 5000L
         @Volatile private var running: WakeWordService? = null
         val isRunning get() = running != null
 

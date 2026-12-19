@@ -15,16 +15,21 @@ object MediaCommands {
     private val filler = setOf(
         "برو", "بزن", "بذار", "بزار", "بریم", "اهنگ", "آهنگ", "اهنگو", "آهنگو", "موزیک", "موزیکو", "موسیقی", "ترک", "ترکو", "رو", "را", "و", "یه", "یک",
         "لطفا", "دیگه", "خب", "کن", "بکن", "شو", "اینو", "این", "اون", "اونو", "پخش", "اهنگه", "آهنگه", "عزیزم", "جان", "سریع", "فقط", "هم",
-        "صدا", "صداشو", "صدای", "صدارو", "ولوم", "ولومو", "یکم", "یکمی", "کمی", "یه کم", "خیلی", "بیشتر", "please", "song", "track", "music", "the", "to"
+        "صدا", "صداشو", "صدای", "صدارو", "ولوم", "ولومو", "یکم", "یکمی", "کمی", "یه کم", "خیلی", "بیشتر", "please", "song", "track", "music", "the", "to",
+        "بیار", "بیارش", "ببر", "ببرش", "بده", "کنش", "بکنش", "برام", "واسم", "الان", "همین", "ولورا"
     )
 
-    private val nextW = setOf("بعدی", "بعدیو", "بعدیه", "بعدیرو", "next", "skip", "اسکیپ", "رد", "ردش", "عوضش", "عوض")
+    private val nextW = setOf("بعدی", "بعدیو", "بعدیه", "بعدیرو", "بعدیش", "بعدیشو", "next", "skip", "اسکیپ", "رد", "ردش", "عوضش", "عوض")
+    /** «یه آهنگ دیگه»، «یکی دیگه»، «یه چیز دیگه بذار» = بعدی */
+    private val otherW = setOf("دیگه", "دیگر", "دیگهای", "دیگری")
+    private val otherObj = setOf("یکی", "چیز", "چیزی", "اهنگ", "آهنگ", "موزیک", "ترک")
     private val prevW = setOf("قبلی", "قبلیو", "قبلیرو", "previous", "back", "عقبی")
     private val pausePhrases = listOf("قطع کن", "قطعش کن", "قطعش", "استپ", "استاپ", "استپ کن", "نگه دار", "نگهش دار", "نگهدار", "مکث", "مکث کن", "پاز", "پاز کن",
-        "pause", "stop", "خاموشش کن", "ساکتش کن", "بسه دیگه اهنگ", "وایسا")
+        "pause", "stop", "خاموشش کن", "ساکتش کن", "بسه دیگه اهنگ", "وایسا",
+        "بسه", "خاموش کن", "متوقف کن", "متوقفش کن", "استپش کن", "قطع", "خفش کن", "ساکت کن")
     private val playPhrases = listOf("پخش کن", "پخشش کن", "پلی کن", "پلیش کن", "play", "ادامه پخش", "پخش رو ادامه بده", "دوباره پخش کن")
-    private val upW = setOf("زیاد", "زیادش", "زیادتر", "بلند", "بلندش", "بلندتر", "بالا", "بالاتر", "up", "louder")
-    private val downW = setOf("کم", "کمش", "کمتر", "یواش", "یواشش", "یواشتر", "پایین", "پایینتر", "آروم", "اروم", "آرومتر", "ارومتر", "آهسته", "اهسته", "آهستهتر", "down", "quieter")
+    private val upW = setOf("زیاد", "زیادش", "زیادتر", "زیادترش", "بلند", "بلندش", "بلندتر", "بلندترش", "بالا", "بالاتر", "up", "louder")
+    private val downW = setOf("کم", "کمش", "کمتر", "کمترش", "یواش", "یواشش", "یواشتر", "یواشترش", "پایین", "پایینتر", "آروم", "اروم", "آرومتر", "ارومتر", "آرومترش", "ارومترش", "آهسته", "اهسته", "آهستهتر", "down", "quieter")
 
     private fun words(n: String) = n.split(' ').filter { it.isNotBlank() }
 
@@ -43,6 +48,7 @@ object MediaCommands {
         }
         if (w.any { it in nextW } && rest(nextW).isEmpty()) return Cmd.NEXT
         if (w.any { it in prevW } && rest(prevW).isEmpty()) return Cmd.PREVIOUS
+        if (w.any { it in otherW } && w.any { it in otherObj } && rest(otherW + otherObj).isEmpty()) return Cmd.NEXT
         fun phraseHit(list: List<String>): Boolean = list.any { p ->
             val pn = VoiceText.normFa(p)
             if (!(" $n ").contains(" $pn ")) return@any false
@@ -53,6 +59,40 @@ object MediaCommands {
         if (phraseHit(playPhrases)) return Cmd.PLAY
         return null
     }
+
+    private val songVerbsStrong = listOf("پخش کن", "پخشش کن", "پلی کن", "پلیش کن", "play")
+    private val songVerbsSoft = listOf("بذار", "بزار", "بذارش", "بزارش", "بزن", "بخون", "بخونه")
+    private val songNoun = setOf("آهنگ", "اهنگ", "آهنگو", "اهنگو", "آهنگای", "اهنگای", "آهنگهای", "اهنگهای", "موزیک", "موزیکو", "موسیقی", "ترک", "ترانه", "song", "music")
+    private val songDrop = setOf("رو", "را", "یه", "یک", "از", "لطفا", "برام", "واسم", "برامون", "یکی", "ولورا", "حالا", "دیگه", "یدونه") + songNoun
+    /** چیزهایی که «پخش کن» درباره‌شان آهنگ نیست (ویدیو، پیام صوتی…) یا کار دیگری است */
+    private val notSong = setOf("ویدیو", "ویدئو", "فیلم", "کلیپ", "سریال", "قسمت", "یوتیوب", "پیام", "ویس", "صوتی", "پادکست", "زنگ", "آلارم", "الارم", "هشدار", "تایمر", "ساعت",
+        "تماس", "عکس", "video", "voice", "message", "اینستاگرام", "نتفلیکس")
+
+    /**
+     * «آهنگ شادمهر رو پخش کن»، «بذار آهنگ گوگوش»، «یه آهنگ از ابی بذار»، «سیاوش قمیشی رو پلی کن» → اسم آهنگ/خواننده.
+     * با «بذار/بزن» فقط وقتی کلمه‌ی آهنگ/موزیک هم هست (تا «زنگ بذار» آهنگ حساب نشود). null یعنی درخواست آهنگ تازه نیست.
+     */
+    fun parseSong(text: String): String? {
+        val n = VoiceText.normFa(text)
+        if (n.isBlank() || parse(text) != null) return null
+        val w = words(n)
+        if (w.size > 9 || w.any { it in notSong }) return null
+        val padded = " $n "
+        val strong = songVerbsStrong.firstOrNull { padded.contains(" ${VoiceText.normFa(it)} ") }
+        val soft = if (strong == null) songVerbsSoft.firstOrNull { padded.contains(" ${VoiceText.normFa(it)} ") } else null
+        val verb = strong ?: soft ?: return null
+        if (strong == null && w.none { it in songNoun }) return null
+        val left = padded.replaceFirst(" ${VoiceText.normFa(verb)} ", " ")
+        val q = words(left).filter { it !in songDrop && it !in setOf("کن", "بکن", "پخش", "پلی") }
+        if (q.isEmpty() || q.size > 6) return null
+        // «آهنگ بعدی رو بذار» و امثال آن فرمان‌اند، نه اسم آهنگ
+        if (q.all { it in nextW || it in prevW || it in otherW || it in filler }) return null
+        return q.joinToString(" ")
+    }
+
+    /** آهنگ تازه را بدون مدل (Gemini) پخش کنیم؟ فقط وقتی موزیک پخش می‌شود یا تازه (≤ ۱۰ دقیقه) پخش می‌شد و سؤالی در انتظار نیست. */
+    fun shouldPlaySongLocally(musicActive: Boolean, msSinceMedia: Long, pendingQuestion: Boolean): Boolean =
+        !pendingQuestion && (musicActive || msSinceMedia in 0..10 * 60_000L)
 
     /**
      * فرمان را محلی اجرا کنیم؟ توقف/بعدی/قبلی/صدا فقط وقتی موزیک در حال پخش است یا تازه (≤ ۱۰ دقیقه) پخش می‌شد؛
@@ -138,6 +178,35 @@ object AudioModePolicy {
         RINGTONE, IN_CALL, CALL_SCREENING, CALL_REDIRECT -> true
         IN_COMMUNICATION, COMMUNICATION_REDIRECT ->
             !(ownCaptureSince > 0 && modeChangedAt >= ownCaptureSince - 300 && modeChangedAt - ownCaptureSince <= OWN_WINDOW_MS)
+        else -> false
+    }
+
+    /** فاصله‌ی مجاز بین پایان یک ضبط ولورا و شروع ضبط بعدی (بیدارباش → نوبت گفت‌وگو) که هنوز «همان ضبط» حساب شود */
+    const val HANDOFF_MS = 6000L
+
+    fun isCommunication(mode: Int) = mode == IN_COMMUNICATION || mode == COMMUNICATION_REDIRECT
+
+    /**
+     * همان لحظه‌ای که حالت صدا عوض شد تصمیم گرفته می‌شود که این تغییر کارِ خود ولوراست یا نه (و تا تغییر بعدی حالت می‌ماند).
+     * قبلاً این تصمیم هر بار از نو با «ضبط فعلی» گرفته می‌شد: با تمام شدن ضبط بیدارباش و شروع ضبط گفت‌وگو (یا وقتی
+     * موزیک بیش از ۲٫۵ ثانیه بعد از شروع ضبط پخش می‌شد) همان حالت IN_COMMUNICATION ناگهان «تماس» می‌شد.
+     * خود ولورا: ضبطِ ولورا باز است (یا همین الان بسته شد) و تغییر یا درست بعد از شروعش بود یا هم‌زمان با پخش موزیک.
+     */
+    fun attributeChange(newMode: Int, changedAt: Long, ownActive: Boolean, chainStart: Long, ownEndedAt: Long, mediaPlaying: Boolean): Boolean {
+        if (!isCommunication(newMode)) return false
+        val ownRecent = ownActive || (ownEndedAt > 0 && changedAt - ownEndedAt in 0..HANDOFF_MS)
+        if (!ownRecent) return false
+        val nearStart = chainStart > 0 && changedAt >= chainStart - 300 && changedAt - chainStart <= OWN_WINDOW_MS
+        return nearStart || mediaPlaying
+    }
+
+    /**
+     * تماس است؟ زنگ/تماس سلولی/غربالگری همیشه. IN_COMMUNICATION فقط اگر صدای واقعی تماس (USAGE_VOICE_COMMUNICATION) پخش شود
+     * یا تغییر حالت کار ولورا نبوده باشد. پخش موزیک هرگز تماس نیست.
+     */
+    fun isCall(mode: Int, ownAttributed: Boolean, voiceCallAudio: Boolean): Boolean = when (mode) {
+        RINGTONE, IN_CALL, CALL_SCREENING, CALL_REDIRECT -> true
+        IN_COMMUNICATION, COMMUNICATION_REDIRECT -> voiceCallAudio || !ownAttributed
         else -> false
     }
 }
