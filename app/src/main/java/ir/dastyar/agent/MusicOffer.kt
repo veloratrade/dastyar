@@ -90,12 +90,26 @@ object SongOffer {
     }
 
     fun answer(text: String, offer: Offer): Answer {
+        // ۲.۲۹.۱: جوابی که آهنگ دیگری می‌خواهد («آهنگ X رو از یوتیوب موزیک بذار») جواب این پیشنهاد نیست؛ قبلاً «بذار» = آره بود
+        // و آهنگِ قبلی پخش می‌شد (لاگ ۲.۲۸.۲، ۲۱:۰۵:۴۷)
+        if (asksOtherSong(text, offer)) return Answer.Unknown
         offer.apps.firstOrNull { mentions(text, it) }?.let { return Answer.App(it) }
         return when (VoiceText.yesNoVerdict(text)) {
             "yes" -> offer.apps.firstOrNull()?.let { Answer.App(it) } ?: Answer.No
             "no" -> Answer.No
             else -> Answer.Unknown
         }
+    }
+
+    private val appWords = Regex("اسپاتیفای|اسپوتیفای|spotify|یوتیوب|یوتوب|youtube|موزیک|music|از|با|توی|تو|رو|را|پخشش|بذارش|بزارش|همونو|همینو|اونو|اینو|همون|همین|اون|این|آره|اره|بله|لطفا|کن|بکن")
+
+    /** متن، آهنگی جز [Offer.query] را نام می‌برد؟ */
+    fun asksOtherSong(text: String, offer: Offer): Boolean {
+        val q = MediaCommands.parseSong(text) ?: return false
+        val rest = VoiceText.normFa(q).split(' ').filter { it.isNotBlank() && !appWords.matches(it) }
+        if (rest.isEmpty()) return false
+        val oq = VoiceText.normFa(offer.query).split(' ').filter { it.isNotBlank() }.toSet()
+        return rest.any { it !in oq }
     }
 
     /** ترتیب ترجیح اپ‌های آنلاین برای پیشنهاد (اگر نصب‌اند) */

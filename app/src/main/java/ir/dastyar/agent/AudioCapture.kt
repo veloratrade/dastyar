@@ -32,6 +32,8 @@ object AudioCapture {
                  val voskWords: Int = -1, val voskText: String = "") {
         /** ۲.۲۵.۳: جمله‌ای که ولورا لحظه‌ی قطع می‌گفت (برای رد «پژواک خودش» در رونویسی؛ SelfEcho) */
         @Volatile var spokenAtBarge: String = ""
+        /** ۲.۲۹.۱: چند میلی‌ثانیه از جوابِ ولورا لحظه‌ی قطع واقعاً پخش شده بود (‎-1 = قطع وسط جواب نبود) — BargeContinuation */
+        @Volatile var heardMsAtBarge: Long = -1L
     }
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */

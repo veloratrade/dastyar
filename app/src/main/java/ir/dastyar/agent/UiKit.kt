@@ -228,7 +228,7 @@ object UiKit {
 
     /** لوگوی ولورا (velora_logo) در دایره با حاشیه‌ی طلایی کم‌رنگ (لوگو / آواتار). */
     fun logoBadge(ctx: Context, sizeDp: Int) = android.widget.ImageView(ctx).apply {
-        setImageResource(R.drawable.velora_logo)
+        setImageResource(R.drawable.velora_mark)
         scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c("#060605")); setStroke(dp(ctx, 1), c("#66D4AF37")) }
         outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
@@ -239,7 +239,7 @@ object UiKit {
 
     /** لوگو به‌صورت بیت‌مپ (آیکون بزرگ اعلان‌ها). */
     fun logoBitmap(ctx: Context, sizePx: Int = 192): android.graphics.Bitmap? = try {
-        val d = ctx.getDrawable(R.drawable.velora_logo) ?: null
+        val d = ctx.getDrawable(R.drawable.velora_mark) ?: null
         d?.let { dr ->
             val b = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
             val cv = android.graphics.Canvas(b)

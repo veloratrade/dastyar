@@ -97,9 +97,9 @@ class MusicActions(private val service: AgentService) {
         for (w in words) { sel.append(" AND (${MediaStore.Audio.Media.TITLE} LIKE ? OR ${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"); repeat(3) { args.add("%$w%") } }
         val out = ArrayList<Track>()
         try {
-            service.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST),
+            service.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME),
                 sel.toString(), args.toTypedArray(), "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { c ->
-                while (c.moveToNext() && out.size < 200) out.add(Track(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), listOfNotNull(c.getString(1), c.getString(2)).joinToString(" – ")))
+                while (c.moveToNext() && out.size < 200) out.add(Track(ContentUris.withAppendedId(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, c.getLong(0)), TrackTitle.label(c.getString(1), c.getString(2), c.getString(3))))
             }
         } catch (_: Exception) {}
         out
@@ -247,5 +247,43 @@ class MusicActions(private val service: AgentService) {
         val dir = when (action) { "volume_up" -> AudioManager.ADJUST_RAISE; "volume_down" -> AudioManager.ADJUST_LOWER; "mute" -> AudioManager.ADJUST_MUTE; "unmute" -> AudioManager.ADJUST_UNMUTE; else -> return "خطا: action نامعتبر." }
         repeat(if (action.startsWith("volume")) 2 else 1) { am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, AudioManager.FLAG_SHOW_UI) }
         return "${FinishGate.VERIFIED} صدا تنظیم شد."
+    }
+}
+
+
+/**
+ * ۲.۲۹.۱ (اسکرین‌شات ۲۱:۵۲: اعلان پخش «Day Night 05 – ??? @A_z9_Danc ????????»): اسکنر رسانه‌ی اندروید تگ‌های ID3 فارسیِ
+ * ذخیره‌شده با Latin-1/بی‌کدگذاری را یا به «?» تبدیل می‌کند یا به نویسه‌های درهم (Ù…Ø³…). منطق خالص، با تست:
+ *  - درهمِ UTF-8-خوانده‌شده-با-Latin-1 تعمیر می‌شود (بایت‌ها دوباره UTF-8 خوانده می‌شوند)؛
+ *  - بخشی که «?»/� دارد (اطلاعاتش از دست رفته) کنار می‌رود و اسم فایل (DISPLAY_NAME، که درست ذخیره می‌شود) جایش می‌آید.
+ */
+object TrackTitle {
+    private val lost = Regex("\\?{2,}|\uFFFD|(^|\\s)\\?+(\\s|$)")
+
+    fun broken(s: String): Boolean = lost.containsMatchIn(s)
+
+    /** «Ø³Ø§Ø±Ø§» → «سارا»؛ متن سالم دست نمی‌خورد */
+    fun repair(s: String): String {
+        if (s.isEmpty() || s.any { it.code > 0xFF } || s.none { it.code in 0x80..0xFF }) return s
+        return try {
+            val bytes = ByteArray(s.length) { s[it].code.toByte() }
+            val dec = java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT).onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            dec.decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+        } catch (_: Exception) { s }
+    }
+
+    private fun fileTitle(displayName: String?): String =
+        displayName.orEmpty().substringBeforeLast('.').replace('_', ' ').replace(Regex("\\s+"), " ").trim()
+
+    /** برچسب آهنگ برای اعلان/جواب: «عنوان – خواننده»، بی «???» */
+    fun label(title: String?, artist: String?, displayName: String?): String {
+        val t = title?.trim()?.let(::repair).orEmpty()
+        val a = artist?.trim()?.let(::repair).orEmpty().takeUnless { it.equals("<unknown>", true) }.orEmpty()
+        val file = fileTitle(displayName)
+        // هر بخشی خراب شده و اسم فایل سالم است: اسم فایل (کامل‌ترین متن درست)
+        if ((t.isBlank() || broken(t) || broken(a)) && file.isNotBlank() && !broken(file)) return file
+        val parts = listOf(t, a).filter { it.isNotBlank() && !broken(it) }
+        return parts.joinToString(" – ").ifBlank { file.ifBlank { t } }
     }
 }

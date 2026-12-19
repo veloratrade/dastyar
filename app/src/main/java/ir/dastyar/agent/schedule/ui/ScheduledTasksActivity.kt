@@ -102,7 +102,9 @@ class ScheduledTasksActivity : AppCompatActivity() {
                 "تکراری فعال" to all.filter { it.status.active && it.recurrence.repeating },
                 "متوقف" to all.filter { it.status == TaskStatus.PAUSED },
                 "نیاز به تو / ناموفق" to all.filter { it.status in setOf(TaskStatus.FAILED, TaskStatus.EXPIRED, TaskStatus.BLOCKED_BY_PERMISSION, TaskStatus.NEEDS_USER) },
-                "انجام‌شده" to all.filter { it.status == TaskStatus.COMPLETED },
+                // ۲.۲۹.۱: پیام زمان‌بندی‌شده‌ی تلگرام: سابقه («سپرده به تلگرام»)، نه «انجام‌شده»
+                "سپرده به تلگرام" to all.filter { it.op.handedOff && it.status == TaskStatus.COMPLETED },
+                "انجام‌شده" to all.filter { it.status == TaskStatus.COMPLETED && !it.op.handedOff },
                 "لغوشده" to all.filter { it.status == TaskStatus.CANCELLED })
             if (all.isEmpty()) box.addView(UiKit.text(ctx, "هنوز کاری زمان‌بندی نشده. مثلاً بگو: «فردا ساعت ۷ عصر به سارا زنگ بزن»، «جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …».", 14f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 16), 0, 0) })
             for ((title, list) in groups) {
@@ -112,7 +114,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
                 list.take(30).forEachIndexed { i, t ->
                     if (i > 0) card.addView(UiKit.divider(ctx))
                     val sub = buildString {
-                        append(whenOf(t)).append(" · ").append(statusFa(t.status))
+                        append(whenOf(t)).append(" · ").append(if (t.op.handedOff && t.status == TaskStatus.COMPLETED) "به تلگرام سپرده شد (ارسال با خود تلگرام)" else statusFa(t.status))
                         t.lastResult?.let { append("\n").append(it.take(160)) }
                         if (t.op == OpType.SMART_CALL && !t.params?.goal.isNullOrBlank()) append("\nهدف: «${t.params!!.goal.take(80)}»")
                     }
@@ -133,7 +135,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
         val p = t.params
         return when (t.op) {
             OpType.CALL, OpType.SMART_CALL -> "${t.op.fa} با ${p?.label() ?: "؟"}"
-            OpType.SMS, OpType.MESSENGER -> "${t.op.fa} به ${p?.label() ?: "؟"}" + (p?.text?.takeIf { it.isNotBlank() }?.let { "\n«${it.take(60)}»" } ?: "")
+            OpType.SMS, OpType.MESSENGER, OpType.TELEGRAM -> "${t.op.fa} به ${p?.label() ?: "؟"}" + (p?.text?.takeIf { it.isNotBlank() }?.let { "\n«${it.take(60)}»" } ?: "")
             OpType.REMINDER -> "یادآور: «${p?.text?.take(60).orEmpty()}»"
             OpType.ALARM -> "آلارم بیداری" + (p?.text?.takeIf { it.isNotBlank() }?.let { " «${it.take(30)}»" } ?: "")
             OpType.WEATHER -> "بررسی هوا" + (p?.extra?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")

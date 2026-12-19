@@ -126,7 +126,6 @@ class WakeWordService : Service() {
         val stop = PendingIntent.getService(this, 1, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif_velora)
-            .setLargeIcon(UiKit.logoBitmap(this))
             .setContentTitle("ولورا آماده است")
             .setContentText(text)
             .setPriority(NotificationCompat.PRIORITY_MIN)

@@ -154,6 +154,14 @@ class ScheduleActions(private val service: AgentService) {
         val now = LocalDateTime.now()
         if (ir.dastyar.agent.schedule.ModelWhen.tooSoon(at, now)) { Schedule.log("reject when=too-soon op=$op"); return "PAST: این زمان گذشته یا همین الان است؛ از کاربر زمان آینده را بپرس." }
         if (Duration.between(now, at.at).toDays() > 366) return "TOO_FAR: بیش از یک سال بعد زمان‌بندی نمی‌شود."
+        // ۲.۲۹.۱: تلگرام: پیش‌شرط‌ها پیش از هر کاری (گوشی باز، تلگرام نصب، یک‌باره، متن)
+        val tgPkg = if (op == ir.dastyar.agent.schedule.OpType.TELEGRAM) ir.dastyar.agent.schedule.TelegramFlow.pickPackage { p -> try { ctx.packageManager.getPackageInfo(p, 0); true } catch (_: Exception) { false } } else null
+        if (op == ir.dastyar.agent.schedule.OpType.TELEGRAM) {
+            val locked = try { ctx.getSystemService(android.app.KeyguardManager::class.java).isKeyguardLocked } catch (_: Throwable) { false }
+            ir.dastyar.agent.schedule.TelegramFlow.precheck(tgPkg, locked, spec.text, ir.dastyar.agent.schedule.Recurrence.of(at.rec).repeating, at.at, now, a11y = true)?.let { b ->
+                Schedule.log("telegram precheck ${b.name}"); return ir.dastyar.agent.schedule.TelegramFlow.blockText(b)
+            }
+        }
         if ((op == ir.dastyar.agent.schedule.OpType.SMS || op == ir.dastyar.agent.schedule.OpType.MESSENGER) && spec.text.isBlank())
             return "NEED_TEXT: متن پیام معلوم نیست؛ با ask_user بپرس چه بنویسم."
         var params = CallParams.noContact(spec.text, spec.extra)
@@ -199,6 +207,7 @@ class ScheduleActions(private val service: AgentService) {
             val ok = service.overlay.askConfirmation(card.text, card.speech, SafetyGuard.Risk.SEND_MESSAGE, card.desc, card.detail)
             if (!ok) { Schedule.log("confirm card rejected op=$op"); return ActionExecutor.REJECTED }
         }
+        if (op == ir.dastyar.agent.schedule.OpType.TELEGRAM) return telegramNow(tgPkg!!, params, draft, at, now)
         val repo = Schedule.repo(ctx)
         val created = repo.createOrExisting(draft) ?: return "PAST: این زمان گذشته است."
         if (created.duplicate) return duplicateReply(created.task)
@@ -226,6 +235,23 @@ class ScheduleActions(private val service: AgentService) {
         }
         Schedule.log("created ${Schedule.short(t.id)} op=${t.op} rec=${t.e.recurrence} anchor=${t.e.anchor} in ${(t.e.nextRunAt!! - System.currentTimeMillis()) / 1000}s precision=$prec policy=${t.policy} verified=true")
         return "${FinishGate.VERIFIED} SCHEDULED ${Schedule.short(t.id)}: $reply$extra"
+    }
+
+    /** ۲.۲۹.۱: بعد از کارت تأیید: همین الان در تلگرام زمان‌بندی؛ «شد» فقط با مدرک (TelegramScheduler)، بعد سابقه در ولورا */
+    private suspend fun telegramNow(pkg: String, params: CallParams, draft: ir.dastyar.agent.schedule.TaskDraft, at: TimeExprFa.Result.At, now: LocalDateTime): String {
+        service.notifyStep("زمان‌بندی پیام در تلگرام…")
+        val r = try { TelegramScheduler(service) { Schedule.log(it) }.run(pkg, params.name, params.number, null, params.text, at.at) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { Schedule.log("telegram error ${e.javaClass.simpleName}"); TelegramScheduler.Result.Failed(ir.dastyar.agent.schedule.TelegramFlow.Stage.OPEN_CHAT, false) }
+        if (r is TelegramScheduler.Result.Failed) {
+            Schedule.log("telegram failed stage=${r.stage} textLeft=${r.textLeft}")
+            return ir.dastyar.agent.schedule.TelegramFlow.failText(r.stage, r.textLeft)
+        }
+        val (reply, sp) = ir.dastyar.agent.schedule.TaskTexts.reply(draft, at.at, now, true)
+        val t = try { Schedule.repo(ctx).recordHandedOff(draft, "به تلگرام سپرده شد: «${params.text.take(80)}» (ارسال با خود تلگرام؛ در «پیام‌های زمان‌بندی‌شده»ی همان چت)") } catch (_: Exception) { null }
+        Schedule.log("telegram scheduled verified=true record=${t?.id?.let { Schedule.short(it) } ?: "none"}")
+        lastSpeech = sp
+        lastCreatedAt = System.currentTimeMillis()
+        return "${FinishGate.VERIFIED} SCHEDULED ${t?.id?.let { Schedule.short(it) } ?: "telegram"}: $reply"
     }
 
     /** ۲.۲۹: «آره» به «سیم X رو برای Y یادم بمونه؟» */
@@ -274,6 +300,7 @@ class ScheduleActions(private val service: AgentService) {
     private fun opArg(s: String): ir.dastyar.agent.schedule.OpType? = when (s.lowercase()) {
         "sms" -> ir.dastyar.agent.schedule.OpType.SMS
         "whatsapp", "messenger" -> ir.dastyar.agent.schedule.OpType.MESSENGER
+        "telegram" -> ir.dastyar.agent.schedule.OpType.TELEGRAM
         "reminder" -> ir.dastyar.agent.schedule.OpType.REMINDER
         "alarm" -> ir.dastyar.agent.schedule.OpType.ALARM
         "wifi_off" -> ir.dastyar.agent.schedule.OpType.WIFI_OFF

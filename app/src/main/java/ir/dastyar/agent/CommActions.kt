@@ -20,7 +20,8 @@ class CommActions(private val service: AgentService) {
     }
 
     /** @param lookupKey ۲.۲۸: ContactsContract LOOKUP_KEY (تماس زمان‌بندی‌شده مخاطب را با همین کلید و hash شماره دوباره پیدا می‌کند) */
-    data class Num(val name: String, val number: String, val type: String, val lookupKey: String = "")
+    /** @param primary ۲.۲۹.۱: شماره‌ی پیش‌فرضِ مخاطب در اپ مخاطبین (IS_SUPER_PRIMARY) */
+    data class Num(val name: String, val number: String, val type: String, val lookupKey: String = "", val primary: Boolean = false)
 
     /** hark-fixes: آخرین مقصد تماس (شماره‌ی حل‌شده + اسم گفتاری) برای دنباله‌ها؛ فقط در RAM */
     data class LastTarget(val number: String, val name: String, val at: Long)
@@ -64,12 +65,15 @@ class CommActions(private val service: AgentService) {
         try {
             service.contentResolver.query(ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
                 arrayOf(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, ContactsContract.CommonDataKinds.Phone.NUMBER, ContactsContract.CommonDataKinds.Phone.TYPE,
-                    ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY, ContactsContract.CommonDataKinds.Phone.CONTACT_ID),
+                    ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY, ContactsContract.CommonDataKinds.Phone.CONTACT_ID, ContactsContract.CommonDataKinds.Phone.IS_SUPER_PRIMARY),
                 null, null, "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC, ${ContactsContract.CommonDataKinds.Phone.NUMBER} ASC")?.use { c ->
                 while (c.moveToNext() && nums.size < 5000) {
                     val n = c.getString(0) ?: continue; val num = c.getString(1) ?: continue; val lk = c.getString(3).orEmpty().ifBlank { "name:$n" }
                     val l = nums.getOrPut(lk) { ArrayList() }
-                    if (l.none { PhoneUtil.sameNumber(it.number, num) }) l.add(Num(n, num, typeFa(c.getInt(2)), c.getString(3).orEmpty()))
+                    val prim = try { c.getInt(5) != 0 } catch (_: Exception) { false }
+                    val dup = l.indexOfFirst { PhoneUtil.sameNumber(it.number, num) }
+                    if (dup < 0) l.add(Num(n, num, typeFa(c.getInt(2)), c.getString(3).orEmpty(), prim))
+                    else if (prim && !l[dup].primary) l[dup] = l[dup].copy(primary = true)
                     names[lk] = n; ids[c.getLong(4)] = lk
                 }
             }
@@ -96,8 +100,12 @@ class CommActions(private val service: AgentService) {
         names.map { (lk, n) -> ContactMatch.Contact(n, lk, nick[lk].orEmpty(), rel[lk].orEmpty()) } to nums
     }
 
+    /** ۲.۲۹.۱: مخاطبی که شماره‌اش همین الان از «یادگرفته» انتخاب شد (اگر کاربر تأیید را رد کرد، ترجیح پاک می‌شود و بار بعد پرسیده می‌شود) */
+    @Volatile private var autoPicked: String? = null
+
     /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/نامزدها/پیدا نشد/اجازه). */
     internal suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
+        autoPicked = null
         if (PhoneUtil.looksLikeNumber(who)) return Num(who, PhoneUtil.clean(who), "") to null
         if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
@@ -119,15 +127,31 @@ class CommActions(private val service: AgentService) {
         if (choice > 0) {
             ContactPick.choose(list, choice) { it.number }?.let { picked ->
                 // کاربر از بین نامزدها/چند شماره انتخاب کرد: پرسش گفتاری (مثلاً «مامانم») برای دفعه‌ی بعد یاد گرفته می‌شود
-                if (m.kind == ContactMatch.Kind.CANDIDATES && picked.lookupKey.isNotBlank() && ContactMatch.base(picked.name) != ContactMatch.base(who)) {
+                // ۲.۲۹.۱: حتی وقتی اسم انتخاب‌شده عین پرسش است («مادر» از بین «مادر»، «مامان جون»، «مادر بزرگ»): قبلاً یاد گرفته نمی‌شد
+                // و هر بار (۲۰:۵۶، ۲۰:۵۷، ۲۰:۵۸ در لاگ ۲.۲۸.۲) همان سه نامزد دوباره پرسیده می‌شد
+                if (m.kind == ContactMatch.Kind.CANDIDATES && picked.lookupKey.isNotBlank()) {
                     service.prefs.contactAliases = ContactAliases.put(service.prefs.contactAliases, who, picked.lookupKey, picked.name)
                     AudioDiag.log("call", "alias learned (pick ${choice})")
+                }
+                // ۲.۲۹.۱: یک مخاطب با چند شماره: شماره‌ی انتخاب‌شده برای دفعه‌ی بعد (همان مخاطب) یادش می‌ماند
+                if (picked.lookupKey.isNotBlank() && shown.size > 1 && shown.all { it.lookupKey == picked.lookupKey }) {
+                    service.prefs.contactNumberPrefs = PreferredNumber.put(service.prefs.contactNumberPrefs, picked.lookupKey, picked.number)
+                    AudioDiag.log("call", "preferred number learned (pick ${choice})")
                 }
                 return picked to null
             }
             return null to "BAD_CHOICE: ردیف $choice وجود ندارد. ردیف‌ها:\n" + rows(shown) + "\nدوباره با ask_user بپرس کدام."
         }
         if (shown.size == 1 && !(m.kind == ContactMatch.Kind.CANDIDATES && m.best!!.score < ContactMatch.STRONG)) return shown[0] to null
+        // ۲.۲۹.۱ (لاگ ۲۱:۰۰:۵۹: «match=strong n=1» ولی MULTIPLE): یک مخاطبِ قطعی با چند شماره ⇒ شماره‌ی پیش‌فرض اپ مخاطبین یا
+        // شماره‌ای که کاربر دفعه‌ی قبل برای همین مخاطب انتخاب کرد، بی سؤال (تأیید «به X، موبایل زنگ بزنم؟» هنوز پرسیده می‌شود)
+        if (m.kind == ContactMatch.Kind.STRONG && shown.size > 1) {
+            PreferredNumber.choose(shown, service.prefs.contactNumberPrefs, { it.lookupKey }, { it.number }, { it.primary })?.let { (n, why) ->
+                AudioDiag.log("call", "stage=resolve one contact, ${shown.size} numbers → $why")
+                autoPicked = if (why == "remembered") n.lookupKey else null
+                return n to null
+            }
+        }
         return null to (if (candidates || (m.kind == ContactMatch.Kind.CANDIDATES && shown.size == 1)) ContactChoice.CANDIDATES_HEAD else "MULTIPLE: چند شماره/مخاطب پیدا شد:") + "\n" + rows(shown) +
             "\nبا ask_user کوتاه بپرس کدام (مثلاً «منظورت مامان جونه یا مادربزرگ؟» یا «علی رضایی، موبایلش که آخرش ۱۲۳ـه؟») و برای تماس confirm_risk=call بگذار، بعد همین ابزار را با choice=شماره‌ی ردیف دوباره بزن (انتخاب کاربر همان تأیید است و دوباره پرسیده نمی‌شود)."
     }
@@ -165,7 +189,9 @@ class CommActions(private val service: AgentService) {
         }
         val simNote = refSim?.let { " با ${it.label()}" }.orEmpty()
         if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label$simNote زنگ بزنم؟", "بِه $spokenName زَنگ بِزَنَم؟" + (refSim?.let { " با سیمِ ${LocalFacts.words(it.slot)}" }.orEmpty()))) {
-            AudioDiag.log("call", "stage=confirm result=rejected"); return ActionExecutor.REJECTED
+            AudioDiag.log("call", "stage=confirm result=rejected")
+            autoPicked?.takeIf { it == num.lookupKey }?.let { lk -> service.prefs.contactNumberPrefs = PreferredNumber.remove(service.prefs.contactNumberPrefs, lk); AudioDiag.log("call", "preferred number dropped (rejected)") }
+            return ActionExecutor.REJECTED
         }
         // hark-fixes: مقصد آخرین تماس برای دنباله‌ها («با سیم‌کارت دو تماس بگیر»، «دوباره زنگ بزن») — فقط در حافظه‌ی اپ، نه دیسک
         if (interactive) lastTarget = LastTarget(PhoneUtil.clean(num.number), spokenName, System.currentTimeMillis())

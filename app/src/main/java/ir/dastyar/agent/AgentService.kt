@@ -662,6 +662,13 @@ class AgentService : AccessibilityService() {
                     }
                     setVoice("thinking", text)
                     var hint = ""
+                    // ۲.۲۹.۱: کاربر پیش از شنیدن سؤالِ ولورا دوباره حرف زد ⇒ جواب آن سؤال نیست (BargeContinuation)
+                    if (queuedText == null && BargeContinuation.isContinuation(heard.heardMsAtBarge, runner.hasPendingQuestion || replyQ != null, currentRequest)) {
+                        AudioDiag.log("duplex", "interrupt began before the reply was heard (${heard.heardMsAtBarge}ms played) → new request, pending question dropped")
+                        speaker.log("route: barge before reply audio → pending question dropped, treated as a new request")
+                        hint = BargeContinuation.hint(currentRequest)
+                        runner.clearPending(); replyQ = null; lastInterruption = null
+                    }
                     val taskInProgress = System.currentTimeMillis() - runner.lastPhoneActionAt < 5 * 60_000
                     // «برو»، «بزن»، «آره برو دیگه» در جواب سؤال دستیار یعنی «انجامش بده»، نه «خاموش شو»
                     // جواب به سؤال بله/نه‌ای که ولورا آخر جوابش پرسید: مثل تأیید سنجیده و ثبت می‌شود
@@ -1057,6 +1064,7 @@ class AgentService : AccessibilityService() {
         var snapAt = 0L
         var snapOk = true
         var spokenAt = ""
+        var heardAt = -1L
         val cont = {
             val now = System.currentTimeMillis()
             val speaking = speaker.isSpeaking
@@ -1071,7 +1079,7 @@ class AgentService : AccessibilityService() {
                 onBargeIn = {
                     val now = System.currentTimeMillis()
                     val wasSpeaking = speaker.isSpeaking
-                    if (wasSpeaking) spokenAt = speaker.currentText
+                    if (wasSpeaking) { spokenAt = speaker.currentText; heardAt = try { speaker.heardMs() } catch (_: Exception) { -1L } }
                     val replyText = lastReplyText
                     val frac = if (wasSpeaking) try { speaker.spokenFraction() } catch (_: Exception) { 1.0 } else 1.0
                     when (duplex.confirmed(now)) {
@@ -1095,7 +1103,7 @@ class AgentService : AccessibilityService() {
                 onSpeaker = onSpeaker,
                 haveRef = speaker.streamsPcm(),
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
-            )?.also { it.spokenAtBarge = spokenAt }
+            )?.also { it.spokenAtBarge = spokenAt; it.heardMsAtBarge = heardAt }
         } catch (e: CancellationException) { throw e } catch (e: Exception) { AudioDiag.log("duplex", "capture error: ${e.message?.take(80)}"); delay(300); null }
     }
 
@@ -1105,12 +1113,14 @@ class AgentService : AccessibilityService() {
         val onSpeaker = !headphonesOut()
         val replyText = lastReplyText
         val spokenNow = speaker.currentText
+        var heardAt = -1L
         val r = try {
             AudioCapture.bargeIn(
                 stillSpeaking = { speaker.isSpeaking && sessionActive && !speaker.overdue() },
                 onBargeIn = {
                     // قبل از قطع، معلوم شود چه مقدار از جواب واقعاً پخش شد (برای ادامه‌ی منسجم حرف)
                     val frac = try { speaker.spokenFraction() } catch (_: Exception) { 1.0 }
+                    heardAt = try { speaker.heardMs() } catch (_: Exception) { -1L }
                     lastInterruption = Interruption.split(replyText, frac)
                     runOnMain { speaker.stop(); setVoice("listening", "دارم گوش می‌دم…") }
                     speaker.log("barge-in: user speech confirmed, voice stopped at ${(frac * 100).toInt()}%")
@@ -1120,7 +1130,7 @@ class AgentService : AccessibilityService() {
                 playbackRef = { BargeRef.combine(OutputLevel.refRms(), EchoReference.levelNow()) },
                 needAec = onSpeaker,
                 onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } }
-            )?.also { it.spokenAtBarge = spokenNow }
+            )?.also { it.spokenAtBarge = spokenNow; it.heardMsAtBarge = heardAt }
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         return r
     }
@@ -1409,6 +1419,8 @@ class AgentService : AccessibilityService() {
         sessionActive = false
         voiceSessionActive = false
         sessionJob = null
+        // ۲.۲۹.۱: نوبتی که بی جواب صوتی تمام شد، شمارش «turn→first audio» را برای صدای بعدیِ نامربوط باز نگذارد
+        if (!speaker.isSpeaking) SpeechLatency.cancel()
         MicHoldService.stop(this)
         overlay.hideAfter(800)
         listeners.toList().forEach { it.onVoiceState("idle", "") }

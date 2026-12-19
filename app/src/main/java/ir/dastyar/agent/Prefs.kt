@@ -191,6 +191,11 @@ class Prefs(context: Context) {
         get() = sp.getString("contact_aliases", "[]") ?: "[]"
         set(v) = sp.edit().putString("contact_aliases", v).apply()
 
+    /** ۲.۲۹.۱: شماره‌ی ترجیحیِ مخاطب‌های چندشماره‌ای (LOOKUP_KEY ⇒ ۱۰ رقم آخر)؛ JSON ([PreferredNumber]) */
+    var contactNumberPrefs: String
+        get() = sp.getString("contact_number_prefs", "{}") ?: "{}"
+        set(v) = sp.edit().putString("contact_number_prefs", v).apply()
+
     /** ۲.۲۸.۱: سیم‌کارت تماسِ ولورا (component|id|slot|subId از [SimChoice.encode])؛ خالی = پیش‌فرض گوشی */
     var callSim: String
         get() = sp.getString("call_sim", "") ?: ""

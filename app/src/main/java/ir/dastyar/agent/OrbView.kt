@@ -301,7 +301,7 @@ class OrbView(context: Context) : View(context) {
     }
 
     // ───── لوگوی تازه‌ی ولورا (velora_logo) در دایره، هنگام بیدار شدن و خروج؛ با گوی cross-fade می‌شود (نشان قدیمی «V» دیگر کشیده نمی‌شود)
-    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_logo)?.mutate() } catch (_: Throwable) { null }
+    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_mark)?.mutate() } catch (_: Throwable) { null }
     private val clip = Path()
 
     private fun drawLogo(c: Canvas, cx: Float, cy: Float, s: Float, a: Float) {

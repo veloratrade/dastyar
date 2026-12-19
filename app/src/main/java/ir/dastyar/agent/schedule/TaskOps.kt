@@ -154,6 +154,10 @@ object TaskTexts {
                 if (WifiPolicy.mode(android.os.Build.VERSION.SDK_INT) == WifiPolicy.Mode.DIRECT) "سر وقت وای‌فای خاموش می‌شود و نتیجه را بررسی می‌کنم." else WifiPolicy.PANEL_NOTE,
                 "بِذارَم؟")
             OpType.WEATHER -> Quad("بررسی هوا", "شهر: ${p.extra.ifBlank { "شهر ویجت هوا" }}", "سر وقت پیش‌بینی امروز را می‌گیرم و فقط اگر باران یا برف بیاید اعلان می‌دهم (نتیجه همیشه در سابقه‌ی کار هست).", "بِذارَم؟")
+            OpType.TELEGRAM -> Quad("پیام زمان‌بندی‌شده در تلگرام", "به ${p.label()}\nمتن: «${p.text.take(300)}»",
+                "با «زمان‌بندی پیام» خود تلگرام (Schedule message): همین الان چت را در تلگرام باز می‌کنم، متن را می‌نویسم و برای همین زمان زمان‌بندی می‌کنم؛ " +
+                    "سر وقت خود تلگرام می‌فرستد (حتی اگر ولورا خاموش باشد). گوشی باید همین الان باز باشد و چند ثانیه دست به صفحه نزن.",
+                "پیامِ تِلِگرام رو بَرایِ ${who(p)} زَمان‌بَندی کُنَم؟")
             else -> Quad(d.op.fa, p.label(), "", "بِذارَم؟")
         }
         val text = "$title\n$body\n$whenT (${d.zoneId})\n$how$approx"
@@ -170,10 +174,11 @@ object TaskTexts {
             OpType.ALARM -> "باشه، آلارم $w گذاشته شد (آلارم خود ولورا، نه اپ ساعت)."
             OpType.WIFI_OFF -> if (WifiPolicy.mode(android.os.Build.VERSION.SDK_INT) == WifiPolicy.Mode.DIRECT) "باشه، $w وای‌فای رو خاموش می‌کنم."
                 else "باشه، $w اعلان می‌دم تا با یه لمس وای‌فای رو خاموش کنی (اندروید ۱۰ به بالا اجازه‌ی خاموش کردن خودکار نمی‌ده)."
+            OpType.TELEGRAM -> "باشه، پیام تلگرام به ${who(p)} برای $w توی خود تلگرام زمان‌بندی شد (پیام‌های زمان‌بندی‌شده‌ی همون چت)."
             OpType.WEATHER -> "باشه، $w هوا رو چک می‌کنم و اگه بارون یا برف بیاد خبرت می‌کنم."
             else -> "باشه، $w."
         }
-        val warn = if (!exact && d.op != OpType.ALARM && d.recurrence.kind != Recurrence.Kind.INTERVAL) " اجازه‌ی آلارم دقیق نیست، پس ممکنه تا ۱۰ دقیقه دیرتر بشه." else ""
+        val warn = if (!exact && d.op != OpType.ALARM && d.op != OpType.TELEGRAM && d.recurrence.kind != Recurrence.Kind.INTERVAL) " اجازه‌ی آلارم دقیق نیست، پس ممکنه تا ۱۰ دقیقه دیرتر بشه." else ""
         return base + warn to "باشه، گُذاشتَم."
     }
 

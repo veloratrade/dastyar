@@ -78,7 +78,7 @@ class GoldVoiceButton(context: Context) : View(context) {
         c.drawCircle(cx, cy, r, ring)
     }
 
-    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_logo)?.mutate() } catch (_: Throwable) { null }
+    private val logo: android.graphics.drawable.Drawable? = try { context.getDrawable(R.drawable.velora_mark)?.mutate() } catch (_: Throwable) { null }
     private val ring = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
 }
 

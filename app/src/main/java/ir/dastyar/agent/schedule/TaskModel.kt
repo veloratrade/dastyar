@@ -23,13 +23,17 @@ enum class RunStage { NONE, INITIATED, CONNECTED, CALL_COMPLETED, CONVERSATION_C
  * REMINDER (اعلان + گفتن اگر ولورا فعال است)، ALARM (آلارم بیداری خود موتور: setAlarmClock + اعلان تمام‌صفحه + صدا)،
  * WIFI_OFF (اندروید ≤ ۹ مستقیم؛ ۱۰ به بالا فقط اعلان + پنل وای‌فای)، WEATHER (پیش‌بینی open-meteo؛ فقط اگر باران/برف است اعلان).
  */
-enum class OpType { CALL, SMART_CALL, SMS, MESSENGER, REMINDER, ALARM, WIFI_OFF, WEATHER;
+enum class OpType { CALL, SMART_CALL, SMS, MESSENGER, REMINDER, ALARM, WIFI_OFF, WEATHER,
+    /** ۲.۲۹.۱: پیام زمان‌بندی‌شده‌ی خودِ تلگرام («Schedule message»)؛ همان لحظه‌ی ساخت در تلگرام ثبت می‌شود، ولورا سر وقت کاری نمی‌کند (فقط سابقه) */
+    TELEGRAM;
     val isCall get() = this == CALL || this == SMART_CALL
     /** کاری که مخاطب دارد (حل‌شده هنگام زمان‌بندی) */
-    val hasContact get() = isCall || this == SMS || this == MESSENGER
+    val hasContact get() = isCall || this == SMS || this == MESSENGER || this == TELEGRAM
+    /** ۲.۲۹.۱: کار به اپ دیگری سپرده شده (آلارمی در ولورا ندارد) */
+    val handedOff get() = this == TELEGRAM
     val fa: String get() = when (this) {
         CALL -> "تماس"; SMART_CALL -> "تماس هوشمند"; SMS -> "پیامک"; MESSENGER -> "پیام واتساپ"; REMINDER -> "یادآور"
-        ALARM -> "آلارم بیداری"; WIFI_OFF -> "خاموش کردن وای‌فای"; WEATHER -> "بررسی هوا"
+        ALARM -> "آلارم بیداری"; WIFI_OFF -> "خاموش کردن وای‌فای"; WEATHER -> "بررسی هوا"; TELEGRAM -> "پیام زمان‌بندی‌شده‌ی تلگرام"
     }
 }
 
@@ -142,7 +146,7 @@ object MisfirePolicy {
             OpType.SMS, OpType.MESSENGER -> 30 * 60_000L
             OpType.REMINDER -> 12 * 3600_000L
             OpType.ALARM -> 30 * 60_000L
-            OpType.WIFI_OFF, OpType.WEATHER -> 3600_000L
+            OpType.WIFI_OFF, OpType.WEATHER, OpType.TELEGRAM -> 3600_000L
         }
         return if (rec.kind == Recurrence.Kind.INTERVAL) minOf(base, rec.intervalMin * 30_000L) else base
     }

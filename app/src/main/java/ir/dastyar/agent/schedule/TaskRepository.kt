@@ -105,6 +105,29 @@ class TaskRepository(
         return decorate(e)
     }
 
+    /**
+     * ۲.۲۹.۱: کاری که به اپ دیگری سپرده شد (پیام زمان‌بندی‌شده‌ی تلگرام): فقط سابقه. وضعیت COMPLETED و بی fireAt، پس هیچ آلارمی
+     * در ولورا ثبت نمی‌شود و بازچینی بعد از روشن شدن گوشی هم آن را اجرا نمی‌کند. nextRunAt = زمانِ ارسال (برای نمایش).
+     */
+    suspend fun recordHandedOff(d: TaskDraft, summary: String): Task? {
+        val now = clock()
+        val first = firstOccurrence(d, now) ?: return null
+        val id = UUID.randomUUID().toString()
+        val e = TaskEntity(
+            id = id, ownerId = owner, createdAt = now, updatedAt = now, version = 1, opType = d.op.name,
+            paramsEnc = sealer.seal(d.params.toJson()), zoneId = d.zoneId, wallTime = d.wall.toString(), firstDate = d.firstDate.toString(),
+            anchor = d.anchor.name, recurrence = Recurrence.NONE.encode(), nextRunAt = first, fireAt = null, status = TaskStatus.COMPLETED.name,
+            precision = d.precision.name, confirmPolicy = d.policy.name, authHash = null, graceMs = d.graceMs, retryMax = 0,
+            source = d.actor.name, sourceTextEnc = d.sourceText.takeIf { it.isNotBlank() }?.let { sealer.seal(it.take(300)) },
+            lastResultEnc = sealer.seal(summary.take(500)), lastError = null, lastRunAt = now)
+        store.tx {
+            store.insertTask(e)
+            store.addEvent(ev(id, "CREATED", d.actor, "${d.op.name} handed-off"))
+            store.addEvent(ev(id, "HANDED_OFF", d.actor, "telegram"))
+        }
+        return decorate(e)
+    }
+
     suspend fun get(id: String): Task? = store.task(id)?.let { decorate(it) }
     suspend fun all(): List<Task> = store.allTasks().map { decorate(it) }
     suspend fun active(): List<Task> = all().filter { it.status.active }

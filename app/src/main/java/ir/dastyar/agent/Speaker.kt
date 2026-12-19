@@ -180,10 +180,23 @@ class Speaker(context: Context, private val prefs: Prefs) {
     @Volatile private var primarySpoke = false
     @Volatile private var noticeGiven = false
 
-    fun speak(text: String, onDone: (() -> Unit)? = null) {
+    fun speak(text: String, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false)
+
+    /**
+     * ۲.۲۹.۱: پیش‌نمایش صدا در تنظیمات (انتخاب صدا/«تست صدا»). لاگ ۲.۲۸.۲ (۲۱:۴۱:۵۰، ۲۱:۴۱:۵۶، ۲۱:۴۱:۵۸): «duplicate skipped (47 chars)»
+     * — همان جمله‌ی تست با صدای تازه‌انتخاب‌شده دور ریخته می‌شد چون جمله‌ی تست صدای قبلی هنوز پخش می‌شد؛ کاربر صدای قبلی را می‌شنید.
+     * حالا پیش‌نمایش جمله‌ی در حال پخش را قطع و از اول با صدای تازه پخش می‌کند، و زمان‌سنج «turn→first audio» را مصرف نمی‌کند
+     * (همان لاگ: «turn→first audio 29933ms» = علامت کهنه‌ی نوبت ۲۱:۴۱:۱۶ که با پیش‌نمایش بسته شد).
+     */
+    fun preview(text: String, onDone: (() -> Unit)? = null) {
+        SpeechLatency.cancel()
+        speakImpl(text, onDone, force = true)
+    }
+
+    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean) {
         val t = clean(text)
         // همان جمله همین الان در حال پخش است یا تازه گفته شد: دوباره گفته نمی‌شود (SpeechDedupe.kt)
-        if (dedupe.shouldSkip(t, System.currentTimeMillis(), isSpeaking)) {
+        if (!force && dedupe.shouldSkip(t, System.currentTimeMillis(), isSpeaking)) {
             log("speak: duplicate skipped (${t.length} chars)")
             if (isSpeaking) scope.launch { while (isSpeaking) kotlinx.coroutines.delay(100); onDone?.invoke() } else onDone?.invoke()
             return
@@ -328,6 +341,14 @@ class Speaker(context: Context, private val prefs: Prefs) {
     @Volatile private var speakStartedAt = 0L
 
     /** چه کسری از جمله‌ی فعلی واقعاً پخش شده (موقعیت پخش؛ برای موتور گوشی تخمین از زمان). قبل از stop() صدا زده شود. */
+    /** ۲.۲۹.۱: میلی‌ثانیه‌ی پخش‌شده از جمله‌ی فعلی (۰ = هنوز صدایی پخش نشده)، ‎-1 اگر حرف نمی‌زند */
+    fun heardMs(): Long {
+        if (!isSpeaking) return -1
+        val p = OutputLevel.playedMs()
+        if (p >= 0) return p
+        return if (streamsPcm()) 0 else System.currentTimeMillis() - speakStartedAt
+    }
+
     fun spokenFraction(): Double {
         val played = OutputLevel.playedMs()
         return if (played >= 0) Interruption.fraction(played, OutputLevel.pushedMs(), currentText)

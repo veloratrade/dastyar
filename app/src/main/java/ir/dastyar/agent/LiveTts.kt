@@ -389,6 +389,9 @@ object SpeechLatency {
         at = now; label = what
     }
 
+    /** ۲.۲۹.۱: شمارش بی‌جواب کنار می‌رود (پیش‌نمایش صدا، پایان گفت‌وگو) تا صدای بعدیِ نامربوط عدد کهنه گزارش نکند */
+    fun cancel() { at = 0L; label = "" }
+
     /** اولین صدای جواب: یک خط گزارش و پاک شدن شمارش. */
     fun firstAudio(now: Long): String? {
         if (at == 0L) return null

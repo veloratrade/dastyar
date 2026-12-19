@@ -342,7 +342,7 @@ class SettingsActivity : AppCompatActivity() {
         val about = UiKit.card(this)
         // ۲.۲۶ (#6): سربرگ «درباره» با نشان تأییدشده و نوشته‌ی VELORA
         about.addView(android.widget.ImageView(this).apply {
-            setImageResource(R.drawable.velora_lockup)
+            setImageResource(R.drawable.velora_logo)
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
             adjustViewBounds = true
             contentDescription = "نشان ولورا"
@@ -622,7 +622,7 @@ class SettingsActivity : AppCompatActivity() {
         val sp = DastyarApp.app.speaker
         sp.resetEngine()
         val s = if (prefs.language.startsWith("fa")) "سَلام! مَن وِلورا هَستَم. هَر کاری داشتی، بِگو." else "Hi! I'm Velora."
-        sp.speak(s) {
+        sp.preview(s) {
             Toast.makeText(this, "صدا پخش شد. اگر نشنیدی، «کپی گزارش صدا» را بزن و بفرست.", Toast.LENGTH_LONG).show()
         }
     }

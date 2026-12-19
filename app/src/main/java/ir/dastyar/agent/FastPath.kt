@@ -139,6 +139,12 @@ object ContactChoice {
             return "منظورت ${copula(labels[0])} یا ${labels.drop(1).joinToString(" یا ")}؟" to "مَنظورِت ${copula(spokenL[0])} یا ${spokenL.drop(1).joinToString(" یا ")}؟"
         }
         val shown = rows.take(4)
+        // ۲.۲۹.۱ (لاگ ۲۱:۰۰:۵۹، سؤال ۷۹ نویسه‌ای): یک مخاطب با چند شماره‌ی هم‌نوع‌نشده («موبایل»، «خانه»…) ⇒ «موبایل یا خونه؟»
+        if (sameNames(shown) && rows.size <= 3 && typesDistinct(shown)) {
+            val text = "کدوم شماره‌ی ${shown[0].name}؟ " + shown.joinToString(" یا ") { "${it.type} (آخرش ${FaDigits.toFa(it.last)})" } + "؟"
+            val speech = "کدوم شماره‌ی ${shown[0].name}؟ " + shown.joinToString(" یا ") { spokenType(it.type) } + "؟"
+            return text to speech
+        }
         val head = if (sameNames(shown)) "کدوم شماره‌ی ${shown[0].name}؟" else "کدوم $who؟"
         val ords = listOf("اولی", "دومی", "سومی", "چهارمی")
         val text = head + " " + shown.mapIndexed { i, r -> "${ords[i]}: ${label(r, shown, false)}" }.joinToString("، ") + (if (rows.size > 4) "، …" else "") + "؟"
@@ -146,56 +152,125 @@ object ContactChoice {
         return text to speech
     }
 
-    private val ordinals = listOf(
-        setOf("اولی", "اول", "اولین", "اولیه", "اولیش", "اولیو", "یکمی", "یکم", "اولیرو"),
-        setOf("دومی", "دوم", "دومین", "دومیه", "دومیش", "دومیو", "دومیرو"),
-        setOf("سومی", "سوم", "سومین", "سومیه", "سومیش", "سومیو"),
-        setOf("چهارمی", "چهارم", "چهارمین"),
-        setOf("پنجمی", "پنجم", "پنجمین"),
-        setOf("ششمی", "ششم", "ششمین")
-    )
-    private val lastW = setOf("آخری", "اخری", "آخرین", "اخرین", "آخریه", "آخریش", "اخریش")
-    private val typeW = mapOf("موبایل" to "موبایل", "همراه" to "موبایل", "موبایلش" to "موبایل", "خونه" to "خانه", "خانه" to "خانه", "خونش" to "خانه",
-        "خونه‌ش" to "خانه", "کار" to "محل کار", "شرکت" to "محل کار", "محل" to "محل کار", "دفتر" to "محل کار")
+    /** همه‌ی ردیف‌ها نوعِ شناخته و متفاوت دارند (موبایل/خانه/محل کار)؛ «دیگر» یا تکراری ⇒ نه */
+    fun typesDistinct(rows: List<Row>): Boolean =
+        rows.size >= 2 && rows.all { it.type in setOf("موبایل", "خانه", "محل کار") } && rows.map { it.type }.distinct().size == rows.size
+
+    private fun spokenType(t: String) = when (t) { "خانه" -> "خونه"; "محل کار" -> "مَحَلِّ کار"; else -> t }
+
+    /**
+     * ۲.۲۹.۱ (لاگ ۲.۲۸.۲، ۲۰:۵۶:۳۷ و ۲۱:۰۱:۱۱: «local contact pick → unclear»): پارسر محلی جواب «کدوم؟» حالا
+     *  - ترتیبی با پسوند گفتاری/املایی («اولیشو»، «سومی‌رو»، «دومیه»، «نفر دوم»، «گزینه‌ی سه»، «شماره‌ی ۲ رو بگیر»، first/second)؛
+     *  - رقم: سه رقم آخر، «آخرش ۵» (یک رقم)، یا کل شماره با ۰/‎+98 («09121234455»)؛
+     *  - نوع شماره با پسوند و هم‌معنی («موبایله»، «مبایلش»، «همراهش»، «خونه‌اش»، «منزل»، «ثابت»، «کارش»، «شرکتش»)؛
+     *  - تکه‌ی اسم با همان یکسان‌سازی [ContactMatch] (نیم‌فاصله/فاصله یکی: «مادربزرگ» = «مادر بزرگ»، «مامانم» = «مامان»، اسم کامل
+     *    یکی از نامزدها حتی وقتی کلمه‌اش در نامزد دیگر هم هست: «مادر» از بین «مادر» و «مادر بزرگ»).
+     */
+    private val ordStems = listOf(
+        listOf("اول", "یکم", "نخست", "first"), listOf("دوم", "second"), listOf("سوم", "third"),
+        listOf("چهارم", "fourth"), listOf("پنجم", "fifth"), listOf("ششم", "sixth"))
+    /** پسوندهای گفتاری بعد از ترتیبی/نوع: «ـی»، «ـیه»، «ـیش»، «ـیشو»، «ـیو»، «ـی‌رو» (نیم‌فاصله حذف شده)… */
+    private val ordTails = setOf("", "ی", "ین", "یه", "یش", "یشو", "یشه", "یو", "یرو", "یرا", "ه", "و", "ینه", "ینو", "یا", "ش", "شو", "یکه")
+    private val lastW = setOf("آخری", "اخری", "آخرین", "اخرین", "آخریه", "آخریش", "اخریش", "آخریشو", "اخریشو", "آخریو", "اخریو", "آخریرو", "اخریرو", "last")
+    private val digitCue = setOf("آخرش", "اخرش", "تهش", "آخرشه", "اخرشه", "ته")
+    private val rowCue = setOf("شماره", "شمارهی", "شمارهٔ", "ردیف", "ردیفه", "گزینه", "گزینهی", "نفر", "مورد", "number", "row", "option")
     private val cancelW = listOf("هیچکدوم", "هیچ کدوم", "هیچکدام", "هیچ کدام", "بیخیال", "ولش", "کنسل", "نمیخوام", "زنگ نزن")
+    /** کلمه‌های پرکننده‌ی جواب («همون که …»، «به … زنگ بزن») که در تطبیق اسم نمی‌آیند */
+    private val pickFill = setOf("همون", "همین", "اون", "این", "اونی", "اینی", "که", "به", "با", "رو", "را", "و", "زنگ", "بزن", "بزنم", "بگیر", "بگیرش", "بزنش",
+        "تماس", "منظورم", "منظور", "خود", "خودش", "خودم", "آره", "اره", "بله", "نه", "دیگه", "لطفا", "یعنی", "مال", "شماره", "شمارهی", "هست", "هستش", "است", "اینه", "اونه", "گفتم")
+
+    /** «اولیشو» → ۰؛ «دومی» → ۱؛ null اگر کلمه ترتیبی نیست */
+    fun ordinalOf(w: String): Int? {
+        ordStems.forEachIndexed { i, stems -> for (st in stems) if (w.startsWith(st) && w.removePrefix(st) in ordTails) return i }
+        return null
+    }
+
+    /** نوع شماره از یک کلمه با پسوند: «موبایله»، «خونه‌اش»، «منزلش»، «ثابت»، «کارش» */
+    fun typeOf(w: String): String? {
+        fun tail(stem: String) = w.startsWith(stem) && w.removePrefix(stem).let { it.isEmpty() || it in typeTails }
+        return when {
+            tail("موبایل") || tail("مبایل") || tail("همراه") || w == "mobile" || w == "cell" -> "موبایل"
+            tail("خونه") || tail("خانه") || tail("خون") && w != "خون" || tail("منزل") || tail("ثابت") || w == "home" -> "خانه"
+            tail("کار") || tail("محلکار") || tail("شرکت") || tail("دفتر") || tail("سرکار") || w == "work" || w == "office" -> "محل کار"
+            else -> null
+        }
+    }
+    private val typeTails = setOf("ش", "شه", "شو", "ه", "اش", "هاش", "شون", "شونه", "ی", "یه", "و", "رو", "ست", "هست", "یش", "یشو")
+
+    private fun digitsOf(s: String) = FaDigits.toLatin(s).filter { it.isDigit() }
 
     fun pick(answer: String, rows: List<Row>): Pick {
         if (rows.isEmpty()) return Pick.Unknown
-        val n = VoiceText.normFa(answer)
+        val n = VoiceText.normFa(FaDigits.toLatin(answer))
         if (n.isBlank()) return Pick.Unknown
         val words = n.split(' ').filter { it.isNotBlank() }
         if (cancelW.any { (" $n ").contains(" ${VoiceText.normFa(it)} ") }) return Pick.Cancel
-        // سه رقم آخر (یا بیشتر) شماره
         val nums = FaNumber.numbers(answer)
-        for (num in nums) if (num.length >= 2) {
-            val hits = rows.filter { it.last.endsWith(num) || it.number.filter { c -> c.isDigit() }.endsWith(num) }
+        // کل شماره («۰۹۱۲۱۲۳۴۴۵۵» یا «+98…»): با شکل بین‌المللی مقایسه می‌شود (صفر اول ≠ ۹۸)
+        for (num in nums) if (num.length >= 7) {
+            val key = PhoneUtil.international(num).takeLast(10)
+            val hits = rows.filter { PhoneUtil.international(it.number).takeLast(10).endsWith(key) || digitsOf(it.number).endsWith(num) }
+            if (hits.size == 1) return Pick.Index(hits[0].index, "number")
+        }
+        // سه رقم آخر (یا بیشتر)؛ با «آخرش/تهش» حتی یک رقم
+        val cued = words.any { it in digitCue }
+        for (num in nums) if (num.length >= 2 || (cued && num.length == 1)) {
+            val hits = rows.filter { it.last.endsWith(num) || digitsOf(it.number).endsWith(num) }
             if (hits.size == 1) return Pick.Index(hits[0].index, "digits $num")
         }
-        // ترتیب: «اولی»، «دومی»…، «آخری»
-        ordinals.forEachIndexed { i, set -> if (words.any { it in set }) return if (i < rows.size) Pick.Index(rows[i].index, "ordinal ${i + 1}") else Pick.Unknown }
+        // ترتیب: «اولی»، «دومیشو»…، «آخری»
+        for (w in words) ordinalOf(w)?.let { i -> return if (i < rows.size) Pick.Index(rows[i].index, "ordinal ${i + 1}") else Pick.Unknown }
         if (words.any { it in lastW }) return Pick.Index(rows.last().index, "last")
-        // «شماره‌ی ۲»، «ردیف دو»، یا فقط «دو»
+        // «شماره‌ی ۲»، «ردیف دو»، «گزینه سه»، یا فقط «دو»
         val small = nums.mapNotNull { it.toIntOrNull() }.filter { it in 1..rows.size }
-        if (small.size == 1 && words.size <= 3) return Pick.Index(rows[small[0] - 1].index, "row ${small[0]}")
+        if (small.size == 1 && (words.size <= 3 || words.any { it in rowCue })) return Pick.Index(rows[small[0] - 1].index, "row ${small[0]}")
         // نوع شماره (موبایل/خانه/کار) اگر فقط یکی همان نوع است
-        val types = words.mapNotNull { typeW[it] }.distinct()
+        val types = words.mapNotNull { typeOf(it) }.distinct()
         if (types.size == 1) {
             val hits = rows.filter { it.type == types[0] }
             if (hits.size == 1) return Pick.Index(hits[0].index, "type ${types[0]}")
         }
-        // کلمه‌ای از اسم که فقط در یک ردیف هست («رضایی»)
-        val common = rows.map { FaText.norm(it.name).split(' ').toSet() }.reduce { a, b -> a intersect b }
-        val nameHits = rows.filter { r ->
-            val nw = FaText.norm(r.name).split(' ').filter { it.isNotBlank() && it !in common }
-            nw.isNotEmpty() && nw.any { w -> words.any { it == VoiceText.normFa(w) } }
-        }
-        if (nameHits.size == 1) return Pick.Index(nameHits[0].index, "name")
+        nameHit(words, rows)?.let { return Pick.Index(it.index, "name") }
         // ۲.۲۸.۱: «آره»، «آره همون»، «همون اولی‌ه» (نامزد اول؛ سؤال «منظورت X ـه؟»)
         if (words.size <= 3 && words.any { it in setOf("آره", "اره", "بله", "آرە", "همون", "همین", "اوهوم", "آهان", "yes", "اوکی") } &&
             words.none { it in setOf("نه", "نخیر", "خیر", "نچ") }) return Pick.Index(rows[0].index, "yes-first")
         // فقط «نه» (بی انتخاب): زنگ نزن
         if (words.size <= 3 && words.any { it in setOf("نه", "نخیر", "خیر", "نچ", "no", "na", "nah") }) return Pick.Cancel
         return Pick.Unknown
+    }
+
+    /** ردیفی که اسمش (یا تکه‌ی متمایزش) در جواب آمده؛ فقط اگر یکتا باشد */
+    private fun nameHit(words: List<String>, rows: List<Row>): Row? {
+        val distinctNames = rows.map { ContactMatch.base(it.name) }.distinct()
+        if (distinctNames.size < 2) return null
+        val content = words.filter { it !in pickFill && !WakeName.isName(it) }
+        if (content.isEmpty()) return null
+        val joined = content.joinToString("")
+        // (۱) اسم کامل یک نامزد (بی فاصله) در جواب؛ بلندترینِ یکتا («مادربزرگ» بر «مادر» می‌چربد)
+        val full = rows.filter { r -> ContactMatch.base(r.name).replace(" ", "").let { it.length >= 2 && joined.contains(it) } }
+        if (full.isNotEmpty()) {
+            val maxLen = full.maxOf { ContactMatch.base(it.name).replace(" ", "").length }
+            val top = full.filter { ContactMatch.base(it.name).replace(" ", "").length == maxLen }.distinctBy { ContactMatch.base(it.name) }
+            if (top.size == 1) return rows.first { ContactMatch.base(it.name) == ContactMatch.base(top[0].name) }
+        }
+        // (۲) کلمه‌ی متمایز اسم (یا با پسوند: «رضاییه»، «مامانم») فقط در یک ردیف
+        val common = rows.map { ContactMatch.base(it.name).split(' ').toSet() }.reduce { a, b -> a intersect b }
+        // پسوند گفتاری «ـه/ـیه» («بزرگه»، «رضاییه») هم
+        val variants = content.flatMap { w -> ContactMatch.queryVariants(w) + listOf("یه", "ه").filter { w.length - it.length >= 3 && w.endsWith(it) }.map { w.removeSuffix(it) } }.toSet()
+        val wordHits = rows.filter { r ->
+            ContactMatch.base(r.name).split(' ').filter { it.isNotBlank() && it !in common }.any { w -> w in variants || variants.any { v -> v.length >= 3 && w.startsWith(v) } }
+        }.distinctBy { ContactMatch.base(it.name) }
+        if (wordHits.size == 1) return wordHits[0]
+        // (۳) امتیاز ContactMatch (نسبت/غلط STT) با برتری روشن
+        val scored = rows.distinctBy { ContactMatch.base(it.name) }.mapNotNull { r ->
+            var best = 0.0
+            for (i in content.indices) for (j in i + 1..minOf(content.size, i + 3)) {
+                ContactMatch.score(ContactMatch.Contact(r.name, "row${r.index}"), content.subList(i, j).joinToString(" "))?.let { best = maxOf(best, it.score) }
+            }
+            if (best > 0) r to best else null
+        }.sortedByDescending { it.second }
+        if (scored.isNotEmpty() && scored[0].second >= ContactMatch.STRONG && scored[0].second - (scored.getOrNull(1)?.second ?: 0.0) >= ContactMatch.GAP) return scored[0].first
+        return null
     }
 
     /** یادداشت برای مدل وقتی جواب محلی فهمیده نشد */

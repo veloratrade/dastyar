@@ -13,10 +13,10 @@ import java.time.LocalDateTime
  * («… پیام بده که فردا نمیام»: «فردا» مال متن است).
  */
 object TaskIntentFa {
-    enum class Kind { SMS, MESSENGER, REMINDER, ALARM, WIFI_OFF, WEATHER;
+    enum class Kind { SMS, MESSENGER, REMINDER, ALARM, WIFI_OFF, WEATHER, TELEGRAM;
         val op: OpType get() = when (this) {
             SMS -> OpType.SMS; MESSENGER -> OpType.MESSENGER; REMINDER -> OpType.REMINDER; ALARM -> OpType.ALARM
-            WIFI_OFF -> OpType.WIFI_OFF; WEATHER -> OpType.WEATHER
+            WIFI_OFF -> OpType.WIFI_OFF; WEATHER -> OpType.WEATHER; TELEGRAM -> OpType.TELEGRAM
         }
     }
 
@@ -34,6 +34,10 @@ object TaskIntentFa {
     private val msgNoun = setOf("پیام", "پیامک", "اسمس", "مسیج", "sms", "اس", "پیغام")
     private val msgVerb = setOf("بده", "بفرست", "بفرستی", "بزن", "بنویس", "بدی", "بذار", "بزار")
     private val messengerRe = Regex("واتساپ|واتس اپ|واتس آپ|whatsapp|واتس")
+    /** ۲.۲۹.۱: «تو تلگرام به سعید بگو …» */
+    val telegramRe = Regex("تلگرام|تلگرم|telegram")
+    /** «بگو/بنویس/بفرست» بی «پیام» فقط وقتی پیام‌رسان نام برده شده */
+    private val sayVerb = setOf("بگو", "بنویس", "بفرست", "بفرستی", "بگی")
     private val toWords = setOf("به", "برای", "واسه", "بهِ")
     private val dropWho = setOf("رو", "را", "تو", "توی", "در", "با", "از", "یه", "یک", "لطفا", "حتما")
 
@@ -78,8 +82,23 @@ object TaskIntentFa {
                 if (t.getOrNull(k) in msgVerb) { v = i; vEnd = k; break }
             }
         }
-        if (v < 0) return null
+        val telegram = telegramRe.containsMatchIn(joined.lowercase())
         val messenger = messengerRe.containsMatchIn(joined.lowercase())
+        if (v < 0 && (telegram || messenger)) {
+            // «جمعه ساعت ۸ تو تلگرام به سعید بگو …»: فعل «بگو» خودش جداکننده‌ی متن است
+            val b = t.indices.firstOrNull { t[it] in sayVerb && (0 until it).any { j -> t[j] in toWords } }
+            if (b != null) {
+                val body = t.subList(b + 1, t.size).let { if (it.firstOrNull() == "که") it.drop(1) else it }.joinToString(" ").trim()
+                val f = TimeExprFa.scan(t.subList(0, b).joinToString(" ")) ?: return null
+                if (!timed(f)) return null
+                val rest = f.tokens.filterIndexed { i, _ -> i !in f.consumed }.filter { !messengerRe.containsMatchIn(it.lowercase()) && !telegramRe.containsMatchIn(it.lowercase()) }
+                val to = rest.indexOfFirst { it in toWords }
+                val who = (if (to >= 0) rest.subList(to + 1, rest.size) else rest).filter { it !in dropWho && it !in toWords && it !in msgNoun }.joinToString(" ").trim()
+                if (who.isBlank()) return null
+                return Parsed(if (telegram) Kind.TELEGRAM else Kind.MESSENGER, who, body, f, TimeExprFa.resolve(f, now))
+            }
+        }
+        if (v < 0) return null
         // متن: بعد از «که»/«بگو»/«:» پس از فعل، وگرنه هرچه بعد از فعل است
         var bodyStart = vEnd + 1
         var k = vEnd + 1
@@ -95,11 +114,11 @@ object TaskIntentFa {
         val head = t.subList(0, v) + whoAfter
         val f = TimeExprFa.scan(head.joinToString(" ")) ?: return null
         if (!timed(f)) return null
-        val rest = f.tokens.filterIndexed { i, _ -> i !in f.consumed }.filter { !messengerRe.containsMatchIn(it.lowercase()) }
+        val rest = f.tokens.filterIndexed { i, _ -> i !in f.consumed }.filter { !messengerRe.containsMatchIn(it.lowercase()) && !telegramRe.containsMatchIn(it.lowercase()) }
         val to = rest.indexOfFirst { it in toWords }
         val who = (if (to >= 0) rest.subList(to + 1, rest.size) else rest).filter { it !in dropWho && it !in toWords && it !in msgNoun }.joinToString(" ").trim()
         if (who.isBlank()) return null
-        return Parsed(if (messenger) Kind.MESSENGER else Kind.SMS, who, body, f, TimeExprFa.resolve(f, now))
+        return Parsed(if (telegram) Kind.TELEGRAM else if (messenger) Kind.MESSENGER else Kind.SMS, who, body, f, TimeExprFa.resolve(f, now))
     }
 
     private fun alarm(t: List<String>, joined: String, now: LocalDateTime): Parsed? {
@@ -126,6 +145,7 @@ object TaskIntentFa {
         if (!TimeExprFa.mentionsTime(request)) return false
         return when (op) {
             OpType.CALL, OpType.SMART_CALL -> ir.dastyar.agent.CallNorm.mentionsCall(request)
+            OpType.TELEGRAM -> telegramRe.containsMatchIn(j.lowercase())
             OpType.SMS, OpType.MESSENGER -> Regex("پیام|پیامک|اس ام اس|اسمس|مسیج|sms|پیغام|واتس").containsMatchIn(j.lowercase())
             OpType.REMINDER -> reminderRe.containsMatchIn(j) || j.contains("یاداور") || j.contains("یادآور") || j.contains("یادم")
             OpType.ALARM -> alarmRe.containsMatchIn(j)

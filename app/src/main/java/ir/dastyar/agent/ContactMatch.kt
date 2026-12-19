@@ -147,3 +147,34 @@ object ContactAliases {
         return encode(all.filter { it.key != key && it.key != nk } + a.copy(key = nk))
     }
 }
+
+/**
+ * ۲.۲۹.۱: کدام شماره‌ی یک مخاطبِ چندشماره‌ای بی‌سؤال انتخاب شود (منطق خالص، با تست).
+ * اول شماره‌ای که کاربر قبلاً برای همین مخاطب انتخاب کرد، بعد شماره‌ی پیش‌فرض اپ مخاطبین (IS_SUPER_PRIMARY)؛ وگرنه null (سؤال).
+ */
+object PreferredNumber {
+    private fun key(number: String) = PhoneUtil.international(number).takeLast(10)
+
+    fun decode(json: String?): Map<String, String> = try {
+        val o = org.json.JSONObject(json ?: "{}"); o.keys().asSequence().associateWith { o.optString(it) }.filterValues { it.isNotBlank() }
+    } catch (_: Exception) { emptyMap() }
+
+    fun put(json: String?, lookupKey: String, number: String): String {
+        val m = decode(json).toMutableMap(); m.remove(lookupKey); m[lookupKey] = key(number)
+        // سقف ۲۰۰ مخاطب (قدیمی‌ترها حذف)
+        val o = org.json.JSONObject(); m.entries.toList().takeLast(200).forEach { o.put(it.key, it.value) }
+        return o.toString()
+    }
+
+    fun remove(json: String?, lookupKey: String): String { val o = org.json.JSONObject(); decode(json).filterKeys { it != lookupKey }.forEach { (k, v) -> o.put(k, v) }; return o.toString() }
+
+    fun <T> choose(nums: List<T>, json: String?, lookupKey: (T) -> String, number: (T) -> String, primary: (T) -> Boolean): Pair<T, String>? {
+        if (nums.size < 2) return null
+        val lk = lookupKey(nums[0])
+        if (lk.isBlank() || nums.any { lookupKey(it) != lk }) return null
+        decode(json)[lk]?.let { k -> nums.firstOrNull { key(number(it)) == k }?.let { return it to "remembered" } }
+        val prim = nums.filter(primary)
+        if (prim.size == 1) return prim[0] to "default number"
+        return null
+    }
+}
