@@ -152,6 +152,8 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **`continue` inside `?.let {}` does not compile on Kotlin 1.9** (non-local break/continue in lambdas is 2.2+): use `if`.
 - **Settings preview script imported `compose`/`fit` from the wrong ROOT (one `..` too many)** — fixed; it now measures every
   text (fails on overflow or < 11 sp). Old previews used 23–26 px (< 11 sp) labels.
+- **Transient CI failure «Plugin [id: 'com.google.devtools.ksp' …] was not found»** (plugin portal hiccup, 28 s into the build
+  job): not a code problem — `POST /repos/veloratrade/dastyar/actions/runs/<id>/rerun-failed-jobs` re-ran it green.
 - **Verify "no visual regression" two ways:** `compare_render.py` vs the approved composites (MAE per band) *and* a direct
   pixel diff against the previous version's CI renders (2.29.3 vs 2.29.2 artifact: 0.00 on all six screens).
 
