@@ -16,7 +16,7 @@ wake word / mic button → speech → Gemini → actions (calls, SMS/WhatsApp/Te
 weather…) with spoken replies. The UI is black-and-gold "luxe": a main screen (header emblem, status, answer text,
 gold result line, 4 info cards, 4 round shortcut buttons, input capsule with a hollow gold-ring mic) and a chat screen.
 
-Current state of the UI code (2.29.2, vc85): Android **Views**, no Jetpack Compose. The approved design is implemented:
+Current state of the UI code (2.29.3, vc86 — look identical to the approved 2.29.2, behaviour fixed): Android **Views**, no Jetpack Compose. The approved design is implemented:
 
 | file | what |
 |---|---|
@@ -26,6 +26,9 @@ Current state of the UI code (2.29.2, vc85): Android **Views**, no Jetpack Compo
 | `VeloraChat.kt` → `VeloraChatScreen` | chat: background (default art / preset / own photo), header (emblem B, wordmark, ≡, gear), bottom-anchored list of 9-slice `vl_pill` bubbles with ring avatars, composer always above nav/IME. |
 | `PersonalizeActivity.kt` → `PersonalizePage` | «شخصی‌سازی» (Settings → ظاهر, or chat ≡ menu): live preview, 8 background tiles, blur/dim sliders, 5 accents, bubble opacity, reset + undo. Absolute layout copied from `personalize.py`. |
 | `VeloraLook.kt` | persisted look (SharedPreferences `velora_prefs`), accent hue-remap (`recolorPixel`, same as `personalize.py → recolor`) with disk cache `cacheDir/accent/<id>/`, presets, photo import/blur/dim. |
+| `VeloraUi.kt` (2.29.3) | `VeloraUi.foreground` (MainActivity onResume/onPause) = the one source of truth for "main screen visible" → overlay orb only when false; pure policies `OverlayPolicy`, `OrbPresence` (orb out only while a turn runs), `OrbTap`, `MusicTap`, `ShortcutAsk`. |
+| `SttContext.kt` (2.29.3) | provider-neutral context transcription: prompt + JSON parse + vocabulary, `ContextTranscriber` seam (Gemini impl in `GeminiClient`), `SttConfirm` (one short confirmation). |
+| `SoftAgc.kt` (2.29.3) | software gain to ≈ −20 dBFS (cap +18 dB) + soft limiter, applied in `AudioCapture.wavForStt` before STT only. |
 | `VeloraViews.kt` | `MockLayer`, `InkText` (ink-centred text like `compose.text`), `WaveBars`, `RingButton`, `NinePill`, small vector icons. |
 
 `MainActivity` only wires live data (weather, clock, now playing, next alarm, transcript, task cards, confirm sheet) and
@@ -128,6 +131,30 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - Live transcript under the orb: the voice pipeline records the turn then transcribes it with Gemini, so the heard text
   appears when the turn is recognised, not word by word.
 
+### Pitfalls learned in 2.29.3
+- **A full-screen layer that returns `true` on ACTION_DOWN swallows every control under it.** The orb scrim did that for
+  the whole voice session (up to 2 min idle) → "buttons don't work". Return `false` on DOWN outside the orb circle (after
+  firing the scrim action) so the same gesture reaches the view below; `ClickTargetsTest.orbOut_*` asserts it.
+- **Click tests must use real `root.dispatchTouchEvent(DOWN/UP)` at the view's centre in root coordinates**, not
+  `performClick()` — only that exercises the z-order (content ← orb ← input layer). Attach the screen to a Robolectric
+  `Activity` (long-press needs a window for `postDelayed`). Locate anonymous hit views by `contentDescription`.
+- **Robolectric LEGACY tests run on aarch64 only with `@ConscryptMode(OFF)`** (Conscrypt has no linux-aarch_64 JNI);
+  NATIVE graphics still needs CI x86_64.
+- **Local toolchain on the aarch64 sandbox (works, ~3.5 min first compile, 30–60 s incremental):** Temurin 17 aarch64
+  tarball + `platforms;android-34` and `build-tools_r34` zips straight from dl.google.com (sdkmanager's manifest fetch
+  fails here), `aapt2` from `lzhiyong/android-sdk-tools` 34.0.3 aarch64 copied into `build-tools/34.0.0`, and
+  `android.aapt2FromMavenOverride=<that aapt2>` in `~/.gradle/gradle.properties`. The shell kills foreground gradle at
+  120 s: start it with `setsid nohup ./gradlew … > log 2>&1 &` and poll the log. `local.properties` (sdk.dir) is gitignored.
+- **Overlay `hideAfter()` refuses to hide while a session/task is active** (by design for the background case) — that is why
+  the floating orb stayed for the whole in-app session. Use `Overlay.hideForApp()` for the in-app handover.
+- **Same file path ⇒ same `Look` ⇒ no recreate, same cache key.** Imported photos now get a unique name
+  (`chat_bg_<ms>.jpg`, old ones deleted); EXIF rotation applied (rotate first, then mirror — TRANSPOSE/TRANSVERSE).
+- **`continue` inside `?.let {}` does not compile on Kotlin 1.9** (non-local break/continue in lambdas is 2.2+): use `if`.
+- **Settings preview script imported `compose`/`fit` from the wrong ROOT (one `..` too many)** — fixed; it now measures every
+  text (fails on overflow or < 11 sp). Old previews used 23–26 px (< 11 sp) labels.
+- **Verify "no visual regression" two ways:** `compare_render.py` vs the approved composites (MAE per band) *and* a direct
+  pixel diff against the previous version's CI renders (2.29.3 vs 2.29.2 artifact: 0.00 on all six screens).
+
 ## 6. Recommendations
 
 - **One source of numbers**: `layout.json` / `fit.json` / `personalize.json` are mirrored in `VeloraSpec.kt` /
@@ -142,4 +169,4 @@ Always report honestly what was compromised; if you loop more than twice on one 
 
 
 ## Next work
-See `docs/HANDOFF-2.29.3.md` for the open issues after 2.29.2 device testing.
+See `docs/HANDOFF-2.29.3.md` (what 2.29.3 changed, what is untested on the SM-A266B, what remains, provider seams).
