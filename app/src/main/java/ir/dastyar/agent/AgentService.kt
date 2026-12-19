@@ -773,36 +773,88 @@ class AgentService : AccessibilityService() {
     /** گوش دادن به جواب تأیید، مثل یک گفت‌وگوی معمولی. null یعنی جوابی شنیده نشد. */
     fun listenYesNo(question: String, onAnswer: (Boolean?) -> Unit): Job = scope.launch {
         // وسط تماس با صدا گوش نمی‌دهیم؛ دکمه‌های تأیید روی صفحه می‌مانند
-        if (prefs.callAwareMic && CallMonitor.inCall()) { onAnswer(null); return@launch }
+        if (prefs.callAwareMic && CallMonitor.inCall()) { AudioDiag.log("confirm", "voice skipped: in call (${CallMonitor.line})"); onAnswer(null); return@launch }
         yesNoJob = coroutineContext[Job]
         WakeWordService.pause()
-        coroutineContext[Job]?.invokeOnCompletion { if (!sessionActive) WakeWordService.resume(this@AgentService) }
+        // آهنگی که هم‌زمان پخش می‌شود (پخش‌کننده‌ی ولورا یا اپ دیگر) برای شنیدن «آره/نه» مکث شود؛ داخل گفت‌وگو نگه‌داشتنِ خود گفت‌وگو هست
+        val heldHere = !sessionActive && !MediaFocus.held && (LocalPlayer.isPlaying() || MediaFocus.playbackActive(this@AgentService))
+        if (heldHere) AudioDiag.log("confirm", "hold playback: ${MediaFocus.hold(this@AgentService)}")
+        coroutineContext[Job]?.invokeOnCompletion {
+            if (heldHere) runOnMain { if (!sessionActive) MediaFocus.release(this@AgentService) }
+            if (!sessionActive) WakeWordService.resume(this@AgentService)
+        }
         var answered = false
+        var micRetries = 0
+        var startedHold = false
+        coroutineContext[Job]?.invokeOnCompletion {
+            // میکروفونی که فقط برای همین تأیید نگه داشته شد (بیرون از گفت‌وگو و وقتی runTask خودش نگهش نداشته) رها شود
+            if (startedHold && WakeWordService.isRunning) runOnMain { if (!sessionActive) MicHoldService.stop(this@AgentService) }
+        }
         try {
             // حداکثر یک بار دوباره پرسیدن (کوتاه: «آره یا نه؟»، نه کل سؤال)؛ دکمه‌ها از اول روی صفحه‌اند
-            repeat(ConfirmAsk.VOICE_ATTEMPTS) { attempt ->
+            var attempt = 0
+            while (attempt < ConfirmAsk.VOICE_ATTEMPTS) {
                 awaitSpeechEnd()
                 delay(250)
+                AudioDiag.log("confirm", "listening for yes/no (attempt ${attempt + 1})")
                 val r = try {
                     AudioCapture.record(waitForSpeechMs = 9000, endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
-                } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
+                    // میکروفون در پس‌زمینه بی‌صدا شده (ولورا وسط کار در اپ دیگری است): مثل نوبت گفت‌وگو دوباره نگهش دار و باز گوش بده
+                    if (micRetries < ConfirmAsk.MIC_RETRIES && !inPhoneCall()) {
+                        micRetries++
+                        AudioDiag.log("confirm", "mic silenced → re-holding mic and listening again")
+                        startMicHold(); startedHold = true; delay(1200); continue
+                    }
+                    AudioDiag.log("confirm", "mic silenced; giving up on voice"); null
+                } catch (e: Exception) { AudioDiag.log("confirm", "capture error: ${e.message?.take(80)}"); null }
                 if (r == null) {
                     ConfirmAsk.reprompt(attempt, heardSomething = false)?.let { speaker.speak(it) }
-                    return@repeat
+                    attempt++; continue
                 }
-                val t = try { gemini.transcribe(AudioCapture.wav(r.pcm)) } catch (e: CancellationException) { throw e } catch (_: Exception) { "" }
-                if (t.isBlank()) { ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }; return@repeat }
+                val stt = answerText(r.pcm)
+                AudioDiag.stt(stt.path, stt.text.length, r.pcm.size / 32L, stt.error?.message, stt.text)
+                val t = stt.text
+                if (t.isBlank()) { ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }; attempt++; continue }
                 runOnMain { setVoice("thinking", t) }
-                val verdict = VoiceText.yesNoVerdict(t) ?: gemini.classifyYesNo(question, t)
+                val verdict = VoiceText.yesNoVerdict(t)
+                    ?: try { gemini.classifyYesNo(question, t) } catch (e: CancellationException) { throw e } catch (_: Exception) { "unclear" }
+                AudioDiag.log("confirm", "verdict=$verdict (${t.length} chars via ${stt.path})")
                 when (verdict) {
                     "yes" -> { answered = true; onAnswer(true); return@launch }
                     "no" -> { answered = true; onAnswer(false); return@launch }
                     else -> ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }
                 }
+                attempt++
             }
         } finally {
             if (!answered) onAnswer(null)
         }
+    }
+
+    /**
+     * رونویسی جواب تأیید: مثل نوبت گفت‌وگو هم Gemini و هم تشخیص روی گوشی (هر کدام زودتر و قابل‌قبول). قبلاً فقط Gemini بود و
+     * هر خطا/جواب خالی بی‌صدا «نشنیدم» می‌شد؛ «آره»ی تک‌کلمه‌ای روی گوشی هم پذیرفته می‌شود چون جواب بله/نه روشن است.
+     */
+    private suspend fun answerText(pcm: ByteArray): SttOutcome = kotlinx.coroutines.coroutineScope {
+        val cloud = async { try { Result.success(gemini.transcribe(AudioCapture.wav(pcm))) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
+        val local = if (OnDeviceStt.ready) async {
+            try { OnDeviceStt.transcribe(this@AgentService, pcm, 6000) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        } else null
+        var localText = ""
+        if (local != null) {
+            val first = kotlinx.coroutines.selects.select<Int> { cloud.onAwait { 0 }; local.onAwait { 1 } }
+            if (first == 1) {
+                localText = local.await()?.first?.trim().orEmpty()
+                if (ConfirmAsk.acceptLocal(localText)) { cloud.cancel(); return@coroutineScope SttOutcome(localText, "on-device", null) }
+            }
+        }
+        val c = cloud.await()
+        val ct = c.getOrNull()?.trim().orEmpty()
+        if (ct.isNotBlank()) { local?.cancel(); return@coroutineScope SttOutcome(ct, gemini.lastSttPath.ifBlank { "gemini" }, null) }
+        if (localText.isBlank() && local != null) localText = local.await()?.first?.trim().orEmpty()
+        if (localText.isNotBlank()) return@coroutineScope SttOutcome(localText, "on-device (gemini ${if (c.isFailure) "failed" else "empty"})", null)
+        SttOutcome("", "gemini", c.exceptionOrNull() as? Exception)
     }
 
     @Volatile private var firstHeardOnlyName = false

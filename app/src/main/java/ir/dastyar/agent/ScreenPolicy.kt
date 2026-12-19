@@ -84,6 +84,11 @@ object Settle {
 /** تأیید با صدا: حداکثر یک بار دوباره پرسیدن (کوتاه)، بعد دکمه‌ها. دکمه‌ها از همان اول روی صفحه‌اند. */
 object ConfirmAsk {
     const val VOICE_ATTEMPTS = 2
+    /** میکروفون بی‌صداشده (پس‌زمینه) چند بار دوباره نگه داشته شود؛ این تلاش‌ها جزو [VOICE_ATTEMPTS] حساب نمی‌شوند */
+    const val MIC_RETRIES = 1
+
+    /** متن تشخیص روی گوشی برای جواب تأیید کافی است؟ هر جوابی که بله/نه‌اش روشن است، حتی تک‌کلمه‌ای («آره»، «نه»، «بزن»). */
+    fun acceptLocal(text: String): Boolean = text.isNotBlank() && VoiceText.yesNoVerdict(text) != null
 
     /** جمله‌ی دوباره‌پرسیدن بعد از تلاش [attempt] (۰ = اولی)؛ null یعنی دیگر نپرس. */
     fun reprompt(attempt: Int, heardSomething: Boolean): String? =
