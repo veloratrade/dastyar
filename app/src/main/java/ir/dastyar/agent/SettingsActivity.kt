@@ -51,10 +51,6 @@ class SettingsActivity : AppCompatActivity() {
             })
         })
 
-        // ───── ۲.۲۶ (#3): گوی ولورا — ۱۹ گوی با پیش‌نمایش زنده
-        root.addView(UiKit.section(this, "گوی ولورا"))
-        root.addView(buildOrbPicker())
-
         // ───── هوش مصنوعی
         root.addView(UiKit.section(this, "هوش مصنوعی (Gemini)"))
         val ai = UiKit.card(this)
@@ -120,8 +116,9 @@ class SettingsActivity : AppCompatActivity() {
         ai.addView(result)
         root.addView(ai)
 
-        // ───── صدا
-        root.addView(UiKit.section(this, "صدا"))
+        // ───── صدا و گوی (۲.۲۹.۳): گوی ولورا (۲۰ گوی، پیش‌فرض نشان ولورا) همین‌جاست
+        root.addView(UiKit.section(this, "صدا و گوی"))
+        root.addView(buildOrbPicker())
         val vc = UiKit.card(this)
         val swSpeak = MaterialSwitch(this).apply { isChecked = prefs.speakReplies; setOnCheckedChangeListener { _, b -> prefs.speakReplies = b } }
         vc.addView(UiKit.settingRow(this, "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند", swSpeak))
@@ -437,7 +434,11 @@ class SettingsActivity : AppCompatActivity() {
             card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
         }
         // ───── ردیف رنگ (#4): رنگ همین گوی، همان لحظه
-        card.addView(UiKit.text(this, "رنگ گوی", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) })
+        tintTitle = UiKit.text(this, "رنگ گوی", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
+        card.addView(tintTitle)
+        // ۲.۲۹.۳: نشان ولورا رنگ خودش را از «رنگ اصلی» شخصی‌سازی می‌گیرد
+        tintNote = UiKit.text(this, "رنگ نشان ولورا همان «رنگ اصلی» در شخصی‌سازی است.", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) }
+        card.addView(tintNote)
         val tints = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
         OrbTint.ALL.forEach { t ->
             val sw = UiKit.column(this).apply {
@@ -464,15 +465,23 @@ class SettingsActivity : AppCompatActivity() {
             tintViews.add(t.id to sw)
             tints.addView(sw)
         }
-        card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tints) })
+        tintScroll = android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(tints) }
+        card.addView(tintScroll)
         paintOrbTiles()
         paintTints()
         return card
     }
 
     private val tintViews = mutableListOf<Pair<String, View>>()
+    private var tintTitle: View? = null
+    private var tintNote: View? = null
+    private var tintScroll: View? = null
 
     private fun paintTints() {
+        val emblem = OrbCatalog.byId(prefs.orbStyle).followsAccent
+        tintTitle?.visibility = if (emblem) View.GONE else View.VISIBLE
+        tintScroll?.visibility = if (emblem) View.GONE else View.VISIBLE
+        tintNote?.visibility = if (emblem) View.VISIBLE else View.GONE
         val cur = prefs.orbTint(prefs.orbStyle)
         tintViews.forEach { (id, v) ->
             v.findViewWithTag<View>("ring").background = if (id == cur) android.graphics.drawable.GradientDrawable().apply {

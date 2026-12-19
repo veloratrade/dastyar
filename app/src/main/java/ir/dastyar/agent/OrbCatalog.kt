@@ -12,15 +12,21 @@ object OrbCatalog {
     }
 
     data class Orb(val id: String, val fa: String, val group: Group) {
-        /** نام منبع drawable: velora_orb_<id> */
-        val resName: String get() = "velora_orb_$id"
+        /** نام منبع drawable: velora_orb_<id> (نشان ولورا: vl_emblem_brand، همان نشان سربرگ) */
+        val resName: String get() = if (id == EMBLEM) "vl_emblem_brand" else "velora_orb_$id"
+        /** نشان رنگش را از رنگ اصلی (شخصی‌سازی) می‌گیرد؛ ردیف «رنگ گوی» فقط برای گوی‌های دیگر است */
+        val followsAccent: Boolean get() = id == EMBLEM
     }
 
-    /** پیش‌فرض: دود طلایی (velora_orb_smoke.webp) */
-    const val DEFAULT = "smoke"
+    /** ۲.۲۹.۳: نشان طلایی ولورا (همان نشان سربرگ که اُرب وسط می‌شود) */
+    const val EMBLEM = "emblem"
+
+    /** پیش‌فرض (۲.۲۹.۳): نشان ولورا. کسی که قبلاً گوی دیگری انتخاب کرده (orb_style نوشته شده) همان را نگه می‌دارد. */
+    const val DEFAULT = EMBLEM
 
     val ALL: List<Orb> = listOf(
-        // ۷ گوی امضا
+        // ۸ گوی امضا (اول: نشان ولورا)
+        Orb(EMBLEM, "نشان ولورا", Group.SIGNATURE),
         Orb("crescent_glass", "هلال طلایی شیشه‌ای", Group.SIGNATURE),
         Orb("frosted", "شیشه‌ی مات", Group.SIGNATURE),
         Orb("crystal", "کریستال", Group.SIGNATURE),

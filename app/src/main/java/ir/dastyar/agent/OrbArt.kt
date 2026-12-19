@@ -29,7 +29,8 @@ object OrbArt {
         "cres_iridescent" -> R.drawable.velora_orb_cres_iridescent
         "cres_champagne" -> R.drawable.velora_orb_cres_champagne
         "cres_violetgold" -> R.drawable.velora_orb_cres_violetgold
-        else -> R.drawable.velora_orb_smoke
+        "smoke" -> R.drawable.velora_orb_smoke
+        else -> R.drawable.vl_emblem_brand
     }
 
     val listeners = java.util.concurrent.CopyOnWriteArraySet<() -> Unit>()
@@ -66,6 +67,7 @@ object OrbArt {
     @Synchronized
     fun bitmap(ctx: Context, id: String = currentId(), sizePx: Int, tint: String = tintOf(id)): Bitmap? {
         val s = bucket(sizePx)
+        if (OrbCatalog.normalize(id) == OrbCatalog.EMBLEM) return emblem(ctx, s)
         val key = "${OrbCatalog.normalize(id)}|$tint|$s"
         cache[key]?.let { return it }
         return try {
@@ -85,4 +87,26 @@ object OrbArt {
             out
         } catch (_: Throwable) { null }
     }
+
+    /**
+     * ۲.۲۹.۳: نشان ولورا به‌عنوان گوی (گوی شناور و پیش‌نمایش تنظیمات): همان برش شفاف vl_emblem_brand با رنگ اصلی
+     * (VeloraLook.art، همان recolor)، وسط یک مربع؛ بی unscreen و بی ColorMatrix (تصویر از قبل شفاف است و unscreen کم‌رنگش می‌کرد).
+     */
+    private fun emblem(ctx: Context, s: Int): Bitmap? = try {
+        val accent = VeloraLook.load(ctx).accent
+        val key = "emblem|${accent.id}|$s"
+        cache[key] ?: run {
+            val src = VeloraLook.art(ctx, R.drawable.vl_emblem_brand, accent)
+            val out = Bitmap.createBitmap(s, s, Bitmap.Config.ARGB_8888)
+            val k = minOf(s.toFloat() / src.width, s.toFloat() / src.height)
+            val w = src.width * k; val h = src.height * k
+            android.graphics.Canvas(out).drawBitmap(src, null, android.graphics.RectF((s - w) / 2, (s - h) / 2, (s + w) / 2, (s + h) / 2), android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG or android.graphics.Paint.ANTI_ALIAS_FLAG))
+            cache[key] = out
+            out
+        }
+    } catch (_: Throwable) { null }
+
+    /** گوی انتخابی برای اُرب وسط صفحه‌ی اصلی؛ null = نشان (اُرب خودش نشان را می‌کشد) */
+    fun centreOrb(ctx: Context, sizePx: Int, id: String = currentId()): Bitmap? =
+        if (OrbCatalog.normalize(id) == OrbCatalog.EMBLEM) null else bitmap(ctx, id, sizePx)
 }

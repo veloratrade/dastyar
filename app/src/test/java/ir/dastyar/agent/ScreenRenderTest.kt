@@ -121,6 +121,21 @@ class ScreenRenderTest {
         shoot(a, m.root, "main_listening.png")
     }
 
+    /** ۲.۲۹.۳: گوی انتخابی کاربر (دود طلایی) به‌جای نشان در اُرب وسط (cross-fade کامل در k=۱) */
+    @Test fun mainListeningOrb() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        val m = main(a)
+        m.setStatus("دارم گوش می‌دم…", VeloraSpec.TEXT.getValue("status").color)
+        m.orb.status = "گوش می‌دم…"; m.orb.partial = "یه آهنگ آروم بذار…"; m.orb.level = 0.85f
+        m.orb.frozenMs = 0L
+        m.setOrbArt(OrbArt.bitmap(a, "smoke", (W * VeloraSpec.ORB_LISTEN_D_FRAC_W).toInt(), OrbTint.ORIGINAL))
+        m.root.measure(View.MeasureSpec.makeMeasureSpec(W, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(H, View.MeasureSpec.EXACTLY))
+        m.root.layout(0, 0, W, H)
+        m.orb.setProgressForTest(1f)
+        shoot(a, m.root, "main_listening_orb.png")
+    }
+
     @Test fun chatScreen() {
         assumeTrue(System.getenv("VELORA_SHOT") == "1")
         val a = activity()

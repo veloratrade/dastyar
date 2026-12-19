@@ -4,26 +4,30 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** ۲.۲۶ (#3): ۱۹ گوی، سه گروه، پیش‌فرض دود طلایی، و شفاف‌سازی زمینه‌ی مشکی. */
+/** ۲.۲۶ (#3) / ۲.۲۹.۳: ۲۰ گوی (نشان ولورا + ۱۹)، سه گروه، پیش‌فرض نشان ولورا، و شفاف‌سازی زمینه‌ی مشکی. */
 class OrbCatalogTest {
-    @Test fun nineteenOrbsInThreeGroups() {
-        assertEquals(19, OrbCatalog.ALL.size)
-        assertEquals(19, OrbCatalog.ALL.map { it.id }.toSet().size)
-        assertEquals(7, OrbCatalog.inGroup(OrbCatalog.Group.SIGNATURE).size)
+    @Test fun twentyOrbsInThreeGroups() {
+        assertEquals(20, OrbCatalog.ALL.size)
+        assertEquals(20, OrbCatalog.ALL.map { it.id }.toSet().size)
+        assertEquals(8, OrbCatalog.inGroup(OrbCatalog.Group.SIGNATURE).size)
+        assertEquals("emblem", OrbCatalog.inGroup(OrbCatalog.Group.SIGNATURE).first().id)
         assertEquals(6, OrbCatalog.inGroup(OrbCatalog.Group.SILK).size)
         assertEquals(6, OrbCatalog.inGroup(OrbCatalog.Group.CRESCENT).size)
     }
 
-    @Test fun defaultIsGoldenSmoke() {
-        assertEquals("smoke", OrbCatalog.DEFAULT)
-        assertEquals("دود طلایی", OrbCatalog.byId(null).fa)
-        assertEquals("smoke", OrbCatalog.normalize("nope"))
-        assertEquals("smoke", OrbCatalog.normalize(""))
+    @Test fun defaultIsVeloraEmblem() {
+        assertEquals("emblem", OrbCatalog.DEFAULT)
+        assertEquals("نشان ولورا", OrbCatalog.byId(null).fa)
+        assertEquals("emblem", OrbCatalog.normalize("nope"))
+        assertEquals("emblem", OrbCatalog.normalize(""))
+        // کسی که قبلاً دود طلایی را انتخاب کرده همان را نگه می‌دارد
+        assertEquals("smoke", OrbCatalog.normalize("smoke"))
         assertEquals("silk_aqua", OrbCatalog.normalize(" silk_aqua "))
     }
 
     @Test fun resourceNamesMatchAssetFiles() {
-        OrbCatalog.ALL.forEach { assertTrue(it.resName, it.resName.matches(Regex("velora_orb_[a-z_]+"))) }
+        OrbCatalog.ALL.filter { it.id != "emblem" }.forEach { assertTrue(it.resName, it.resName.matches(Regex("velora_orb_[a-z_]+"))) }
+        assertEquals("vl_emblem_brand", OrbCatalog.byId("emblem").resName)
         assertEquals("velora_orb_smoke", OrbCatalog.byId("smoke").resName)
     }
 
