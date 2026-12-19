@@ -136,11 +136,15 @@ class OrbStage(
     private fun addScrim() {
         if (scrim != null) return
         // تاریکی نرم فقط پایین صفحه (بالای صفحه و اپ زیرش دیده می‌ماند)
-        val v = View(ctx).apply {
+        val v = FrameLayout(ctx).apply {
             background = android.graphics.drawable.GradientDrawable(android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM,
                 intArrayOf(Color.TRANSPARENT, Color.TRANSPARENT, Color.parseColor("#99000000"), Color.parseColor("#E6000000")))
             alpha = 0f; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
+        // ۲.۲۶ (#8): نور طلایی لبه‌ی صفحه هنگام گوش دادن (روی هر برنامه‌ای)
+        val g = EdgeGlowView(ctx)
+        v.addView(g, FrameLayout.LayoutParams(-1, -1))
+        edge = g
         val p = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
@@ -150,9 +154,17 @@ class OrbStage(
         try { wm.addView(v, p); scrim = v } catch (_: Exception) {}
     }
 
+    private var edge: EdgeGlowView? = null
+
+    private fun glowState(): String = if (!::orb.isInitialized) "idle" else when (orb.mode) {
+        OrbView.Mode.LISTENING -> "listening"
+        OrbView.Mode.THINKING -> "thinking"
+        else -> "idle"
+    }
+
     private fun removeScrim(animated: Boolean) {
         val v = scrim ?: return
-        scrim = null
+        scrim = null; edge = null
         if (!animated || reducedMotion()) { try { wm.removeView(v) } catch (_: Exception) {}; return }
         v.animate().alpha(0f).setDuration(220).withEndAction { try { wm.removeView(v) } catch (_: Exception) {} }.start()
     }
@@ -365,6 +377,7 @@ class OrbStage(
             duration = 3600; repeatCount = ValueAnimator.INFINITE; interpolator = LinearInterpolator()
             addUpdateListener { v ->
                 if (running != null) return@addUpdateListener
+                edge?.set(glowState(), orb.level)
                 val p = v.animatedValue as Float
                 val b = (sin(p * 2 * Math.PI) * 0.5 + 0.5).toFloat()
                 val s = if (orb.mode == OrbView.Mode.LISTENING) 1f + 0.035f * b else 1f
@@ -437,8 +450,8 @@ class OrbStage(
         }) { removeWindows() }
     }
 
-    fun setMode(m: OrbView.Mode) { if (visible && !exiting && orbRoot != null) orb.mode = m }
-    fun setLevel(l: Float) { if (visible && orbRoot != null) orb.level = l }
+    fun setMode(m: OrbView.Mode) { if (visible && !exiting && orbRoot != null) { orb.mode = m; edge?.set(glowState(), orb.level) } }
+    fun setLevel(l: Float) { if (visible && orbRoot != null) { orb.level = l; edge?.set(glowState(), l) } }
 
     /** برای اسکرین‌شات: گوی و جلوه‌ها موقتاً نامرئی؛ تاریکی کلاً برداشته می‌شود (ولورا در حال دیدن/کار روی صفحه است). */
     fun setShown(show: Boolean) {

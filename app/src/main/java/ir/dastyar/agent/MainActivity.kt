@@ -69,6 +69,12 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private lateinit var chipsBox: LinearLayout
     private lateinit var handle: LinearLayout
     private lateinit var widgets: IosHome.Widgets
+    private lateinit var edgeGlow: EdgeGlowView
+    private lateinit var sheetLayer: FrameLayout
+    private var sheetFor: Long = -1L
+    private lateinit var liveCard: LinearLayout
+    private lateinit var liveStatus: TextView
+    private lateinit var endVoiceBtn: View
     private lateinit var homeInput: EditText
     private lateinit var homeMic: View
     private lateinit var homeSend: View
@@ -105,6 +111,11 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         chatPage = buildChat()
         frame.addView(homePage, FrameLayout.LayoutParams(-1, -1))
         frame.addView(chatPage, FrameLayout.LayoutParams(-1, -1))
+        // ۲.۲۶ (#8): نور طلایی لبه‌ی صفحه هنگام گوش دادن + کارت تأیید پایین صفحه
+        edgeGlow = EdgeGlowView(this)
+        frame.addView(edgeGlow, FrameLayout.LayoutParams(-1, -1))
+        sheetLayer = FrameLayout(this).apply { visibility = View.GONE }
+        frame.addView(sheetLayer, FrameLayout.LayoutParams(-1, -1))
         setContentView(frame)
         showPage(savedInstanceState?.getInt("page") ?: intent.getIntExtra("velora_tab", 0).coerceIn(0, 1), animate = false)
         renderMessages()
@@ -189,8 +200,18 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             gravity = Gravity.CENTER; setPadding(dp(28), dp(14), dp(28), 0); maxLines = 4
         }
         replyText = UiKit.text(this, "", UiKit.BODY, UiKit.PRIMARY2).apply { gravity = Gravity.CENTER; setPadding(dp(28), dp(10), dp(28), 0); maxLines = 5 }
-        body.addView(youText, LinearLayout.LayoutParams(-1, -2))
-        body.addView(replyText, LinearLayout.LayoutParams(-1, -2))
+        // ۲.۲۶ (#8): متن زنده‌ی گفت‌وگو روی کارت شیشه‌ای + دکمه‌ی ✕ پایان گفت‌وگو
+        liveCard = UiKit.column(this).apply { setPadding(0, dp(6), 0, dp(14)) }
+        liveStatus = UiKit.text(this, "", 12f, UiKit.PRIMARY2).apply { gravity = Gravity.CENTER; visibility = View.GONE; setPadding(dp(20), dp(8), dp(20), 0) }
+        liveCard.addView(liveStatus, LinearLayout.LayoutParams(-1, -2))
+        liveCard.addView(youText, LinearLayout.LayoutParams(-1, -2))
+        liveCard.addView(replyText, LinearLayout.LayoutParams(-1, -2))
+        body.addView(liveCard, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(16), dp(6), dp(16), 0) })
+        endVoiceBtn = UiKit.iconButton(this, R.drawable.ic_close, "پایان گفت‌وگو", tint = UiKit.TEXT) {
+            AgentService.instance?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript()
+        }.apply { background = UiKit.ripple(IosHome.glass(ctx, 24)); visibility = View.GONE }
+        body.addView(FrameLayout(this).apply { addView(endVoiceBtn, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.CENTER)) },
+            LinearLayout.LayoutParams(-1, dp(60)))
 
         cardsBox = UiKit.column(this).apply { setPadding(dp(16), dp(6), dp(16), 0) }
         body.addView(cardsBox, LinearLayout.LayoutParams(-1, -2))
@@ -449,6 +470,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         homeOrb.mode = m
         homeOrb.ambient = prefs.wakeEnabled
+        if (::edgeGlow.isInitialized) edgeGlow.set(state, homeOrb.level)
         miniOrb.mode = if (m == OrbView.Mode.IDLE) OrbView.Mode.THINKING else m
     }
 
@@ -477,7 +499,17 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             replyText.setTextColor(UiKit.c(UiKit.PRIMARY2))
         }
         replyText.visibility = if (replyText.text.isNullOrBlank()) View.GONE else View.VISIBLE
+        // گفت‌وگوی صوتی: کارت شیشه‌ای متن زنده (وضعیت + حرف کاربر + جواب) و ✕
+        val session = AgentService.instance?.sessionActive == true
+        val live = session || voiceState == "listening" || voiceState == "speaking"
+        liveCard.background = if (live) IosHome.glass(this, 24) else null
+        liveStatus.visibility = if (live && liveStatusText.isNotBlank()) View.VISIBLE else View.GONE
+        liveStatus.text = liveStatusText
+        endVoiceBtn.visibility = if (session) View.VISIBLE else View.GONE
     }
+
+    /** متن لحظه‌ای وضعیت از سرویس («دارم گوش می‌دم…»، «بفرمایید…») */
+    private var liveStatusText = ""
 
     private fun kindIcon(k: TaskKind): Int = when (k) {
         TaskKind.ALARM -> R.drawable.ic_alarm
@@ -501,7 +533,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private fun renderCards() {
         cardsBox.removeAllViews()
-        prompt?.let { addCard("c${it.id}", confirmCard(it)) }
+        renderSheet()
         board.active?.let { addCard("a${it.id}", activeCard(it)) }
         val now = System.currentTimeMillis()
         board.finished.filter { now - it.finishedAt < 30 * 60_000 }.take(if (running) 3 else 2).forEach { addCard("d${it.id}", doneCard(it, now)) }
@@ -584,16 +616,70 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         return card
     }
 
-    private fun confirmCard(p: ConfirmPrompt): View {
-        val card = cardShell()
+    /** ۲.۲۶ (#8): کارت تأیید پایین صفحه (bottom sheet) با مخاطب/پیش‌نمایش و دکمه‌های تأیید (طلایی)، ویرایش، لغو. */
+    private fun renderSheet() {
+        val p = prompt
+        if (p == null) { hideSheet(); return }
+        if (sheetFor == p.id && sheetLayer.visibility == View.VISIBLE) return
+        sheetFor = p.id
+        sheetLayer.removeAllViews()
+        val dim = View(this).apply { setBackgroundColor(UiKit.c("#99000000")); isClickable = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        sheetLayer.addView(dim, FrameLayout.LayoutParams(-1, -1))
+        val sheet = confirmSheet(p)
+        sheetLayer.addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
+        sheetLayer.visibility = View.VISIBLE
+        if (!reduced) {
+            dim.alpha = 0f; dim.animate().alpha(1f).setDuration(220).start()
+            sheet.translationY = dp(420).toFloat()
+            sheet.animate().translationY(0f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).start()
+        }
+        sheet.announceForAccessibility(p.title.ifBlank { "تأیید لازم است" })
+    }
+
+    private fun hideSheet() {
+        if (!::sheetLayer.isInitialized || sheetLayer.visibility != View.VISIBLE) return
+        sheetFor = -1L
+        val sheet = sheetLayer.getChildAt(1)
+        if (reduced || sheet == null) { sheetLayer.visibility = View.GONE; sheetLayer.removeAllViews(); return }
+        sheetLayer.getChildAt(0)?.animate()?.alpha(0f)?.setDuration(200)?.start()
+        sheet.animate().translationY(sheet.height.toFloat().coerceAtLeast(dp(300).toFloat())).setDuration(240)
+            .withEndAction { if (sheetFor == -1L) { sheetLayer.visibility = View.GONE; sheetLayer.removeAllViews() } }.start()
+    }
+
+    private fun confirmSheet(p: ConfirmPrompt): View {
+        val ctx = this
+        val card = UiKit.column(this).apply {
+            background = GradientDrawable().apply {
+                setColor(UiKit.c("#F2141318"))
+                val r = dp(30).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
+                setStroke(dp(1), UiKit.c("#2EFFFFFF"))
+            }
+            elevation = dp(16).toFloat()
+            setPadding(dp(20), dp(10), dp(20), dp(22))
+            isClickable = true
+        }
+        card.addView(View(this).apply { background = UiKit.rounded("#55FFFFFF", 2, ctx) },
+            LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14) })
         val title = p.title.ifBlank { p.risk.fa.ifBlank { "تأیید لازم است" } }
-        card.addView(cardHeader(riskIcon(p.risk), title, if (title != p.risk.fa) p.risk.fa else ""))
-        if (p.detail.isNotBlank()) card.addView(UiKit.text(this, "«${p.detail.take(240)}»", 14f).apply {
-            background = UiKit.rounded(UiKit.SURFACE2, 14, this@MainActivity)
-            setPadding(dp(12), dp(12), dp(12), dp(12)); setLineSpacing(0f, 1.4f)
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) }
+        // مخاطب (آواتار حرف اول) یا آیکون اقدام
+        val contact = if (p.risk == SafetyGuard.Risk.SEND_MESSAGE || p.risk == SafetyGuard.Risk.CALL) ConfirmSheet.contactOf(title) else null
+        val head = UiKit.row(this)
+        if (contact != null) head.addView(UiKit.text(this, ConfirmSheet.initial(contact), 20f, UiKit.ON_PRIMARY, true).apply {
+            gravity = Gravity.CENTER
+            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(UiKit.c(UiKit.PRIMARY2), UiKit.c(UiKit.GOLD_DARK))).apply { shape = GradientDrawable.OVAL }
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) })
+        else head.addView(UiKit.tile(this, riskIcon(p.risk), 46).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12) })
+        val hc = UiKit.column(this).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
+        hc.addView(UiKit.text(this, contact ?: title, 17f, UiKit.TEXT, true).apply { maxLines = 2 })
+        hc.addView(UiKit.text(this, if (contact != null) title else p.risk.fa, 12f, UiKit.MUTED).apply { maxLines = 2; visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE })
+        head.addView(hc)
+        card.addView(head)
+        if (p.detail.isNotBlank()) card.addView(UiKit.text(this, p.detail.take(400), 15f).apply {
+            background = IosHome.glass(ctx, 18)
+            setPadding(dp(14), dp(12), dp(14), dp(12)); setLineSpacing(0f, 1.4f); maxLines = 8
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
         })
-        val btns = UiKit.row(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) } }
         var answered = false
         fun answer(ok: Boolean, edit: Boolean = false) {
             if (answered) return
@@ -601,22 +687,29 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             val done = AgentService.instance?.overlay?.answerConfirmation(p.id, ok) == true
             if (!done) Toast.makeText(this, "این تأیید دیگه معتبر نیست", Toast.LENGTH_SHORT).show()
             if (ok) homeOrb.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
+            val request = board.active?.request.orEmpty()
             prompt = null; board.waitingConfirm(false); renderHome()
-            if (edit && p.detail.isNotBlank()) {
-                showPage(1)
-                val t = "به‌جاش اینو بفرست: «${p.detail}»"
-                input.setText(t); input.setSelection(t.length - 1); input.requestFocus()
-                getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(input, 0)
+            if (edit) {
+                val t = ConfirmSheet.editPrefill(p.risk, p.detail, request)
+                if (t.isNotBlank()) {
+                    homeInput.setText(t); homeInput.setSelection(if (t.endsWith("»")) t.length - 1 else t.length); homeInput.requestFocus()
+                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(homeInput, 0)
+                }
             }
         }
-        btns.addView(UiKit.primaryButton(this, p.primary) { answer(true) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(10) }
+        val labels = ConfirmSheet.buttons(p.risk)
+        card.addView(UiKit.primaryButton(this, labels[0]) { answer(true) }.apply {
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
         })
-        btns.addView(UiKit.secondaryButton(this, p.secondary) { answer(false, edit = p.risk == SafetyGuard.Risk.SEND_MESSAGE) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f)
+        val row = UiKit.row(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) } }
+        row.addView(UiKit.secondaryButton(this, labels[1]) { answer(false, edit = true) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8); topMargin = dp(8) }
         })
-        card.addView(btns)
-        card.addView(UiKit.text(this, ConfirmLabels.footer(p.risk), 11f, "#6D6556").apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, 0) })
+        row.addView(UiKit.secondaryButton(this, labels[2]) { answer(false) }.apply {
+            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(8) }
+        })
+        card.addView(row)
+        card.addView(UiKit.text(this, ConfirmLabels.footer(p.risk), 11f, "#8C8577").apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
         return card
     }
 
@@ -943,13 +1036,14 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     override fun onReply(text: String) { runOnUiThread { liveHeard = ""; renderTranscript() } }
 
-    override fun onLevel(level: Float) { runOnUiThread { homeOrb.level = level; if (miniHeader.visibility == View.VISIBLE) miniOrb.level = level } }
+    override fun onLevel(level: Float) { runOnUiThread { homeOrb.level = level; edgeGlow.set(voiceState, level); if (miniHeader.visibility == View.VISIBLE) miniOrb.level = level } }
 
     override fun onVoiceState(state: String, text: String) {
         runOnUiThread {
             // متن نوبت «فکر کردن» همان حرف کاربر است (به‌جز جمله‌های وضعیت که با … تمام می‌شوند)
             if (state == "thinking" && text.isNotBlank() && !text.trim().endsWith("…")) { liveHeard = text.trim(); }
             if (state == "listening") liveHeard = ""
+            liveStatusText = if (text.trim().endsWith("…") && state != "speaking") text.trim() else if (state == "idle") "" else liveStatusText
             setStatus(state)
             renderTranscript()
         }
