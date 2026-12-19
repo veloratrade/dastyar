@@ -231,16 +231,20 @@ class WakeWordService : Service() {
                 // پخش‌کننده‌ی ولورا از بلندگو پخش می‌کند: AEC خودمان با مرجع دقیق؛ منبع خطی (VOICE_RECOGNITION) بدون AGC/NS.
                 // وگرنه VOICE_COMMUNICATION + AEC/NS/AGC گوشی (MicPolicy). منبعی که فقط صفر بدهد، بعد از ۱ ثانیه با بعدی عوض می‌شود.
                 val ownMode = prefs.ownAec && EchoReference.live()
-                val sources = MicPolicy.wakeSources(ownMode)
+                // ۲.۲۹.۳: VOICE_RECOGNITION اول (میدان باز، بی سرکوب صدای دور)؛ VOICE_COMMUNICATION فقط وقتی اپ دیگری شنیده می‌شود
+                val otherAudible = !ownMode && !LocalPlayer.isPlaying() && try { MediaFocus.playbackActive(this@WakeWordService) } catch (_: Throwable) { false }
+                val sources = MicPolicy.wakeSources(ownMode, otherAudible)
                 val buf = ShortArray(1600) // ۱۰۰ میلی‌ثانیه
                 var opened: MicSession? = null
                 var aec: OwnAecTap? = null
                 for (src in sources) {
                     if (!loopRun) break
-                    val effects = !(ownMode && src != MicPolicy.VOICE_COMMUNICATION)
+                    // ۲.۲۹.۳: NS/AGC گوشی فقط روی VOICE_COMMUNICATION (روی VOICE_RECOGNITION صدای دور را «نویز» حساب می‌کرد)
+                    val effects = MicPolicy.wakeEffects(src)
                     val m = MicSession.open(listOf(src), 16000, maxOf(min, 6400), agc = effects, ns = effects) ?: continue
                     micOpen = true
                     m.rec.startRecording()
+                    m.logActive("wake")
                     // ۱ ثانیه‌ی اول: آیا این منبع واقعاً صدا می‌دهد؟
                     val det = SilentCaptureDetector()
                     val first = ArrayList<ShortArray>()
@@ -519,7 +523,10 @@ class WakeWordService : Service() {
         // ۲.۲۵.۲: اتصال HTTP مدل هم (رونویسی و مسیر سریع بی ساخت اتصال تازه)
         try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
         beep()
-        AgentService.instance?.overlay?.showListening("")
+        // ۲.۲۹.۳: فقط وقتی صفحه‌ی اصلی جلو نیست گوی شناور؛ داخل اپ نشان سربرگ اُرب می‌شود (یک گوی برای هر بیدار شدن)
+        val svc = AgentService.instance
+        if (svc != null && svc.showOverlay()) svc.overlay.showListening("")
+        else AgentService.listeners.toList().forEach { try { it.onWake() } catch (_: Throwable) {} }
     }
 
     private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false) {

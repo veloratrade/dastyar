@@ -50,8 +50,16 @@ object MicPolicy {
      * حلقه‌ی بیدارباش. وقتی پخش‌کننده‌ی ولورا پخش می‌کند، AEC خودمان با مرجع دقیق کار می‌کند و به سیگنال خطی (بدون AGC/NS
      * سخت‌افزاری) نیاز دارد → VOICE_RECOGNITION. وگرنه VOICE_COMMUNICATION (موزیک اپ‌های دیگر هر لحظه ممکن است شروع شود).
      */
-    fun wakeSources(ownAec: Boolean = false): List<Int> =
-        ordered(if (ownAec) listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION) else listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC))
+    /**
+     * ۲.۲۹.۳: VOICE_RECOGNITION اول (هم برای کلمه‌ی بیدارباش و هم دستورِ همان نفس که از همین PCM می‌آید). روی سامسونگ
+     * VOICE_COMMUNICATION پروفایل «تماس دستی» است (میکروفون بالا + سرکوب صدای دور) ← کاربر باید نزدیک بالای گوشی حرف می‌زد.
+     * VOICE_COMMUNICATION فقط وقتی اپ دیگری *شنیده* می‌شود (AEC سخت‌افزاری روی موزیک آن اپ) و AEC خود ولورا مرجع ندارد.
+     */
+    fun wakeSources(ownAec: Boolean = false, otherAudible: Boolean = false): List<Int> =
+        ordered(if (otherAudible && !ownAec) listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC) else listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION))
+
+    /** جلوه‌های گوشی (NS/AGC) در حلقه‌ی بیدارباش فقط روی VOICE_COMMUNICATION */
+    fun wakeEffects(src: Int): Boolean = src == VOICE_COMMUNICATION
 
     private val dead = LinkedHashSet<Int>()
     /** منبعی که روی این گوشی فقط صفر داد ته صف می‌رود (تا منبع سالمی پیدا شود) */

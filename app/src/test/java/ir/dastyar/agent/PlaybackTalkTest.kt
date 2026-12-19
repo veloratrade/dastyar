@@ -63,7 +63,9 @@ class PlaybackTalkTest {
         assertEquals(listOf(MicPolicy.VOICE_RECOGNITION, MicPolicy.MIC, MicPolicy.VOICE_COMMUNICATION), MicPolicy.forTurn(false))
         // اپ دیگری هنوز شنیده می‌شود: حذف پژواک گوشی اول
         assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.forTurn(otherAudible = true).first())
-        assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.wakeSources().first())
+        // ۲.۲۹.۳: بیدارباش VOICE_RECOGNITION اول؛ VOICE_COMMUNICATION فقط وقتی اپ دیگری شنیده می‌شود
+        assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.wakeSources().first())
+        assertEquals(MicPolicy.VOICE_COMMUNICATION, MicPolicy.wakeSources(otherAudible = true).first())
         // AEC خود ولورا روی پخش داخلی: منبع خطی
         assertEquals(MicPolicy.VOICE_RECOGNITION, MicPolicy.wakeSources(ownAec = true).first())
         assertTrue(MicPolicy.sources(true).contains(MicPolicy.MIC))

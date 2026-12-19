@@ -143,7 +143,7 @@ object AudioCapture {
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
         val now0 = System.currentTimeMillis()
         val prior = if (plan.trustPrior && now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
-        val gate = VadGate(prior = prior)
+        val gate = VadGate(prior = prior, relative = true)
         val dead = SilentCaptureDetector()
         val aec = if (plan.ownAec) OwnAecTap(rec, "turn") else null
         val playbackEnd = if (plan.playbackSafeEnd) PlaybackSpeechEnd() else null
@@ -168,6 +168,7 @@ object AudioCapture {
         AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
+            mic.logActive("turn")
             while (isActive) {
                 val n = rec.read(buf, 0, frame)
                 if (n <= 0) {
@@ -548,6 +549,16 @@ object AudioCapture {
 
     private fun platformAecPref(): Boolean = try { DastyarApp.app.prefs.platformAecBarge } catch (_: Throwable) { true }
 
+    /**
+     * ۲.۲۹.۳: صدای فرستادنی برای رونویسی: بهره‌ی نرم‌افزاری تا ≈ −۲۰ dBFS (سقف +۱۸ dB) با محدودکننده ([SoftAgc]).
+     * امنیت صدا (VoiceSecurityHub) و Vosk همان PCM خام را می‌گیرند.
+     */
+    fun wavForStt(pcm: ByteArray, rate: Int = RATE): ByteArray {
+        val (out, r) = SoftAgc.processBytes(pcm)
+        if (r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
+        return wav(out, rate)
+    }
+
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {
         val o = ByteArrayOutputStream()
         fun i32(v: Int) { o.write(v and 0xff); o.write(v shr 8 and 0xff); o.write(v shr 16 and 0xff); o.write(v shr 24 and 0xff) }
@@ -593,6 +604,9 @@ class MicSession private constructor(
 
     fun describe() = "${MicPolicy.name(source)} aec=$aecOn ns=$nsOn agc=$agcOn"
 
+    /** ۲.۲۹.۳: میکروفون(های) فیزیکی فعال پس از startRecording در «عیب‌یابی صدا» (کدام میکروفون: بالا/پایین/پشت) */
+    fun logActive(tag: String) = MicField.logActive(rec, tag, describe())
+
     fun release() {
         try { rec.stop() } catch (_: Throwable) {}
         try { aec?.release() } catch (_: Throwable) {}
@@ -608,6 +622,8 @@ class MicSession private constructor(
             for (src in sources) {
                 val r = try { AudioRecord(src, rate, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes) } catch (_: Throwable) { null } ?: continue
                 if (r.state != AudioRecord.STATE_INITIALIZED) { try { r.release() } catch (_: Throwable) {}; continue }
+                // ۲.۲۹.۳: میدان باز (همه‌جهته) به‌جای میکروفون نزدیک‌گوشی، هر جا گوشی پشتیبانی کند (API 29+)
+                MicField.widen(r)
                 val id = r.audioSessionId
                 val a = if (aec && AcousticEchoCanceler.isAvailable()) try { AcousticEchoCanceler.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
                 val n = if (ns && NoiseSuppressor.isAvailable()) try { NoiseSuppressor.create(id)?.apply { enabled = true } } catch (_: Throwable) { null } else null
@@ -616,5 +632,33 @@ class MicSession private constructor(
             }
             return null
         }
+    }
+}
+
+/** ۲.۲۹.۳: ترجیح میکروفون همه‌جهته و ثبت میکروفون فعال (API 29+). */
+object MicField {
+    /** −۱ = زاویه‌ی باز (wide angle) در AudioRecord.setPreferredMicrophoneFieldDimension */
+    const val WIDE = -1f
+    @Volatile var lastActive: String = "—"
+        private set
+
+    fun widen(r: AudioRecord) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        try { r.setPreferredMicrophoneFieldDimension(WIDE) } catch (_: Throwable) {}
+    }
+
+    fun logActive(r: AudioRecord, tag: String, desc: String) {
+        if (android.os.Build.VERSION.SDK_INT < 29) return
+        val mics = try { r.activeMicrophones } catch (_: Throwable) { null } ?: return
+        lastActive = mics.joinToString("; ") { describe(it.location, it.position?.let { p -> Triple(p.x, p.y, p.z) }, it.directionality, it.description) }.ifBlank { "—" }
+        try { AudioDiag.log(tag, "active mic: $lastActive ($desc)") } catch (_: Throwable) {}
+    }
+
+    /** متن کوتاه برای لاگ (منطق خالص) */
+    fun describe(location: Int, pos: Triple<Float, Float, Float>?, dir: Int, desc: String?): String {
+        val loc = when (location) { 1 -> "mainbody"; 2 -> "mainbody-movable"; 3 -> "peripheral"; else -> "unknown" }
+        val d = when (dir) { 1 -> "omni"; 2 -> "bi-dir"; 3 -> "cardioid"; 4 -> "hyper-cardioid"; 5 -> "super-cardioid"; else -> "unknown-dir" }
+        val p = pos?.takeIf { it.first > -3e38f }?.let { " pos=(%.3f,%.3f,%.3f)".format(it.first, it.second, it.third) } ?: ""
+        return "${desc ?: "mic"} $loc $d$p"
     }
 }

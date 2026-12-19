@@ -16,7 +16,12 @@ class VadGate(
     val minThreshold: Double = 320.0,
     val factor: Double = 2.6,
     private val calFrames: Int = 15,
-    private val frameMs: Int = 20
+    private val frameMs: Int = 20,
+    /**
+     * ۲.۲۹.۳: آستانه‌ی نسبی به کف نویز: کف مطلق ۳۲۰ (≈ −۴۰ dBFS) صدای ۱–۲ متری را در اتاق ساکت از دست می‌داد.
+     * با relative، کف مطلق [RELATIVE_MIN] است و آستانه همچنان ≥ نویز × factor (≈ ۸ dB بالای کف).
+     */
+    val relative: Boolean = false
 ) {
     var noise = 0.0
         private set
@@ -34,7 +39,16 @@ class VadGate(
     var floor = 0.0
         private set
 
-    fun threshold(): Double = maxOf(noise * factor, minThreshold)
+    fun threshold(): Double = if (relative) relativeThreshold(noise, factor) else maxOf(noise * factor, minThreshold)
+
+    companion object {
+        /** کف مطلق در حالت نسبی (≈ −۴۷ dBFS) */
+        const val RELATIVE_MIN = 150.0
+        /** SNR لازم در حالت نسبی: ≥ ۸ dB بالای کف نویز */
+        const val RELATIVE_SNR_DB = 8.0
+        fun relativeThreshold(noise: Double, factor: Double = 2.6): Double =
+            maxOf(noise * maxOf(factor, Math.pow(10.0, RELATIVE_SNR_DB / 20.0)), RELATIVE_MIN)
+    }
 
     /**
      * یک قاب را می‌خورد و می‌گوید «بلند» (احتمالاً صحبت) هست یا نه.
