@@ -416,7 +416,11 @@ class ActionExecutor(private val service: AgentService) {
             .putExtra(android.provider.AlarmClock.EXTRA_MINUTES, m)
             .putExtra(android.provider.AlarmClock.EXTRA_SKIP_UI, true)
         if (label.isNotBlank()) i.putExtra(android.provider.AlarmClock.EXTRA_MESSAGE, label)
-        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
+        // ۲.۲۸: آلارم تکراری هفتگی (Calendar.SUNDAY=1 … SATURDAY=7)
+        val days = a.optJSONArray("days")?.let { arr -> (0 until arr.length()).mapNotNull { arr.optInt(it, -1).takeIf { d -> d in 1..7 } }.distinct() } ?: emptyList()
+        if (days.isNotEmpty()) i.putExtra(android.provider.AlarmClock.EXTRA_DAYS, ArrayList(days))
+        val rep = if (days.isEmpty()) "" else " (تکراری: ${days.size} روز در هفته)"
+        return if (start(i)) "${FinishGate.VERIFIED} آلارم ساعت %02d:%02d گذاشته شد$rep.".format(h, m) else "خطا: برنامه‌ی ساعت آلارم را نپذیرفت."
     }
 
     private fun flashlight(on: Boolean): String = try {

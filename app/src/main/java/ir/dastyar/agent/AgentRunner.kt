@@ -276,6 +276,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
         }
 
+        if (!continuing && pick == null) localAlarmLater(request)?.let { (text, sp) ->
+            service.speaker.log("route: local alarm beyond 24h → honest reply (no model call)")
+            narrator.finalStarted(); memEnd(memOn, text, success = false)
+            service.onReply(text, sp, success = false); return
+        }
         // ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار» بی‌مدل
         if (!continuing && pick == null) localFast(request)?.let { (call, done) ->
             service.speaker.log("route: local ${call.name} (fast intent, no model call)")
@@ -646,13 +651,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private data class Offer(val prevRequest: String)
 
     /** ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار»: (فراخوانی ابزار، سازنده‌ی جواب (متن، گفتار، با صدا؟)) */
+    /** ۲.۲۸: «سه روز دیگه ساعت ۹ آلارم بذار»: اپ ساعت تاریخ نمی‌گیرد → جواب صادقانه (متن، گفتار) */
+    private fun localAlarmLater(request: String): Pair<String, String>? =
+        (FastIntent.parse(request, now = java.time.LocalDateTime.now()) as? FastIntent.Intent.AlarmLater)?.let { FastIntent.alarmLaterReply(it) }
+
     private fun localFast(request: String): Pair<FunctionCall, (String) -> Triple<String, String?, Boolean>>? {
-        val now = java.util.Calendar.getInstance()
-        return when (val fi = FastIntent.parse(request, now.get(java.util.Calendar.HOUR_OF_DAY), now.get(java.util.Calendar.MINUTE))) {
+        val now = java.time.LocalDateTime.now()
+        return when (val fi = FastIntent.parse(request, now.hour, now.minute, now)) {
             is FastIntent.Intent.Timer -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "timer").put("seconds", fi.seconds).put("description", "تایمر")) to
                 { _: String -> FastIntent.timerReply(fi.seconds).let { Triple(it.first, it.second, true) } }
-            is FastIntent.Intent.Alarm -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "alarm").put("hour", fi.hour).put("minute", fi.minute).put("description", "آلارم")) to
-                { _: String -> FastIntent.alarmReply(fi.hour, fi.minute).let { Triple(it.first, it.second, true) } }
+            is FastIntent.Intent.Alarm -> FunctionCall(null, "set_alarm", JSONObject().put("kind", "alarm").put("hour", fi.hour).put("minute", fi.minute).put("description", "آلارم")
+                .apply { if (fi.days.isNotEmpty()) put("days", JSONArray(fi.days)) }) to
+                { _: String -> FastIntent.alarmReply(fi.hour, fi.minute, fi.days).let { Triple(it.first, it.second, true) } }
+            // ۲.۲۸: جواب صادقانه جدا (localAlarmLater)؛ این‌جا هرگز آلارمِ روز اشتباه گذاشته نمی‌شود
+            is FastIntent.Intent.AlarmLater -> null
             // آهنگ: روی خود آهنگ حرف زده نمی‌شود (مثل پخش محلیِ وسط موزیک)
             FastIntent.Intent.PlayAny -> FunctionCall(null, "play_media", JSONObject().put("query", "").put("kind", "music").put("description", "پخش آهنگ")) to
                 { _: String -> Triple(LocalPlayer.title.takeIf { it.isNotBlank() }?.let { "پخش «$it»" } ?: "پخش شد.", null, false) }

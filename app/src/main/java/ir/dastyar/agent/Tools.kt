@@ -68,9 +68,10 @@ object Tools {
             obj("mode" to str("photo یا video", listOf("photo", "video")), describe, required = listOf("mode", "description"))))
         put(fn("open_url", "یک لینک یا جستجوی گوگل را در مرورگر باز کن.",
             obj("url" to str("آدرس کامل یا عبارت جستجو"), describe, required = listOf("url", "description"))))
-        put(fn("set_alarm", "آلارم یا تایمر را مستقیم و در پس‌زمینه با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها و بدون بیرون بردن کاربر از اپی که در آن است؛ هرگز برای زنگ، اپ ساعت را باز نکن). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds.",
+        put(fn("set_alarm", "آلارم یا تایمر را مستقیم و در پس‌زمینه با برنامه‌ی ساعت گوشی تنظیم کن (بدون باز کردن صفحه‌ها و بدون بیرون بردن کاربر از اپی که در آن است؛ هرگز برای زنگ، اپ ساعت را باز نکن). برای آلارم hour و minute (۲۴ ساعته)، برای تایمر seconds. اپ ساعت تاریخ نمی‌گیرد: آلارم فقط برای ۲۴ ساعت آینده، یا تکراری هفتگی با days («هر روز» = هر ۷ روز). برای روزی دورتر («سه روز دیگه»، «پنجشنبه‌ی هفته‌ی بعد») set_alarm نزن و صادقانه بگو مستقیم نمی‌شود.",
             obj("kind" to str("alarm یا timer", listOf("alarm", "timer")), "hour" to int("ساعت ۰ تا ۲۳ (آلارم). اگر کاربر صبح/شب نگفت، نزدیک‌ترین زمانِ بعد از الان"),
-                "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
+                "minute" to int("دقیقه ۰ تا ۵۹ (آلارم)"), "days" to JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "INTEGER"))
+                    .put("description", "اختیاری، فقط آلارم تکراری: روزهای هفته با شماره‌ی java.util.Calendar (۱=یکشنبه، ۲=دوشنبه، … ۷=شنبه)"), "seconds" to int("مدت تایمر به ثانیه"), "label" to str("اختیاری: برچسب"), describe,
                 required = listOf("kind", "description"))))
         put(fn("flashlight", "چراغ‌قوه‌ی گوشی را روشن یا خاموش کن.",
             obj("on" to bool("true = روشن، false = خاموش"), describe, required = listOf("on", "description"))))
