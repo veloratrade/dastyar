@@ -125,6 +125,20 @@ class Prefs(context: Context) {
     fun orbTint(orb: String): String = OrbTint.parse(orbTints)[OrbCatalog.normalize(orb)] ?: OrbTint.ORIGINAL
     fun setOrbTint(orb: String, tint: String) { orbTints = OrbTint.format(OrbTint.with(OrbTint.parse(orbTints), OrbCatalog.normalize(orb), tint)) }
 
+    /** 2.26 (#7): شهر ابزارک هوا (Open-Meteo؛ بدون اجازه‌ی مکان) و آخرین جواب */
+    var weatherCity: String
+        get() = (sp.getString("weather_city", HomeWidgets.DEFAULT_CITY) ?: HomeWidgets.DEFAULT_CITY).ifBlank { HomeWidgets.DEFAULT_CITY }
+        set(v) = sp.edit().putString("weather_city", v.trim()).apply()
+    var weatherCacheJson: String
+        get() = sp.getString("weather_cache", "") ?: ""
+        set(v) = sp.edit().putString("weather_cache", v).apply()
+    var weatherCacheAt: Long
+        get() = sp.getLong("weather_cache_at", 0L)
+        set(v) = sp.edit().putLong("weather_cache_at", v).apply()
+    var weatherCacheCity: String
+        get() = sp.getString("weather_cache_city", "") ?: ""
+        set(v) = sp.edit().putString("weather_cache_city", v).apply()
+
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String

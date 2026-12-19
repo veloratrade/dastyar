@@ -67,7 +67,11 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private lateinit var replyText: TextView
     private lateinit var cardsBox: LinearLayout
     private lateinit var chipsBox: LinearLayout
-    private lateinit var handle: View
+    private lateinit var handle: LinearLayout
+    private lateinit var widgets: IosHome.Widgets
+    private lateinit var homeInput: EditText
+    private lateinit var homeMic: View
+    private lateinit var homeSend: View
 
     private var page = 0
     private var voiceState = "idle"
@@ -94,7 +98,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         voice = VoiceInput(this, prefs)
         window.decorView.layoutDirection = View.LAYOUT_DIRECTION_RTL
-        val frame = FrameLayout(this).apply { setBackgroundColor(UiKit.c(UiKit.BG_DEEP)) }
+        val frame = FrameLayout(this).apply { setBackgroundColor(UiKit.c("#0A0A0C")) }
+        // ۲.۲۶ (#7): زمینه‌ی نرم و محو پشت کارت‌های شیشه‌ای
+        frame.addView(IosHome.backdrop(this), FrameLayout.LayoutParams(-1, -1))
         homePage = buildHome()
         chatPage = buildChat()
         frame.addView(homePage, FrameLayout.LayoutParams(-1, -1))
@@ -123,6 +129,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         stopBtn = UiKit.iconButton(this, R.drawable.ic_close, "توقف کار", tint = UiKit.PRIMARY2) { stopTask() }.apply { visibility = View.GONE }
         topEnd.addView(settingsBtn, FrameLayout.LayoutParams(dp(48), dp(48)))
         topEnd.addView(stopBtn, FrameLayout.LayoutParams(dp(48), dp(48)))
+        top.addView(UiKit.iconButton(this, R.drawable.ic_chat, "گفت‌وگوها", tint = UiKit.PRIMARY2) { showPage(1) })
         top.addView(topEnd)
         root.addView(top)
 
@@ -138,7 +145,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
         val body = UiKit.column(this).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, 0, 0, dp(16)) }
         // گوی بزرگ (حدود یک‌سوم صفحه) با هاله‌ی طلایی
-        val edge = dp((resources.configuration.screenHeightDp * .36f).toInt().coerceIn(200, 340))
+        val edge = dp((resources.configuration.screenHeightDp * .30f).toInt().coerceIn(180, 300))
         orbBox = FrameLayout(this).apply { layoutParams = LinearLayout.LayoutParams(-1, edge + dp(16)) }
         orbBox.addView(View(this).apply {
             background = GradientDrawable().apply {
@@ -187,7 +194,15 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
         cardsBox = UiKit.column(this).apply { setPadding(dp(16), dp(6), dp(16), 0) }
         body.addView(cardsBox, LinearLayout.LayoutParams(-1, -2))
-        chipsBox = UiKit.column(this).apply { gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(16), dp(22), dp(16), 0) }
+        // ۲.۲۶ (#7): ابزارک‌ها (ساعت، هوا، زنگ بعدی، آهنگ) و میان‌برها روی کارت‌های شیشه‌ای
+        widgets = IosHome.widgets(this,
+            onWeather = { runTask("هوای الان ${prefs.weatherCity} چطوره؟") },
+            onWeatherLong = { askWeatherCity() },
+            onAlarm = { IosHome.openAlarms(this) },
+            onMusic = { if (IosHome.nowPlaying(this) == null) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)) },
+            onMusicToggle = { if (!IosHome.toggleMusic(this)) runTask(HomeWidgets.shortcutRequest(HomeWidgets.Shortcut.MUSIC)); homeScroll.postDelayed({ IosHome.refreshMusic(this, widgets) }, 400) },
+            onShortcut = { sc -> shortcut(sc) })
+        chipsBox = widgets.root
         body.addView(chipsBox, LinearLayout.LayoutParams(-1, -2))
 
         homeScroll = ScrollView(this).apply {
@@ -197,16 +212,42 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         root.addView(homeScroll)
 
-        // دستگیره: «برای دیدن گفت‌وگوها بکش بالا»
-        handle = UiKit.column(this).apply {
-            gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(14)); isClickable = true; isFocusable = true
-            contentDescription = "دیدن گفت‌وگوها"
-            background = UiKit.ripple(UiKit.rounded("#00000000", 16, ctx))
-            addView(UiKit.text(ctx, "برای دیدن گفت‌وگوها بکش بالا", 12f, "#6D6556").apply { gravity = Gravity.CENTER })
-            addView(View(ctx).apply { background = UiKit.rounded(UiKit.STROKE, 2, ctx); layoutParams = LinearLayout.LayoutParams(dp(44), dp(4)).apply { topMargin = dp(8) } })
-            setOnClickListener { showPage(1) }
+        // ۲.۲۶ (#7): نوار شناور پایین — کپسول شیشه‌ای: تایپ + میکروفون طلایی (کشیدن به بالا هنوز گفت‌وگوها را باز می‌کند)
+        handle = UiKit.row(this).apply {
+            background = IosHome.glass(ctx, 30, strong = true)
+            elevation = dp(8).toFloat()
+            setPadding(dp(18), dp(5), dp(5), dp(5))
+            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(22), dp(6), dp(22), dp(16)) }
         }
-        root.addView(handle, LinearLayout.LayoutParams(-1, -2))
+        homeInput = EditText(this).apply {
+            hint = "از ولورا بپرسید…"; textSize = 15f; typeface = UiKit.font(ctx)
+            setTextColor(UiKit.c(UiKit.TEXT)); setHintTextColor(UiKit.c(UiKit.MUTED))
+            background = null; maxLines = 3; minHeight = dp(46)
+            textDirection = View.TEXT_DIRECTION_ANY_RTL
+            imeOptions = EditorInfo.IME_ACTION_SEND
+            layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+            addTextChangedListener(object : TextWatcher {
+                override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                override fun afterTextChanged(s: Editable?) { updateHomeAction() }
+            })
+            setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_SEND) { sendHome(); true } else false }
+        }
+        handle.addView(homeInput)
+        homeMic = IosHome.goldMic(this).apply { setOnClickListener { startVoice() } }
+        homeSend = android.widget.ImageView(this).apply {
+            setImageResource(R.drawable.ic_send); imageTintList = ColorStateList.valueOf(UiKit.c(UiKit.ON_PRIMARY))
+            val pp = dp(12); setPadding(pp, pp, pp, pp)
+            background = UiKit.ripple(GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                intArrayOf(UiKit.c(UiKit.PRIMARY2), UiKit.c(UiKit.PRIMARY), UiKit.c(UiKit.GOLD_DARK))).apply { shape = GradientDrawable.OVAL })
+            contentDescription = "ارسال"; isClickable = true; visibility = View.GONE
+            setOnClickListener { performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); sendHome() }
+        }
+        handle.addView(FrameLayout(this).apply {
+            addView(homeMic, FrameLayout.LayoutParams(dp(46), dp(46)))
+            addView(homeSend, FrameLayout.LayoutParams(dp(46), dp(46)))
+        }, LinearLayout.LayoutParams(dp(46), dp(46)))
+        root.addView(handle)
         return root
     }
 
@@ -341,6 +382,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         if (prefs.wakeEnabled) WakeWordService.start(this)
         renderMessages()
         renderHome()
+        homePage.removeCallbacks(widgetTick); homePage.post(widgetTick)
+        loadWeather()
     }
 
     override fun onPause() {
@@ -350,6 +393,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         app.chat.removeListener(chatListener)
         app.speaker.speakingListeners.remove(speakListener)
         voice.cancel()
+        homePage.removeCallbacks(widgetTick)
         // تأیید هنوز باز است و کاربر از صفحه بیرون رفت: دکمه‌ها روی کارت شناور
         if (prompt != null) AgentService.instance?.overlay?.surfaceConfirmation()
     }
@@ -594,22 +638,59 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         return card
     }
 
+    /** ۲.۲۶ (#7): ابزارک‌ها و میان‌برها فقط وقتی کاری در جریان نیست. */
     private fun renderChips() {
-        chipsBox.removeAllViews()
         if (running || prompt != null) { chipsBox.visibility = View.GONE; return }
         chipsBox.visibility = View.VISIBLE
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        val chips = Suggestions.pick(hour, app.chat.messages.filter { it.role == "user" }.map { it.text })
-        var k = 0
-        chips.chunked(2).forEach { pair ->
-            val r = UiKit.row(this).apply { gravity = Gravity.CENTER }
-            pair.forEach { c ->
-                val v = UiKit.chip(this, kindIcon(c.kind), c.label) { runTask(c.request) }
-                r.addView(v, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-                UiKit.fadeInUp(v, 60L + 40L * k++)
-            }
-            chipsBox.addView(r, LinearLayout.LayoutParams(-1, -2))
+        IosHome.refreshClock(this, widgets)
+        IosHome.refreshMusic(this, widgets)
+    }
+
+    private val widgetTick = object : Runnable {
+        override fun run() {
+            if (!::widgets.isInitialized) return
+            IosHome.refreshClock(this@MainActivity, widgets)
+            IosHome.refreshMusic(this@MainActivity, widgets)
+            homePage.postDelayed(this, 15_000L)
         }
+    }
+
+    private fun loadWeather(force: Boolean = false) {
+        val city = prefs.weatherCity
+        IosHome.showWeather(widgets, HomeWidgets.parseCurrent(prefs.weatherCacheJson).takeIf { prefs.weatherCacheCity == city }, city)
+        lifecycleScope.launch { IosHome.showWeather(widgets, IosHome.weather(prefs, force), city) }
+    }
+
+    private fun askWeatherCity() {
+        val f = UiKit.input(this, "مثلاً: شیراز", prefs.weatherCity)
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("شهر برای هوا").setView(f)
+            .setPositiveButton("ذخیره") { _, _ -> prefs.weatherCity = f.text.toString(); loadWeather(force = true) }
+            .setNegativeButton("لغو", null).show()
+    }
+
+    /** میان‌برها: آهنگ مستقیم؛ تماس / زنگ / پیام جمله‌ی نیمه‌کاره در نوار پایین (یا با صدا بگو). */
+    private fun shortcut(s: HomeWidgets.Shortcut) {
+        if (HomeWidgets.shortcutRunsDirectly(s)) { runTask(HomeWidgets.shortcutRequest(s)); return }
+        val t = HomeWidgets.shortcutRequest(s)
+        homeInput.setText(t); homeInput.setSelection(HomeWidgets.shortcutCursor(s).coerceIn(0, t.length))
+        homeInput.requestFocus()
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(homeInput, 0)
+    }
+
+    private fun updateHomeAction() {
+        if (!::homeSend.isInitialized) return
+        val empty = homeInput.text.isNullOrBlank()
+        homeSend.visibility = if (empty) View.GONE else View.VISIBLE
+        homeMic.visibility = if (empty) View.VISIBLE else View.GONE
+    }
+
+    private fun sendHome() {
+        val t = homeInput.text.toString().trim()
+        if (t.isEmpty()) return
+        homeInput.setText("")
+        getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(homeInput.windowToken, 0)
+        runTask(t)
     }
 
     // ───────────── گفت‌وگوها
