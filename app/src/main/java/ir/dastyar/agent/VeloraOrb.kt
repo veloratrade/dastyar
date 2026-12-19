@@ -33,7 +33,14 @@ class VeloraOrb(context: Context) : View(context) {
     private val dot = Paint(Paint.ANTI_ALIAS_FLAG)
     private val dst = RectF()
     private val arc = RectF()
-    private val onArtChanged: () -> Unit = { post { art = null; invalidate() } }
+    private var artId = ""
+    /** فقط وقتی گوی یا رنگ همین نما عوض شده دوباره خوانده می‌شود (قبلاً هر تغییر هر ۱۹ کاشی را از نو پردازش می‌کرد) */
+    private val onArtChanged: () -> Unit = {
+        post {
+            val id = orbId ?: OrbArt.currentId()
+            if (id != artId || OrbArt.tintOf(id) != artTint) { art = null; invalidate() }
+        }
+    }
 
     /** قدیمی (میله‌های صدا)؛ از ۲.۲۶ حالت‌ها با نور، هلال لبه، ذره و تپش نشان داده می‌شوند. */
     var bars = true
@@ -78,7 +85,7 @@ class VeloraOrb(context: Context) : View(context) {
         val s = minOf(width, height)
         if (s <= 0) return null
         val id = orbId ?: OrbArt.currentId()
-        artTint = OrbArt.tintOf(id)
+        artTint = OrbArt.tintOf(id); artId = id
         return OrbArt.bitmap(context, id, s, artTint).also { art = it }
     }
 

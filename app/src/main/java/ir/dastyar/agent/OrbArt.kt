@@ -52,9 +52,11 @@ object OrbArt {
 
     fun notifyChanged() = listeners.forEach { try { it() } catch (_: Throwable) {} }
 
-    private const val MAX_ENTRIES = 8
-    private val cache = object : LinkedHashMap<String, Bitmap>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean = size > MAX_ENTRIES
+    /** سقف حافظه‌ی کش (۱۹ کاشی کوچک + چند گوی بزرگ) */
+    private const val MAX_BYTES = 24L * 1024 * 1024
+    private val cache = object : LinkedHashMap<String, Bitmap>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Bitmap>?): Boolean =
+            size > 1 && values.sumOf { it.byteCount.toLong() } > MAX_BYTES
     }
 
     /** اندازه‌ها به پله‌های ۶۴ پیکسلی گرد می‌شوند تا تغییر کوچک اندازه دوباره پردازش نخواهد. */

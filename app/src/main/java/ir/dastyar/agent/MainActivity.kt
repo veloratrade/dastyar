@@ -361,6 +361,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> { downY = ev.rawY; downX = ev.rawX; downT = ev.eventTime }
             MotionEvent.ACTION_UP -> {
+                // کارت تأیید باز است: کشیدن صفحه را عوض نمی‌کند (دکمه‌ها زیر انگشت می‌مانند)
+                if (::sheetLayer.isInitialized && sheetLayer.visibility == View.VISIBLE) return super.dispatchTouchEvent(ev)
                 val dy = ev.rawY - downY; val dx = ev.rawX - downX
                 val quick = ev.eventTime - downT < 700
                 if (quick && kotlin.math.abs(dy) > dp(90) && kotlin.math.abs(dx) < kotlin.math.abs(dy) * 0.7f) {
@@ -781,9 +783,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun sendHome() {
         val t = homeInput.text.toString().trim()
         if (t.isEmpty()) return
+        if (!runTask(t)) return
         homeInput.setText("")
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(homeInput.windowToken, 0)
-        runTask(t)
     }
 
     // ───────────── گفت‌وگوها
@@ -886,23 +888,25 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun send() {
         val t = input.text.toString().trim()
         if (t.isEmpty()) return
-        input.setText("")
-        runTask(t)
+        // متن فقط وقتی پاک می‌شود که کار واقعاً شروع شد (قبلاً بدون کلید/دسترس‌پذیری متن گم می‌شد)
+        if (runTask(t)) input.setText("")
     }
 
-    private fun runTask(t: String) {
+    /** false = کار شروع نشد (کلید یا دسترس‌پذیری نیست)؛ متن تایپ‌شده پاک نمی‌شود. */
+    private fun runTask(t: String): Boolean {
         if (prefs.apiKey.isBlank()) {
             Toast.makeText(this, "اول کلید Gemini را در تنظیمات وارد کنید", Toast.LENGTH_LONG).show()
-            startActivity(Intent(this, SettingsActivity::class.java)); return
+            startActivity(Intent(this, SettingsActivity::class.java)); return false
         }
         val svc = AgentService.instance
         if (svc == null) {
             Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
-            Perms.openA11y(this); return
+            Perms.openA11y(this); return false
         }
         liveHeard = ""
         svc.startTask(t, fromApp = true)
         showLive("در حال فکر کردن…")
+        return true
     }
 
     private fun stopTask() {
