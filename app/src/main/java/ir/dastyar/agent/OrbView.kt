@@ -80,8 +80,8 @@ class OrbView(context: Context) : View(context) {
         super.onVisibilityAggregated(isVisible)
         visibleNow = isVisible; updateAnim()
     }
-    override fun onAttachedToWindow() { super.onAttachedToWindow(); updateAnim() }
-    override fun onDetachedFromWindow() { anim.cancel(); super.onDetachedFromWindow() }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); OrbArt.listeners.add(onArtChanged); updateAnim() }
+    override fun onDetachedFromWindow() { anim.cancel(); OrbArt.listeners.remove(onArtChanged); super.onDetachedFromWindow() }
 
     private fun col(h: String) = Color.parseColor(h)
     private val goldL = col("#F5D27A"); private val gold = col("#D4AF37"); private val goldD = col("#8A6A1F"); private val ink = col("#14110A")
@@ -172,14 +172,19 @@ class OrbView(context: Context) : View(context) {
         if (morph > 0.01f) drawLogo(c, cx, cy, baseR * (0.85f + 0.15f * morph), morph)
     }
 
-    // ───── گوی جدید ولورا (همان آرت‌ورک داخل اپ: velora_orb) برای همه‌ی گوی‌ها، از جمله گوی شناور بیدارباش
-    private val art: android.graphics.drawable.Drawable? = context.getDrawable(R.drawable.velora_orb)?.mutate()
-    private val errFilter = android.graphics.PorterDuffColorFilter(Color.parseColor("#EF4444"), android.graphics.PorterDuff.Mode.SRC_ATOP)
+    // ───── ۲.۲۶ (#3): آرت‌ورک گوی انتخاب‌شده در تنظیمات (OrbArt) برای همه‌ی گوی‌ها، از جمله گوی شناور بیدارباش
+    private var artBmp: android.graphics.Bitmap? = null
+    private val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val artDst = android.graphics.RectF()
+    private val onArtChanged: () -> Unit = { post { artBmp = null; invalidate() } }
+    private val errFilter = android.graphics.LightingColorFilter(0xFFFF6A6A.toInt(), 0)
 
-    /** حلقه‌ی آرت‌ورک حدود ۰٫۶۵ اندازه‌ی تصویر است؛ طوری قرار می‌گیرد که حلقه روی شعاع گوی بنشیند. */
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); artBmp = null }
+
+    /** گوی در تصویرهای ۱۰۲۴ حدود ۸۰٪ پهنا را می‌گیرد؛ طوری قرار می‌گیرد که لبه‌ی گوی روی شعاع r بنشیند. */
     private fun drawArt(c: Canvas, cx: Float, cy: Float, r: Float, half: Float, bodyA: Float) {
-        val d = art ?: return
-        val ah = (r / 0.654f).coerceAtMost(half * 1.15f)
+        val ah = (r / 0.80f).coerceAtMost(half * 1.15f)
+        val b = artBmp ?: OrbArt.bitmap(context, OrbArt.currentId(), (ah * 2).toInt())?.also { artBmp = it } ?: return
         c.save()
         c.translate(cx, cy)
         val spin = when (mode) {
@@ -189,12 +194,12 @@ class OrbView(context: Context) : View(context) {
             else -> 4f * sin(t * 1.5f)
         }
         c.rotate(spin)
-        d.setBounds(-ah.toInt(), -ah.toInt(), ah.toInt(), ah.toInt())
-        d.colorFilter = if (mode == Mode.ERROR) errFilter else null
+        artDst.set(-ah, -ah, ah, ah)
+        artPaint.colorFilter = if (mode == Mode.ERROR) errFilter else null
         val idleDim = if (mode == Mode.IDLE && !ambient && !brand) 0.75f else 1f
         val speakBoost = if (mode == Mode.SPEAKING) 0.85f + 0.15f * speakLevel else 1f
-        d.alpha = (255 * bodyA * idleDim * speakBoost).toInt().coerceIn(0, 255)
-        d.draw(c)
+        artPaint.alpha = (255 * bodyA * idleDim * speakBoost).toInt().coerceIn(0, 255)
+        c.drawBitmap(b, null, artDst, artPaint)
         c.restore()
     }
 

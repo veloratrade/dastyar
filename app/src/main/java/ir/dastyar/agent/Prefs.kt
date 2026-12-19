@@ -113,6 +113,11 @@ class Prefs(context: Context) {
         get() = sp.getInt("orb_mini_y", -1)
         set(v) = sp.edit().putInt("orb_mini_y", v).apply()
 
+    /** 2.26 (#3): گوی انتخاب‌شده (OrbCatalog؛ پیش‌فرض دود طلایی) */
+    var orbStyle: String
+        get() = OrbCatalog.normalize(sp.getString("orb_style", OrbCatalog.DEFAULT))
+        set(v) = sp.edit().putString("orb_style", OrbCatalog.normalize(v)).apply()
+
     // ───── صدا
     /** gemini یا system */
     var ttsEngine: String

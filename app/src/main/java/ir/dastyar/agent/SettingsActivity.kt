@@ -8,6 +8,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.AutoCompleteTextView
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.ScrollView
@@ -40,6 +41,10 @@ class SettingsActivity : AppCompatActivity() {
         root.addView(UiKit.section(this, "راه‌اندازی و مجوزها"))
         permsBox = UiKit.card(this)
         root.addView(permsBox)
+
+        // ───── ۲.۲۶ (#3): گوی ولورا — ۱۹ گوی با پیش‌نمایش زنده
+        root.addView(UiKit.section(this, "گوی ولورا"))
+        root.addView(buildOrbPicker())
 
         // ───── هوش مصنوعی
         root.addView(UiKit.section(this, "هوش مصنوعی (Gemini)"))
@@ -337,6 +342,76 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onResume() { super.onResume(); renderPerms() }
+
+    // ───── انتخاب گوی (#3)
+    private lateinit var orbPreview: VeloraOrb
+    private lateinit var orbName: TextView
+    private val orbTiles = mutableListOf<Pair<String, View>>()
+
+    private fun buildOrbPicker(): LinearLayout {
+        val ctx = this
+        val card = UiKit.card(this)
+        val sel = prefs.orbStyle
+        // پیش‌نمایش زنده: همان گوی، همان حرکت خانه
+        orbPreview = VeloraOrb(this).apply {
+            orbId = sel; bars = false; mode = OrbView.Mode.IDLE
+            contentDescription = "پیش‌نمایش گوی"
+        }
+        card.addView(FrameLayout(this).apply {
+            addView(orbPreview, FrameLayout.LayoutParams(UiKit.dp(ctx, 168), UiKit.dp(ctx, 168), Gravity.CENTER))
+        }, LinearLayout.LayoutParams(-1, UiKit.dp(ctx, 180)))
+        orbName = UiKit.text(this, OrbCatalog.byId(sel).fa, 15f, UiKit.PRIMARY2, true).apply { gravity = Gravity.CENTER }
+        card.addView(orbName, LinearLayout.LayoutParams(-1, -2))
+        for (g in OrbCatalog.Group.values()) {
+            card.addView(UiKit.text(this, g.fa, 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+            OrbCatalog.inGroup(g).forEach { o ->
+                val tile = UiKit.column(this).apply {
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4))
+                    isClickable = true; isFocusable = true
+                    contentDescription = "گوی " + o.fa
+                    val thumb = VeloraOrb(ctx).apply { orbId = o.id; bars = false; animate = false; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+                    addView(FrameLayout(ctx).apply {
+                        tag = "ring"
+                        setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                        addView(thumb, FrameLayout.LayoutParams(UiKit.dp(ctx, 58), UiKit.dp(ctx, 58)))
+                    })
+                    addView(UiKit.text(ctx, o.fa, 11f, UiKit.MUTED).apply { gravity = Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 4), 0, 0) },
+                        LinearLayout.LayoutParams(UiKit.dp(ctx, 76), -2))
+                    setOnClickListener { pickOrb(o.id) }
+                }
+                orbTiles.add(o.id to tile)
+                row.addView(tile)
+            }
+            card.addView(android.widget.HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+        paintOrbTiles()
+        return card
+    }
+
+    private fun pickOrb(id: String) {
+        OrbArt.select(id)
+        orbPreview.orbId = id
+        orbName.text = OrbCatalog.byId(id).fa
+        // لحظه‌ای «گوش دادن» تا حرکت و نور گوی تازه دیده شود
+        orbPreview.mode = OrbView.Mode.LISTENING
+        orbPreview.removeCallbacks(previewIdle); orbPreview.postDelayed(previewIdle, 1400)
+        paintOrbTiles()
+    }
+
+    private val previewIdle = Runnable { if (::orbPreview.isInitialized) orbPreview.mode = OrbView.Mode.IDLE }
+
+    private fun paintOrbTiles() {
+        val sel = prefs.orbStyle
+        orbTiles.forEach { (id, tile) ->
+            val ring = tile.findViewWithTag<View>("ring")
+            ring.background = if (id == sel) android.graphics.drawable.GradientDrawable().apply {
+                shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(UiKit.dp(this@SettingsActivity, 2), UiKit.c(UiKit.PRIMARY2))
+            } else null
+            tile.isSelected = id == sel
+        }
+    }
 
     override fun finish() {
         super.finish()
