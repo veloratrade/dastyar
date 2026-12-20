@@ -1,0 +1,46 @@
+volume media=15/15, engine=live (now live, session=false), liveModel=gemini-4-live, voice=Leda, systemVoice=null, systemFa=false, lastError=null
+calls today (PT 2026-12-20): gemini-3.1-flash-lite=42, gemini-3.5-flash-lite=107, gemini-4-helium=4, gemini-flash-lite-latest=2 (total 155)
+18:17:14 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+18:17:20 wake: hit (final)
+18:17:21 timing: hit→feedback 119ms (orb, cached greeting next)
+18:17:21 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+18:17:21 wake: bare name (name only) → greeting «جانم؟ دوباره «آهنگ» بذارم؟» (cached), then listening 8000ms
+18:17:21 timing: hit→greeting audio 711ms
+18:17:22 wake: arm=SKIP (inCall=false, session=true, task=false)
+18:17:24 latency: quick line local finished after 3232ms
+18:17:24 latency: greeting done in 3306ms
+18:17:24 timing: hit→listening 3965ms
+18:17:24 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+18:17:25 live transcript ready in 723ms
+18:17:37 latency: stt 2957ms (2600ms audio) path=gemini:gemini-3.5-flash-lite
+18:17:37 timing: end-of-speech→stt 3623ms (end-of-speech wait 600ms)
+18:17:37 owner-lock: session start unsure → accepted, verify on next clean turn
+18:17:37 route: quick (short (4 words))
+18:17:39 latency: step 1 quick gemini-3.5-flash-lite model=1165ms screen=2ms total=1183ms
+18:17:39 tone reassuring
+18:17:39 speak: 74 chars
+18:17:39 live gemini-4-live ready in 2ms (prewarmed)
+18:17:39 live gemini-4-live first audio in 672ms
+18:17:39 latency: wake→first audio 18998ms
+18:17:39 timing: end-of-speech→first audio 6115ms (stt→first audio 2492ms)
+18:17:45 live gemini-4-live voice=Leda → 280322 bytes in 6596ms 
+18:17:46 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+18:17:47 live transcript ready in 746ms
+18:17:50 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+18:17:51 wake: arm=SKIP (inCall=false, session=false, task=false)
+18:17:55 live gemini-4-live ready in 999ms
+18:17:58 live gemini-4-live voice=Leda → 138240 bytes in 4648ms 
+18:17:58 quick: cached 2880ms (ack_Leda_6809fe18.pcm)
+18:17:58 quick: 1 greeting(s) prepared in background for instant playback
+18:19:09 wake: hit (final)
+18:19:09 timing: hit→feedback 136ms (orb, cached greeting next)
+18:19:09 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+18:19:10 wake: bare name (name only) → greeting «جانم؟ درباره‌ی پخش آهنگ بهرام از گوشی بگو.» (cached), then listening 8000ms
+18:19:10 timing: hit→greeting audio 564ms
+18:19:16 latency: quick line local finished after 6109ms
+18:19:16 latency: greeting done in 6135ms
+18:19:16 timing: hit→listening 6662ms
+18:19:16 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+18:19:17 live transcript ready in 746ms
+18:19:19 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+18:19:24 wake: arm=SKIP (inCall=false, session=false, task=false)

@@ -1,4 +1,15 @@
-# Velora — Handoff for the next agent (after 2.32.6, 2026-12-20)
+# Velora — Handoff for the next agent (2026-12-20 18:31, main = 2.32.6)
+
+> **وضعیت:** `main` = ۲.۳۲.۶ (vc96، ادغام 886b3de7). کار ۲.۳۲.۷ شروع و به دستور صاحب پروژه **قبل از هر push متوقف شد** (شاخه و PR ندارد).
+> **کار بعدی دقیقاً اینجاست:** `docs/specs/next-2.32.7-plan.md` — قفل صدا (صدای نفر دوم جواب گرفت: «session start unsure → accepted»)،
+> سلام‌های عجیب (سؤال بله/نه، متن خام حافظه)، «آهنگ نذار» که باز آهنگ گذاشت. **قانون اجباری صاحب پروژه:** با قانون کلی و یک نقطه‌ی تصمیم
+> درست کن، نه وصله‌ی موردی برای هر جمله. هر نسخه فقط با تأیید صریح همان نسخه merge می‌شود.
+
+**Next:** read `docs/specs/next-2.32.7-plan.md` (scope, rules, delivery, device tests). Owner's standing rule: general rules / single policy points, no per-phrase special cases. Merge only with explicit approval per version.
+
+---
+
+## (previous) after 2.32.6
 
 > **۲.۳۲.۶ (versionCode 96):** رفع‌های لاگ‌های گوشی ۲.۳۲.۵: «سارا سارا» دیگر درخواست یک‌کلمه‌ای به مدل نیست (فقط اسم ⇒ یک بار رونویسی
 > بی‌زمینه، وگرنه «جانم؟»)؛ اقدام از صدای آلوده (حرف وسط صدای ولورا) یا جمله‌ی «حدسی» مستقیم اجرا نمی‌شود: رونویسی بی آهنگ‌ها/نوبت‌های قبلی،
