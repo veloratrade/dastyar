@@ -87,8 +87,8 @@ object GreetFlow {
      * سلام و گوش دادن (متنِ بی‌اسم اجرا نمی‌شود)؛ فقط جمله‌ی بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن (مثلاً تلویزیون) بی‌صدا بسته می‌شود.
      */
     fun afterReject(transcript: String, strong: Boolean): Step {
-        val n = WakeMatcher.tokens(transcript).size
-        return if (n <= NEAR_NAME_MAX_WORDS || strong) Step.GREET_THEN_LISTEN else Step.CLOSE_QUIET
+        // ۲.۳۲.۱۱ §26 (WakeConfirm، صاحب پروژه): اسم تأیید نشد ⇒ فقط مرحله‌ی ۱ مطمئن سلام می‌گیرد؛ ضعیف ⇒ بی‌صدا (قبلاً ۱–۲ کلمه‌ی بی‌اسم هم سلام می‌گرفت)
+        return if (WakeConfirm.decide(strong, cloudHasName = false) == WakeConfirm.D.GREET_OR_RUN) Step.GREET_THEN_LISTEN else Step.CLOSE_QUIET
     }
 
     /**
@@ -96,7 +96,7 @@ object GreetFlow {
      * است و مرحله‌ی ۱ هم مطمئن نبود؛ وگرنه (متن خالی، ۱–۲ کلمه، اسم با املای دیگر) پذیرفته — قبلاً دستورِ بعدی کاربر را دور می‌ریخت.
      */
     fun nameOnlyRejects(transcript: String?, reason: String?, strong: Boolean): Boolean =
-        transcript != null && reason != null && !strong && WakeMatcher.tokens(transcript).size > NEAR_NAME_MAX_WORDS
+        WakeConfirm.decide(strong, if (transcript == null) null else reason == null) == WakeConfirm.D.SILENT
 
     /**
      * نوبتِ اولِ گفت‌وگو را قفل صدا نادیده گرفت. در گفت‌وگویی که با سلام شروع شد و صدا «آشکارا دیگری» نبود، گوش دادن ادامه دارد

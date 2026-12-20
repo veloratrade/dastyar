@@ -5,6 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import ir.dastyar.agent.calls.CallBridge
 
 /** ۲.۳۲.۱۱: قانون‌های §18–§25 (لاگ‌های گوشی ۲.۳۲.۱۰) — جدول قانون × ورودی */
 class Policy23211Test {
@@ -88,16 +89,15 @@ class Policy23211Test {
 
     // ───── §20 CallConfirm
     @Test fun callConfirmTable() {
-        val M = CallConfirm.Match; val P = CallConfirm.Plan
         data class R(val m: CallConfirm.Match, val voice: Boolean, val sim: Boolean, val want: CallConfirm.Plan)
         val rows = listOf(
-            R(M.EXACT, true, false, P.CALL_NOW),           // «همی الان بهش زنگ بزن» (لاگ ۲۳:۴۷:۳۷) — دیگر «زنگ بزنم؟» نه
-            R(M.EXACT, true, true, P.ASK_SIM),             // «با سیم یک یا دو؟»
-            R(M.PICKED, true, false, P.CALL_NOW),          // «علی کار یا علی دایی؟» ⇒ انتخاب همان تأیید است
-            R(M.FUZZY, true, true, P.CONFIRM_WITH_SIM),    // «به زمان زنگ بزن» ⇒ «به سمانه، با سیم یک یا دو؟»
-            R(M.FUZZY, true, false, P.CONFIRM),            // «به سمانه؟»
-            R(M.NUMBER, true, false, P.CONFIRM),           // شماره‌ی تازه: یک تأیید
-            R(M.EXACT, false, false, P.CONFIRM),           // صدا زیر مرز / قفل خاموش / مهمان
+            R(CallConfirm.Match.EXACT, true, false, CallConfirm.Plan.CALL_NOW),           // «همی الان بهش زنگ بزن» (لاگ ۲۳:۴۷:۳۷) — دیگر «زنگ بزنم؟» نه
+            R(CallConfirm.Match.EXACT, true, true, CallConfirm.Plan.ASK_SIM),             // «با سیم یک یا دو؟»
+            R(CallConfirm.Match.PICKED, true, false, CallConfirm.Plan.CALL_NOW),          // «علی کار یا علی دایی؟» ⇒ انتخاب همان تأیید است
+            R(CallConfirm.Match.FUZZY, true, true, CallConfirm.Plan.CONFIRM_WITH_SIM),    // «به زمان زنگ بزن» ⇒ «به سمانه، با سیم یک یا دو؟»
+            R(CallConfirm.Match.FUZZY, true, false, CallConfirm.Plan.CONFIRM),            // «به سمانه؟»
+            R(CallConfirm.Match.NUMBER, true, false, CallConfirm.Plan.CONFIRM),           // شماره‌ی تازه: یک تأیید
+            R(CallConfirm.Match.EXACT, false, false, CallConfirm.Plan.CONFIRM),           // صدا زیر مرز / قفل خاموش / مهمان
         )
         for (r in rows) assertEquals(r.toString(), r.want, CallConfirm.decide(CallConfirm.In(r.m, r.voice, r.sim)))
         assertEquals("بِه سمانه؟", CallConfirm.contactQuestion("سمانه"))
@@ -121,16 +121,15 @@ class Policy23211Test {
         assertFalse(YesNoTurn.lowRisk("به سمانه زنگ بزنم؟"))
         assertFalse(YesNoTurn.lowRisk("پیام رو بفرستم؟"))
         assertFalse(YesNoTurn.lowRisk(null))
-        val V = SpeakerVerify.Verdict
         fun d(v: SpeakerVerify.Verdict, score: Double, frames: Int, low: Boolean, sv: Boolean = true, cont: Boolean = false) =
             ConfirmGate.decide(ConfirmGate.In(true, false, sv, v, score, frames, 0.33, cont, lowRisk = low)).first
         // لاگ ۲۳:۴۴:۱۷: «آره» score=0.30 frames=27 در کار صاحب گوشیِ تأییدشده، سؤال پخش ⇒ پذیرفته
-        assertEquals(ConfirmGate.D.ACCEPT, d(V.UNSURE, 0.30, 27, low = true))
-        assertEquals(ConfirmGate.D.ASK_AGAIN, d(V.UNSURE, 0.30, 27, low = false))     // تماس: یک بار «آره یا نه؟»
-        assertEquals(ConfirmGate.D.ASK_AGAIN, d(V.UNSURE, 0.30, 27, low = true, sv = false))
-        assertEquals(ConfirmGate.D.ASK_AGAIN, d(V.UNSURE, 0.30, 27, low = true, cont = true))
-        assertEquals(ConfirmGate.D.IGNORE, d(V.REJECTED, 0.10, 120, low = true))        // آشکارا صدای دیگر
-        assertEquals(ConfirmGate.D.ACCEPT, d(V.VERIFIED, 0.60, 40, low = false))
+        assertEquals(ConfirmGate.D.ACCEPT, d(SpeakerVerify.Verdict.UNSURE, 0.30, 27, low = true))
+        assertEquals(ConfirmGate.D.ASK_AGAIN, d(SpeakerVerify.Verdict.UNSURE, 0.30, 27, low = false))     // تماس: یک بار «آره یا نه؟»
+        assertEquals(ConfirmGate.D.ASK_AGAIN, d(SpeakerVerify.Verdict.UNSURE, 0.30, 27, low = true, sv = false))
+        assertEquals(ConfirmGate.D.ASK_AGAIN, d(SpeakerVerify.Verdict.UNSURE, 0.30, 27, low = true, cont = true))
+        assertEquals(ConfirmGate.D.IGNORE, d(SpeakerVerify.Verdict.REJECTED, 0.10, 120, low = true))        // آشکارا صدای دیگر
+        assertEquals(ConfirmGate.D.ACCEPT, d(SpeakerVerify.Verdict.VERIFIED, 0.60, 40, low = false))
     }
 
     // ───── §22 ClockWords / correction / phonetic names
@@ -208,6 +207,74 @@ class Policy23211Test {
             if (code.startsWith("*") || code.startsWith("/*")) return@forEachIndexed
             for (bad in listOf("\"دارم فکر می‌کنم…\"", "\"در حال فکر کردن…\"", "\"در حال فکر کردن… "))
                 assertFalse("${f.name}:${i + 1} $l", code.contains(bad))
+        }
+    }
+
+    // ───── §26 WakeConfirm
+    @Test fun wakeConfirmTable() {
+        data class R(val strong: Boolean, val cloud: Boolean?, val off: Boolean, val want: WakeConfirm.D)
+        val rows = listOf(
+            R(true, null, false, WakeConfirm.D.GREET_OR_RUN),
+            R(true, false, false, WakeConfirm.D.GREET_OR_RUN),
+            R(false, true, false, WakeConfirm.D.GREET_OR_RUN),
+            R(false, false, false, WakeConfirm.D.SILENT),      // لاگ ۲.۳۲.۱۰ ۰۰:۰۵:۴۸: آهنگ اپ دیگر، partial ضعیف ⇒ بی سلام
+            R(false, null, false, WakeConfirm.D.SILENT),       // رونویسی نیامد ⇒ ضعیف بی‌صدا
+            R(false, false, true, WakeConfirm.D.GREET_OR_RUN), // سنجش دوم خاموش (رفتار قبلی)
+        )
+        for (r in rows) assertEquals(r.toString(), r.want, WakeConfirm.decide(r.strong, r.cloud, r.off))
+        assertTrue(WakeConfirm.feedbackAtHit(true)); assertFalse(WakeConfirm.feedbackAtHit(false))
+        assertEquals(GreetFlow.Step.CLOSE_QUIET, GreetFlow.afterReject("بیدارم", strong = false))
+        assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.afterReject("بیدارم", strong = true))
+        assertTrue(GreetFlow.nameOnlyRejects(null, null, strong = false))
+        assertFalse(GreetFlow.nameOnlyRejects("x", null, strong = false))
+        assertFalse(GreetFlow.nameOnlyRejects("x y z w", "no name", strong = true))
+    }
+
+    // ───── §27 Identity — هیچ اسم ثابتی؛ جدول با چند اسم بیدارباش (تک‌کلمه، پیش‌فرض، دوکلمه‌ای)
+    private val wakeNames = listOf(WakeMatcher.DEFAULT_PHRASE, "مریم", "کیانا", "سلام دستیار")
+
+    @Test fun identityFollowsConfiguredWakeName() {
+        for (me in wakeNames) {
+            assertEquals(me, Identity.assistantName(me))
+            assertEquals("من $me هستم.", Identity.answer(Identity.Q.MY_NAME, me, null))
+            val b = Identity.block(me, null)
+            assertTrue(b, b.contains("اسم تو «$me» است"))
+            assertTrue(b, b.contains("یک بار بپرس"))
+            assertTrue(Identity.block(me, "یاسین").contains("«یاسین»"))
+            assertTrue(Identity.isSelf(me, me))
+            assertTrue(Identity.isSelf("«$me»", me))
+            assertFalse(Identity.isSelf("علی", me))
+            assertEquals("آهنگ بذار", Identity.stripName("$me آهنگ بذار", me))
+            assertEquals("آهنگ بذار", Identity.stripName("$me، آهنگ بذار", me))
+            assertEquals("به علی زنگ بزن", Identity.stripName("به علی زنگ بزن $me", me))
+            assertEquals("به علی زنگ بزن", Identity.stripName("به علی زنگ بزن", me))
+            assertTrue(CallBridge.disclosureFor("آقای جهان", me).contains("من $me هستم"))
+            assertTrue(CallBridge.systemInstruction("رستوران", "x", "d", me).contains("تو «$me» هستی"))
+        }
+        // اسم پیش‌فرض فقط وقتی تنظیمات خالی است
+        assertEquals(WakeMatcher.DEFAULT_PHRASE, Identity.assistantName("  "))
+        // اسم یک کاربر برای کاربر دیگر «خود» نیست
+        assertFalse(Identity.isSelf("مریم", "کیانا"))
+        assertEquals("مریم آهنگ بذار", Identity.stripName("مریم آهنگ بذار", "کیانا"))
+        assertEquals("آهنگ بذار", Identity.stripName("کیانا جان آهنگ بذار", "کیانا"))
+        assertEquals("آهنگ بذار", Identity.stripName("کیاناجان آهنگ بذار", "کیانا"))
+    }
+
+    @Test fun identityQuestions() {
+        assertEquals(Identity.Q.MY_NAME, Identity.question("اسمت چیه؟"))
+        assertEquals(Identity.Q.OWNER_NAME, Identity.question("اسم من چیه؟"))
+        assertNull(Identity.question("آهنگ بذار"))
+        assertEquals("تو یاسین هستی.", Identity.answer(Identity.Q.OWNER_NAME, "مریم", "یاسین"))
+        assertTrue(Identity.answer(Identity.Q.OWNER_NAME, "مریم", null).endsWith("؟"))
+    }
+
+    /** صاحب پروژه (۲۰۲۶-۱۲-۲۱): «سارا» فقط مثال بود؛ هیچ مسیر کد/پرامپت/متن ثابت اسم خاصی را اسم دستیار فرض نمی‌کند */
+    @Test fun noHardcodedExampleWakeNameInProductionCode() {
+        val src = java.io.File("src/main/java").walk().filter { it.isFile && it.name.endsWith(".kt") }
+        for (f in src) f.readLines().forEachIndexed { i, l ->
+            val code = l.substringBefore("//").trim()
+            if (code.startsWith("*") || code.startsWith("/*")) return@forEachIndexed
+            assertFalse("${f.name}:${i + 1} $l", code.contains("سارا"))
         }
     }
 }

@@ -255,6 +255,17 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             service.onReply(text, sp)
             return
         }
+        // ۲.۳۲.۱۱ §27 (Identity): «اسمت چیه؟» ⇒ اسم بیدارباش؛ «اسم من چیه؟» ⇒ اسم صاحب گوشی از حافظه (نامعلوم ⇒ یک بار می‌پرسد؛ جواب به مدل با بلوک هویت)
+        if (!continuing) Identity.question(request)?.let { q ->
+            val owner = Identity.ownerName()
+            if (q == Identity.Q.MY_NAME || owner != null) {
+                val t = Identity.answer(q, prefs.wakePhrase, owner)
+                narrator.finalStarted(); memEnd(memOn, t)
+                service.speaker.log("route: local identity (${q.name.lowercase()}) (no model call)")
+                service.onReply(t, t)
+                return
+            }
+        }
         // ساعت، تاریخ، باتری: بدون هیچ فراخوانی مدل
         if (!continuing) LocalFacts.kind(request)?.let { k ->
             localAnswer(k)?.let { (text, sp) ->

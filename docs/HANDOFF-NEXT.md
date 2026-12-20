@@ -1,4 +1,24 @@
-# Velora — Handoff for the next agent (2026-12-20, main = 2.32.8; branch hark-2.32.9 / PR #22 = 2.32.9 + 2.32.10)
+# Velora — Handoff for the next agent (2026-12-21, main = 2.32.8; branch hark-2.32.9 / PR #22 = 2.32.9 + 2.32.10 + 2.32.11)
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۱ (vc101)** روی شاخه‌ی `hark-2.32.9` (PR #22) — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۱۱ (لاگ‌های گوشی ۲.۳۲.۱۰):** ده قانون با یک نقطه‌ی تصمیم (`policy-rules.md` §18–§27): نتیجه‌ی صادق ابزار، جواب سیم با رونویسی خراب،
+> تماس/پیام مستقیم با مخاطب قطعی + سیم معلوم + صدای کافی (وگرنه یک سؤال ترکیبی)، «آره» با قانون تأیید، «نه،» ساعت نیست + اسم آوایی مخاطب،
+> فرمان از جمله‌ی آخر، آرام کردن آهنگ بی نوسان، بی متن «فکر می‌کنم»، بیدارباش ضعیف بی‌صدا تا تأیید ابری اسم، هویت = اسم بیدارباش تنظیم‌شده‌ی
+> هر کاربر (هیچ اسم ثابتی). جزئیات: `docs/specs/device-2.32.10-fixes.md` (تست `Policy23211Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.11 (device-2.32.10-fixes.md §4). Check `wake: weak hit` lines for real wakes delayed or dropped by §26 before changing anything;
+check `call stage=plan` / `message stage=plan` lines for how often the direct path is taken.
+
+| 2.32.11 | where |
+|---|---|
+| §18–§23, §25–§27 | `Policy23211.kt`; callers: `AgentRunner` (ToolOutcome, Identity, WaitText), `RequestRoute`, `CommActions` (CallConfirm, SimAnswer, direct message), `VoiceSecurityHub.confirmFromTurn/voiceOkFor`, `CallNorm` (ClockWords), `ContactMatch` (PhoneticName), `MediaCommands` (CommandClause), `WakeWordService.onWakeStart(silent)`, `AgentService` (weak name-only wait, Identity.stripName), `GreetFlow`, `CallIntent`/`ActionExecutor` (isSelf), `Tools` prompts, `calls/CallBridge`+`SmartCall` |
+| §24 | `Policy23210.kt` `OwnPlaybackListen` (REARM_MS, MIN_ERLE_DB) |
+| Tests | `Policy23211Test` (17); full suite 960 |
+
+---
+
+## (previous) 2.32.10 handoff
+
 
 > **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۰ (vc100)** روی همان شاخه‌ی `hark-2.32.9` (PR #22، بالای ۲.۳۲.۹) — **merge فقط با تأیید صریح صاحب پروژه.**
 > **۲.۳۲.۱۰ (لاگ‌های گوشی ۲.۳۲.۹، ۲۲:۱۲–۲۲:۱۹):** شش قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §12–§17): §12 گوش دادن روی آهنگ خود

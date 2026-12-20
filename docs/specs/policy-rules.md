@@ -1,7 +1,7 @@
 # Velora policy rules (from 2.32.7)
 
 > **قانون صاحب پروژه (اجباری):** رفتار با «قانون کلی و یک نقطه‌ی تصمیم» درست می‌شود، نه وصله‌ی تک‌جمله‌ای. هر استثنای تازه فقط با شاهد
-> از لاگ و فقط داخل جدول قانون همین سند. تست‌ها جدولی‌اند (قانون × ورودی): `Policy2327Test`، `Policy2328Test`، `Policy2329Test` (۲.۳۲.۹: §7–§11).
+> از لاگ و فقط داخل جدول قانون همین سند. تست‌ها جدولی‌اند (قانون × ورودی): `Policy2327Test`، `Policy2328Test`، `Policy2329Test` (۲.۳۲.۹: §7–§11)، `Policy23210Test` (§12–§17)، `Policy23211Test` (۲.۳۲.۱۱: §18–§27).
 
 Each rule has exactly one decision function. Callers ask it; they do not re-implement it.
 
@@ -246,3 +246,59 @@ Vectors only, never audio; enrolment anchors fixed; add only clean (no own playb
 not a guest, score ≥ sensitive bar + 0.05 and agreeing with the anchors (≥ max(0.55, bar)); ≤ 6 per day; pool 12 (replace the weakest, else
 the oldest); learned samples that disagree with the anchors are pruned. The voiceprint setting is written only when the pool really changed.
 Vosk profiles keep the 2.32.9 `shouldAdapt`.
+
+## 18. Tool outcome → spoken line — `ToolOutcome.of/finish` (`Policy23211.kt`, 2.32.11)
+| tool result | spoken/finish |
+|---|---|
+| `VERIFIED …` | success; line = verified text up to the program's instructions |
+| `REJECTED` | «باشه، انجامش ندادم.» |
+| machine code (`SIM_UNANSWERED:`, `NOT_FOUND:` …), «خطا…», Persian negation inside | failed: the tool's own «به کاربر بگو «…»» line, else «انجام نشد.»; a model `finish(success=true)` is overridden unless its text is already an honest negation |
+| anything else | success |
+
+## 19. SIM answer — `SimAnswer.decide`
+Old full phrase first (`SimPhrase`); then the number right after the last SIM noun (≤ 2 words); cancel words; a single number kind; a single carrier
+name; otherwise Unclear ⇒ one short «سیم یک یا دو؟». «آره» alone is Unclear (no suggestion was offered).
+
+## 20. Call / message confirmation — `CallConfirm.decide` (owner-approved 2026-12-21)
+| contact match | voice ≥ sensitive bar (`voiceOkFor`) | SIM known | plan |
+|---|---|---|---|
+| EXACT / PICKED | yes | yes | call now (no question) |
+| EXACT / PICKED | yes | no | one SIM question |
+| FUZZY / NUMBER, or voice not ok | — | yes | one confirm («به سمانه؟» for a fuzzy contact) |
+| FUZZY / NUMBER, or voice not ok | — | no | one combined question (confirm + SIM) |
+`send_message` uses the same rule: EXACT/PICKED + `voiceOkFor("send_message")` ⇒ no «بفرستم؟», the text is shown on screen. Lock off ⇒ voice not ok (no voice was checked) ⇒ confirm stays. Guest ⇒ never direct.
+
+## 21. Yes/no answers to any Velora question — `YesNoTurn.applies/lowRisk` → `ConfirmGate.decide`
+A ≤ 3-word yes/no right after Velora asked anything is decided by §11 (`VoiceSecurityHub.confirmFromTurn`), not by the turn gate. Low-risk questions
+(no call/message/share/delete/pay/install words) accept an UNSURE owner-session «آره»; sensitive ones ask «آره یا نه؟» once.
+
+## 22. Clock words and corrections — `ClockWords`, `PhoneticName`
+A bare leading number is a clock time only with a digit or a time qualifier («و نیم»، «صبح»، «شب» …). Sentence-initial «نه» followed by a non-time word
+is a correction and is dropped. Contact names equal under Persian STT sound classes (س/ز/ص/ث/ذ/ض/ظ، ت/ط، ه/ح، ق/غ، ا/آ/ع، final ه) are a fuzzy candidate (§20 asks once).
+
+## 23. One command clause — `CommandClause.of`
+Several sentences in one turn (≥ 2 words before the last boundary): media commands are parsed from the last sentence only. «.» is a boundary only after a Persian letter.
+
+## 24. Own-music duck hysteresis — `OwnPlaybackListen.decide` (`Policy23210.kt`)
+Added rows before VOICE: released < 1500 ms ago ⇒ stay full (REARM); ERLE < 0 dB with voice hits ⇒ stay full (AEC_UNTRUSTED).
+
+## 25. No thinking text — `WaitText`
+Status text while waiting is empty (orb animation only); after 15 s «اینترنت کند است… N ثانیه». A source scan test forbids the old strings.
+
+## 26. Wake confirmation — `WakeConfirm.decide/feedbackAtHit`
+| stage-1 | cloud transcript has the name | result |
+|---|---|---|
+| strong (name in the final Vosk best guess) | — | beep/orb at the hit; greet or run |
+| weak (partial, under playback, variant) | yes | greet or run (beep after confirmation) |
+| weak | no / no transcript in 4.5 s | closed silently: no beep, orb, greeting |
+| second-stage check switched off by the user | — | old behaviour |
+The «over music the name is not needed» shortcut applies to strong hits only.
+
+## 27. Identity — `Identity` (one block for every prompt and parser)
+- Assistant name = the wake phrase **this user** configured (`prefs.wakePhrase`; blank ⇒ `WakeMatcher.DEFAULT_PHRASE`). No name is hard-coded anywhere in
+  production code, prompts or fixed strings (test `noHardcodedExampleWakeNameInProductionCode`). The app brand `Identity.APP_NAME` also counts as self.
+- Owner name = from this user's memory facts (`ContextGreeting.nameFrom`); unknown ⇒ asked once, saved with `remember`.
+- The assistant's name in a sentence means the user is addressing it: removed from the command (`stripName`, single- and multi-word), never a call/message
+  target (`isSelf` in `CallIntent` and `ActionExecutor`), never a song or third person.
+- «اسمت چیه؟» / «اسم من چیه؟» answered locally (`Identity.question/answer`); smart-call disclosure and Live call prompt use the same name.
+

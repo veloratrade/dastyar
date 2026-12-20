@@ -56,6 +56,8 @@ object CallIntent {
     private fun build(whoRaw: String, tailRaw: String): Call? {
         val who = whoRaw.trim().trimEnd('،', ',')
         if (who.isEmpty() || who in pronounOnly || who in notWho || badWho.containsMatchIn(who) || who.split(' ').size > 5) return null
+        // ۲.۳۲.۱۱ §27: اسم خود دستیار هرگز مخاطب نیست
+        if (Identity.isSelf(who, try { DastyarApp.app.prefs.wakePhrase } catch (_: Throwable) { "" })) return null
         // ۲.۲۸ (رفع باگ ممیزی): زمان داخل اسم مخاطب نرود («به سارا فردا زنگ بزن» → who=«سارا فردا»)؛ تماسِ زمان‌دار مال ScheduleIntent است
         // (عدد تنها مثل «۸۵» همان مخاطب/شماره است و SttScript.digitCallee جایگزینش می‌کند؛ فقط کنار اسم، زمان حساب می‌شود)
         val whoWords = who.split(' ')

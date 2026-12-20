@@ -481,16 +481,17 @@ class WakeWordService : Service() {
                             if (sec != null && sec.lockOn()) {
                                 val hitPcm = cap.toByteArray()
                                 val m0 = music
+                                val s0 = hitStrong
                                 hitIgnored = false; hitCheckPending = true
                                 val token = HitCheckToken(); hitToken = token; hitMusic = m0
                                 Thread {
                                     // ۲.۳۲.۲: روی پخش، بافر بیدارباش آهنگ دارد → هرگز «صدای دیگر» (لاگ ۲.۳۲.۱: صاحب گوشی 0.06–0.15 → بی‌بوق نادیده)
                                     val ign = try { sec.wakeHitIgnored(hitPcm, contaminated = m0) } catch (_: Throwable) { false }
                                     // ۲.۳۲.۳: اگر حلقه بعد از مهلت خودش تصمیم گرفته، نتیجه‌ی دیررس دور ریخته می‌شود (نه بوق وسط گفت‌وگو، نه hitIgnored کهنه)
-                                    if (token.claim()) { if (ign) hitIgnored = true else main.post { onWakeStart(m0) }; hitCheckPending = false }
+                                    if (token.claim()) { if (ign) hitIgnored = true else main.post { onWakeStart(m0, silent = !WakeConfirm.feedbackAtHit(s0)) }; hitCheckPending = false }
                                     else AudioDiag.log("owner-lock", "wake hit check finished after the capture moved on → result dropped (ignored=$ign)")
                                 }.apply { name = "wake-owner-check" }.start()
-                            } else main.post { onWakeStart(music) }
+                            } else { val s1 = hitStrong; main.post { onWakeStart(music, silent = !WakeConfirm.feedbackAtHit(s1)) } }
                         } else if (final) {
                             // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
@@ -546,7 +547,8 @@ class WakeWordService : Service() {
                                 hitCheckPending = false
                                 AudioDiag.log("owner-lock", "wake hit check not ready after ${waited}ms → treated as unsure (not ignored); wake feedback now")
                                 val m1 = hitMusic
-                                main.post { onWakeStart(m1) }
+                                val s1 = hitStrong
+                                main.post { onWakeStart(m1, silent = !WakeConfirm.feedbackAtHit(s1)) }
                             }
                             hitToken = null
                             if (hitIgnored) {
@@ -634,7 +636,8 @@ class WakeWordService : Service() {
         return (ok || weakPlayback) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
-    private fun onWakeStart(music: Boolean = false, bare: Boolean = false) {
+    /** [silent] ۲.۳۲.۱۱ §26 (WakeConfirm): بیدارباش ضعیف — بی بوق و بی گوی تا سنجش ابری اسم را تأیید کند (فقط مکث پخش برای شنیدن دستور) */
+    private fun onWakeStart(music: Boolean = false, bare: Boolean = false, silent: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
         // ۲.۲۷ (#12): خود گوشی همین حالا گفتار از بلندگو پخش می‌کند؟ (پیش از آن‌که پخش‌ها برای گوش دادن مکث کنند)
         if (prefs.antiReplay) WakeEvidence.noteWake(this) else WakeEvidence.deviceSpeechAt = 0L
@@ -649,6 +652,11 @@ class WakeWordService : Service() {
         try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
         // ۲.۳۲.۲: اسم تنها با سلام ذخیره‌شده: سلام خودش بازخورد فوری است (بوق + سلام پشت هم کند و شلوغ)
         val cached = bare && try { DastyarApp.app.speaker.anyQuickCached(WakeGreeting.ALL.map { it.spoken }) } catch (_: Throwable) { false }
+        if (silent) {
+            AudioDiag.log("wake", "weak hit (stage-1 not confident) → no beep/orb until the cloud transcript confirms the name")
+            StageTiming.app.feedback("silent (weak hit, waiting for the name check)")?.let { wlog(it) }
+            return
+        }
         if (!bare || FastWake.beepOnBare(cached)) beep()
         // ۲.۲۹.۳: فقط وقتی صفحه‌ی اصلی جلو نیست گوی شناور؛ داخل اپ نشان سربرگ اُرب می‌شود (یک گوی برای هر بیدار شدن)
         val svc = AgentService.instance

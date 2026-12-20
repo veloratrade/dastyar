@@ -11,6 +11,8 @@ package ir.dastyar.agent
  *  §23 [CommandClause] چند جمله در یک نوبت: فرمان پخش فقط از جمله‌ی آخر (هرگز اسم آهنگ از چند جمله)
  *  §24 [OwnPlaybackListen] آرام کردن دوباره‌ی آهنگ فقط با شاهد تازه و AEC قابل‌اعتماد (در Policy23210)
  *  §25 [WaitText]      هیچ متن «فکر می‌کنم» روی صفحه؛ انتظار فقط با انیمیشن اُرب
+ *  §26 [WakeConfirm]   بیدارباش فقط با اسمِ تأییدشده بوق/گوی/سلام دارد؛ بیدارباش ضعیف بی تأیید ابری اسم بی‌صدا بسته می‌شود
+ *  §27 [Identity]      اسم دستیار = اسم بیدارباش، اسم صاحب گوشی از حافظه؛ یک بلوک برای همه‌ی پرامپت‌ها و پارسرها
  */
 
 // ───────────────────────────────── §18 tool outcome → spoken line
@@ -239,4 +241,109 @@ object WaitText {
     const val THINKING = ""
     /** «اینترنت کند است… N ثانیه» بعد از ۱۵ ثانیه وضعیت واقعی است (نه پرکننده) */
     fun tick(sec: Long): String = if (sec < 15) THINKING else "اینترنت کند است… $sec ثانیه"
+}
+
+// ───────────────────────────────── §26 wake confirmation
+
+/**
+ * لاگ ۲.۳۲.۱۰ ۰۰:۰۵:۴۸ (device-2.32.10-false-wake.txt): «HIT (partial) under playback» روی آهنگ اپ دیگر (بی مرجع پژواک)، strong=false، فقط اسم؛
+ * بوق و گوی همان لحظه، سلام «بیدارم، بگو.» پیش از نتیجه‌ی سنجش ابری اسم (که «هم‌زمان» بود)، و روی موزیک رد هم نمی‌شد (musicRule).
+ */
+object WakeConfirm {
+    enum class D { GREET_OR_RUN, SILENT }
+
+    /** بوق و گوی لحظه‌ی بیدارباش فقط برای مرحله‌ی ۱ مطمئن (اسم در بهترین حدس نتیجه‌ی نهایی Vosk) */
+    fun feedbackAtHit(strong: Boolean): Boolean = strong
+
+    /**
+     * تنها نقطه‌ی تصمیم. [cloudHasName]: رونویسی ابری صدای بیدارباش اسم را دارد (WakeMatcher.verifyReason == null، املای دیگر اسم هم)؛
+     * null = رونویسی نیامد. [verifyOff]: کاربر سنجش دوم را خاموش کرده (رفتار قبلی).
+     */
+    fun decide(strong: Boolean, cloudHasName: Boolean?, verifyOff: Boolean = false): D = when {
+        strong || verifyOff -> D.GREET_OR_RUN
+        cloudHasName == true -> D.GREET_OR_RUN
+        else -> D.SILENT
+    }
+}
+
+// ───────────────────────────────── §27 identity
+
+/**
+ * اسم دستیار = اسم بیدارباشی که همین کاربر در تنظیمات گذاشته (prefs.wakePhrase؛ پیش‌فرض [WakeMatcher.DEFAULT_PHRASE])؛ هیچ اسم ثابتی
+ * در کد نیست. اسم اپ ([APP_NAME]) هم خود دستیار حساب می‌شود. اسم صاحب گوشی از حافظه‌ی همان کاربر.
+ * یک بلوک برای همه‌ی پرامپت‌ها (مدل و Live) و یک تابع برای برداشتن اسم دستیار از متن دستور.
+ */
+object Identity {
+    /** اسم برند اپ (نه اسم بیدارباش) */
+    const val APP_NAME = "ولورا"
+
+    fun assistantName(wakePhrase: String): String = wakePhrase.trim().ifBlank { WakeMatcher.DEFAULT_PHRASE }
+
+    /** بلوک ثابت پرامپت */
+    fun block(wakePhrase: String, ownerName: String?): String {
+        val me = assistantName(wakePhrase)
+        val owner = ownerName?.trim()?.takeIf { it.isNotBlank() }
+        return buildString {
+            append("هویت (ثابت): اسم تو «").append(me).append("» است")
+            if (FaText.norm(me) != FaText.norm(APP_NAME)) append(" (اسم اپ «").append(APP_NAME).append("» است، ولی خودت را «").append(me).append("» معرفی کن)")
+            append(". ")
+            append("«").append(me).append("» در جمله‌ی کاربر یعنی دارد تو را صدا می‌زند: هرگز آن را آدم سوم، مخاطب، آهنگ یا چیز دیگری نگیر و نپرس «").append(me).append(" کیه؟». ")
+            append("اگر پرسید «اسمت چیه؟» بگو «").append(me).append("». ")
+            if (owner != null) append("اسم صاحب گوشی «").append(owner).append("» است؛ اگر پرسید «اسم من چیه؟» همین را بگو.")
+            else append("اسم صاحب گوشی را هنوز نمی‌دانی؛ اگر پرسید «اسم من چیه؟» یک بار بپرس و جوابش را با remember به شکل «اسم کاربر <اسم>» به خاطر بسپار.")
+        }
+    }
+
+    private fun selfNames(wakePhrase: String): List<String> =
+        listOf(FaText.norm(assistantName(wakePhrase)), FaText.norm(APP_NAME)).filter { it.isNotBlank() }.distinct()
+
+    private val edgePunct = charArrayOf('،', ',', '.', '!', '؟', '?', '«', '»')
+
+    /** «<اسم> آهنگ بذار» ⇒ «آهنگ بذار»؛ «<اسم> جان …» هم. اسم وسط/آخر جمله هم برداشته می‌شود؛ اسم چندکلمه‌ای (مثل «سلام دستیار») هم. */
+    fun stripName(text: String, wakePhrase: String): String {
+        val names = selfNames(wakePhrase)
+        var w = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        fun n(t: String) = FaText.norm(t).trim(*edgePunct)
+        for (name in names.filter { it.contains(' ') }) {
+            val parts = name.split(' ')
+            val out = mutableListOf<String>(); var i = 0
+            while (i < w.size) {
+                if (i + parts.size <= w.size && (0 until parts.size).all { k -> n(w[i + k]) == parts[k] }) i += parts.size else { out += w[i]; i++ }
+            }
+            w = out
+        }
+        val single = names.filter { !it.contains(' ') }
+        val out = w.filterNot { t -> val x = n(t); x in single || single.any { m -> x == m + "جان" || x == m + "جون" } }
+            .filterIndexed { i, t -> !(i == 0 && (n(t) == "جان" || n(t) == "جون")) }
+        return out.joinToString(" ").trim('،', ',', ' ')
+    }
+
+    /** آیا [who] (مخاطب/چیزی که مدل یا پارسر برداشت) همان اسم دستیار است؟ */
+    fun isSelf(who: String, wakePhrase: String): Boolean {
+        val n = FaText.norm(who).trim(*edgePunct).trim()
+        return n.isNotBlank() && n in selfNames(wakePhrase)
+    }
+
+    /** پرسش‌های هویت (محلی، بی مدل) */
+    enum class Q { MY_NAME, OWNER_NAME }
+    private val myName = Regex("(اسمت چیه|اسم تو چیه|اسمت چی ?ه|تو کی هستی|اسمت رو بگو|چی صدات کنم)")
+    private val ownerQ = Regex("(اسم من چیه|اسمم چیه|من کی ام|منو می ?شناسی|اسم منو می ?دونی)")
+    fun question(text: String): Q? {
+        val n = FaText.norm(text).replace('\u200c', ' ')
+        return when { ownerQ.containsMatchIn(n) -> Q.OWNER_NAME; myName.containsMatchIn(n) -> Q.MY_NAME; else -> null }
+    }
+
+    fun answer(q: Q, wakePhrase: String, ownerName: String?): String = when (q) {
+        Q.MY_NAME -> "من ${assistantName(wakePhrase)} هستم."
+        Q.OWNER_NAME -> ownerName?.trim()?.takeIf { it.isNotBlank() }?.let { "تو $it هستی." } ?: "هنوز اسمت رو نمی‌دونم؛ اسمت چیه؟"
+    }
+
+    /** اسم صاحب گوشی از واقعیت‌های حافظه (یک جا) */
+    fun ownerName(): String? = try {
+        ContextGreeting.nameFrom(DastyarApp.app.memory.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text })
+    } catch (_: Throwable) { null }
+
+    /** بلوک برای پرامپت‌های مدل (یک نقطه) */
+    fun promptBlock(prefs: Prefs): String = block(prefs.wakePhrase, ownerName())
+
 }

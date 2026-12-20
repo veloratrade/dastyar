@@ -695,6 +695,22 @@ class AgentService : AccessibilityService() {
                         AudioDiag.log("wake", "name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (${namePcm.size / 32}ms)")
                         TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
                         namePcmForGate = namePcm
+                        // ۲.۳۲.۱۱ §26 (WakeConfirm): بیدارباش ضعیف (مرحله‌ی ۱ نامطمئن: partial، روی پخش، شکل دیگر اسم) پیش از هر صدا/سلام منتظر
+                        // رونویسی ابری اسم می‌ماند؛ اسم نبود ⇒ بی‌صدا بسته (لاگ ۲.۳۲.۱۰ ۰۰:۰۵:۴۸: سلام «بیدارم، بگو.» روی آهنگ اپ دیگر)
+                        val pendingWeak = nameCheck
+                        if (!wakeStrong && pendingWeak != null) {
+                            nameCheck = null
+                            val nameText = try { withTimeoutOrNull(4500) { pendingWeak.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val why = if (nameText == null) "no transcript" else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
+                            val wd = WakeConfirm.decide(wakeStrong, if (nameText == null) null else why == null)
+                            AudioDiag.log("wake", "weak name-only wake: cloud «${TurnText.clip(nameText ?: "")}» → ${wd.name.lowercase()}${if (why != null) " ($why)" else ""}")
+                            if (wd == WakeConfirm.D.SILENT) {
+                                speaker.log("wake: weak hit not confirmed by the name check → closed silently (no greeting)")
+                                TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
+                                quietEnd = true; break
+                            }
+                            try { Sounds.wake(this@AgentService) } catch (_: Throwable) {}
+                        }
                         if (offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
                         greet("name only")
                         turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
@@ -850,7 +866,7 @@ class AgentService : AccessibilityService() {
                         val why = if (nameText == null) null else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
                         AudioDiag.log("wake", "second-stage (name only, parallel): ${if (nameText == null) "no transcript → accepted" else if (why == null) "ok" else "failed: $why"} text=«${nameText ?: ""}»")
                         // ۲.۳۲.۱: سلام گفته شده و کاربر دستورش را گفته: فقط متن بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن رد می‌شود (GreetFlow.nameOnlyRejects)
-                        if (!VariantWake.musicRule(wakeMusic, wakeVariant) && GreetFlow.nameOnlyRejects(nameText, why, wakeStrong)) {
+                        if (GreetFlow.nameOnlyRejects(nameText, why, wakeStrong)) {
                             speaker.log("wake: second-stage rejected (name only: $why) text=«${nameText?.take(60)}»")
                             TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                             break
@@ -865,8 +881,9 @@ class AgentService : AccessibilityService() {
                     if (verifyWake) AudioDiag.log("wake", "second-stage ${if (verifyWhy == null) "ok" else "failed: $verifyWhy"} (${rawText.length} chars, ${heard.pcm.size / 32}ms audio) text=«$rawText» vosk=«$firstVosk»")
                     if (verifyWake && verifyWhy != null) {
                         val voskAfter = WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase).orEmpty()
-                        val musicRule = VariantWake.musicRule(wakeMusic, wakeVariant)
-                        val wv = WakeVerify.decideWithVosk(musicRule, rawText, voskAfter)
+                        // ۲.۳۲.۱۱ §26: «روی موزیک اسم لازم نیست» فقط برای مرحله‌ی ۱ مطمئن؛ بیدارباش ضعیف بی اسمِ تأییدشده هرگز اجرا نمی‌شود
+                        val musicRule = VariantWake.musicRule(wakeMusic, wakeVariant) && wakeStrong
+                        val wv = if (!wakeStrong && prefs.wakeVerify) WakeVerify.Decision.REJECT else WakeVerify.decideWithVosk(musicRule, rawText, voskAfter)
                         if (!musicRule && wv != WakeVerify.Decision.REJECT) AudioDiag.log("wake", "second-stage: name missing but transcript matches vosk command «$voskAfter» → ${wv.name.lowercase()}")
                         when (wv) {
                             // وسط موزیک رونویسی اسم را اغلب نمی‌نویسد (آهنگ روی صدا): دیگر بی‌صدا دور ریخته نمی‌شود؛ دستور اجرا می‌شود
@@ -914,6 +931,7 @@ class AgentService : AccessibilityService() {
                                     turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
                                 }
                                 TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
+                                quietEnd = true  // ۲.۳۲.۱۱ §26: بی‌صدا
                                 break
                             }
                         }
@@ -992,6 +1010,8 @@ class AgentService : AccessibilityService() {
                         // همان متنی که اجرا می‌شود روی صفحه
                         runOnMain { listeners.toList().forEach { it.onPartialTranscript(text) } }
                     }
+                    // ۲.۳۲.۱۱ §27 (Identity): اسم خود دستیار (اسم بیدارباش) در جمله یعنی صدا زدن او — از دستور برداشته می‌شود (هرگز مخاطب/آهنگ/آدم سوم)
+                    Identity.stripName(text, prefs.wakePhrase).let { s2 -> if (s2.isNotBlank() && FaText.norm(s2) != FaText.norm(text).trim('،', ',', ' ')) { AudioDiag.log("turn", "identity: assistant name «${Identity.assistantName(prefs.wakePhrase)}» removed from the command"); text = s2 } }
                     // ۲.۳۲.۷ قانون ۴ (CancelRule): نفی/لغو پیش از هر تشخیص دستور (میان‌بر، پخش محلی، آلارم، مدل). «آهنگ نذار» در جواب
                     // «چه آهنگی پخش کنم؟» دیگر آهنگ نمی‌گذارد: هر کار/سؤال در انتظار رها و فقط «باشه.».
                     val anyPending = shortcutAsk != null || sttConfirmPending != null || offerOpen || replyQ != null || greetQ != null || runner.hasPendingQuestion

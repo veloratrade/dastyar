@@ -184,13 +184,15 @@ class CallBridge(val disclosure: String, private val hasPreciseState: Boolean) {
             return n.contains("هوش مصنوعی") || n.contains("هوشمصنوعی") || n.contains("artificial intelligence", true) || Regex("\\bAI\\b").containsMatchIn(t)
         }
 
-        fun disclosureFor(owner: String): String {
+        /** ۲.۳۲.۱۱ §27: اسم دستیار = اسم بیدارباشِ تنظیم‌شده‌ی همین کاربر (پیش‌فرض WakeMatcher.DEFAULT_PHRASE) */
+        fun disclosureFor(owner: String, assistant: String = ir.dastyar.agent.WakeMatcher.DEFAULT_PHRASE): String {
             val who = owner.trim().ifBlank { "صاحب این شماره" }
-            return "سلام، من ولورا هستم، دستیار هوش مصنوعیِ $who. از طرف ایشون تماس می‌گیرم و صدای این تماس ضبط نمی‌شه."
+            val me = ir.dastyar.agent.Identity.assistantName(assistant)
+            return "سلام، من $me هستم، دستیار هوش مصنوعیِ $who. از طرف ایشون تماس می‌گیرم و صدای این تماس ضبط نمی‌شه."
         }
 
-        fun systemInstruction(contact: String, goal: String, disclosure: String): String = """
-تو «ولورا» هستی، دستیار هوش مصنوعی صاحب این گوشی، و الان داخل یک تماس تلفنی واقعی با «$contact» هستی. صدای تو مستقیم به گوشی طرف مقابل می‌رود.
+        fun systemInstruction(contact: String, goal: String, disclosure: String, assistant: String = ir.dastyar.agent.WakeMatcher.DEFAULT_PHRASE): String = """
+تو «${ir.dastyar.agent.Identity.assistantName(assistant)}» هستی، دستیار هوش مصنوعی صاحب این گوشی، و الان داخل یک تماس تلفنی واقعی با «$contact» هستی. صدای تو مستقیم به گوشی طرف مقابل می‌رود.
 کاری که صاحب گوشی خواسته: «$goal»
 
 قانون‌های قطعی:
