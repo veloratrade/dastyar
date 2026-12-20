@@ -523,9 +523,12 @@ object Continuity {
     /** جمله‌ی پیشنهاد (نمایش، گفتار) یا null اگر کار نیمه‌کاره‌ی تازه‌ای نیست یا قبلاً پیشنهاد شده. */
     fun offer(p: Pending?, now: Long): Pair<String, String>? {
         if (p == null || p.offered || now - p.ts > OFFER_WINDOW_MS || p.task.isBlank()) return null
-        val t = MemText.short(p.task, 60)
-        return "ادامه‌ی «$t»؟" to "اِدامه‌یِ $t؟"
+        // ۲.۳۲.۷ (قانون جمله‌های خود ولورا، SelfLine): متن خام کار نیمه‌کاره در جمله نمی‌آید؛ پرسش بله/نه چون تأیید یک اقدام (ادامه) است
+        return SelfLine.vet(OFFER_SHOWN, OFFER_SPOKEN, SelfLine.Purpose.CONFIRM)
     }
+
+    const val OFFER_SHOWN = "کار قبلی نیمه‌کاره موند؛ ادامه بدم؟"
+    const val OFFER_SPOKEN = "کارِ قَبلی نیمه‌کارِه موند؛ اِدامه بِدَم؟"
 
     enum class Answer { CONTINUE, DROP, OTHER }
 

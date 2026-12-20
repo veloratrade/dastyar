@@ -34,6 +34,8 @@ object MediaCommands {
     private fun words(n: String) = n.split(' ').filter { it.isNotBlank() }
 
     fun parse(text: String): Cmd? {
+        // ۲.۳۲.۷ قانون ۴: جمله‌ی منفی/لغو هرگز فرمان پخش محلی نیست
+        if (CancelRule.blocksLocal(text)) return null
         val n = (" " + VoiceText.normFa(text) + " ").replace(" یه کم ", " یکم ").replace(" یک کم ", " یکم ").trim()
         if (n.isBlank()) return null
         val w = words(n)
@@ -73,6 +75,7 @@ object MediaCommands {
      * با «بذار/بزن» فقط وقتی کلمه‌ی آهنگ/موزیک هم هست (تا «زنگ بذار» آهنگ حساب نشود). null یعنی درخواست آهنگ تازه نیست.
      */
     fun parseSong(text: String): String? {
+        if (CancelRule.blocksLocal(text)) return null
         val n = VoiceText.normFa(text)
         if (n.isBlank() || parse(text) != null) return null
         val w = words(n)

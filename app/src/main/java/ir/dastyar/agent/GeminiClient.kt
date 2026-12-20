@@ -84,6 +84,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         const val QUICK_HEDGE_MS = 2500L
 
         @Volatile private var lastPrewarm = 0L
+        /** ۲.۳۲.۸: آخرین گرم کردن موفق استخر اصلی (اتصال زنده) */
+        @Volatile var lastPrewarmOkAt = 0L
+            private set
         /** حداقل فاصله‌ی دو گرم کردن */
         const val PREWARM_EVERY_MS = 20_000L
 
@@ -96,8 +99,10 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             try {
                 val b = prefs.baseUrl.trimEnd('/').let { if (it.endsWith("/v1beta") || it.endsWith("/v1")) it else "$it/v1beta" }
                 val req = Request.Builder().url("$b/models?pageSize=1").header("x-goog-api-key", key).get().build()
-                SHARED_HTTP.newCall(req).enqueue(object : Callback {
-                    override fun onResponse(call: Call, response: Response) { try { response.close() } catch (_: Throwable) {} }
+                // ۲.۳۲.۸: هر دو استخر (اصلی و درخواست دوم) گرم می‌شوند؛ پاسخ موفق یعنی اتصال تازه است و پیش از رونویسی دور ریخته نمی‌شود
+                // (تا ۲.۳۲.۷ بعد از بیکاری بیش از ۴٫۵ دقیقه، رونویسی اول همان اتصالِ تازه‌ی گرم‌شده در لحظه‌ی بیدارباش را evict می‌کرد)
+                for (c in listOf(SHARED_HTTP, FRESH_HTTP)) c.newCall(req).enqueue(object : Callback {
+                    override fun onResponse(call: Call, response: Response) { if (c === SHARED_HTTP) lastPrewarmOkAt = System.currentTimeMillis(); try { response.close() } catch (_: Throwable) {} }
                     override fun onFailure(call: Call, e: IOException) {}
                 })
             } catch (_: Throwable) {}
@@ -487,7 +492,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val audioMs = (wav.size - 44).coerceAtLeast(0) / 32L
         val hedgeAfter = SttPolicy.hedgeAfter(SttLatency.stt, plan[0], audioMs)
         // ۲.۳۲.۵: بعد از بیکاری بیش از عمر اتصال‌ها، استخر از اول خالی (اتصال تازه برای درخواست اول، بی درخواست دوم زودهنگام)
-        if (AdaptiveHedge.shouldEvictPool(maxOf(SttLatency.stt.lastOkAt, SttLatency.quick.lastOkAt), System.currentTimeMillis())) {
+        if (AdaptiveHedge.shouldEvictPool(maxOf(SttLatency.stt.lastOkAt, SttLatency.quick.lastOkAt, lastPrewarmOkAt), System.currentTimeMillis())) {
             dropStaleConnections(); logThinking("stt: idle > ${AdaptiveHedge.IDLE_EVICT_MS / 1000}s → fresh connection for the first request")
         }
         try { AudioDiag.log("stt", "hedge after ${hedgeAfter}ms (${SttPolicy.hedgeReason(SttLatency.stt, plan[0])}, ${SttLatency.stt.samples(plan[0])} samples of ${plan[0]}, ${audioMs}ms audio)") } catch (_: Throwable) {}

@@ -128,10 +128,31 @@ object ShortcutAsk {
         HomeWidgets.Shortcut.MESSAGE to listOf("پیام", "بنویس", "بفرست", "پیامک")
     )
 
-    /** جواب کاربر به سؤال میان‌بر ← درخواستی که به عامل می‌رود */
+    private val question = setOf("چی", "چیه", "چه", "کی", "کیه", "کجا", "کدوم", "کدام", "چطور", "چرا", "چند", "چقدر")
+    private val verbForm = Regex("^ن?می(خوا|دون|گ|کن|ش|تون|ا|زن)")
+    const val MAX_VALUE_WORDS = 4
+
+    /**
+     * ۲.۳۲.۷: جواب «فقط مقدار» است (اسم، آهنگ، ساعت)؟ الگوی میان‌بر فقط روی چنین جوابی؛ جمله‌ی منفی/لغو ([CancelRule])، بله/نه،
+     * سؤال، فعل («نمی‌دونم»، «می‌خوام…») یا جمله‌ی بلند همان‌طور که گفته شد به مدل می‌رود (نیت میان‌بر فقط اشاره است).
+     */
+    fun isValue(answer: String): Boolean {
+        val n = VoiceText.normFa(answer)
+        val w = n.split(' ').filter { it.isNotBlank() }
+        if (w.isEmpty() || w.size > MAX_VALUE_WORDS) return false
+        if (CancelRule.decide(answer, true) != CancelRule.Kind.NONE) return false
+        if (VoiceText.yesNoVerdict(answer) != null) return false
+        return w.none { it in question || verbForm.containsMatchIn(it) }
+    }
+
+    /** یادداشت برای مدل وقتی جواب «فقط مقدار» نبود */
+    fun hint(a: Ask): String = "(یادداشت برنامه: ولورا پرسیده بود «${a.question}»؛ این جمله جواب کاربر است. فقط اگر واقعاً همان کار را خواسته انجامش بده؛ اگر نخواسته یا مطمئن نیستی، کاری نکن و کوتاه بپرس.)"
+
+    /** جواب کاربر به سؤال میان‌بر ← درخواستی که به عامل می‌رود (جواب غیرِ مقدار: همان جمله) */
     fun request(a: Ask, answer: String): String {
         val t = answer.trim().trimEnd('.', '،', '!', '؟', '?')
         if (t.isBlank()) return ""
+        if (CancelRule.decide(t, true) != CancelRule.Kind.NONE) return t
         // «یه آهنگ آروم» / «ساعت هفت زنگ بذار»: خودش فعل دارد ← همان جمله
         if (verbs.getValue(a.shortcut).any { t.contains(it) }) return t
         // پیام: «علی که دیر میام» ← «به علی پیام بده که دیر میام»
@@ -139,6 +160,7 @@ object ShortcutAsk {
             val who = t.substringBefore(" که ").removePrefix("به ").trim(); val body = t.substringAfter(" که ").trim()
             return "به $who پیام بده که $body"
         }
+        if (!isValue(t)) return t
         val arg = if (a.shortcut == HomeWidgets.Shortcut.CALL || a.shortcut == HomeWidgets.Shortcut.MESSAGE) t.removePrefix("به ").trim()
             else if (a.shortcut == HomeWidgets.Shortcut.ALARM) t.removePrefix("ساعت ").trim() else t
         return a.template.format(arg)

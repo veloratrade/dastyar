@@ -132,40 +132,29 @@ class FastWake2322Test {
         OwnerGate.decide(OwnerGate.Input(true, v, s, frames, acc, rej, newSession = newSession, sessionSpeaker = prev, contaminated = contaminated, unreliableAudio = unreliable))
 
     @Test fun ownerNeverRejectedOnContaminatedAudio() {
-        // ۱۴:۰۱:۵۷ حرف وسط TTS: REJECTED 0.08، ۴۲۴ قاب، وسط گفت‌وگوی صاحب گوشی → جواب داده می‌شود
-        assertEquals(OwnerGate.Who.OWNER, gate(V_REJ, 0.08, 424, false, OwnerGate.Who.OWNER, contaminated = true).who)
-        // ۱۴:۰۳:۱۷ دستور اول بعد از سلام روی آهنگ: REJECTED 0.09، ۴۳۶ قاب، گفت‌وگوی تازه → پذیرفته، تأیید با نوبت تمیز بعدی
-        val d = gate(V_REJ, 0.09, 436, true, null, contaminated = true)
-        assertEquals(OwnerGate.Who.OWNER, d.who); assertTrue(d.pending)
-        // ۱۴:۰۳:۲۵ بیدارباش روی آهنگ 0.16، ۳۸۳ قاب
-        assertTrue(gate(V_REJ, 0.16, 383, true, null, contaminated = true).answer)
-        // روی پخش با AEC ضعیف (۲.۳۲.۱ unreliableAudio) هم همین
-        assertTrue(gate(V_REJ, 0.05, 300, false, OwnerGate.Who.OWNER, unreliable = true).answer)
+        // ۲.۳۲.۷ (قانون ۱): صدای آلوده هرگز «صدای دیگر» (بی‌صدا نادیده) نیست — ولی «صاحب گوشی» هم نیست: یک بار «دوباره بگو»
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_REJ, 0.08, 424, false, OwnerGate.Who.OWNER, contaminated = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_REJ, 0.09, 436, true, null, contaminated = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_REJ, 0.16, 383, true, null, contaminated = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_REJ, 0.05, 300, false, OwnerGate.Who.OWNER, unreliable = true).who)
     }
 
     @Test fun shortCleanSessionStart_acceptedPending() {
-        // ۱۴:۰۱:۱۵ اسم ۶۰ قاب 0.37 (قبلاً «too short to verify» → بی‌صدا نادیده)
-        val a = gate(V_UNS, 0.37, 60, true, null)
-        assertEquals(OwnerGate.Who.OWNER, a.who); assertTrue(a.pending)
-        // ۱۴:۰۱:۲۱ اسم ۵۴ قاب 0.12؛ ۱۴:۰۰:۵۳ ۴۲ قاب 0.04
-        assertTrue(gate(V_UNS, 0.12, 54, true, null).answer)
-        assertTrue(gate(V_UNS, 0.04, 42, true, null).answer)
-        // ۹۳ قاب 0.41 (نامطمئن، تمیز)
-        assertTrue(gate(V_UNS, 0.41, 93, true, null).answer)
-        // رد با گفتار کمتر از ۲ ثانیه: «آشکارا دیگر» نیست
-        assertTrue(gate(V_REJ, 0.10, 150, true, null).answer)
-        assertFalse(gate(V_VER, 0.52, 183, true, null).pending)
+        // ۲.۳۲.۷: شروع کوتاه/نامطمئن دیگر «پذیرفته، بعداً تأیید» نیست (لاگ ۱۸:۱۷:۳۷ ۲.۳۲.۶: صدای نفر دوم جواب گرفت) ⇒ یک بار «دوباره بگو»
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_UNS, 0.37, 60, true, null).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_UNS, 0.04, 42, true, null).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_UNS, 0.41, 93, true, null).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_REJ, 0.10, 150, true, null).who)
+        assertEquals(OwnerGate.Who.OWNER, gate(V_VER, 0.52, 183, true, null).who)
     }
 
     @Test fun clearlyOtherVoice_stillIgnored() {
-        // صدای تمیز، ۲ ثانیه گفتار یا بیشتر، زیر مرز رد: هم شروع گفت‌وگو و هم وسط آن
         assertEquals(OwnerGate.Who.IGNORE, gate(V_REJ, 0.10, 250, true, null).who)
         assertEquals(OwnerGate.Who.IGNORE, gate(V_REJ, 0.10, 250, false, OwnerGate.Who.OWNER).who)
         assertEquals("other voice", gate(V_REJ, 0.20, OwnerGate.CLEAR_OTHER_FRAMES, false, OwnerGate.Who.OWNER).reason)
-        // نوبت کوتاه وسط گفت‌وگو هیچ‌وقت
-        assertEquals(OwnerGate.Who.OWNER, gate(V_UNS, 0.02, 45, false, OwnerGate.Who.OWNER).who)
-        // ۳۰۰ قاب ولی نامطمئن (بالای مرز رد) وسط گفت‌وگو: پذیرفته (۲.۳۲.۱ نادیده بود)
-        assertEquals(OwnerGate.Who.OWNER, gate(V_UNS, 0.36, 300, false, OwnerGate.Who.OWNER).who)
+        // ۲.۳۲.۷: وسط گفت‌وگو هم نامطمئن «صاحب گوشی» نیست (این گفت‌وگو هنوز VERIFIED نشده)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_UNS, 0.02, 45, false, OwnerGate.Who.OWNER).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(V_UNS, 0.36, 300, false, OwnerGate.Who.OWNER).who)
     }
 
     @Test fun wakeHit_neverIgnoredUnderPlaybackOrShort() {
@@ -180,10 +169,12 @@ class FastWake2322Test {
     }
 
     @Test fun confirm_shortYesOfOwnerAccepted() {
-        assertTrue(OwnerGate.confirmAccepted(true, false, V_UNS, 0.04, 30, rej, Double.NaN))
-        assertTrue(OwnerGate.confirmAccepted(true, false, V_REJ, 0.10, 120, rej, Double.NaN))
+        // ۲.۳۲.۷: جواب آره/نه با همان جدول: کوتاهِ بالای مرز رد ✓؛ زیر مرز رد، رد بلند یا آلوده ✗ (حلقه‌ی تأیید دوباره می‌پرسد)
+        assertTrue(OwnerGate.confirmAccepted(true, false, V_UNS, 0.36, 30, rej, Double.NaN))
+        assertFalse(OwnerGate.confirmAccepted(true, false, V_UNS, 0.04, 30, rej, Double.NaN))
+        assertFalse(OwnerGate.confirmAccepted(true, false, V_REJ, 0.10, 120, rej, Double.NaN))
         assertFalse(OwnerGate.confirmAccepted(true, false, V_REJ, 0.10, 250, rej, Double.NaN))
-        assertTrue(OwnerGate.confirmAccepted(true, false, V_REJ, 0.10, 250, rej, Double.NaN, contaminated = true))
+        assertFalse(OwnerGate.confirmAccepted(true, false, V_REJ, 0.10, 250, rej, Double.NaN, contaminated = true))
     }
 
     // ───── تطبیق نمایه با نوبت‌های تمیزِ مسیر واقعی

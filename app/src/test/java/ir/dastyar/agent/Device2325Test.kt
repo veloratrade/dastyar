@@ -48,7 +48,7 @@ class Device2325Test {
         assertEquals(WakeVerify.Recover.USE_RETRANSCRIPT, WakeVerify.recover(full, vosk, false))
         assertEquals(WakeVerify.Recover.LOCAL_FAST_INTENT, WakeVerify.recover(null, vosk, true))
         assertEquals(WakeVerify.Recover.ASK, WakeVerify.recover(transcript, vosk, false))
-        assertTrue(WakeVerify.ASK_SHOWN.endsWith("؟"))
+        assertTrue(WakeVerify.ASK_SHOWN.endsWith("."))   // ۲.۳۲.۷ (SelfLine R2): درخواست تکرار، نه سؤال بله/نه
     }
 
     // ───── ۲. بیدارباش بی دستور: هرگز بی‌صدا
@@ -129,11 +129,11 @@ class Device2325Test {
         assertEquals("yes", GreetAnswer.verdict("آره بذارش"))
         assertEquals("no", GreetAnswer.verdict("نه"))
         val now = 10_000_000_000L
-        val c = ContextGreeting.candidates(ContextGreeting.Ctx(now, 15, person = "مریم", personAt = now - 60_000))
+        val c = ContextGreeting.raw(ContextGreeting.Ctx(now, 15, person = "مریم", personAt = now - 60_000))
         val p = c.first { it.kind == ContextGreeting.Kind.PERSON }
         assertFalse(p.asks); assertFalse(p.shown.contains("؟ ") && p.shown.endsWith("؟"))
         // اسم خود دستیار هرگز «شخص» سلام نیست (لاگ: «باز کاری با سارا داری؟»)
-        val s = ContextGreeting.candidates(ContextGreeting.Ctx(now, 15, person = "سارا", personAt = now - 60_000, wakeName = "سارا"))
+        val s = ContextGreeting.raw(ContextGreeting.Ctx(now, 15, person = "سارا", personAt = now - 60_000, wakeName = "سارا"))
         assertTrue(s.none { it.kind == ContextGreeting.Kind.PERSON })
         assertTrue(ContextGreeting.isAssistant("ولورا", ""))
     }

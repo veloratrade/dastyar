@@ -403,6 +403,9 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
         return hit
     }
 
+    /** ۲.۳۲.۸: تأخیر پژواک در همین ضبط اندازه گرفته شد (برای لاگ؛ پیش از آن تشخیص صدای کاربر با پنجره‌ی پهن) */
+    val delayKnown: Boolean get() = used && stream.delayKnown
+
     /** هم‌صحبتی (Geigel) همین حالا */
     val doubleTalk: Boolean get() = stream.doubleTalk
 

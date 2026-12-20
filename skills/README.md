@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` و `docs/specs/next-2.32.7-plan.md` شروع می‌شود.** **قانون صاحب پروژه: قانون کلی و یک نقطه‌ی تصمیم، نه وصله‌ی موردی برای هر جمله.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود؛ قانون‌ها در `docs/specs/policy-rules.md`.** ۲.۳۲.۸: رفع‌های لاگ گوشی ۲.۳۲.۷ — قطع کاذب با صدای خود ولورا (پنجره‌ی پهن تا قفل تأخیر، توقف واقعی TTS، قانون پژواک اول)، آلودگی صدا فقط از همین ضبط، اسم بیدارباش جدا سنجیده، سلام ≤ ۲ کلمه، قانون ۵ جواب گفتاری کوتاه (`docs/specs/device-2.32.7-fixes.md`). ۲.۳۲.۷: چهار قانون کلی با یک نقطه‌ی تصمیم (دروازه‌ی صدای واحد `OwnerGate`، `SelfLine` برای جمله‌های خود ولورا، `ActionSafety`، `CancelRule` برای نفی/لغو) + ۶ باگ ممیزی (`docs/specs/device-2.32.6-fixes.md`). **قانون صاحب پروژه: قانون کلی و یک نقطه‌ی تصمیم، نه وصله‌ی موردی برای هر جمله.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -179,6 +179,39 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
   stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
 - Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
+### Standing rule (owner, 2026-12-20): general rules, single decision points
+- **Prefer general rules over special cases.** Each behaviour has one decision function (`OwnerGate.decide`, `SelfLine.vet`, `ActionSafety.decide`,
+  `CancelRule.decide`; see `docs/specs/policy-rules.md`). Add a case only with evidence (a log line) and only as a row in that rule's table and in its
+  table-driven test (`Policy2327Test`). Callers ask the rule; they never re-implement it.
+
+### Pitfalls learned in 2.32.8 (2.32.7 device log)
+- **A state machine fed once goes stale.** `DuplexMachine` got "speaking?" when the duplex mic opened (during the task, silent); the reply started
+  3 s later and the barge-in returned NONE instead of STOP_TTS, while the log printed "voice stopped". Pass the live state at the decision and log
+  only what actually happened.
+- **An echo window narrower than the real delay turns your own voice into the user.** The echo arrived 128 ms after the timestamps and the GCC lock
+  came 2 s after the decision. Until the delay is measured in this capture, predict the echo from the whole plausible range.
+- **Session flags are not evidence.** `mediaFollowUp` marked a clean clip (player paused) as "unreliable" and threw away VERIFIED 0.50. Decide
+  contamination from the capture itself (`ClipAudit`).
+- **Order of rules matters for "ask once".** The self-echo turn and a bare «سارا» used up the single re-ask before the owner's real command;
+  run the rules that drop non-user audio before the voice gate.
+- **Check impostor statistics before calling a low score a false reject.** 0.14 on 1.1 s clean audio is in CAM++'s other-speaker range
+  (`voiceprint_eval/results.txt`); log `lowBand` per turn to tell speakers apart on the next device test.
+- `QuickSpeech`/greeting limits act on the spoken text only; the chat keeps the full text (no UI change).
+
+### Pitfalls learned in 2.32.7
+- **"Unsure ⇒ accept, verify later" is an open door.** Five lenient branches in `OwnerGate` each looked reasonable alone; together the lock was
+  open for any first sentence (log 18:17:37 of 2.32.6). One evidence table, and "not scored" is never "owner".
+- **Joining audio mixes speakers.** The owner's name + a stranger's command scored as one clip. Score each clip on its own.
+- **Self-initiated text built from memory leaks raw data.** Build lines from typed slots (`Slot.NAME` vs `FREE`) and validate the final string.
+- **A keyword list for intent is a trap for negation.** «آهنگ نذار» contains «آهنگ». Run the negation rule before every detector and inside
+  the parsers themselves so typed/queued text is covered too.
+- **An LLM fallback with a short timeout is a default decision.** `TaskInterrupt` sent «زنگ نزن» to a 1.2 s model call that always timed out ⇒
+  ENQUEUE; obvious cases must be local.
+- Persian negation regex: whole-token `^ن(stem)(ید|ین)?(ش|شو)?$` — near-misses to keep in the test table: «نرگس»، «نه» (ساعت نه)، «نکنه»،
+  «نذاشتی»، «نشون بده»، «نگه دار»; and guest commands («جواب نده») are not cancels.
+- `pkill -f <name>` from the sandbox shell kills the shell itself when the name is in its own command line; Gradle in the background:
+  `setsid nohup script.sh … &` and poll the log (full `testDebugUnitTest` ≈ 1 min incremental on the aarch64 sandbox).
 
 ### Pitfalls learned in 2.32.6 (2.32.5 device logs)
 - **Strip every occurrence of the name, not the first.** «سارا سارا» became the one-word request «سارا» (`NameOnly.stripAll`).

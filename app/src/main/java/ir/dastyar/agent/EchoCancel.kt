@@ -557,7 +557,8 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
     companion object {
         val EDGES = doubleArrayOf(80.0, 200.0, 400.0, 700.0, 1100.0, 1700.0, 2600.0, 4000.0, 6500.0)
         const val BANDS = 8
-        const val HIST = 16
+        /** ۲.۳۲.۸: ۱۶ → ۲۴ بلوک (۳۸۴ میلی‌ثانیه) تا پنجره‌ی پیش از قفل تأخیر، تأخیرهای واقعی این گوشی (۱۲۸ میلی‌ثانیه) را بپوشاند */
+        const val HIST = 24
         /** باند «صدادار» اگر میکروفون بیش از این ضریبِ پژواک پیش‌بینی‌شده + نویز باشد (~۸ dB) */
         const val EXCESS = 6.0
         const val NEED_BANDS = 2
@@ -583,6 +584,11 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
     private var refPos = 0
     private val mic = DoubleArray(BANDS)
     private val refMax = DoubleArray(BANDS)
+    /** ۲.۳۲.۸: بیشینه‌ی مرجع در پنجره‌ی پیش‌بینی (پهن پیش از قفل تأخیر) */
+    private val refMaxW = DoubleArray(BANDS)
+    /** ۲.۳۲.۸: بلوک آخر با پنجره‌ی پهن (تأخیر هنوز اندازه گرفته نشده) تصمیم گرفت */
+    var wideLast = false
+        private set
     private val coupling = DoubleArray(BANDS) { -1.0 }
     private val noise = DoubleArray(BANDS) { -1.0 }
     private var learned = 0
@@ -629,18 +635,27 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
      * یک بلوک: [micB] میکروفون خام (پیش از AEC)، [refB] مرجعی که همین بلوک به AEC داده شد،
      * [lagBlocks] پژواکِ این مرجع چند بلوک بعد به میکروفون می‌رسد (هم‌ترازی AecStream).
      */
-    fun process(micB: DoubleArray, refB: DoubleArray, lagBlocks: Int): Boolean {
+    /**
+     * ۲.۳۲.۸: [aligned] = تأخیر پژواک در همین ضبط اندازه گرفته شده (قفل GCC). پیش از آن، پیش‌بینی پژواک بیشینه‌ی مرجع در کل بازه‌ی ممکن
+     * (تا [HIST] بلوک) است، نه فقط [SPREAD] بلوک بعد از جای مُهرهای زمانی. لاگ ۱۹:۲۱:۰۴ ۲.۳۲.۷: تأخیر واقعی ۱۲۸ میلی‌ثانیه دیرتر از مُهرها
+     * بود (قفل ۲ ثانیه بعد از تصمیم)، پژواک بیرون پنجره‌ی ۶ بلوکی افتاد و صدای خود ولورا «صدای کاربر» شد ⇒ قطع کاذب. یادگیری جفت‌شدگی
+     * همان پنجره‌ی باریک قبلی را نگه می‌دارد (تا بعد از قفل پیش‌بینی کم‌تخمین نشود).
+     */
+    fun process(micB: DoubleArray, refB: DoubleArray, lagBlocks: Int, aligned: Boolean = true): Boolean {
         bands(refB, refHist[refPos], refBins[refPos]); System.arraycopy(refB, 0, refSamples[refPos], 0, block); refPos = (refPos + 1) % HIST
         bands(micB, mic, micBins)
-        pitch(micB, lagBlocks)
+        val hiK = if (aligned) (lagBlocks + SPREAD).coerceAtMost(HIST - 1) else HIST - 1
+        wideLast = !aligned
+        pitch(micB, lagBlocks, hiK)
         var refTot = 0.0
         for (b in 0 until BANDS) {
-            var m = 0.0
-            for (k in (lagBlocks - 1).coerceAtLeast(0)..(lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+            var m = 0.0; var mw = 0.0
+            for (k in (lagBlocks - 1).coerceAtLeast(0)..hiK) {
                 val v = refHist[(refPos - 1 - k + 2 * HIST) % HIST][b]
-                if (v > m) m = v
+                if (k <= lagBlocks + SPREAD && v > m) m = v
+                if (v > mw) mw = v
             }
-            refMax[b] = m; refTot += m
+            refMax[b] = m; refMaxW[b] = mw; refTot += m
         }
         refActive = refTot > REF_ACTIVE * block
         // نویز: کمینه‌ی کندِ باندها
@@ -648,7 +663,7 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
         var over = 0; var maxEx = 0.0
         if (refActive && ready) {
             for (b in 0 until BANDS) {
-                val pred = coupling[b] * refMax[b] + 2.0 * noise[b] + block * 4.0
+                val pred = coupling[b] * refMaxW[b] + 2.0 * noise[b] + block * 4.0
                 val ex = mic[b] / pred
                 lastExcess[b] = ex
                 if (ex > maxEx) maxEx = ex
@@ -663,7 +678,7 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
             var tot = 0.0; var ex = 0.0
             for (k in lo..hi) {
                 var m = 0.0
-                for (j in (lagBlocks - 1).coerceAtLeast(0)..(lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+                for (j in (lagBlocks - 1).coerceAtLeast(0)..hiK) {
                     val r = refBins[(refPos - 1 - j + 2 * HIST) % HIST]
                     val v = maxOf(r[k - 1], r[k], r[k + 1])
                     if (v > m) m = v
@@ -714,7 +729,7 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
         return r0 / w
     }
 
-    private fun pitch(micB: DoubleArray, lagBlocks: Int) {
+    private fun pitch(micB: DoubleArray, lagBlocks: Int, hiK: Int = (lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
         val e = autocorr(micPrev, micB, acMic)
         System.arraycopy(micB, 0, micPrev, 0, block)
         pitchScore = 0.0; nearPitchHz = 0.0
@@ -722,7 +737,7 @@ class NearEndDetector(val block: Int = 256, private val fs: Int = 16000) {
         // تناوب مرجع در چند پنجره‌ی هم‌تراز (خطای هم‌ترازی و تغییر زیروبم): بیشینه
         acRef.fill(0.0)
         var k = (lagBlocks - 1).coerceAtLeast(1)
-        while (k <= (lagBlocks + SPREAD).coerceAtMost(HIST - 1)) {
+        while (k <= hiK) {
             val cur = refSamples[(refPos - 1 - k + 2 * HIST) % HIST]
             val prev = refSamples[(refPos - 2 - k + 2 * HIST) % HIST]
             if (autocorr(prev, cur, acTmp) > 1e3) for (t in PITCH_MIN..PITCH_MAX) if (acTmp[t] > acRef[t]) acRef[t] = acTmp[t]
@@ -885,6 +900,8 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
         private set
     /** تأخیر تخمینی پژواک نسبت به پیش‌بینی مُهرهای زمانی (میلی‌ثانیه) */
     val delayMs get() = correction / 16.0
+    /** ۲.۳۲.۸: تأخیر پژواک در همین ضبط با GCC اندازه گرفته شد (هم‌خوان با جای فعلی یا اصلاح‌شده) */
+    val delayKnown: Boolean get() = lock.locked != null
     var resyncs = 0
         private set
     /** فیلتر شروع گرم که به مسیر نمی‌خورد و پاک شد */
@@ -975,7 +992,8 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             var span = 0.0
             for (v in refMaxRing) if (v > span) span = v
             val geigel = dtd.feed(mm, span)
-            if (features) { nearEnd.process(micB, refB, MARGIN / block); if (nearEnd.near) nearBlocks++ }
+            // ۲.۳۲.۸: تا تأخیر پژواک در همین ضبط اندازه گرفته نشده (قفل GCC)، تشخیص صدای کاربر با پنجره‌ی پهن (NearEndDetector.process)
+            if (features) { nearEnd.process(micB, refB, MARGIN / block, aligned = delayKnown); if (nearEnd.near) nearBlocks++ }
             // ۲.۲۵.۲: هم‌صحبتی = Geigel، یا ته‌مانده‌ی بلوک قبل خیلی بدتر از ERLE همگراشده (≥ ۶ dB افت؛ صدای تازه‌ای که پژواک
             // نیست)، یا ویژگی‌های طیفی صدای کاربر را دیدند. یادگیری متوقف؛ اگر بیش از [MAX_FREEZE] بلوک ادامه یافت مسیر پژواک
             // عوض شده (نه هم‌صحبتی) و [FORCE_LEARN] بلوک یاد گرفته می‌شود.

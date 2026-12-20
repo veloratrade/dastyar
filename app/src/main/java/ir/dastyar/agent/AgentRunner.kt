@@ -680,7 +680,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         val repeat = spoken.alreadySaid(sp.ifBlank { msg }) || spoken.alreadySaid(msg)
                         if (repeat) service.speaker.log("finish: same as say → not spoken twice")
                         memEnd(memOn, msg, success = claimed, args = call.args)
-                        service.onReply(msg, sp, speak = !repeat, success = claimed, tone = Tone.of(call.args.optString("tone")), userText = request)
+                        // ۲.۳۲.۸ قانون ۵ (QuickSpeech): جواب گفتاری مسیر سریع کوتاه؛ متن کامل همان‌طور نوشته/نمایش داده می‌شود
+                        val spQ = if (quick) QuickSpeech.fit(sp.ifBlank { msg }).also { f -> f.why?.let { AudioDiag.log("turn", "quick speech shortened ($it): «${TurnText.clip(f.text)}»") } }.text else sp
+                        service.onReply(msg, spQ, speak = !repeat, success = claimed, tone = Tone.of(call.args.optString("tone")), userText = request)
                         return
                     }
                     "ask_user" -> {
