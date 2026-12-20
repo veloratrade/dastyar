@@ -103,7 +103,7 @@ class Device2324Test {
     @Test fun contextGreeting_picksMostRelevantCachedLine() {
         val c = ContextGreeting.Ctx(now, hour = 9, lastTalkAt = now - 2 * h, name = "علی",
             song = "شادمهر", songAt = now - 3 * h, person = "مریم", personAt = now - 30 * 60_000L)
-        val cands = ContextGreeting.candidates(c)
+        val cands = ContextGreeting.raw(c)
         assertEquals(ContextGreeting.Kind.SONG, cands.first().kind)
         assertTrue(cands.first().shown.contains("شادمهر"))
         assertTrue(cands.first().asks)
@@ -114,12 +114,12 @@ class Device2324Test {
         // صدای آهنگ هنوز ساخته نشده: شخص
         assertEquals(ContextGreeting.Kind.PERSON, ContextGreeting.pick(cands, { it.kind != ContextGreeting.Kind.SONG }, emptyList(), -1, 0)!!.kind)
         // پخش‌کننده همین حالا آهنگ دارد: پیشنهاد «دوباره بذارم؟» نه
-        assertTrue(ContextGreeting.candidates(c.copy(playerActive = true)).none { it.kind == ContextGreeting.Kind.SONG })
+        assertTrue(ContextGreeting.raw(c.copy(playerActive = true)).none { it.kind == ContextGreeting.Kind.SONG })
         // بعد از ۶ ساعت بی‌حرفی: سلام بازگشت با اسم
-        val back = ContextGreeting.candidates(ContextGreeting.Ctx(now, hour = 15, lastTalkAt = now - 20 * h, name = "علی"))
+        val back = ContextGreeting.raw(ContextGreeting.Ctx(now, hour = 15, lastTalkAt = now - 20 * h, name = "علی"))
         assertTrue(back.first().kind == ContextGreeting.Kind.RETURN && back.first().shown.contains("علی"))
         // شب: نه «شب بخیر» (خداحافظی است)
-        val night = ContextGreeting.candidates(ContextGreeting.Ctx(now, hour = 1, lastTalkAt = now - h))
+        val night = ContextGreeting.raw(ContextGreeting.Ctx(now, hour = 1, lastTalkAt = now - h))
         assertTrue(night.none { it.shown.contains("شب بخیر") })
         // همه کوتاه (یک جمله)
         for (x in cands + back + night) assertTrue(x.shown, x.shown.length <= 40)
@@ -127,7 +127,7 @@ class Device2324Test {
 
     @Test fun contextGreeting_noImmediateRepeats() {
         val c = ContextGreeting.Ctx(now, hour = 15, lastTalkAt = now - 2 * h, name = "علی")
-        val cands = ContextGreeting.candidates(c)
+        val cands = ContextGreeting.raw(c)
         val recent = ArrayList<String>()
         var prev: String? = null
         for (i in 0 until 12) {
@@ -142,14 +142,14 @@ class Device2324Test {
 
     @Test fun contextGreeting_fallsBackToGenericWhenNothingCached() {
         // بی‌اینترنت/هنوز ساخته نشده: هیچ جمله‌ی زمینه‌ای → null → WakeGreeting (عمومی ذخیره‌شده)
-        val cands = ContextGreeting.candidates(ContextGreeting.Ctx(now, hour = 9, name = "علی", song = "x", songAt = now - h))
+        val cands = ContextGreeting.raw(ContextGreeting.Ctx(now, hour = 9, name = "علی", song = "x", songAt = now - h))
         assertNull(ContextGreeting.pick(cands, { false }, emptyList(), -1, 0))
         val generic = WakeGreeting.pick(-1, 0L, now, 3, setOf(0, 1, 2))
         assertNotNull(generic)
         // و همه‌ی سلام‌های عمومی همچنان کوتاه‌اند
         assertTrue(WakeGreeting.ALL.all { it.shown.length <= 30 })
         // شماره/لینک در سلام خوانده نمی‌شود
-        val noNum = ContextGreeting.candidates(ContextGreeting.Ctx(now, hour = 9, person = "09121234567", personAt = now - 60_000L))
+        val noNum = ContextGreeting.raw(ContextGreeting.Ctx(now, hour = 9, person = "09121234567", personAt = now - 60_000L))
         assertTrue(noNum.none { it.kind == ContextGreeting.Kind.PERSON })
     }
 

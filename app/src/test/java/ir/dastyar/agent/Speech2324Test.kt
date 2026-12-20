@@ -66,11 +66,11 @@ class Speech2324Test {
     @Test fun cannedSpeechIsClean() {
         val lines = WakeGreeting.ALL.map { it.spoken } + Vary.ACKS + Vary.GOODBYE + (Vary.HEAR + Vary.HERE + Vary.HELLO + Vary.HELLO_HOW).map { it.second } +
             Vary.openedApp("تلگرام").map { it.second } +
-            ContextGreeting.candidates(ContextGreeting.Ctx(1_000_000_000L, 9, 1L, "علی", "شادمهر", 999_000_000L, "مریم", 999_999_000L, "سفر", 999_999_000L)).map { it.spoken } +
-            ContextGreeting.candidates(ContextGreeting.Ctx(1_000_000_000L, 23, 1L, formal = true)).map { it.spoken }
+            ContextGreeting.raw(ContextGreeting.Ctx(1_000_000_000L, 9, 1L, "علی", "شادمهر", 999_000_000L, "مریم", 999_999_000L, "سفر", 999_999_000L)).map { it.spoken } +
+            ContextGreeting.raw(ContextGreeting.Ctx(1_000_000_000L, 23, 1L, formal = true)).map { it.spoken }
         for (l in lines) assertTrue("«$l» ${SpeechGuard.residue(l)}", SpeechGuard.residue(l).isEmpty())
         // عنوان آهنگ با شکلک در سلام نمی‌آید
-        val emo = ContextGreeting.candidates(ContextGreeting.Ctx(1_000_000_000L, 9, song = "عشق 💔", songAt = 999_000_000L))
+        val emo = ContextGreeting.raw(ContextGreeting.Ctx(1_000_000_000L, 9, song = "عشق 💔", songAt = 999_000_000L))
         assertTrue(emo.none { it.kind == ContextGreeting.Kind.SONG })
     }
 
@@ -126,7 +126,7 @@ class Speech2324Test {
         assertEquals(p.turns, q.turns); assertEquals(p.slang, q.slang)
         val fp = StyleProfile(); repeat(5) { fp.observe("لطفاً بفرمایید آیا امکان دارد را ارسال نمایید") }
         assertTrue(fp.formal)
-        assertTrue(ContextGreeting.candidates(ContextGreeting.Ctx(0L, 9, formal = true)).all { !it.shown.contains("بفرما.") && !it.shown.contains("بگو.") })
+        assertTrue(ContextGreeting.raw(ContextGreeting.Ctx(0L, 9, formal = true)).all { !it.shown.contains("بفرما.") && !it.shown.contains("بگو.") })
     }
 
     @Test fun style_andLearning_onlyFromCleanOwnerTurns() {

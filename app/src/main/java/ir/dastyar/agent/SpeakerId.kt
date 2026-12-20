@@ -315,7 +315,8 @@ class VoiceSecurityHub(private val ctx: Context) {
      * تصمیم قفل برای یک نوبت صوتی ([OwnerGate]). CAPTURE_GUEST همین‌جا صدای مهمان را می‌گیرد و پنج دقیقه از همین لحظه شروع می‌شود.
      * هر تصمیم با امتیازها در «عیب‌یابی صدا» ثبت می‌شود (برچسب owner-lock).
      */
-    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false, duringTask: Boolean = false): OwnerGate.Decision {
+    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false, duringTask: Boolean = false,
+                   sessionVerified: Boolean = false, retried: Boolean = false): OwnerGate.Decision {
         val on = lockOn()
         val p = if (on) SpeakerVerify.decode(prefs.voiceprint) else null
         val cal = p?.let { SpeakerVerify.calibrate(it) }
@@ -330,10 +331,10 @@ class VoiceSecurityHub(private val ctx: Context) {
             replay = ev?.replay == VoiceTrust.Replay.DUPLICATE, hasSpeech = hasSpeech,
             guestAccept = p?.params?.guestAccept ?: OwnerGate.GUEST_ACCEPT, guestAcceptShort = p?.params?.guestAcceptShort ?: OwnerGate.GUEST_ACCEPT_SHORT,
             guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio,
-            contaminated = c?.contaminated == true, duringTask = duringTask))
+            contaminated = c?.contaminated == true, duringTask = duringTask, sessionVerified = sessionVerified, retried = retried))
         if (on) AudioDiag.log("owner-lock", "$where: ${d.who} (${d.reason}) score=${f2(ev?.score ?: Double.NaN)} frames=${ev?.frames ?: 0} " +
             "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} guest=${guest.phase}${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}" +
-            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""}${if (d.pending) " pending-verify" else ""}")
+            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""} evidence=${d.evidence?.name?.lowercase() ?: "—"} sessionVerified=$sessionVerified${if (retried) " retried" else ""}")
         when (d.who) {
             OwnerGate.Who.CAPTURE_GUEST -> {
                 guest.capture(c?.vector)
@@ -404,7 +405,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val cal = SpeakerVerify.calibrate(vp)
         val ign = OwnerGate.wakeHitIgnored(true, c.ev.score, c.ev.frames, cal.reject, guest.awaiting(), guest.active(), c.guestScore, vp.params.guestReject, contaminated)
         AudioDiag.log("owner-lock", "wake hit: ${if (ign) "IGNORED (other voice, no beep)" else "continue"} score=${f2(c.ev.score)} frames=${c.ev.frames} reject=${f2(cal.reject)} " +
-            "guest=${guest.phase}${if (!c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}${if (contaminated) " audio=playback (never rejected)" else ""} (${pcm.size / 32}ms audio, ${System.currentTimeMillis() - t0}ms)")
+            "guest=${guest.phase}${if (!c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}${if (contaminated) " audio=playback (not judged here; the command turn is gated)" else ""} (${pcm.size / 32}ms audio, ${System.currentTimeMillis() - t0}ms)")
         return ign
     }
 
@@ -414,7 +415,8 @@ class VoiceSecurityHub(private val ctx: Context) {
         val strict = ownerOnly || guest.active()
         val c = try { quickCheck(pcm) } catch (_: Throwable) { null }
         val cal = SpeakerVerify.calibrate(SpeakerVerify.decode(prefs.voiceprint))
-        val ok = if (c == null) !strict else OwnerGate.confirmAccepted(true, strict, c.ev.speaker, c.ev.score, c.ev.frames, cal.reject, c.guestScore)
+        // ۲.۳۲.۷: «سنجیده‌نشده» هرگز صاحب گوشی نیست
+        val ok = if (c == null) false else OwnerGate.confirmAccepted(true, strict, c.ev.speaker, c.ev.score, c.ev.frames, cal.reject, c.guestScore)
         AudioDiag.log("owner-lock", "confirm answer ${if (ok) "accepted" else "IGNORED (not the owner)"} ownerOnly=$strict ${c?.ev?.describe() ?: "no check"}" +
             "${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""} reject=${f2(cal.reject)}")
         return ok

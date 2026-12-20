@@ -85,16 +85,13 @@ class Device2326Test {
         fun d(duringTask: Boolean, contaminated: Boolean = false, score: Double = 0.24, frames: Int = 118) = OwnerGate.decide(OwnerGate.Input(
             lockOn = true, verdict = SpeakerVerify.Verdict.REJECTED, ownerScore = score, frames = frames, accept = 0.45, reject = 0.33,
             newSession = false, sessionSpeaker = OwnerGate.Who.OWNER, contaminated = contaminated, duringTask = duringTask))
-        // لاگ ۱۷:۲۰:۰۲: score=0.24 frames=118 «owner session: not clearly another voice» ⇒ صف ⇒ اجرا
+        // لاگ ۱۷:۲۰:۰۲ ⇒ وسط کار اجرا نمی‌شود؛ ۲.۳۲.۷: هر چیز نامطمئن/آلوده/کوتاه وسط کار نادیده (نمی‌شود پرسید)
         assertEquals(OwnerGate.Who.IGNORE, d(true).who)
         assertTrue(d(true).reason.contains("during task"))
-        // نوبت اصلی گفت‌وگو: همان سیاست امن ۲.۳۲.۲ (امتیاز جمله‌ی کوتاه قابل اتکا نیست)
-        assertEquals(OwnerGate.Who.OWNER, d(false).who)
-        // صدای آلوده (حرف روی صدای ولورا) هرگز «صدای دیگر» نیست
-        assertEquals(OwnerGate.Who.OWNER, d(true, contaminated = true).who)
-        // گفتار خیلی کوتاه (زیر حداقل سنجش) هم رد نمی‌شود
-        assertEquals(OwnerGate.Who.OWNER, d(true, frames = 40).who)
-        assertEquals(OwnerGate.Who.OWNER, d(true, score = 0.40).who)
+        assertEquals(OwnerGate.Who.REPEAT, d(false).who)
+        assertEquals(OwnerGate.Who.IGNORE, d(true, contaminated = true).who)
+        assertEquals(OwnerGate.Who.IGNORE, d(true, frames = 40).who)
+        assertEquals(OwnerGate.Who.IGNORE, d(true, score = 0.40).who)
     }
 
     // ───── A. ولورا صدای خودش را قطع نمی‌کند

@@ -149,7 +149,7 @@ class MemoryTest {
         m.beginTurn("به علی زنگ بزن")
         m.endTurn("(کار وسطش قطع شد)", interrupted = true)
         val o = Continuity.offer(store(disk).context.pending, now + 60_000)
-        assertNotNull(o); assertTrue(o!!.first.contains("علی"))
+        assertNotNull(o); assertFalse(o!!.first.contains("علی"))   // ۲.۳۲.۷ (SelfLine R3): متن خام کار در جمله نمی‌آید
         m.markOffered()
         assertNull(Continuity.offer(store(disk).context.pending, now + 60_000))
         assertNull(Continuity.offer(Pending("x", now), now + 31 * 60_000))

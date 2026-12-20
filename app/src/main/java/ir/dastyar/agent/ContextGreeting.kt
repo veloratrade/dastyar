@@ -13,7 +13,9 @@ object ContextGreeting {
     enum class Kind { SONG, PERSON, TOPIC, RETURN, NAME_TIME, TIME }
 
     /** [asks]: جمله سؤال بله/نه است؛ جواب «آره» با یادداشت [answerHint] به مدل می‌رسد */
-    data class Cand(val key: String, val kind: Kind, val shown: String, val spoken: String, val asks: Boolean = false)
+    data class Cand(val key: String, val kind: Kind, val shown: String, val spoken: String, val asks: Boolean = false,
+                    /** ۲.۳۲.۷: تکه‌هایی که از حافظه در جمله گذاشته شده‌اند (برای [SelfLine] قاعده‌ی R3) */
+                    val slots: List<SelfLine.Slot> = emptyList())
 
     data class Ctx(
         val now: Long,
@@ -91,7 +93,13 @@ object ContextGreeting {
     private fun k(kind: Kind, v: String = "") = kind.name.lowercase() + if (v.isBlank()) "" else ":" + Integer.toHexString(v.hashCode())
 
     /** جمله‌های ممکن به ترتیب اولویت (مرتبط‌ترین اول). خالی یعنی فقط سلام عمومی. */
-    fun candidates(c: Ctx): List<Cand> = build(c).let { l -> if (c.formal) l.map { formalize(it) } else l }
+    fun candidates(c: Ctx): List<Cand> = raw(c).filter { SelfLine.ok(it.shown, SelfLine.Purpose.GREETING, it.slots) && SelfLine.ok(it.spoken, SelfLine.Purpose.GREETING, it.slots) }
+
+    /**
+     * ۲.۳۲.۷: همه‌ی جمله‌های ساخته‌شده پیش از قانون جمله‌های خود ولورا ([SelfLine]). [candidates] فقط آن‌هایی را می‌دهد که قانون را
+     * پاس می‌کنند: سؤال بله/نه («دوباره «…» بذارم؟»)، متن آزاد حافظه («درباره‌ی پخش آهنگ بهرام از گوشی بگو») و جمله‌ی بلند حذف می‌شوند.
+     */
+    fun raw(c: Ctx): List<Cand> = build(c).let { l -> if (c.formal) l.map { formalize(it) } else l }
 
     private fun build(c: Ctx): List<Cand> {
         val out = ArrayList<Cand>()
@@ -99,13 +107,13 @@ object ContextGreeting {
         val gap = if (c.lastTalkAt <= 0L) Long.MAX_VALUE else c.now - c.lastTalkAt
         val part = partOf(c.hour)
         val song = short(c.song)?.takeIf { !c.playerActive && c.songAt > 0 && c.now - c.songAt in 0..SONG_FRESH_MS }
-        if (song != null) out.add(Cand(k(Kind.SONG, song), Kind.SONG, "جانم؟ دوباره «$song» بذارم؟", "جانَم؟ دوبارِه «$song» بِذارَم؟", asks = true))
+        if (song != null) out.add(Cand(k(Kind.SONG, song), Kind.SONG, "جانم؟ دوباره «$song» بذارم؟", "جانَم؟ دوبارِه «$song» بِذارَم؟", asks = true, slots = listOf(SelfLine.Slot(SelfLine.SlotKind.FREE, song))))
         val person = short(c.person)?.takeIf { c.personAt > 0 && c.now - c.personAt in 0..PERSON_FRESH_MS && !isAssistant(it, c.wakeName) }
-        if (person != null) out.add(Cand(k(Kind.PERSON, person), Kind.PERSON, "جانم؟ اگه با $person کاری داری بگو.", "جانَم؟ اَگه با $person کاری داری بِگو."))
+        if (person != null) out.add(Cand(k(Kind.PERSON, person), Kind.PERSON, "جانم؟ اگه با $person کاری داری بگو.", "جانَم؟ اَگه با $person کاری داری بِگو.", slots = listOf(SelfLine.Slot(SelfLine.SlotKind.NAME, person))))
         val topic = short(c.topic)?.takeIf { c.topicAt > 0 && c.now - c.topicAt in 0..TOPIC_FRESH_MS }
-        if (topic != null) out.add(Cand(k(Kind.TOPIC, topic), Kind.TOPIC, "جانم؟ درباره‌ی $topic بگو.", "جانَم؟ دَرباره‌یِ $topic بِگو."))
+        if (topic != null) out.add(Cand(k(Kind.TOPIC, topic), Kind.TOPIC, "جانم؟ درباره‌ی $topic بگو.", "جانَم؟ دَرباره‌یِ $topic بِگو.", slots = listOf(SelfLine.Slot(SelfLine.SlotKind.FREE, topic))))
         if (gap >= RETURN_GAP_MS) out.add(
-            if (name != null) Cand(k(Kind.RETURN, name), Kind.RETURN, "سلام $name! چه خبر؟", "سَلام $name! چه خَبَر؟")
+            if (name != null) Cand(k(Kind.RETURN, name), Kind.RETURN, "سلام $name! چه خبر؟", "سَلام $name! چه خَبَر؟", slots = listOf(SelfLine.Slot(SelfLine.SlotKind.NAME, name)))
             else Cand(k(Kind.RETURN), Kind.RETURN, "سلام! چه خبر؟ بگو.", "سَلام! چه خَبَر؟ بِگو."))
         val (tShown, tSpoken) = when (part) {
             Part.MORNING -> "صبح بخیر" to "صُبح بِخِیر"
@@ -115,10 +123,10 @@ object ContextGreeting {
             Part.NIGHT -> "" to ""
         }
         if (part == Part.NIGHT) {
-            if (name != null) out.add(Cand(k(Kind.NAME_TIME, "night:$name"), Kind.NAME_TIME, "جانم $name؟ بیدارم، بگو.", "جانَم $name؟ بیدارَم، بِگو."))
+            if (name != null) out.add(Cand(k(Kind.NAME_TIME, "night:$name"), Kind.NAME_TIME, "جانم $name؟ بیدارم، بگو.", "جانَم $name؟ بیدارَم، بِگو.", slots = listOf(SelfLine.Slot(SelfLine.SlotKind.NAME, name))))
             out.add(Cand(k(Kind.TIME, "night"), Kind.TIME, "بیدارم، بگو.", "بیدارَم، بِگو."))
         } else {
-            if (name != null) out.add(Cand(k(Kind.NAME_TIME, "${part.name}:$name"), Kind.NAME_TIME, "$tShown $name، بفرما.", "$tSpoken $name، بِفَرما."))
+            if (name != null) out.add(Cand(k(Kind.NAME_TIME, "${part.name}:$name"), Kind.NAME_TIME, "$tShown $name، بفرما.", "$tSpoken $name، بِفَرما.", slots = listOf(SelfLine.Slot(SelfLine.SlotKind.NAME, name))))
             // «شب بخیر» در فارسی خداحافظی هم هست؛ عصر/شب فقط با اسم یا «جانم»
             if (part == Part.EVENING) out.add(Cand(k(Kind.TIME, part.name), Kind.TIME, "جانم؟ عصرت بخیر، بگو.", "جانَم؟ عَصرِت بِخِیر، بِگو."))
             else out.add(Cand(k(Kind.TIME, part.name), Kind.TIME, "$tShown! بفرما.", "$tSpoken! بِفَرما."))

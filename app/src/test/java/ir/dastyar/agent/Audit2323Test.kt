@@ -40,15 +40,12 @@ class Audit2323Test {
             guestAwaiting = true, newSession = newSession, sessionSpeaker = prev, contaminated = contaminated))
 
     @Test fun guestNotCapturedOnContaminatedAudio() {
-        // تمیز و متفاوت: مثل قبل گرفته می‌شود
         assertEquals(OwnerGate.Who.CAPTURE_GUEST, gate(contaminated = false).who)
         assertEquals(OwnerGate.Who.CAPTURE_GUEST, gate(contaminated = false, verdict = SpeakerVerify.Verdict.REJECTED, score = 0.05).who)
-        // حرف وسط جواب ولورا (صدای آلوده): گرفته نمی‌شود؛ در گفت‌وگوی صاحب گوشی جواب داده می‌شود و منتظر نوبت تمیز می‌ماند
-        val d = gate(contaminated = true, frames = 0, score = Double.NaN)
-        assertEquals(OwnerGate.Who.OWNER, d.who)
+        // صدای آلوده: نه مهمان، نه صاحب گوشی (۲.۳۲.۷): یک بار «دوباره بگو»
+        assertEquals(OwnerGate.Who.REPEAT, gate(contaminated = true, frames = 0, score = Double.NaN).who)
         val d2 = gate(contaminated = true, verdict = SpeakerVerify.Verdict.REJECTED, score = 0.08, newSession = true, prev = null)
         assertNotEquals(OwnerGate.Who.CAPTURE_GUEST, d2.who)
-        // صاحب گوشیِ تأییدشده هیچ‌وقت مهمان نمی‌شود
         assertEquals(OwnerGate.Who.OWNER, gate(contaminated = false, verdict = SpeakerVerify.Verdict.VERIFIED, score = 0.55).who)
     }
 

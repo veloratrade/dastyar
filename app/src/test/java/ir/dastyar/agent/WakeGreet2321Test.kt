@@ -118,27 +118,21 @@ class WakeGreet2321Test {
         OwnerGate.decide(OwnerGate.Input(true, v, s, frames, 0.40, 0.28, false, active, gs, newSession, prev, false, true, unreliableAudio = unreliable))
 
     @Test fun ownerUnsureInsideOwnSessionAccepted() {
-        // لاگ ۱۳:۳۰:۵۰: «too short to verify» speaker=UNSURE score=-0.03 frames=51 → حالا پذیرفته
-        assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.OWNER).who)
-        // گفت‌وگوی تازه: ۲.۳۲.۲ پذیرفته با تأیید در نوبت تمیز بعدی (تا ۲.۳۲.۱ نادیده)
-        assertTrue(gate(VD.UNSURE, -0.03, 51, newSession = true, prev = null).pending)
-        // گفت‌وگوی مهمان: ادامه‌ی صاحب گوشی حساب نمی‌شود
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.GUEST).who)
-        // مهمان فعال و شبیه‌تر به مهمان: نه
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.UNSURE, 0.10, 51, false, OwnerGate.Who.OWNER, active = true, gs = 0.20).who)
-        // بلند و آشکارا دیگر: نه
+        // ۲.۳۲.۷: نامطمئنِ کوتاه فقط بعد از یک نوبت VERIFIED همین گفت‌وگو و بالای مرز رد پذیرفته است (Policy2327Test)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.OWNER).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, -0.03, 51, newSession = true, prev = null).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.GUEST).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, 0.10, 51, false, OwnerGate.Who.OWNER, active = true, gs = 0.20).who)
         assertEquals(OwnerGate.Who.IGNORE, gate(VD.REJECTED, 0.05, 200, false, OwnerGate.Who.OWNER).who)
     }
 
     @Test fun followUpOverOwnPlaybackWithWeakAec() {
-        // روی آهنگ با ERLE ضعیف: بردار بی‌اعتبار → در گفت‌وگوی صاحب گوشی پذیرفته، حتی ۱ ثانیه‌ی «رد»
-        assertEquals(OwnerGate.Who.OWNER, gate(VD.REJECTED, 0.05, 100, false, OwnerGate.Who.OWNER, unreliable = true).who)
-        assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER, unreliable = true).who)
-        // ۲.۳۲.۲: روی پخش هیچ امتیازی «آشکارا دیگر» نیست (صدای آلوده)
-        assertEquals(OwnerGate.Who.OWNER, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER, unreliable = true).who)
-        // بدون پخش: نامطمئن وسط گفت‌وگو پذیرفته؛ رد تمیز با ۲ ثانیه گفتار نه
-        assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER).who)
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER).who)
+        // ۲.۳۲.۷: روی پخش با ERLE ضعیف بردار بی‌اعتبار است ⇒ «سنجیده‌نشده» = «دوباره بگو»، هرگز صاحب گوشی
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.REJECTED, 0.05, 100, false, OwnerGate.Who.OWNER, unreliable = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER, unreliable = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER, unreliable = true).who)
+        assertEquals(OwnerGate.Who.REPEAT, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER).who)
+        assertEquals(OwnerGate.Who.IGNORE, gate(VD.REJECTED, 0.05, 250, false, OwnerGate.Who.OWNER).who)
     }
 
     // ───────── ۵) نمایه‌ی ناسازگار

@@ -55,6 +55,9 @@ object TaskInterrupt {
         val n = VoiceText.normFa(text)
         if (n.isEmpty()) return null
         val words = n.split(' ').filter { it.isNotBlank() }
+        // ۲.۳۲.۷ قانون ۴ (CancelRule): فعل امری منفی («زنگ نزن»، «پیام نفرست»، «آهنگ نذار») یا «نمی‌خوام/لازم نیست» = لغو، محلی.
+        // تا ۲.۳۲.۶ فقط «نکن» در فهرست بود؛ بقیه به مدل می‌رفت و با مهلت ۱٫۲ ثانیه‌ای (مدل ۲–۶ ثانیه) ENQUEUE می‌شد ⇒ کار جاری (مثلاً تماس) ادامه می‌یافت.
+        if (CancelRule.decide(text, false) == CancelRule.Kind.CANCEL) return Verdict(Decision.CANCEL, "local", cancelAll = words.any { it in allWords })
         // لغو: یک عبارت لغو + فقط کلمه‌های بی‌اثر، جمله‌ی کوتاه («نه نمی‌خوام»، «ولش کن»، «بس کن دیگه»، «همه رو کنسل کن»)
         if (words.size <= 6) {
             var rest = " $n "

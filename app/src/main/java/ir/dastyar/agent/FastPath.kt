@@ -299,6 +299,8 @@ object FastIntent {
     private val playFill = setOf("یه", "یک", "یدونه", "کن", "بکن", "لطفا", "برام", "واسم", "برامون", "دیگه", "خب", "حالا", "رو", "را")
 
     fun parse(text: String, nowH: Int = 12, nowM: Int = 0, now: java.time.LocalDateTime? = null): Intent? {
+        // ۲.۳۲.۷ قانون ۴: جمله‌ی منفی/لغو («آهنگ نذار»، «زنگ نزن») هرگز فرمان سریع محلی نیست
+        if (CancelRule.blocksLocal(text)) return null
         val t = WakeName.stripLead(text)
         val n = FaDigits.toLatin(VoiceText.normFa(t))
         if (n.isBlank()) return null

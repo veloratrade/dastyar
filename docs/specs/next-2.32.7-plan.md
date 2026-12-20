@@ -1,6 +1,6 @@
 # Velora 2.32.7 — plan for the next agent (NOT started in code)
 
-Status (2026-12-20 18:31 Tehran): `main` = **2.32.6 (vc96)**, merge 886b3de7 (PR #20). Work on 2.32.7 was started by an agent and **cancelled by the owner before anything was pushed** — no branch `hark-2.32.7`, no PR. Everything below is the agreed scope. Nothing here is tested on the phone.
+Status (2026-12-20, Tehran): **implemented in branch `hark-2.32.7` (vc97), PR to main, not merged, not device-tested** — see `docs/specs/device-2.32.6-fixes.md` and `docs/specs/policy-rules.md`. (Original plan below.)
 
 ## خلاصه‌ی فارسی
 - **قانون کلی صاحب پروژه (اجباری از این به بعد):** رفتار را با «قانون کلی / یک نقطه‌ی تصمیم» درست کن، نه با وصله‌ی تک‌جمله‌ای یا استثنای موردی. هر استثنای تازه فقط با شاهد از لاگ و داخل جدول قانون. وقتی عمومی شود، وصله‌های موردی باگ بیشتر می‌سازند.

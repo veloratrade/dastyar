@@ -1,11 +1,23 @@
-# Velora — Handoff for the next agent (2026-12-20 18:31, main = 2.32.6)
+# Velora — Handoff for the next agent (2026-12-20, main = 2.32.6; PR open for 2.32.7)
 
-> **وضعیت:** `main` = ۲.۳۲.۶ (vc96، ادغام 886b3de7). کار ۲.۳۲.۷ شروع و به دستور صاحب پروژه **قبل از هر push متوقف شد** (شاخه و PR ندارد).
-> **کار بعدی دقیقاً اینجاست:** `docs/specs/next-2.32.7-plan.md` — قفل صدا (صدای نفر دوم جواب گرفت: «session start unsure → accepted»)،
-> سلام‌های عجیب (سؤال بله/نه، متن خام حافظه)، «آهنگ نذار» که باز آهنگ گذاشت. **قانون اجباری صاحب پروژه:** با قانون کلی و یک نقطه‌ی تصمیم
-> درست کن، نه وصله‌ی موردی برای هر جمله. هر نسخه فقط با تأیید صریح همان نسخه merge می‌شود.
+> **وضعیت:** `main` = ۲.۳۲.۶ (vc96). **۲.۳۲.۷ (vc97)** روی شاخه‌ی `hark-2.32.7` با PR به main — **merge فقط با تأیید صریح صاحب پروژه برای همین نسخه.**
+> **۲.۳۲.۷:** چهار قانون کلی با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md`): (۱) یک دروازه‌ی صدا `OwnerGate` برای همه‌ی مسیرها — «نامطمئن»
+> هرگز «صاحب گوشی» نیست (یک بار «صدات رو درست نشناختم؛ یه بار دیگه بگو.»، بعد نادیده)، صدای اسم دیگر به دستور چسبانده نمی‌شود؛
+> (۲) `SelfLine` برای هر جمله‌ی خود ولورا (بی سؤال بله/نه، بی متن خام حافظه، کوتاه)؛ (۳) همان `ActionSafety` (+ نوبت بیدارباشِ روی پخش)؛
+> (۴) `CancelRule` پیش از هر تشخیص دستور («آهنگ نذار» ⇒ «باشه.»، وسط کار هم لغو محلی). + ۶ باگ ممیزی. جزئیات، اثبات‌شده/فرضیه، کارهای
+> انجام‌نشده و آزمون گوشی (با آزمون نفر دوم): `docs/specs/device-2.32.6-fixes.md` (تست `Policy2327Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
 
-**Next:** read `docs/specs/next-2.32.7-plan.md` (scope, rules, delivery, device tests). Owner's standing rule: general rules / single policy points, no per-phrase special cases. Merge only with explicit approval per version.
+**Next:** device test of 2.32.7 (device-2.32.6-fixes.md §8), then the "Not done" list there (§7). Owner's standing rule: general rules / single
+decision points (policy-rules.md), table-driven tests, no per-phrase special cases. Merge only with explicit approval per version.
+
+## 2.32.7 in one table (English)
+| what | where |
+|---|---|
+| Rule 1: one voice gate, evidence classes, REPEAT once, `sessionVerified`/`retried`, confirm uses the same table, no name+command join, per-turn log | `OwnerLock.kt` → `OwnerGate.evidence/decide/repeatLine/confirmAccepted`; `SpeakerId.kt` → `decideTurn`; `AgentService` (`secDropped`, `sayRepeat`, `sessionVerified`, `repeatAsked`) |
+| Rule 2: self-initiated lines | `Policy2327.kt` → `SelfLine`; `ContextGreeting.candidates/raw` + slots; `AgentService.greet/sayFallback`; `Continuity.offer`; `WakeVerify.ASK_*` |
+| Rule 3: action safety incl. wake clip | `AgentService` (contaminated for the wake turn) |
+| Rule 4: negation/cancel | `Policy2327.kt` → `CancelRule`; `AgentService` (before shortcut/local/model); `MediaCommands.parse/parseSong`, `FastIntent.parse`, `TaskInterrupt.precheck`; `ShortcutAsk.isValue/hint` |
+| Tests | `Policy2327Test` (gate 29 rows + exhaustive grid, cancel 31 rows, self-line tables, during-task cancel, shortcut); older gate tests rewritten |
 
 ---
 
