@@ -279,7 +279,8 @@ class Overlay(private val service: AgentService) {
      * (هیچ جریانی منتظر لمسی که نمی‌آید نمی‌ماند).
      * @param ownerOnly ۲.۳۲: فقط جواب صوتی صاحب گوشی پذیرفته است (کار حساسِ مهمان)
      */
-    suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = "", ownerOnly: Boolean = false): Boolean {
+    suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = "", ownerOnly: Boolean = false,
+                                failSpoken: Pair<String, String>? = null): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
         val fa = service.prefs.language.startsWith("fa")
@@ -302,9 +303,10 @@ class Overlay(private val service: AgentService) {
         voiceJob.cancel()
         confirmDeferred = null
         AudioDiag.log("confirm", "voice-only answer → ${if (got == null) "no answer" else if (result) "yes" else "no/unclear"}")
+        // ۲.۳۲.۱۳ §36: [failSpoken] = (جواب «نه»، بی‌جواب/نامفهوم) مخصوص همین سؤال (کارت به کارت: «… کارت به کارت نکردم.»)
         if (!result && fa) DastyarApp.app.speaker.speak(when {
-            got == null || service.confirmVoiceUnsure -> if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else VoiceConfirm.GIVE_UP_SPOKEN
-            else -> "باشه، اَنجامِش نِمی‌دَم."
+            got == null || service.confirmVoiceUnsure -> failSpoken?.second ?: if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else VoiceConfirm.GIVE_UP_SPOKEN
+            else -> failSpoken?.first ?: "باشه، اَنجامِش نِمی‌دَم."
         })
         return result
     }

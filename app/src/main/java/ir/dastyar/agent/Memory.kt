@@ -533,6 +533,9 @@ object Continuity {
         return SelfLine.vet(OFFER_SHOWN, OFFER_SPOKEN, SelfLine.Purpose.CONFIRM)
     }
 
+    /** ۲.۳۲.۱۳: همان شکل گفتاری که [offer] برمی‌گرداند (برای صدای ازپیش‌ساخته؛ کلید فایل = همین متن) */
+    fun offerSpoken(): String = SelfLine.vet(OFFER_SHOWN, OFFER_SPOKEN, SelfLine.Purpose.CONFIRM)?.second ?: OFFER_SPOKEN
+
     const val OFFER_SHOWN = "کار قبلی نیمه‌کاره موند؛ ادامه بدم؟"
     const val OFFER_SPOKEN = "کارِ قَبلی نیمه‌کارِه موند؛ اِدامه بِدَم؟"
 

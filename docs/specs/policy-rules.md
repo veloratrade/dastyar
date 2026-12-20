@@ -313,8 +313,8 @@ tier bar ⇒ run with no question. Anything uncertain or missing ⇒ **one** spo
   share_file, and taps/typing in messenger apps (`ActionExecutor.confirm` with `MessageCertainty`: recipient + text from the user's own words in this task,
   the draft equals that text, the recipient's name is on the chat screen).
 - Voice: `VoiceSecurityHub.voiceOkFor/voiceOkNow` = the §16 sensitive tier (`OwnerGate.forAction`) for this conversation; typed by the owner = yes.
-- **Kept exceptions (pending owner decision):** PAYMENT, DELETE, INSTALL, SETTINGS_SECURITY always ask one spoken question (`ConfirmPolicy.ALWAYS_ASK`).
-  A new number outside the contacts is not a certain target (one question). Owner lock off ⇒ no voice measured ⇒ one question (unchanged).
+- ~~Kept exceptions: PAYMENT, DELETE, INSTALL, SETTINGS_SECURITY always ask (`ALWAYS_ASK`)~~ — **removed in 2.32.13 (owner, 2026-12-21)**, see the 2.32.13 block below.
+  A new number outside the contacts is not a certain target (one question). Owner lock off ⇒ no voice measured ⇒ one question (unchanged, pending decision).
 - Prompts (`Tools.kt`) tell the model never to ask «بفرستم؟/زنگ بزنم؟» itself.
 - Log: `[confirm] policy RUN|ASK_ONE risk=… gaps=…`, `[call] stage=plan …`, `[message] stage=plan …`.
 - Evidence: lines 245–278 and 350–392 (Telegram «سلام، خوبی؟» to the named contact: three spoken confirmations, never sent).
@@ -359,3 +359,73 @@ A continued task («ادامه بده») that is interrupted again keeps the ori
 - `LatencyMark`: the end of the user's command always starts the reply timer (`wake→first audio 15361ms`, line 63, included 4.96 s of the user's silence, line 39).
 - `StageTiming.newSession`: no stale end-of-speech from the previous conversation (line 293: 10928 ms measured from line 264).
 - Every conversation prewarms the STT connection (line 206–218: button session after 7 min idle ⇒ cold connection, 5.4 s STT for 1.1 s audio).
+
+
+---
+**2.32.13** — owner decisions 2026-12-21 + device log 2.32.12 (`evidence/device-2.32.12-app-log.txt`, 01:38–01:47). Code `Policy23212.kt` (§28 rewritten), `Policy23213.kt` (§36–§44), tests `Policy23213Test`.
+
+## 28 (2.32.13 rewrite). One decision point, at most ONE question per action, identity-only for high risk — `ConfirmPolicy.decide/ask`
+| input | decision | the one question |
+|---|---|---|
+| risk NONE (and not a card-transfer step) | RUN | — |
+| the user already said yes to a question about this action in this task (`answeredOnce`, `ConfirmScope.markAnswered`) | RUN — never a second question | — |
+| card-transfer step (`transfer`) | §36 | name check |
+| target + params + channel certain **and** voice ≥ the tool's tier bar | RUN | — |
+| anything uncertain, risk PAYMENT / DELETE / INSTALL / SETTINGS_SECURITY | ASK_ONE | IDENTITY only: «[X]، همینه؟» (X = what was found); a yes ⇒ done at once (no «حذفش کنم؟») |
+| anything uncertain, other risks | ASK_ONE | the combined question for exactly the gaps (as 2.32.12) |
+- `ALWAYS_ASK` removed: high-risk actions follow the general rule; voice tiers unchanged (`RiskTier`, `SensitiveBar`).
+- High-risk target certainty on screen (`RiskTarget.certain`): every object word of the user's own request (verbs/fillers dropped) is on the screen.
+- A yes is remembered per task and risk (`ConfirmScope.answered`); calls excluded (every call = one dial, `leftoverUses(CALL)=0`). A yes to the model's own `ask_user`
+  (`approveFromQuestion`) counts too. Prompts (`Tools.kt`): at most one question, identity-only for high risk, nothing before the bank's name screen.
+
+## 36. Card-to-card — one spoken name check — `CardTransfer.decide` (owner, 2026-12-21)
+In a money-transfer task (`CardTransfer.isTask`: «کارت به کارت»، «انتقال وجه»، «واریز»، «پول بریز…») — or any PAYMENT tap while a holder name is on screen — every tap/tap_xy/swipe/submit is checked:
+| holder name on this screen | name seen earlier in the task | tap label | full 16-digit card on screen | decision |
+|---|---|---|---|---|
+| — | — | back / edit / cancel | — | RUN |
+| yes | — | anything else | — | NAME_CHECK |
+| no | yes | final (انتقال/پرداخت/واریز, or PAYMENT detected) | — | NAME_CHECK |
+| no | no | final | yes | REFUSE — not pressed; `NO_HOLDER_NAME` ⇒ «اسم صاحب کارت مقصد رو روی صفحه ندیدم؛ کارت به کارت نکردم.» |
+| otherwise (menu tile, form «ادامه/استعلام/تایید») | | | | RUN (no question before the name screen) |
+NAME_CHECK = the only question: «[اسم]، همینه؟ برای ایشون کارت به کارت کنم؟», voice only (§29), ≤ 30 s. Clear yes ⇒ the button is pressed and the remaining buttons of
+the same transfer run without a question (§28 answeredOnce). No ⇒ «باشه، کارت به کارت نکردم.»; unclear/30 s ⇒ «جوابت رو نشنیدم؛ کارت به کارت نکردم.».
+Holder name: `CardTransfer.holderName` (labels «نام دارنده کارت»/«صاحب کارت مقصد»/«گیرنده:»/«به نام …»/«Card holder:», name inline or in the next label).
+Exists in code before 2.32.13: **no dedicated card-to-card tool** — transfers run through the generic screen agent (tap/type in the bank app) and `SafetyGuard` PAYMENT
+words; this rule is therefore implemented at the single tap decision point (`ActionExecutor.confirm`) for every money transfer done on screen.
+Known limit (hypothesis): an app whose final button is only «تایید» and that never shows the holder name would not be stopped by REFUSE (only «انتقال/پرداخت/واریز» are final words).
+
+## 37. Yes/no answer — same-conversation owner evidence — `ConfirmEvidence.sessionVerified`
+For `ConfirmGate`, «the task was started by a verified owner turn» is also true when this conversation (cleared by §32 `beginSession`) has a VERIFIED owner turn within
+120 s or a sensitive-tier ALLOW (`VoiceSecurityHub.sessionOwnerEvidence`). Guest ⇒ false. The answer itself is still judged by `ConfirmGate` (clearly other ⇒ IGNORE,
+below reject with too few frames ⇒ ASK_AGAIN). Evidence: 2.32.11 diag line 354 (ALLOW 0.73) → 365 (ASK_AGAIN at 0.42 ≥ reject 0.33).
+
+## 38. Contact not found — local question — `MissingContact`
+Local call path, NOT_FOUND ⇒ ««X» رو توی مخاطب‌ها پیدا نکردم؛ به چه اسمی سیو شده؟» without a model call; next turn: a name/number (fillers removed) ⇒ the same call with that name;
+«نه/ولش کن» ⇒ «باشه، زنگ نزدم.»; another command ⇒ normal turn. Not found again ⇒ the model gets the result (no local loop). Evidence: 2.32.11 diag 118–126 (1.2 s model call).
+
+## 39. Vosk n-best — third source for the contact name — `VoskNbest.texts`, `TurnNames.pick(…, vosk)`
+Wake turn only (the wake recognizer has 7 alternatives per segment). Used only when the executed and the live/plain transcripts name no contact; one contact (or the only strong one)
+⇒ used as uncertain ⇒ §28 one question. Different contacts ⇒ none.
+
+## 40. One-time orb hint — `OrbHint`
+First short tap on the orb (DOCK) ⇒ «لمس طولانی یعنی توقف.» once ever (`Prefs.orbHintSaid`), spoken between two turns (never before the first command, never over waiting user audio).
+
+## 41. An answer is read from every transcript of that answer — `OneAnswer.pick`
+SIM answer: the executed (cloud) transcript decides if clear; else exactly one clear answer among on-device and offline Vosk readings of the same audio ⇒ used; different ⇒ ask again
+(«سیم یک یا دو؟», unchanged). Evidence: 2.32.12 app log lines 31 (17-char SIM question) → 39 (9-char answer) → 40 (15-char «سیمِ یِک یا دو؟») → 47 slot2 (character counts match `SimRule`/`SimAnswer` strings).
+
+## 42. A call command is routed before the second transcription — `CallVerify`
+«Uncertain phrase» + call command + clean audio ⇒ the plain re-transcription runs in parallel; the call rule waits ≤ 4 s for it while resolving the contact. Plain is not a call ⇒ contact uncertain
+(one §28 question); plain is a call or did not arrive ⇒ unchanged. Contaminated audio or other commands ⇒ blocking as before. Evidence (hypothesis): 2.32.12 app log 28→29 (2 s gap).
+
+## 43. Warm hedge connection — `HedgePool`
+The second STT request keeps its own pool (independent of a dead main connection) but it lives 5 min (was 30 s) and both pools are prewarmed at every turn capture (throttled 20 s).
+Evidence (hypothesis by timing): 2.32.12 app log 81–82 (hedge 31 s after the session prewarm at 60–62, second request 3.9 s) vs 4–5 (1.2 s) and 152–153 (1.7 s).
+
+## 44. Target of a high-risk action — `RiskTarget`
+Certain = all object words of the request on screen; the identity question names `RiskTarget.name(description, label)`.
+
+### Also in 2.32.13
+- `VerbatimCheck`: a heard word that is two expected words joined («چهکاری») or the reverse is not «not read» (2.32.12 app log line 95).
+- `ConfirmGate.GIVE_UP_*` no longer says «دکمه رو بزن» (there are no buttons since §29).
+- «ادامه بدم؟» offer and the orb hint are prerendered with the greetings (`prefetchGreetings`; 2.32.11 diag line 451: 2.3 s to first audio).

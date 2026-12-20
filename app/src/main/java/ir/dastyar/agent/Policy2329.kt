@@ -261,11 +261,33 @@ object VerbatimCheck {
         return k >= 3 && kotlin.math.abs(a.length - b.length) <= 2 && k >= minOf(a.length, b.length) - 1
     }
 
+    /**
+     * ۲.۳۲.۱۳: فاصله‌ی بین دو کلمه در رونوشت Live «خوانده نشدن» نیست. لاگ ۲.۳۲.۱۲ خط ۹۵: «چه کاری» ⇒ «چهکاری» ⇒ «۶۷٪ خوانده شد».
+     * کلمه‌ی شنیده‌شده‌ای که چسبیده‌ی دو کلمه‌ی پشت‌سرهم مورد انتظار است دو کلمه حساب می‌شود و دو کلمه‌ی شنیده‌شده‌ای که چسبیده‌شان یک کلمه‌ی
+     * مورد انتظار است یکی.
+     */
+    private fun joinAware(e: List<String>, h: List<String>): List<String> {
+        val pairs = (0 until e.size - 1).associate { (e[it] + e[it + 1]) to listOf(e[it], e[it + 1]) }
+        val single = e.toSet()
+        val out = ArrayList<String>()
+        var i = 0
+        while (i < h.size) {
+            val t = h[i]
+            val split = if (t !in single) pairs[t] else null
+            when {
+                split != null -> { out.addAll(split); i++ }
+                i + 1 < h.size && t !in single && (t + h[i + 1]) in single -> { out.add(t + h[i + 1]); i += 2 }
+                else -> { out.add(t); i++ }
+            }
+        }
+        return out
+    }
+
     fun check(expected: String, heard: String?): Check {
         if (heard.isNullOrBlank()) return Check(Result.UNKNOWN, "no output transcription")
         if (PersonCheck.wrongPerson(heard) && !PersonCheck.wrongPerson(expected)) return Check(Result.DEVIATED, "person changed (first person about the user)")
         if (PersonCheck.possessiveFlip(expected, heard)) return Check(Result.DEVIATED, "possessive changed from 'your' to 'my'")
-        val e = toks(expected); val h = toks(heard)
+        val e = toks(expected); val h = joinAware(e, toks(heard))
         if (e.isEmpty()) return Check(Result.OK)
         var j = 0; var hit = 0
         val used = BooleanArray(h.size)
@@ -375,8 +397,8 @@ object ConfirmGate {
 
     const val ASK_AGAIN_SHOWN = "صدات واضح نبود؛ آره یا نه؟"
     const val ASK_AGAIN_SPOKEN = "صِدات واضِح نَبود؛ آرِه یا نَه؟"
-    const val GIVE_UP_SHOWN = "صدات رو مطمئن نشناختم؛ دکمه رو بزن."
-    const val GIVE_UP_SPOKEN = "صِدات رو مُطمَئِن نَشِناختَم؛ دُکمه رو بِزَن."
+    const val GIVE_UP_SHOWN = "صدات رو مطمئن نشناختم؛ انجامش ندادم."  // ۲.۳۲.۱۳: §29 دکمه‌ای نیست
+    const val GIVE_UP_SPOKEN = "صِدات رو مُطمَئِن نَشِناختَم؛ اَنجامِش نَدادَم."
 
     fun decide(i: In): Pair<D, String> {
         if (!i.lockOn) return D.ACCEPT to "lock off"

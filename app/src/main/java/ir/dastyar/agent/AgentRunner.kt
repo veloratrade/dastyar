@@ -47,11 +47,15 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || songOfferValid() || schedPendingValid() || taskPendingValid()
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || localMissingValid() || songOfferValid() || schedPendingValid() || taskPendingValid()
 
     /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
     private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
     private var localPick: LocalPick? = null
+    /** ۲.۳۲.۱۳ §38: «… رو توی مخاطب‌ها پیدا نکردم؛ به چه اسمی سیو شده؟» محلی پرسیده شد؛ جواب همان تماس را دوباره می‌زند */
+    private data class LocalMissing(val call: CallIntent.Call, val request: String, val at: Long)
+    private var localMissing: LocalMissing? = null
+    private fun localMissingValid() = localMissing?.let { System.currentTimeMillis() - it.at < QuestionApproval.CALL_APPROVAL_MS } == true
     private fun localPickValid() = localPick?.let { System.currentTimeMillis() - it.at < QuestionApproval.CALL_APPROVAL_MS } == true
     /** ۲.۲۵.۲: «این آهنگ روی گوشیت نیست؛ از یوتیوب موزیک پخشش کنم؟» محلی؛ جواب نوبت بعد همین‌جا */
     private var songOffer: SongOffer.Offer? = null
@@ -82,7 +86,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null; localPick = null; pendingLight = false; songOffer = null; schedPending = null; taskPending = null }
+    fun clearPending() { pending = null; pendingCall = null; localPick = null; localMissing = null; pendingLight = false; songOffer = null; schedPending = null; taskPending = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -330,6 +334,43 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
         }
 
+        // ۲.۳۲.۱۳ §38: جواب «به چه اسمی سیو شده؟» محلی — اسم/شماره ⇒ همان تماس با اسم تازه؛ «نه» ⇒ لغو؛ دستور دیگر ⇒ نوبت عادی
+        val miss = localMissing?.takeIf { localMissingValid() }
+        localMissing = null
+        if (!continuing && miss != null) {
+            val cancel = CancelRule.decide(request, pendingQuestion = true) == CancelRule.Kind.CANCEL || VoiceText.yesNoVerdict(request) == "no"
+            val parsed = CallIntent.parse(request)?.who
+            val a = MissingContact.answer(request, parsed, cancel, command = parsed == null && ActionSafety.isAction(request))
+            service.speaker.log("route: local contact-not-found answer → ${a.javaClass.simpleName.lowercase()} (no model call)")
+            when (a) {
+                is MissingContact.A.Cancel -> {
+                    narrator.finalStarted(); memEnd(memOn, "باشه، زنگ نزدم.", success = false)
+                    service.onReply("باشه، زنگ نزدم.", "باشه، زَنگ نَزَدَم.", success = false); return
+                }
+                is MissingContact.A.Name -> {
+                    val ci = miss.call.copy(who = a.who)
+                    service.actions.calls.newTask(miss.request)
+                    val call = FunctionCall(null, ci.tool, JSONObject().put("who", ci.who).apply { if (ci.smart) put("goal", ci.goal) })
+                    service.notifyStep(if (ci.smart) "آماده‌سازی تماس هوشمند…" else "آماده‌سازی تماس…")
+                    val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
+                    log(call.name, service.foregroundPackage() ?: "", r)
+                    memTool(memOn, call, r)
+                    CallIntent.reply(ci, r, ActionExecutor.REJECTED)?.let { rep ->
+                        narrator.finalStarted(); memEnd(memOn, rep.text, success = rep.success)
+                        service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success); return
+                    }
+                    val rows = ContactChoice.parseRows(r)
+                    if (rows.size >= 2 || (rows.size == 1 && ContactChoice.isCandidates(r))) {
+                        val (q, qs) = ContactChoice.question(ci.who, rows, ContactChoice.isCandidates(r))
+                        localPick = LocalPick(ci, rows, miss.request, System.currentTimeMillis())
+                        narrator.finalStarted(); memEnd(memOn, q, asked = true); service.onReply(q, qs); return
+                    }
+                    firstUserText += "\n(کاربر گفت مخاطب «${miss.call.who}» در گوشی «${a.who}» ذخیره شده؛ برنامه ${call.name} را با who=«${a.who}» زد؛ نتیجه: $r)"
+                }
+                else -> {}
+            }
+        }
+
         // ۲.۲۵.۲: جواب «از یوتیوب موزیک پخشش کنم؟» محلی
         val offer = songOffer?.takeIf { songOfferValid() }
         songOffer = null
@@ -487,11 +528,26 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!continuing && pick == null) (ana?.immediate?.let { it to Offer("") } ?: localCall(request))?.let { (ci0, offered) ->
             // ۲.۳۲.۱۲ §34 (TurnNames): اسم مخاطب از همه‌ی رونویسی‌های همین نوبت؛ اسم رونویسی اجرا به مخاطبی نرسید ⇒ رونویسی دیگر (نامطمئن)
             var ci = ci0
-            val alts = service.turnAlternates.mapNotNull { CallIntent.parse(it)?.who }.filter { FaText.norm(it) != FaText.norm(ci0.who) }.distinct()
-            if (alts.isNotEmpty()) try {
-                val prim = service.actions.comm.probe(ci0.who)
-                val pk = TurnNames.pick(prim, if (prim.hit == TurnNames.Hit.NONE) alts.map { service.actions.comm.probe(it) } else emptyList())
-                AudioDiag.log("call", "turn names: primary=${prim.hit.name.lowercase()} alternates=${alts.size} → ${if (pk.who != ci0.who) "other transcript" else "primary"} (${pk.why})")
+            // ۲.۳۲.۱۳ §42: رونویسی دوم (اگر موازی رفت) هم‌زمان با یافتن مخاطب؛ «تماس نیست» ⇒ مخاطب نامطمئن (یک سؤال §28)
+            val plainJob = service.turnPlainLater.also { service.turnPlainLater = null }
+            val primProbe = if (plainJob != null) try { service.actions.comm.probe(ci0.who) } catch (e: CancellationException) { throw e } catch (_: Exception) { null } else null
+            val plain = plainJob?.let { j -> try { kotlinx.coroutines.withTimeoutOrNull(CallVerify.AWAIT_MS) { j.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
+            if (plainJob != null) {
+                val plainCall = plain?.let { CallIntent.parse(it) }
+                AudioDiag.log("call", "parallel plain transcript «${TurnText.clip(plain ?: "—")}» → ${if (plain == null) "none (contact rule decides)" else if (plainCall != null) "call too" else "not a call → contact uncertain (one question)"}")
+                if (CallVerify.uncertain(plain != null, plainCall != null)) service.actions.comm.nextUncertain = true
+                plain?.takeIf { it.isNotBlank() }?.let { service.turnAlternates = (service.turnAlternates + it).distinct() }
+            }
+            fun whoOf(t: String) = CallIntent.parse(t)?.who
+            val alts = service.turnAlternates.mapNotNull { whoOf(it) }.filter { FaText.norm(it) != FaText.norm(ci0.who) }.distinct()
+            // ۲.۳۲.۱۳ §39: حدس‌های Vosk همین صدا، منبع سوم (فقط وقتی دو منبع اول مخاطبی ندادند)
+            val voskWho = service.turnVoskAlts.mapNotNull { whoOf(it) }.filter { FaText.norm(it) != FaText.norm(ci0.who) }.distinct()
+            if (alts.isNotEmpty() || voskWho.isNotEmpty()) try {
+                val prim = primProbe ?: service.actions.comm.probe(ci0.who)
+                val altC = if (prim.hit == TurnNames.Hit.NONE) alts.map { service.actions.comm.probe(it) } else emptyList()
+                val voskC = if (prim.hit == TurnNames.Hit.NONE && altC.none { it.hit != TurnNames.Hit.NONE }) voskWho.map { service.actions.comm.probe(it) } else emptyList()
+                val pk = TurnNames.pick(prim, altC, voskC)
+                AudioDiag.log("call", "turn names: primary=${prim.hit.name.lowercase()} alternates=${alts.size} vosk=${voskWho.size} → ${if (pk.who != ci0.who) "other transcript" else "primary"} (${pk.why})")
                 if (pk.who != ci0.who) { ci = ci0.copy(who = pk.who); service.actions.comm.nextUncertain = true }
             } catch (e: CancellationException) { throw e } catch (_: Exception) {}
             if (offered.prevRequest.isNotEmpty()) {
@@ -518,6 +574,16 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 val (q, qs) = ContactChoice.question(ci.who, rows, ContactChoice.isCandidates(r))
                 localPick = LocalPick(ci, rows, request, System.currentTimeMillis())
                 service.speaker.log("route: local contact question (${rows.size} matches, no model call)")
+                narrator.finalStarted()
+                memEnd(memOn, q, asked = true)
+                service.onReply(q, qs)
+                return
+            }
+            // ۲.۳۲.۱۳ §38 (MissingContact): پیدا نشد ⇒ همان سؤال محلی و بی مدل (لاگ ۲.۳۲.۱۱ خط ۱۱۸–۱۲۶: ۱٫۲ ثانیه مدل فقط برای این سؤال)
+            if (r.startsWith("NOT_FOUND") && !PhoneUtil.looksLikeNumber(ci.who)) {
+                val (q, qs) = MissingContact.question(ci.who)
+                localMissing = LocalMissing(ci, request, System.currentTimeMillis())
+                service.speaker.log("route: local contact-not-found question (no model call)")
                 narrator.finalStarted()
                 memEnd(memOn, q, asked = true)
                 service.onReply(q, qs)

@@ -749,7 +749,11 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         AudioDiag.log("session", "orb touch ${if (inOrb) "orb" else "backdrop"} ${downMs}ms pointers=$pointers major=${"%.0f".format(java.util.Locale.US, touchMajorDp)}dp size=${"%.2f".format(java.util.Locale.US, size)} active=$active → ${d.name.lowercase()}")
         when (d) {
             OrbTouch.D.IGNORE -> {}
-            OrbTouch.D.DOCK -> { orbDocked = true; setStatus(voiceState, haptics = false) }
+            OrbTouch.D.DOCK -> {
+                orbDocked = true; setStatus(voiceState, haptics = false)
+                // ۲.۳۲.۱۳ §40: اولین لمس کوتاه ⇒ یک بار برای همیشه «لمس طولانی یعنی توقف.» (بین دو نوبت گفته می‌شود، نه وسط حرف)
+                if (OrbHint.decide(app.prefs.orbHintSaid, d)) svc?.requestOrbHint()
+            }
             OrbTouch.D.STOP -> {
                 if (!inOrb) return
                 homeOrb.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)

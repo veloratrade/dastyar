@@ -373,9 +373,17 @@ class CommActions(private val service: AgentService) {
     private suspend fun askSim(q: Pair<String, String>, sims: List<SimChoice.Sim>, combined: Boolean): SimAsk {
         var question = q
         for (attempt in 0..1) {
-            val ans = service.askOnce(question.first, question.second) ?: run { AudioDiag.log("call", "stage=sim answer=none (attempt ${attempt + 1})"); return SimAsk.Unanswered }
-            val d = SimAnswer.decide(ans, sims.map { it.carrier }.filter { it.isNotBlank() })
-            val sim = (d as? SimAnswer.R.Pick)?.let { SimChoice.resolve(it.ref, sims) }
+            val readings = service.askOnceAll(question.first, question.second)
+            if (readings.isEmpty()) { AudioDiag.log("call", "stage=sim answer=none (attempt ${attempt + 1})"); return SimAsk.Unanswered }
+            val ans = readings.first()
+            val carriers = sims.map { it.carrier }.filter { it.isNotBlank() }
+            // ۲.۳۲.۱۳ §41: جواب از همه‌ی رونویسی‌های همان صدا؛ دقیقاً یک سیمِ روشن ⇒ بی سؤال دوباره. لغو فقط از رونویسی اصلی.
+            val first = SimAnswer.decide(ans, carriers)
+            fun slotOf(r: SimAnswer.R) = (r as? SimAnswer.R.Pick)?.let { SimChoice.resolve(it.ref, sims) }?.slot
+            val picked = OneAnswer.pick(slotOf(first), readings.drop(1).map { slotOf(SimAnswer.decide(it, carriers)) })
+            val d = first
+            val sim = if (d is SimAnswer.R.Cancel) null else picked?.let { sl -> sims.firstOrNull { it.slot == sl } }
+            if (sim != null && first !is SimAnswer.R.Pick) AudioDiag.log("call", "stage=sim answer from another reading of the same audio (${readings.size} readings)")
             AudioDiag.log("call", "stage=sim answer=${when { sim != null -> "slot${sim.slot}"; d is SimAnswer.R.Cancel -> "cancel"; else -> "unclear" }} (attempt ${attempt + 1}, ${ans.length} chars)")
             if (sim != null) return SimAsk.Picked(sim)
             if (d is SimAnswer.R.Cancel) return SimAsk.Cancelled

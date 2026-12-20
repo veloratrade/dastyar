@@ -21,8 +21,8 @@ class Policy23212Test {
             for (t in listOf(true, false)) for (p in listOf(true, false)) for (c in listOf(true, false)) for (v in listOf(true, false))
                 rows += Row(risk, t, p, c, v, if (t && p && c && v) run else ask)
         }
-        // استثنای نگه‌داشته (تصمیم صاحب پروژه در انتظار): پرداخت/حذف/نصب/تنظیم امنیتی همیشه یک سؤال
-        for (risk in listOf(R.PAYMENT, R.DELETE, R.INSTALL, R.SETTINGS_SECURITY)) rows += Row(risk, true, true, true, true, ask)
+        // ۲.۳۲.۱۳: پرداخت/حذف/نصب/تنظیم امنیتی هم همان قانون کلی (ALWAYS_ASK برداشته شد) — جدول کامل در Policy23213Test
+        for (risk in listOf(R.PAYMENT, R.DELETE, R.INSTALL, R.SETTINGS_SECURITY)) { rows += Row(risk, true, true, true, true, run); rows += Row(risk, false, true, true, true, ask) }
         // بی خطر: هرگز سؤال
         rows += Row(R.NONE, false, false, false, false, run)
         for (r in rows) assertEquals(r.toString(), r.want, ConfirmPolicy.decide(ConfirmPolicy.In(r.risk, r.target, r.params, r.channel, r.voice)))

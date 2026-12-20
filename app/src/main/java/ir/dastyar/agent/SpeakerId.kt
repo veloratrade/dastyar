@@ -502,6 +502,13 @@ class VoiceSecurityHub(private val ctx: Context) {
         sensitiveOkTool = null; sensitiveOkAt = 0L
         AudioDiag.log("owner-lock", "session ${sessionId}: voice evidence of the previous conversation cleared")
     }
+    /**
+     * ۲.۳۲.۱۳ §37 (ConfirmEvidence): در همین گفت‌وگو (پاک‌شده با [beginSession]) صدای صاحب گوشی تأیید شده است؟ نوبت VERIFIED در پنجره‌ی
+     * [SESSION_BEST_MS] یا ALLOW پله‌ی حساس. فقط برای «کار با صاحب گوشی شروع شد» در جواب آره/نه؛ خود جواب هنوز با ConfirmGate سنجیده می‌شود.
+     */
+    fun sessionOwnerEvidence(now: Long = System.currentTimeMillis()): Boolean =
+        !current.guest && (!sessionBestNow(now).isNaN() || (sensitiveOkTool != null && now - sensitiveOkAt in 0..SESSION_BEST_MS))
+
     private fun sessionBestNow(now: Long): Double =
         if (SessionEvidence.usable(sessionBestAt, sessionBestSession, sessionId, now, SESSION_BEST_MS)) sessionBest else Double.NaN
     /** ۲.۳۲.۱۰ (تنظیم): بردار نوبت جاری و نوبت‌های VERIFIED تمیز همین گفت‌وگو (فقط در حافظه؛ برای «شواهد ترکیبی») */

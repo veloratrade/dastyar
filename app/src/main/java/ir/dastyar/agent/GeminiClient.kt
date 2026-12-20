@@ -71,7 +71,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
          */
         val FRESH_HTTP: OkHttpClient = SHARED_HTTP.newBuilder()
             .connectTimeout(6, TimeUnit.SECONDS)
-            .connectionPool(okhttp3.ConnectionPool(2, 30, TimeUnit.SECONDS))
+            // ۲.۳۲.۱۳ §43 (HedgePool): استخر جدا می‌ماند ولی گرم (۳۰ ثانیه ⇒ ۵ دقیقه). لاگ ۲.۳۲.۱۲ خط ۸۱–۸۲: درخواست دوم ۳۱ ثانیه بعد از گرم کردن ⇒ ۳٫۹ ثانیه
+            .connectionPool(okhttp3.ConnectionPool(2, HedgePool.KEEP_ALIVE_S, TimeUnit.SECONDS))
             .build()
 
         /** اتصال‌های استخر مشترک دور ریخته می‌شوند (بعد از رونویسیِ بی‌جواب) تا نوبت بعد اتصال تازه بگیرد */

@@ -8,29 +8,38 @@ package ir.dastyar.agent
 // ───────────────────────────────── §28 one confirmation policy for every tool (owner-approved 2026-12-21)
 
 /**
- * هر ابزاری که تا ۲.۳۲.۱۱ تأیید می‌خواست (تماس، پیام پیامک/پیام‌رسان، اشتراک فایل، تپ «ارسال» در اپ، …) فقط از همین تابع می‌پرسد:
- * نیت + هدف + پارامترها قطعی و صدا ≥ مرز همان پله ⇒ بی سؤال اجرا. فقط وقتی چیزی نامطمئن یا ناقص است ⇒ **یک** سؤال گفتاری ترکیبی.
+ * هر ابزاری که تا ۲.۳۲.۱۱ تأیید می‌خواست (تماس، پیام پیامک/پیام‌رسان، اشتراک فایل، تپ «ارسال» در اپ، پرداخت، حذف، نصب، تنظیم امنیتی…)
+ * فقط از همین تابع می‌پرسد: نیت + هدف + پارامترها قطعی و صدا ≥ مرز همان پله ⇒ بی سؤال اجرا. فقط وقتی چیزی نامطمئن یا ناقص است ⇒ **یک** سؤال گفتاری.
  * تأیید دستی (دکمه/کارت/اعلان) وجود ندارد: سؤال باقی‌مانده فقط با صدا جواب داده می‌شود (§29).
- * استثنای نگه‌داشته (تصمیم صاحب پروژه در انتظار): پرداخت، حذف، نصب/حذف نصب، تنظیم امنیتی ⇒ همیشه یک سؤال گفتاری.
+ *
+ * ۲.۳۲.۱۳ (تصمیم صاحب پروژه، ۲۰۲۶-۱۲-۲۱):
+ *  - فهرست ALWAYS_ASK برداشته شد: پرداخت/حذف/نصب/تنظیم امنیتی هم همین قانون کلی را دارند (پله‌های صدا همان که بود).
+ *  - **حداکثر یک سؤال برای هر اقدام** ([In.answeredOnce]): وقتی کاربر در همین کار به سؤالی درباره‌ی همین اقدام «آره» گفت، هیچ سؤال دومی
+ *    («حذفش کنم؟»، «مطمئنی؟»، «بفرستم؟») دنبالش نمی‌آید؛ همان لحظه انجام می‌شود. هیچ جریانی تأییدها را زنجیر نمی‌کند.
+ *  - برای پرداخت/حذف/نصب/تنظیم امنیتی آن یک سؤال **فقط هویت هدف** است («[X]، همینه؟») — [ask] = IDENTITY.
+ *  - کارت به کارت (§36): تنها سؤال، یک بار بررسی اسم دارنده‌ی کارت مقصد پیش از زدن دکمه است ([CardTransfer]).
  */
 object ConfirmPolicy {
-    enum class D { RUN, ASK_ONE }
+    enum class D { RUN, ASK_ONE, NAME_CHECK, REFUSE }
     /** چیزی که نامطمئن/ناقص است (برای ساختن همان یک سؤال) */
-    enum class Gap { TARGET, PARAMS, CHANNEL, VOICE, ALWAYS_ASK }
+    enum class Gap { TARGET, PARAMS, CHANNEL, VOICE }
+    /** شکل همان یک سؤال: ترکیبی (مجهول‌ها)، فقط هویت هدف، یا بررسی اسم کارت به کارت */
+    enum class Ask { NONE, COMBINED, IDENTITY, NAME_CHECK }
 
     /**
      * [targetCertain] مخاطب/اپ/مورد دقیقاً یکی (اسم دقیق، انتخاب کاربر، «بهش» = آخرین نفر)؛ شماره‌ی تازه‌ی بیرون از مخاطبین قطعی نیست.
      * [paramsCertain] متن پیام/فایل/زمان همان است که کاربر گفت. [channelKnown] سیم/اپ معلوم (جایی که لازم است).
      * [voiceOk] صدای همین درخواست ≥ مرز پله‌ی این ابزار (کار حساس: مرز حساس §16؛ تایپ خود صاحب گوشی = بله).
+     * [answeredOnce] کاربر در همین کار به سؤالِ همین اقدام (همین خطر) «آره» گفته است. [transfer] گام کارت به کارت (§36)، وگرنه null.
      */
     data class In(val risk: SafetyGuard.Risk, val targetCertain: Boolean, val paramsCertain: Boolean = true,
-                  val channelKnown: Boolean = true, val voiceOk: Boolean)
+                  val channelKnown: Boolean = true, val voiceOk: Boolean, val answeredOnce: Boolean = false,
+                  val transfer: CardTransfer.In? = null)
 
-    /** پرداخت/حذف/نصب/تنظیم امنیتی: برگشت‌ناپذیر یا مالی — تا تصمیم صاحب پروژه یک سؤال گفتاری می‌ماند */
-    val ALWAYS_ASK: Set<SafetyGuard.Risk> = setOf(SafetyGuard.Risk.PAYMENT, SafetyGuard.Risk.DELETE, SafetyGuard.Risk.INSTALL, SafetyGuard.Risk.SETTINGS_SECURITY)
+    /** پرداخت/حذف/نصب/تنظیم امنیتی: سؤالِ (احتمالی) فقط هویت هدف است، نه «انجامش بدم؟» */
+    val IDENTITY_ONLY: Set<SafetyGuard.Risk> = setOf(SafetyGuard.Risk.PAYMENT, SafetyGuard.Risk.DELETE, SafetyGuard.Risk.INSTALL, SafetyGuard.Risk.SETTINGS_SECURITY)
 
     fun gaps(i: In): List<Gap> = buildList {
-        if (i.risk in ALWAYS_ASK) add(Gap.ALWAYS_ASK)
         if (!i.targetCertain) add(Gap.TARGET)
         if (!i.paramsCertain) add(Gap.PARAMS)
         if (!i.channelKnown) add(Gap.CHANNEL)
@@ -38,10 +47,37 @@ object ConfirmPolicy {
     }
 
     /** تنها نقطه‌ی تصمیم */
-    fun decide(i: In): D = if (i.risk == SafetyGuard.Risk.NONE || gaps(i).isEmpty()) D.RUN else D.ASK_ONE
+    fun decide(i: In): D = when {
+        i.risk == SafetyGuard.Risk.NONE && i.transfer == null -> D.RUN
+        // حداکثر یک سؤال برای هر اقدام (کارت به کارت هم: «آره» به بررسی اسم ⇒ باقی دکمه‌های همان انتقال بی سؤال)
+        i.answeredOnce -> D.RUN
+        i.transfer != null -> when (CardTransfer.decide(i.transfer)) {
+            CardTransfer.D.RUN -> D.RUN
+            CardTransfer.D.NAME_CHECK -> D.NAME_CHECK
+            CardTransfer.D.REFUSE -> D.REFUSE
+        }
+        gaps(i).isEmpty() -> D.RUN
+        else -> D.ASK_ONE
+    }
+
+    /** شکل همان یک سؤال */
+    fun ask(i: In): Ask = when (decide(i)) {
+        D.ASK_ONE -> if (i.risk in IDENTITY_ONLY) Ask.IDENTITY else Ask.COMBINED
+        D.NAME_CHECK -> Ask.NAME_CHECK
+        else -> Ask.NONE
+    }
+
+    /** «آره» به سؤال این خطر برای باقی همین کار یادش می‌ماند؟ تماس نه: هر تماس یک شماره‌گیری است (ConfirmScope.leftoverUses) */
+    fun remembersYes(risk: SafetyGuard.Risk): Boolean = risk != SafetyGuard.Risk.NONE && risk != SafetyGuard.Risk.CALL
 
     /** فقط سیم/کانال نامعلوم است (هدف و صدا قطعی): سؤال همان مجهول، نه «زنگ بزنم؟» */
     fun onlyChannel(i: In): Boolean = gaps(i) == listOf(Gap.CHANNEL)
+
+    /** سؤال هویت: «[X]، همینه؟» — X اسم چیزی که پیدا شد (برنامه، فایل، مورد)؛ بی اسم ⇒ برچسب دکمه */
+    fun identityQuestion(name: String): Pair<String, String> {
+        val x = name.replace(Regex("\\s+"), " ").trim().take(60).ifBlank { "همین" }
+        return "$x، همینه؟" to "$x، هَمینه؟"
+    }
 }
 
 /**
@@ -171,12 +207,23 @@ object TurnNames {
     data class Cand(val who: String, val hit: Hit, val key: String = "")
     data class Pick(val who: String, val certain: Boolean, val why: String)
 
-    /** [primary] اسم از رونویسی اجرا؛ [alternates] اسم‌های رونویسی‌های دیگر همین صدا */
-    fun pick(primary: Cand, alternates: List<Cand>): Pick {
+    /**
+     * [primary] اسم از رونویسی اجرا؛ [alternates] اسم‌های رونویسی‌های دیگر همین صدا (زنده، بی‌زمینه)؛ [vosk] ۲.۳۲.۱۳ §39: اسم‌های حدس‌های
+     * Vosk همین صدا به ترتیب رتبه — منبع سوم، فقط وقتی دو منبع اول هیچ مخاطبی ندادند: یک مخاطب (یا تنها مخاطب «قوی») ⇒ همان، نامطمئن.
+     */
+    fun pick(primary: Cand, alternates: List<Cand>, vosk: List<Cand> = emptyList()): Pick {
         if (primary.hit != Hit.NONE) return Pick(primary.who, primary.hit == Hit.STRONG, "primary transcript")
         val found = alternates.filter { it.hit != Hit.NONE }.distinctBy { it.key.ifBlank { it.who } }
-        return if (found.size == 1) Pick(found[0].who, false, "other transcript of the same turn")
-        else Pick(primary.who, false, if (found.isEmpty()) "no transcript names a contact" else "transcripts name different contacts")
+        if (found.size == 1) return Pick(found[0].who, false, "other transcript of the same turn")
+        if (found.size > 1) return Pick(primary.who, false, "transcripts name different contacts")
+        val v = vosk.filter { it.hit != Hit.NONE }.distinctBy { it.key.ifBlank { it.who } }
+        val strong = v.filter { it.hit == Hit.STRONG }
+        return when {
+            v.size == 1 -> Pick(v[0].who, false, "vosk n-best of the same turn")
+            strong.size == 1 -> Pick(strong[0].who, false, "vosk n-best of the same turn (only strong match)")
+            v.isEmpty() -> Pick(primary.who, false, "no transcript names a contact")
+            else -> Pick(primary.who, false, "vosk guesses name different contacts")
+        }
     }
 }
 

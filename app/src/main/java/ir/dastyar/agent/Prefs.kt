@@ -154,6 +154,11 @@ class Prefs(context: Context) {
         }
         set(v) = sp.edit().putString("tts_voice", v).apply()
 
+    /** ۲.۳۲.۱۳ §40: راهنمای یک‌باره‌ی «لمس طولانی یعنی توقف» گفته شد (یک بار برای همیشه) */
+    var orbHintSaid: Boolean
+        get() = sp.getBoolean("orb_hint_said", false)
+        set(v) = sp.edit().putBoolean("orb_hint_said", v).apply()
+
     // ───── کلمه‌ی بیدارباش
     var wakeEnabled: Boolean
         get() = sp.getBoolean("wake_enabled", false)
