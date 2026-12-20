@@ -172,7 +172,12 @@ object OwnerGate {
          * ۲.۳۲.۲: بردار صدا روی صدای آلوده ساخته شد یا اصلاً بخش تمیزِ کافی نبود ([ClipAudit]): حرف وسط جواب ولورا، اسم روی آهنگ.
          * چنین امتیازی هرگز «صدای دیگر» حساب نمی‌شود.
          */
-        val contaminated: Boolean = false
+        val contaminated: Boolean = false,
+        /**
+         * ۲.۳۲.۶ (#۳): حرف وسط کار (نه نوبت اصلی گفت‌وگو). لاگ ۱۷:۱۹:۵۷–۱۷:۲۰:۰۹: REJECTED با امتیاز 0.24 (< مرز رد 0.33) روی صدای تمیز، ۱۱۸ قاب،
+         * «owner session: not clearly another voice» ⇒ در صف و ۱۲ ثانیه بعد به‌عنوان دستور صاحب گوشی اجرا شد. حالا چنین حرفی فقط ثبت می‌شود.
+         */
+        val duringTask: Boolean = false
     )
 
     /** [pending]: پذیرفته ولی هنوز تأییدنشده (شروع گفت‌وگو با صدای کوتاه/آلوده)؛ نوبت تمیزِ بعدی دوباره سنجیده می‌شود */
@@ -208,6 +213,7 @@ object OwnerGate {
         // تمیز 0.04–0.41 گرفت؛ این امتیازها با صدای دیگران هم‌پوشانی دارند و قابل اتکا نیستند.
         if (!i.newSession && i.sessionSpeaker == Who.OWNER && !guestCloser) {
             if (other) return Decision(Who.IGNORE, "other voice")
+            if (i.duringTask && belowRejectClean(i)) return Decision(Who.IGNORE, "during task: below reject on clean audio (not executed)")
             return Decision(Who.OWNER, when {
                 i.contaminated || i.unreliableAudio -> "owner session: audio has own playback, not scored"
                 i.frames < SpeakerVerify.MIN_FRAMES -> "owner short follow-up"
@@ -226,6 +232,10 @@ object OwnerGate {
             }, pending = true)
         return Decision(Who.IGNORE, if (i.verdict == SpeakerVerify.Verdict.REJECTED) "other voice" else if (i.frames < SpeakerVerify.MIN_FRAMES) "too short to verify" else "not verified")
     }
+
+    /** ۲.۳۲.۶: رد (زیر مرز رد) روی صدای تمیز با گفتار قابل سنجش ([SpeakerVerify.MIN_FRAMES])، حتی کوتاه‌تر از [CLEAR_OTHER_FRAMES] */
+    fun belowRejectClean(i: Input): Boolean = i.verdict == SpeakerVerify.Verdict.REJECTED && !i.contaminated && !i.unreliableAudio &&
+        i.frames >= SpeakerVerify.MIN_FRAMES && !i.ownerScore.isNaN() && i.ownerScore < i.reject
 
     /** «آشکارا صدای دیگر»: رد، روی صدای تمیز، با گفتار کافی */
     fun clearlyOther(i: Input): Boolean = i.verdict == SpeakerVerify.Verdict.REJECTED && !i.contaminated && !i.unreliableAudio &&

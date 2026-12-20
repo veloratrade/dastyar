@@ -270,7 +270,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         // در هر نوبت دو برابر هزینه داشت بی‌آن‌که زودتر جواب بدهد (لاگ ۲.۳۲.۱: «hedged» و کل ۳٫۴ ثانیه)
         // ۲.۳۲.۵: صدک ۷۵ زمان‌های اخیر همین مدل × ۱٫۴ (۲٫۵ تا ۶ ثانیه)؛ لاگ ۲.۳۲.۴: مدل ۳–۴ ثانیه، درخواست دوم در ۲٫۵ ثانیه هر بار
         val hedgeAt = if (SttLatency.quick.recentTimeout()) QUICK_HEDGE_MS
-            else SttLatency.quick.hedgeMs(model, QUICK_HEDGE_MS, 0L, SttLatency.QUICK_MIN_MS, SttLatency.QUICK_MAX_MS)
+            else SttLatency.quick.hedgeMs(model, SttLatency.QUICK_SEED_MS, 0L, SttLatency.QUICK_MIN_MS, SttLatency.QUICK_MAX_MS)
         val early = withTimeoutOrNull(hedgeAt) { a.await() }
         if (early != null) return@coroutineScope early
         // 429 همین مدل در این فاصله: درخواست دوم به همان مدل فقط سهمیه را بیشتر می‌سوزاند
@@ -490,7 +490,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         if (AdaptiveHedge.shouldEvictPool(maxOf(SttLatency.stt.lastOkAt, SttLatency.quick.lastOkAt), System.currentTimeMillis())) {
             dropStaleConnections(); logThinking("stt: idle > ${AdaptiveHedge.IDLE_EVICT_MS / 1000}s → fresh connection for the first request")
         }
-        if (hedgeAfter > SttPolicy.COLD_HEDGE_MS) try { AudioDiag.log("stt", "hedge after ${hedgeAfter}ms (adaptive, ${audioMs}ms audio)") } catch (_: Throwable) {}
+        try { AudioDiag.log("stt", "hedge after ${hedgeAfter}ms (${SttPolicy.hedgeReason(SttLatency.stt, plan[0])}, ${SttLatency.stt.samples(plan[0])} samples of ${plan[0]}, ${audioMs}ms audio)") } catch (_: Throwable) {}
         val tStart = System.currentTimeMillis()
         coroutineScope {
             val jobs = all.mapIndexed { i, m ->

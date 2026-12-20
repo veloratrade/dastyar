@@ -51,7 +51,8 @@ object AudioDiag {
     fun stt(path: String, chars: Int, audioMs: Long, error: String?, text: String) {
         lastSttText = text
         lastSttInfo = if (error != null) "خطا: ${error.take(80)}" else if (chars == 0) "خالی (${audioMs}ms صدا)" else "$chars نویسه از ${audioMs}ms صدا ($path)"
-        log("stt", if (error != null) "error after ${audioMs}ms audio: ${error.take(120)}" else "path=$path chars=$chars audio=${audioMs}ms")
+        // ۲.۳۲.۶ (#۵): متن نهایی هر نوبت (۸۰ نویسه) تا لاگ بعدی نشان دهد چه شنیده شد
+        log("stt", if (error != null) "error after ${audioMs}ms audio: ${error.take(120)}" else "path=$path chars=$chars audio=${audioMs}ms text=«${TurnText.clip(text)}»")
     }
 
     fun report(ctx: Context): String {

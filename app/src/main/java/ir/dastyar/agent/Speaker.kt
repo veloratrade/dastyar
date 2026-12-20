@@ -470,7 +470,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
     // ───── نوبت‌گیری (barge-in روی بلندگو)
     @Volatile var currentText = ""
         private set
-    @Volatile private var speakStartedAt = 0L
+    @Volatile var speakStartedAt = 0L
+        private set
 
     /** چه کسری از جمله‌ی فعلی واقعاً پخش شده (موقعیت پخش؛ برای موتور گوشی تخمین از زمان). قبل از stop() صدا زده شود. */
     /** ۲.۲۹.۱: میلی‌ثانیه‌ی پخش‌شده از جمله‌ی فعلی (۰ = هنوز صدایی پخش نشده)، ‎-1 اگر حرف نمی‌زند */

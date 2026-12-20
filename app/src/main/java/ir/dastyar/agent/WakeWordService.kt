@@ -285,6 +285,13 @@ class WakeWordService : Service() {
                 val lead = ArrayDeque<ByteArray>()       // ۳۰۰ میلی‌ثانیه‌ی پیش از شروع جمله
                 val recent = ArrayDeque<ShortArray>()    // ثانیه‌ی آخر (برای دادن دوباره به تشخیص‌گر بعد از شروع از نو)
                 val rms = ArrayDeque<Double>()
+                // ۲.۳۲.۶: کف نویز بلندمدت (۱۵ ثانیه) برای آستانه‌ی ضبط دستور (WakeLevel.noiseFloor)
+                val longRms = ArrayDeque<Double>()
+                // ۲.۳۲.۶: سطح صدای هر جمله‌ی Vosk (لاگ نشنیدن) و بهره‌ی ملایم برای صدای آرام (WakeLevel)
+                val seg = WakeLevel.Segment()
+                val recentVoiced = ArrayDeque<Double>()
+                var voskGainDb = 0.0
+                val gainBuf = ShortArray(buf.size)
                 var capturing = false
                 val cap = java.io.ByteArrayOutputStream()
                 var wc: WakeCapture? = null
@@ -349,6 +356,8 @@ class WakeWordService : Service() {
                         recent.addLast(buf.copyOf(n)); if (recent.size > WakeArm.REFEED_FRAMES) recent.removeFirst()
                         utterFrames++
                         rms.addLast(level); if (rms.size > 30) rms.removeFirst()
+                        longRms.addLast(level); if (longRms.size > 150) longRms.removeFirst()
+                        seg.feed(buf, n)
                         // پخش بی‌مرجع (اپ دیگر، یا پخش‌کننده‌ی خودمان بدون AEC زنده): Vosk جمله را نمی‌بندد؛ با انرژی بخش‌بندی می‌شود
                         val unreferenced = music && !(tap.used && EchoReference.live())
                         if (unreferenced && pgate == null) { pgate = PlaybackWakeGate(); AudioDiag.log("wake", "other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)") }
@@ -361,7 +370,7 @@ class WakeWordService : Service() {
                             for (f in recent.toList().dropLast(1).takeLast(3)) try { r.acceptWaveForm(f, f.size); voskFed += f.size; voskSinceReset += f.size; voskSinceFinal += f.size } catch (_: Throwable) {}
                             AudioDiag.log("wake", "energy onset over playback (level=${level.toInt()} floor=${pgate?.floor()?.toInt()}) → fresh segment")
                         }
-                        var final = r.acceptWaveForm(buf, n)
+                        var final = r.acceptWaveForm(if (voskGainDb > 0.05) WakeLevel.apply(buf, n, voskGainDb, gainBuf) else buf, n)
                         voskFed += n; voskSinceReset += n; voskSinceFinal += n
                         val fedAtFrame = voskFed; val sinceResetAtFrame = voskSinceReset; val sinceFinalAtFrame = voskSinceFinal
                         if (final) voskSinceFinal = 0L
@@ -376,8 +385,19 @@ class WakeWordService : Service() {
                         if (final) {
                             if (!forced) json = r.result
                             hit = wakeIn(json)
-                            AudioDiag.lastWake = WakeMatcher.describeScore(WakeMatcher.parseAlternatives(json), prefs.wakePhrase)
-                            if (hit || forced || frame % 5 == 0) AudioDiag.log("wake", "final${if (forced) " (energy-gated)" else ""}: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}")
+                            val altsF = WakeMatcher.parseAlternatives(json)
+                            AudioDiag.lastWake = WakeMatcher.describeScore(altsF, prefs.wakePhrase)
+                            // ۲.۳۲.۶: هر جمله‌ی دارای کلمه (نه فقط هر پنجمی) با سطح صدا؛ نشنیدن اسم با ۵ حدس اول Vosk
+                            val words = altsF.any { it.first.isNotBlank() }
+                            val segLevel = seg.describe(voskGainDb)
+                            if (hit || forced || words || frame % 5 == 0) AudioDiag.log("wake", "final${if (forced) " (energy-gated)" else ""}: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}" +
+                                (if (words) " [$segLevel]" else "") + (if (!hit && words) " guesses ${WakeLevel.guesses(altsF)}" else ""))
+                            if (words) {
+                                recentVoiced.addLast(seg.voicedDbfs()); if (recentVoiced.size > 8) recentVoiced.removeFirst()
+                                val g = WakeLevel.gainDb(recentVoiced.toList())
+                                if (kotlin.math.abs(g - voskGainDb) >= 1.0) { AudioDiag.log("wake", "vosk input gain ${"%.1f".format(voskGainDb)} → ${"%.1f".format(g)}dB (median voiced level of recent sentences; quiet speech only, limiter on)"); voskGainDb = g }
+                            }
+                            seg.reset()
                         }
                         else if (WakeArm.checkPartial(music, frame)) {
                             val p = WakeMatcher.parsePartial(r.partialResult)
@@ -391,7 +411,10 @@ class WakeWordService : Service() {
                             wlog("wake: hit (${if (final) "final" else "partial"})${if (music) " under playback" else ""}${if (paused) "; Velora player paused" else ""}")
                             AudioDiag.log("wake", "HIT (${if (final) "final" else "partial"}) music=$music ownPaused=$paused ${tap.summary()}")
                             // روی موزیک فقط چند ثانیه‌ی آخر (اسم)، تا متن آهنگ رونویسی نشود
-                            val noise = rms.sorted().let { it[it.size / 4] }
+                            val noiseShort = rms.sorted().let { it[it.size / 4] }
+                            // ۲.۳۲.۶: صدک ۲۵ سه ثانیه‌ی آخر وقتی کاربر یک‌سره حرف زده خودش «حرف» است (لاگ ۱۷:۱۹:۳۶ thr=1016) → کمینه با کف بلندمدت
+                            val noise = WakeLevel.noiseFloor(noiseShort, if (longRms.size >= 50) longRms.sorted()[longRms.size / 10] else null)
+                            if (noise < noiseShort * 0.8) AudioDiag.log("wake", "command threshold from the long-term floor ${noise.toInt()} (last 3s p25 ${noiseShort.toInt()} was speech)")
                             // ۲.۲۵: فقط همان جمله‌ی اسم (نه تا ۱۵ ثانیه‌ی پیش از آن) همراه دستور فرستاده می‌شود (WakeLead)
                             val all = lead.toList() + utter.toList()
                             // ۲.۲۵.۱: اسم تنها در جمله‌ی نهایی → فقط خود اسم (نه ۲٫۴ ثانیه)
@@ -588,7 +611,11 @@ class WakeWordService : Service() {
         if (prefs.callAwareMic && CallMonitor.inCall()) return false
         val alts = WakeMatcher.parseAlternatives(json)
         if (alts.isEmpty()) return false
-        return WakeMatcher.spot(alts, prefs.wakePhrase, WakeArm.sensitivity(prefs.wakeSensitivity, playbackNow)) && System.currentTimeMillis() - lastTrigger > 2500
+        val sens = WakeArm.sensitivity(prefs.wakeSensitivity, playbackNow)
+        // ۲.۳۲.۶: اسم دلخواه با واکه‌ی آخر دیگر («ساره») فقط وقتی رونویسی ابری بعدش اسم را تأیید می‌کند (هرگز «مطمئن» نیست)
+        val ok = WakeMatcher.spot(alts, prefs.wakePhrase, sens) ||
+            (prefs.wakeVerify && WakeMatcher.spotFuzzy(alts, prefs.wakePhrase, sens).also { if (it) AudioDiag.log("wake", "stage-1 name-key match (other final vowel) → weak hit, cloud check decides") })
+        return ok && System.currentTimeMillis() - lastTrigger > 2500
     }
 
     private fun onWakeStart(music: Boolean = false, bare: Boolean = false) {

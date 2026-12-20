@@ -315,7 +315,7 @@ class VoiceSecurityHub(private val ctx: Context) {
      * تصمیم قفل برای یک نوبت صوتی ([OwnerGate]). CAPTURE_GUEST همین‌جا صدای مهمان را می‌گیرد و پنج دقیقه از همین لحظه شروع می‌شود.
      * هر تصمیم با امتیازها در «عیب‌یابی صدا» ثبت می‌شود (برچسب owner-lock).
      */
-    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false): OwnerGate.Decision {
+    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false, duringTask: Boolean = false): OwnerGate.Decision {
         val on = lockOn()
         val p = if (on) SpeakerVerify.decode(prefs.voiceprint) else null
         val cal = p?.let { SpeakerVerify.calibrate(it) }
@@ -330,7 +330,7 @@ class VoiceSecurityHub(private val ctx: Context) {
             replay = ev?.replay == VoiceTrust.Replay.DUPLICATE, hasSpeech = hasSpeech,
             guestAccept = p?.params?.guestAccept ?: OwnerGate.GUEST_ACCEPT, guestAcceptShort = p?.params?.guestAcceptShort ?: OwnerGate.GUEST_ACCEPT_SHORT,
             guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio,
-            contaminated = c?.contaminated == true))
+            contaminated = c?.contaminated == true, duringTask = duringTask))
         if (on) AudioDiag.log("owner-lock", "$where: ${d.who} (${d.reason}) score=${f2(ev?.score ?: Double.NaN)} frames=${ev?.frames ?: 0} " +
             "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} guest=${guest.phase}${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}" +
             "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""}${if (d.pending) " pending-verify" else ""}")

@@ -16,10 +16,9 @@ class Device2324Test {
     // ───── ۱. رونویسی اول بعد از بیکاری: درخواست دوم زود و همیشه
     @Test fun stt_coldStartHedgesEarly_andAlwaysHasASecondRequest() {
         val l = SttLatency()
-        // شروع سرد (هیچ نمونه): ۱٫۵ ثانیه، نه ۲٫۴ ثانیه‌ی وابسته به طول صدا
-        assertEquals(SttPolicy.COLD_HEDGE_MS, SttPolicy.hedgeAfter(l, "gemini-3.5-flash-lite", 2360))
-        // صدای خیلی کوتاه: همان حداقل قبلی اگر کمتر بود (۲٫۲ > ۱٫۵، پس ۱٫۵)
-        assertEquals(1500L, SttPolicy.hedgeAfter(l, "m", 200))
+        // ۲.۳۲.۶: شروع سرد بی هیچ نمونه = پیش‌فرض ۲٫۵ ثانیه (لاگ ۲.۳۲.۵: ۱٫۵ ثانیه ⇒ ۴ درخواست دوم در یک دقیقه)؛ ۱٫۵ فقط بعد از بی‌جوابی (Device2326Test)
+        assertEquals(SttLatency.SEED_STT_MS, SttPolicy.hedgeAfter(l, "gemini-3.5-flash-lite", 2360))
+        assertEquals(SttLatency.SEED_STT_MS, SttPolicy.hedgeAfter(l, "m", 200))
         // با نمونه‌ی کافی: همان رفتار تطبیقی ۲.۳۲.۲
         repeat(3) { l.record("m", 1200) }
         assertEquals(l.hedgeMs("m", SttPolicy.hedgeMs(2360)), SttPolicy.hedgeAfter(l, "m", 2360))

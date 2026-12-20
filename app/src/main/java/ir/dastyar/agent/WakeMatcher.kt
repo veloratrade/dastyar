@@ -96,6 +96,35 @@ object WakeMatcher {
     fun isTarget(joined: String, targets: Set<String>): Boolean =
         joined in targets || phonetic(joined).let { p -> p.isNotEmpty() && targets.any { phonetic(it) == p } }
 
+    /**
+     * ۲.۳۲.۶: اسم دلخواه با واکه‌ی آخر دیگر در مرحله‌ی ۱ («ساره»، «ساری» برای «سارا»؛ «صارا» از قبل با [phonetic] پذیرفته بود).
+     * تا ۲.۳۲.۵ کلید اسم ([nameKey]) فقط در مرحله‌ی ۲ بود و مرحله‌ی ۱ این املاها را «name not in 7 guesses» رد می‌کرد. فقط برای اسم
+     * دلخواه (پیش‌فرض «ولورا» سخت‌گیر می‌ماند)، فقط یک کلمه یا دو کلمه‌ی چسبیده، و چنین بیدارباشی هرگز «مطمئن» نیست (رونویسی ابری اسم را
+     * تأیید می‌کند: [strongHit] همچنان فقط با [containsJoined]).
+     */
+    fun nameKeyMatch(joined: String, phrase: String): Boolean {
+        if (isDefault(phrase)) return false
+        val sk = skeleton(phrase)
+        if (sk.length < 3 || joined.length < 3) return false
+        if (joined.all { it in 'a'..'z' }) return false
+        return nameKey(joined) == nameKey(sk)
+    }
+
+    /** نام (دقیق، آوایی یا با کلید اسم) */
+    fun isNameish(joined: String, targets: Set<String>, phrase: String): Boolean = isTarget(joined, targets) || nameKeyMatch(joined, phrase)
+
+    /** ۲.۳۲.۶: مرحله‌ی ۱ با کلید اسم (همان حدس‌ها و حاشیه‌ی [spot])؛ فقط وقتی [spot] نیافت و رونویسی ابری اسم را تأیید می‌کند */
+    fun spotFuzzy(alternatives: List<Pair<String, Double>>, phrase: String, sensitivity: Int): Boolean {
+        if (alternatives.isEmpty() || isDefault(phrase)) return false
+        val s = sensitivity.coerceIn(0, 100)
+        val k = 2 + s / 20
+        val margin = 1.0 + s / 60.0
+        val top = alternatives.first().second
+        return alternatives.take(k).any { (text, score) -> score >= top - margin && tokens(text).let { t ->
+            t.indices.any { i -> (i until minOf(t.size, i + 2)).any { j -> nameKeyMatch(t.subList(i, j + 1).joinToString(""), phrase) } }
+        } }
+    }
+
     /** ۲.۲۵.۳: کمترین فاصله‌ی کلمه‌های حدس‌ها تا اسم (فقط عدد، برای «عیب‌یابی صدا»؛ متن ثبت نمی‌شود) */
     fun closestDistance(alternatives: List<Pair<String, Double>>, phrase: String): Int? {
         val pt = phonetic(skeleton(phrase))
@@ -261,7 +290,7 @@ object WakeMatcher {
                 for (j in i until minOf(t.size, i + 4)) {
                     sb.append(t[j])
                     if (sb.length > maxLen + 2) break
-                    if (isTarget(sb.toString(), targets)) return j < t.size - 1
+                    if (isNameish(sb.toString(), targets, phrase)) return j < t.size - 1
                 }
             }
         }
@@ -286,7 +315,7 @@ object WakeMatcher {
             for (j in i until minOf(t.size, i + 4)) {
                 sb.append(t[j])
                 if (sb.length > maxLen + 2) break
-                if (isTarget(sb.toString(), targets)) found = j
+                if (isNameish(sb.toString(), targets, phrase)) found = j
             }
         }
         return found?.let { t.drop(it + 1).joinToString(" ") }

@@ -111,7 +111,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         main = VeloraMainScreen(this, look, object : VeloraMainScreen.Callbacks() {
             override fun settings() = openSettings()
             override fun chat() = showPage(1)
-            override fun stop() = stopTask()
+            override fun stop() = stopTask("main header stop button")
             override fun emblem() = orbTapped()
             override fun orbTap() = orbTapped()
             override fun scrimTap() {
@@ -508,7 +508,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 setPadding(dp(14), dp(8), dp(14), dp(8)); minHeight = dp(40); gravity = Gravity.CENTER
                 background = UiKit.ripple(UiKit.rounded("#00000000", 14, this@MainActivity, UiKit.STROKE))
                 contentDescription = "توقف کار"; isClickable = true
-                setOnClickListener { stopTask() }
+                setOnClickListener { stopTask("task card stop button") }
             })
         })
         return card
@@ -764,8 +764,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         return true
     }
 
-    private fun stopTask() {
-        AgentService.instance?.stopAgent("متوقف شد.")
+    private fun stopTask(source: String) {
+        AgentService.instance?.stopAgent("متوقف شد.", source)
         prompt = null
         homeOrb.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         renderHome()
@@ -837,8 +837,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         val svc = AgentService.instance
         when (OrbTap.decide(app.speaker.isSpeaking, svc?.sessionActive == true, voiceState, running)) {
             OrbTap.Action.STOP_SPEAKING -> app.speaker.stop()
-            OrbTap.Action.STOP_TASK -> stopTask()
-            OrbTap.Action.END_SESSION -> { svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
+            OrbTap.Action.STOP_TASK -> stopTask("orb tap while a task is thinking")
+            OrbTap.Action.END_SESSION -> { AudioDiag.log("session", "orb tap → end conversation (voice=$voiceState running=$running)"); svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
             OrbTap.Action.START -> startVoice()
         }
     }

@@ -242,7 +242,7 @@ object WakeLead {
                     for (j in i until minOf(words.size, i + 4)) {
                         sb.append(words[j].first)
                         if (sb.length > maxLen + 2) break
-                        if (WakeMatcher.isTarget(sb.toString(), targets)) return words[i].second.takeIf { it >= 0 }
+                        if (WakeMatcher.isNameish(sb.toString(), targets, phrase)) return words[i].second.takeIf { it >= 0 }
                     }
                 }
             }
