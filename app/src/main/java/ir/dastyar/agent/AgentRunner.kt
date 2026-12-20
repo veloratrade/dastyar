@@ -118,8 +118,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val memOn = prefs.memoryEnabled && !service.security.current.guest
         if (memOn) mem.beginTurn(request)
         try {
-            runInner(request, fromApp, hint, memOn)
-            if (memOn) afterTurn(request)
+            // ۲.۳۲.۱۰ §15 (MessageSlots): گیرنده/متن پیام پیش از باز کردن اپ پرسیده می‌شود
+            val req = slotGate(request, memOn) ?: return
+            runInner(req, fromApp, hint, memOn)
+            if (memOn) afterTurn(req)
         } finally {
             // کار وسطش قطع شد (گفت‌وگو بسته شد، خطای شبکه، اپ بسته شد…): به‌عنوان کار نیمه‌کاره ثبت می‌شود تا دفعه‌ی بعد ادامه‌اش پیشنهاد شود
             if (memOn && TaskGen.isCurrent(myGen, runGen.get()) && mem.turnOpen) try { mem.endTurn("(کار وسطش قطع شد)", interrupted = true) } catch (_: Exception) {}
@@ -517,9 +519,27 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
         if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
+        var lockChecked = false
         for (step in 1..maxSteps) {
             service.overlay.setStep(step, maxSteps)
             val quick = mode == RequestRoute.Mode.QUICK
+            // ۲.۳۲.۱۰ §14 (LockedPath): کار روی صفحه پشت قفل ⇒ یک بار «اول قفل گوشی رو باز کن» و ادامه بعد از باز شدن
+            if (!quick && !lockChecked) {
+                lockChecked = true
+                val locked = UnlockGate.locked(service)
+                if (LockedPath.decide(LockedPath.Need.SCREEN, locked, false) == LockedPath.D.ASK_UNLOCK) {
+                    service.speaker.log("lock: screen task while locked → asking to unlock once")
+                    AudioDiag.log("security", "locked path: screen task «${TurnText.clip(request)}» → ${LockedPath.UNLOCK_TEXT}")
+                    service.notifyStep(LockedPath.UNLOCK_TEXT)
+                    service.speaker.speak(LockedPath.UNLOCK_SPOKEN)
+                    val ok = UnlockGate.request(service)
+                    AudioDiag.log("security", "locked path: ${if (ok) "unlocked → continuing" else "still locked → stopped"}")
+                    if (!ok && LockedPath.decide(LockedPath.Need.SCREEN, UnlockGate.locked(service), true) == LockedPath.D.REFUSE) {
+                        narrator.finalStarted(); memEnd(memOn, LockedPath.REFUSE_TEXT, success = false)
+                        service.onReply(LockedPath.REFUSE_TEXT, success = false); return
+                    }
+                }
+            }
             val stepStart = contents.length()
             val stepUserText = firstUserText
 
@@ -847,6 +867,39 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     private data class Offer(val prevRequest: String)
+
+    private class SlotPending(val slots: MessageSlots.Slots, val ask: MessageSlots.Ask, val at: Long)
+    @Volatile private var slotPending: SlotPending? = null
+
+    /** null = سؤال پرسیده شد (یا لغو شد) و این نوبت تمام است؛ وگرنه درخواست (کامل‌شده) */
+    private fun slotGate(request: String, memOn: Boolean): String? {
+        val now = System.currentTimeMillis()
+        slotPending?.let { sp ->
+            slotPending = null
+            if (now - sp.at < 120_000L && CallNorm.mentionsCall(request).not() && MessageSlots.parse(request) == null) {
+                if (CancelRule.decide(request, pendingQuestion = true) == CancelRule.Kind.CANCEL) { schedReply(memOn, "باشه.", null, success = false); return null }
+                val full = MessageSlots.complete(sp.slots, sp.ask, request)
+                AudioDiag.log("turn", "message slot ${sp.ask.name.lowercase()} answered → «${TurnText.clip(full)}»")
+                return if (askSlotIfMissing(full, memOn) == SLOT_ASKED) null else full
+            }
+        }
+        return if (askSlotIfMissing(request, memOn) == SLOT_ASKED) null else request
+    }
+    private val SLOT_ASKED = "\u0000asked"
+
+    /** پیام ناقص ⇒ یک سؤال و [SLOT_ASKED]؛ کامل یا غیرپیام ⇒ null */
+    private fun askSlotIfMissing(request: String, memOn: Boolean): String? {
+        val sl = MessageSlots.parse(request) ?: return null
+        val timed = try { ir.dastyar.agent.schedule.TaskIntentFa.analyze(request, java.time.LocalDateTime.now())?.let { it.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None } ?: false } catch (_: Exception) { false }
+        if (timed) return null
+        val miss = MessageSlots.missing(sl)
+        if (miss == MessageSlots.Ask.NONE) return null
+        val (q, sp) = MessageSlots.question(sl, miss)
+        slotPending = SlotPending(sl, miss, System.currentTimeMillis())
+        service.speaker.log("route: local message slot question (${miss.name.lowercase()} missing, app not opened yet)")
+        schedReply(memOn, q, sp, asked = true)
+        return SLOT_ASKED
+    }
 
     /**
      * ۲.۲۸.۱: مدل گفت «زنگ می‌زنم/زمان‌بندی کردم» ولی نتیجه‌ی تأییدشده‌ی ابزار نیست → شکست؛ اول مسیر محلی روی درخواست اصلی،

@@ -104,6 +104,36 @@ object LocalPlayer {
         song?.applyVolume()
     }
 
+    /**
+     * ۲.۳۲.۱۰ §12 (OwnPlaybackListen): آرام کردن پیش‌دستانه وقتی صدای کاربر روی آهنگ بالا می‌آید. فقط بلندی AudioTrack (همین حالا روی
+     * ترکیب) و همان بهره روی مرجع AEC از اندیسی که به بلندگو می‌رسد ([PlaybackEchoRef.gainChange]); مرجعِ رمزگشایی بی این بهره نوشته می‌شود.
+     * MediaPlayer (بی مرجع AEC) آرام نمی‌شود.
+     */
+    @Volatile var listenGain = 1.0
+        private set
+    fun listenDuck(gain: Double, owner: String) {
+        val g = gain.coerceIn(0.05, 1.0)
+        if (g < 1.0) listenKeep()
+        if (g == listenGain) return
+        listenGain = g
+        EchoReference.gainChange(g)
+        try { song?.applyVolume() } catch (_: Throwable) {}
+        if (g < 1.0) armDuckWatch()
+    }
+    @Volatile private var listenKeepAt = 0L
+    /** ضبطی که آهنگ را آرام کرده هنوز زنده است (هر بلوک) */
+    fun listenKeep() { listenKeepAt = System.currentTimeMillis() }
+    private val duckHandler by lazy { android.os.Handler(android.os.Looper.getMainLooper()) }
+    /** ضبط بی خبر تمام شد (بستن میکروفون، خطا): آهنگ بیش از ۱٫۵ ثانیه بی صاحب آرام نمی‌ماند */
+    private fun armDuckWatch() {
+        try {
+            duckHandler.postDelayed(object : Runnable { override fun run() {
+                if (listenGain >= 1.0) return
+                if (System.currentTimeMillis() - listenKeepAt > 1500) { log("listen duck released (capture ended)"); listenDuck(1.0, "watch") } else duckHandler.postDelayed(this, 700)
+            } }, 700)
+        } catch (_: Throwable) {}
+    }
+
     fun setDucked(on: Boolean) { if (ducked != on) { ducked = on; applyVolume() } }
 
     /** کاربر (یا فرمان) صریحاً مکث کرد؛ مکث موقت فوکوس/گوش دادن نیست */
@@ -290,6 +320,7 @@ object LocalPlayer {
     @Synchronized fun releaseHold(): Boolean {
         if (!hold.release()) return false
         if (song == null && mp == null) return false
+        listenDuck(1.0, "resume")
         resumeEngine()
         log("resumed after listening")
         publish()
@@ -487,7 +518,7 @@ internal class CodecSong(
         EchoReference.setPlaying(false)
     }
 
-    fun applyVolume() { try { track?.setVolume(volume()) } catch (_: Throwable) {} }
+    fun applyVolume() { try { track?.setVolume((volume() * LocalPlayer.listenGain).toFloat()) } catch (_: Throwable) {} }
 
     fun positionMs(): Long {
         val t = track ?: return startMs
@@ -513,7 +544,7 @@ internal class CodecSong(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
         trackRate = rate
-        t.setVolume(volume())
+        t.setVolume((volume() * LocalPlayer.listenGain).toFloat())
         epoch = EchoReference.newEpoch(rate)
         resampler = Resampler16k(rate)
         track = t

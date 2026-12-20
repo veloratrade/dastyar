@@ -182,3 +182,67 @@ End line: «صدات رو مطمئن نشناختم؛ دکمه رو بزن.» wh
   «نفهمیدم، دوباره بگو.» (re-ask not used); otherwise the voice re-ask. Adaptation also from ≥ 80-frame commands at ≥ accept + 0.10;
   `RuntimeVoiceHealth` suggests re-enrolment when the owner's real scores sit within 0.08 of accept. Thresholds never move.
 - §5 `ActionReply.spoken`: a verified play_media/media_control result of the quick route is not spoken; other one-step results go through `QuickSpeech.fit`.
+
+## 12. Listening over Velora's own playback — `OwnPlaybackListen.decide`, `WakeReopen.needed`, `VariantWake` (`Policy23210.kt`, 2.32.10)
+Evidence: 2.32.9 log 22:14:13–22:15:15 (own-music echo after AEC as loud as normal speech ⇒ Vosk heard nothing; mic reopened on the same source).
+
+| own player | detector (AEC output vs reference, over the song's own p90 baseline) | gain |
+|---|---|---|
+| not playing / other app | — | 1.0 (never ducks other apps) |
+| playing, baseline not learned (~1.5 s) | — | 1.0 |
+| playing | ≥ 4 of the last 6 blocks ≥ baseline + 6 dB | 0.18 (−15 dB) on the player **and** the AEC reference, at the index the speaker plays it |
+| ducked < 4 s | not re-measured (AEC re-converging) | 0.18 |
+| ducked ≥ 4 s, or the capture ended (watchdog 1.5 s) | — | 1.0 |
+
+Wake mic is reopened only when the wanted source/effects really differ (`WakeReopen.needed`). Over own playback with live AEC, a 1–3-word
+form within edit distance 2 of the name sharing its last two letters («لورا»، «ولی را») is a **weak** stage-1 hit (names < 4 letters never).
+A weak variant hit always reaches the cloud name check: it is never strong (no bare fast path), the playback wake clip is never "other voice",
+and the stage-2 shortcut «over music the check is skipped» does not apply (`VariantWake.musicRule`). After the cloud transcript:
+
+| cloud transcript | result |
+|---|---|
+| contains the name | run |
+| starts with a variant form followed by words | run the words after it (two recognisers heard a name form) |
+| otherwise | normal stage-2 failure: ≤ 2 words ⇒ greeting + listen; longer ⇒ closed quietly |
+
+## 13. SIM for a call — `SimRule.choose` (2.32.10)
+Order: SIM named in this request («با سیم دو»، «از خط ایرانسلم»، «با همراهم»، «MTN») > last SIM used for this contact (only after the call
+really started) > phone's default outgoing account > SIM remembered from Velora's question > single SIM > ask once «با کدوم سیم‌کارت؟».
+The call goes out with `TelecomManager.placeCall` + `EXTRA_PHONE_ACCOUNT_HANDLE`. A dialer SIM chooser shown anyway is not a failure:
+Velora taps the chosen SIM's option (carrier, else slot); never Cancel/Back. Unclear answer ⇒ «زنگ نزدم؛ بگو با سیم یک یا دو.»
+
+## 14. Locked screen — `LockedPath.decide` (2.32.10)
+| need | unlocked | locked |
+|---|---|---|
+| none / media | run | run |
+| screen / sensitive | run | once «اول قفل گوشی رو باز کن.»; continue after unlock; still locked ⇒ «باشه؛ هر وقت قفل رو باز کردی دوباره بگو.» |
+
+## 15. A task never ends silently; message slots first — `TaskEnd.decide`, `MessageSlots` (2.32.10)
+- Task finished with no reply, no question and no user stop ⇒ one honest line (opened app / half-done / could not).
+- Message request in a messenger with no recipient ⇒ «تو <app> به کی بفرستم؟»; no text ⇒ «به <name> چی بنویسم؟» — before the app opens;
+  the answer completes the request; «نه/ولش کن» cancels. App names that are everyday words («بله») count only after «تو/توی/در/با».
+
+## 16. Risk-tiered voice acceptance — `RiskTier.of`, `SensitiveBar`, `OwnerGate.forAction` (2.32.10)
+Sensitive tools: place_call, smart_call, send_message, share_file, remember, forget, read_page, schedule/edit/cancel task, risky taps, opening
+settings/messages/gallery/bank apps. **CAM++ engine only** (`SensitiveBar.applies`); Vosk keeps the 2.32.9 behaviour. Bar = owner's own clean
+scores mean − 1 σ, clamped to [max(0.55, accept + 0.10), 0.65] (≥ 10 scores; else the floor).
+
+| evidence | result |
+|---|---|
+| lock off / typed / low-risk tool | allow (low tier = normal turn acceptance) |
+| max(this turn, best VERIFIED turn of this conversation ≤ 120 s) ≥ bar | allow |
+| continuity: score of the mean vector of the previous verified clip of this conversation + this clip ≥ bar + 0.08 | allow |
+| otherwise | one short «یه بار دیگه بگو.» (second utterance) |
+| second: «نه/ولش کن» | cancelled |
+| second: this turn ≥ accept, second ≥ accept, mean vector of both ≥ bar + 0.08 | allow |
+| second: no vectors to combine | allow only if the second alone ≥ bar |
+| anything else | not done (model told: voice not sure; unlock or type) |
+
+Estimated (simulation, hypothesis — `evidence/sim-2.32.10-sensitive-tier.txt`): owner false reject 21 % single turn → 6.0 % after the
+second utterance (4.4 % with continuity, asked again 1.8 %); similar voice 2.45 % (= single-turn level); unrelated voice 0.
+
+## 17. Learning the owner's voice — `AdaptRule.decide` (2.32.10, CAM++ only)
+Vectors only, never audio; enrolment anchors fixed; add only clean (no own playback/overlap), SNR ≥ 12 dB, ≥ 120 frames, verified continuity,
+not a guest, score ≥ sensitive bar + 0.05 and agreeing with the anchors (≥ max(0.55, bar)); ≤ 6 per day; pool 12 (replace the weakest, else
+the oldest); learned samples that disagree with the anchors are pruned. The voiceprint setting is written only when the pool really changed.
+Vosk profiles keep the 2.32.9 `shouldAdapt`.

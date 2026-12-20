@@ -1,0 +1,162 @@
+volume media=11/15, engine=live (now live, session=false), liveModel=gemini-4-live, voice=Leda, systemVoice=null, systemFa=false, lastError=null
+calls today (PT 2026-12-20): gemini-3.1-flash-lite=61, gemini-3.5-flash-lite=196, gemini-4-helium=14, gemini-flash-lite-latest=2 (total 273)
+22:13:17 owner-lock: OWNER (owner verified) score=0.73 frames=542 audio=12980ms clean=yes lowBand=-13.7dB
+22:13:17 route: task (refers to the screen)
+22:13:20 latency: step 1 task gemini-4-helium model=2611ms screen=400ms +shot total=3041ms
+22:13:26 latency: step 2 task gemini-4-helium model=5472ms screen=131ms total=9105ms
+22:13:27 speak: 162 chars
+22:13:27 live gemini-4-live ready in 0ms (prewarmed)
+22:13:28 live gemini-4-live first audio in 1085ms
+22:13:28 latency: turn→first audio 13495ms
+22:13:28 timing: end-of-speech→first audio 14443ms (stt→first audio 11406ms)
+22:13:41 live gemini-4-live voice=Leda → 647042 bytes in 14609ms 
+22:13:42 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:13:43 live transcript ready in 686ms
+22:13:52 latency: stt 6664ms (2360ms audio) path=gemini:gemini-3.5-flash-lite
+22:13:52 timing: end-of-speech→stt 7410ms (end-of-speech wait 700ms)
+22:13:52 owner-lock: OWNER (owner verified) score=0.69 frames=115 audio=2360ms clean=yes lowBand=-15.2dB
+22:13:53 route: quick (short (4 words))
+22:13:54 latency: step 1 quick gemini-3.5-flash-lite model=1195ms screen=2ms total=1220ms
+22:13:54 route: quick → task (escalate: model asked for the screen)
+22:13:57 latency: step 2 task gemini-4-helium model=2740ms screen=159ms total=4122ms
+22:13:57 tone warm
+22:13:57 speak: 161 chars
+22:13:57 live gemini-4-live ready in 0ms (prewarmed)
+22:13:57 live gemini-4-live first audio in 600ms
+22:13:57 latency: turn→first audio 12153ms
+22:13:57 timing: end-of-speech→first audio 12897ms (stt→first audio 5487ms)
+22:14:11 live gemini-4-live voice=Leda → 620162 bytes in 13625ms 
+22:14:12 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:14:12 focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:14:12 wake: playback started (stage-1 sensitivity 100)
+22:14:13 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:14:13 wake: playback started (stage-1 sensitivity 100)
+22:15:15 wake: hit (final) under playback; Velora player paused
+22:15:16 wake under playback: Velora player paused for listening
+22:15:16 wake: playback stopped (stage-1 sensitivity 100)
+22:15:16 timing: hit→feedback 1000ms (beep + orb)
+22:15:17 session: focus already held (OWN_PAUSED)
+22:15:18 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:15:20 focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:15:20 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:15:20 wake: playback started (stage-1 sensitivity 100)
+22:15:21 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:15:21 wake: playback started (stage-1 sensitivity 100)
+22:15:23 wake: playback stopped (stage-1 sensitivity 100)
+22:15:24 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:15:33 wake: arm=SKIP (inCall=false, session=false, task=false)
+22:16:23 wake: hit (final)
+22:16:23 timing: hit→feedback 124ms (orb, cached greeting next)
+22:16:23 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:16:23 wake: bare name (name only) → greeting «جانم، بفرمایید.» (cached), then listening 8000ms
+22:16:23 timing: hit→greeting audio 667ms
+22:16:25 latency: quick line local finished after 2172ms
+22:16:25 latency: greeting done in 2224ms
+22:16:25 timing: hit→listening 2832ms
+22:16:26 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:16:26 live transcript ready in 655ms
+22:16:32 stt: no answer from gemini-3.5-flash-lite after 4061ms → second request gemini-3.1-flash-lite (fresh connection)
+22:16:35 latency: stt 6877ms (1740ms audio) path=gemini:gemini-3.5-flash-lite
+22:16:35 timing: end-of-speech→stt 7720ms (end-of-speech wait 700ms)
+22:16:35 owner-lock: OWNER (owner verified) score=0.63 frames=85 audio=1740ms clean=yes lowBand=-10.6dB
+22:16:35 route: local play_media (fast intent, no model call)
+22:16:37 session: media started; listening 7000ms for a follow-up over playback
+22:16:37 capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+22:16:39 latency: stt 1375ms (980ms audio) path=gemini:gemini-3.1-flash-lite
+22:16:39 timing: end-of-speech→stt 2137ms (end-of-speech wait 700ms)
+22:16:40 owner-lock: REPEAT (audio overlaps Velora's own sound (not scored) → ask to repeat once) score=— frames=0 audio=980ms clean=no(own playback in the first 980ms) lowBand=-17.0dB
+22:16:40 owner-lock: turn ignored (audio overlaps Velora's own sound (not scored) → ask to repeat once) speaker=UNSURE frames=0 replay=NONE
+22:16:40 speak: 27 chars
+22:16:40 live gemini-4-live ready in 1ms (prewarmed)
+22:16:40 live gemini-4-live first audio in 609ms
+22:16:40 latency: wake→first audio 17758ms
+22:16:40 timing: end-of-speech→first audio 3100ms (stt→first audio 963ms)
+22:16:43 live gemini-4-live voice=Leda → 125762 bytes in 3352ms 
+22:16:43 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:16:50 latency: stt 1784ms (4560ms audio) path=gemini:gemini-3.1-flash-lite
+22:16:50 timing: end-of-speech→stt 2444ms (end-of-speech wait 600ms)
+22:16:51 owner-lock: OWNER (owner verified) score=0.80 frames=191 audio=4560ms clean=yes lowBand=-12.2dB
+22:16:51 session: follow-up over media accepted=true (snr=۱۷٫۱ rawSnr=۴٫۷ ERLE=—dB, accept: media command)
+22:16:51 focus: playback restored (OWN_PAUSED)
+22:16:51 local song: «شاد مهر پیدا» via auto → [تأییدشده] «Hamishegi – Shadmehr Aghili | موزیکدل» از آهنگ‌ه
+22:16:52 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:16:52 wake: playback started (stage-1 sensitivity 100)
+22:17:09 wake: hit (partial) under playback; Velora player paused
+22:17:10 wake under playback: Velora player paused for listening
+22:17:10 timing: hit→feedback 581ms (beep + orb)
+22:17:10 wake: playback stopped (stage-1 sensitivity 100)
+22:17:11 session: focus already held (OWN_PAUSED)
+22:17:11 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:17:12 wake: arm=SKIP (inCall=false, session=true, task=false)
+22:17:13 owner-lock: REPEAT (unsure → ask to repeat once) score=0.11 frames=82 audio=5500ms clean=yes lowBand=-21.1dB
+22:17:13 owner-lock: turn ignored (unsure → ask to repeat once) speaker=REJECTED score=0.11 frames=82 replay=NONE replayScore=0.37
+22:17:16 latency: quick line local finished after 3763ms
+22:17:17 timing: hit→listening 7305ms
+22:17:17 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:17 live transcript ready in 660ms
+22:17:20 focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:17:20 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:17:20 wake: playback started (stage-1 sensitivity 100)
+22:17:21 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:17:21 wake: playback started (stage-1 sensitivity 100)
+22:17:27 wake: arm=SKIP (inCall=false, session=false, task=false)
+22:17:32 wake: playback stopped (stage-1 sensitivity 100)
+22:17:34 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:17:36 wake: hit (final)
+22:17:37 timing: hit→feedback 103ms (orb, cached greeting next)
+22:17:37 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:17:37 wake: bare name (name only) → greeting «بیدارم، بگو.» (cached), then listening 8000ms
+22:17:37 wake: arm=SKIP (inCall=false, session=true, task=false)
+22:17:37 timing: hit→greeting audio 674ms
+22:17:39 latency: quick line local finished after 1804ms
+22:17:39 latency: greeting done in 1888ms
+22:17:39 timing: hit→listening 2545ms
+22:17:39 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:40 live transcript ready in 1041ms
+22:17:44 latency: stt 1604ms (2380ms audio) path=gemini:gemini-3.1-flash-lite
+22:17:44 timing: end-of-speech→stt 2401ms (end-of-speech wait 600ms)
+22:17:44 owner-lock: OWNER (owner verified) score=0.73 frames=155 audio=2380ms clean=yes lowBand=-13.4dB
+22:17:44 route: local place_call (no model call)
+22:17:47 speak: 23 chars
+22:17:47 live gemini-4-live ready in 0ms (prewarmed)
+22:17:48 live gemini-4-live first audio in 759ms
+22:17:48 latency: wake→first audio 11568ms
+22:17:48 timing: end-of-speech→first audio 6909ms (stt→first audio 4508ms)
+22:17:50 live gemini-4-live voice=Leda → 112320 bytes in 3183ms 
+22:17:51 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:52 confirm: attempt 1 captured 1400ms voiced=320ms snr=17.3 ownAudio=0ms
+22:17:53 confirm: voice ACCEPT (verified score=0.54 frames=33)
+22:18:03 speak: 73 chars
+22:18:04 live gemini-4-live ready in 970ms
+22:18:05 live gemini-4-live first audio in 1622ms
+22:18:10 live gemini-4-live voice=Leda → 248642 bytes in 6889ms 
+22:18:11 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:18:17 wake: hit (final)
+22:18:17 timing: hit→feedback 138ms (orb, cached greeting next)
+22:18:17 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:18:17 wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+22:18:17 timing: hit→greeting audio 657ms
+22:18:17 wake: arm=SKIP (inCall=false, session=true, task=false)
+22:18:19 latency: quick line local finished after 1313ms
+22:18:19 latency: greeting done in 1390ms
+22:18:19 timing: hit→listening 2039ms
+22:18:19 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:18:19 live transcript ready in 694ms
+22:18:23 latency: stt 1994ms (2040ms audio) path=gemini:gemini-3.1-flash-lite
+22:18:23 timing: end-of-speech→stt 2988ms (end-of-speech wait 700ms)
+22:18:24 owner-lock: OWNER (owner verified) score=0.62 frames=103 audio=2040ms clean=yes lowBand=-14.7dB
+22:18:24 route: local place_call (no model call)
+22:18:27 speak: 23 chars
+22:18:27 live gemini-4-live ready in 0ms (prewarmed)
+22:18:27 live gemini-4-live first audio in 575ms
+22:18:27 latency: wake→first audio 10606ms
+22:18:27 timing: end-of-speech→first audio 7050ms (stt→first audio 4062ms)
+22:18:29 live gemini-4-live voice=Leda → 97922 bytes in 2733ms 
+22:18:30 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:18:31 confirm: attempt 1 captured 1420ms voiced=140ms snr=6.1 ownAudio=0ms
+22:18:32 confirm: voice ACCEPT (continuity: verified owner's task, score ≥ reject score=0.37 frames=26)
+22:18:43 speak: 73 chars
+22:18:44 live gemini-4-live ready in 912ms
+22:18:45 live gemini-4-live first audio in 1550ms
+22:18:50 live gemini-4-live voice=Leda → 241922 bytes in 6753ms 
+22:18:51 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)

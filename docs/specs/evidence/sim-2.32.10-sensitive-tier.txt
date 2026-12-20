@@ -1,0 +1,16 @@
+owner sigma lognormal mu=0.16 s=0.25 -> mean 0.625 sd 0.094 (empirical 0.625 0.097, n=26)
+generic(0.20) rho=0.31
+similar(0.40) rho=0.66
+
+Final rule (OwnerGate.forAction 2.32.10): first = max(turn, session best) >= bar, or continuity comb(prev verified clip, this clip) >= bar+0.08;
+else one «یه بار دیگه بگو»; second: s2 >= accept and comb(cmd, second) >= bar+0.08 (no vectors: s2 >= bar)
+bar=0.55 no continuity          owner: asked again 17.1%, FRR single-turn 21.3%, FRR after second 6.0% | FAR generic 0.0000% | FAR similar voice 2.45%
+bar=0.55 continuity             owner: asked again 1.8%, FRR single-turn 6.0%, FRR after second 4.4% | FAR generic 0.0000% | FAR similar voice 2.47%
+bar=0.55 no vectors (fallback)  owner: asked again 17.1%, FRR single-turn 21.3%, FRR after second 7.8% | FAR generic 0.0000% | FAR similar voice 3.21%
+bar=0.60 no continuity          owner: asked again 33.7%, FRR single-turn 37.8%, FRR after second 13.5% | FAR generic 0.0000% | FAR similar voice 0.14%
+bar=0.60 continuity             owner: asked again 9.2%, FRR single-turn 13.4%, FRR after second 7.2% | FAR generic 0.0000% | FAR similar voice 0.14%
+bar=0.60 no vectors (fallback)  owner: asked again 33.7%, FRR single-turn 37.8%, FRR after second 16.9% | FAR generic 0.0000% | FAR similar voice 0.18%
+bar=0.65 no continuity          owner: asked again 54.0%, FRR single-turn 58.2%, FRR after second 33.8% | FAR generic 0.0000% | FAR similar voice 0.00%
+bar=0.65 continuity             owner: asked again 29.6%, FRR single-turn 33.8%, FRR after second 22.2% | FAR generic 0.0000% | FAR similar voice 0.00%
+bar=0.65 no vectors (fallback)  owner: asked again 54.0%, FRR single-turn 58.2%, FRR after second 35.6% | FAR generic 0.0000% | FAR similar voice 0.00%
+reference: similar voice passes the LOW tier (accept 0.45) on 34.8% of turns; single-turn sensitive (>=0.55) 2.43%

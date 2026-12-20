@@ -1,4 +1,31 @@
-# Velora — Handoff for the next agent (2026-12-20, main = 2.32.8; branch hark-2.32.9 / PR for 2.32.9 open)
+# Velora — Handoff for the next agent (2026-12-20, main = 2.32.8; branch hark-2.32.9 / PR #22 = 2.32.9 + 2.32.10)
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۰ (vc100)** روی همان شاخه‌ی `hark-2.32.9` (PR #22، بالای ۲.۳۲.۹) — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۱۰ (لاگ‌های گوشی ۲.۳۲.۹، ۲۲:۱۲–۲۲:۱۹):** شش قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §12–§17): §12 گوش دادن روی آهنگ خود
+> ولورا (آرام شدن ۱۵ dB همان لحظه‌ی حرف، میکروفون بی‌جا باز نمی‌شود، بیدارباش ضعیفِ «لورا/ولی را» همیشه به سنجش ابری اسم می‌رسد)، §13 سیم تماس
+> (`SimRule` + `placeCall` با سیم)، §14 قفل صفحه (یک بار «اول قفل گوشی رو باز کن»)، §15 کار بی‌صدا تمام نمی‌شود + گیرنده/متن پیام اول، §16 کار
+> حساس با مرز بالاتر فقط برای CAM++ و یک «یه بار دیگه بگو» با شواهد ترکیبی (رد کاذب صاحب گوشی ≈۲۱٪ → ≈۶٪، تخمین شبیه‌سازی)، §17 یادگیری صدا
+> امن (فقط CAM++، نوشتن نمایه فقط با تغییر واقعی). جزئیات، اثبات‌شده/فرضیه، آزمون گوشی: `docs/specs/device-2.32.9-fixes.md` (تست `Policy23210Test`).
+> ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.10 (device-2.32.9-fixes.md §5). Measure the real owner false-reject of §16 from the `owner-lock: tier=sensitive`
+lines before touching any number; if the owner is asked «یه بار دیگه بگو» often, lower nothing — check continuity first. Then STT latency.
+
+## 2.32.10 in one table (English)
+| what | where |
+|---|---|
+| §12 duck own music on near-end voice; AEC reference gain timeline; mic kept open | `Policy23210.kt` → `OwnPlaybackListen` (Detector/Controller), `WakeReopen`; `EchoReference.kt` → `GainTimeline`, `PlaybackEchoRef.gainChange`, `OwnAecTap` (blockTap, `releaseDuck`); `EchoCancel.kt` → `AecStream.blockTap/holdAdaptation`; `LocalPlayer.listenDuck/listenKeep`; `WakeWordService` (WakeReopen) |
+| §12 variant wake → cloud check decides | `WakeMatcher.playbackVariant/spotPlayback`; `WakeWordService.wakeIn` (`lastSpotVariant`, `hitVariant`) → `onWakeDone(variant)` → `AgentService.startVoiceSession(wakeVariant)`; `VariantWake.musicRule/decide` in the stage-2 block |
+| §13 SIM | `SimRule`, `SimPhrase`, `SimChooser`; `CommActions` (place call), `CallIntent` (`SIM_UNANSWERED`), `CallText`; `Prefs.contactLastSim`; `AgentService.askOnce` |
+| §14 locked | `LockedPath`; `AgentRunner` (first task step); `VoiceSecurityHub.gate` (one unlock line per task) |
+| §15 | `TaskEnd` (`AgentService.runTask`, `replyCount`); `MessageSlots` (`AgentRunner.slotGate`), `EVERYDAY_WORD_APPS` |
+| §16 | `RiskTier`, `SensitiveBar` (`applies`, `COMBINED_MARGIN`), `VoiceCombine`; `OwnerLock.kt` → `OwnerGate.forAction`; `VoiceSecurityHub.gate` (`turnVec`, `sessionVecs`, `scoreVec`); `AgentService.secondUtterance/askOnce` |
+| §17 | `AdaptRule` (`changed`, `prune`), `ClipSnr`; `VoiceSecurityHub.accept` (CAM++ only), `Prefs.ownerScoreHistory/adaptDay` |
+| Tests / evidence | `Policy23210Test` (23 tests); `PlaybackWakeSim`; `docs/specs/evidence/device-2.32.9-*.txt`, `sim-2.32.10-sensitive-tier.{py,txt}`; playback sim tools were in the agent workspace only (`simwake/`) |
+
+---
+
+## (previous) 2.32.9 handoff
 
 > **وضعیت:** `main` = ۲.۳۲.۸ (vc98، 784f6e4). **۲.۳۲.۹ (vc99)** روی شاخه‌ی `hark-2.32.9` با PR تازه به main — **merge فقط با تأیید صریح صاحب پروژه.**
 > **۲.۳۲.۹ (لاگ‌های گوشی ۲.۳۲.۸، ۲۰:۱۰–۲۱:۱۶):** پنج قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §7–§11): §7 متن روی صفحه = متن اجرا

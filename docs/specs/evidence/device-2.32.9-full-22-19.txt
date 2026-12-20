@@ -1,0 +1,1075 @@
+Velora 2.32.9 (99) — audio diagnostics
+device: samsung SM-A266B, Android 17 (SDK 37)
+wake: enabled=true sensitivity=100 screenOff=true ownAec=true listenVolume=100%
+platform effects: AEC=true NS=true
+now: mic=VOICE_RECOGNITION aec=true ns=false agc=false owner=wake aec=false delay=39.4ms ERLE=7.2dB vad=— lastWake=no result lastStt=3 نویسه از 1420ms صدا (gemini:gemini-3.1-flash-lite)
+security: ownerLock(speakerVerify)=true enrolled=true engine=campplus-zh-en-v1 v2 samples=8+12 model=true antiReplay=true lockStrict=true accept=0.45 reject=0.33 loo=0.85±0.04 guest=IDLE
+player: active=true playing=false engine=codec+AudioTrack held=false
+accessibility: state=RUNNING enabledInSettings=true bound=true restrictedSettings=unknown
+crashes: 0 (fatal 0)
+----
+22:08:10.955 [schedule] rearm reason=APP_START armed=0 orphans=0 exact=true
+22:08:11.422 [a11y] state=STARTING enabledInSettings=true bound=false restrictedSettings=unknown
+22:08:11.584 [schedule] rearm reason=BOOT armed=0 orphans=0 exact=true
+22:08:12.082 [a11y] service connected (2.32.9)
+22:08:13.391 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:08:13.585 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:08:13.585 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:08:16.842 [wake] final: name in guess #1/1, score gap 0.00 [voiced -22.5 dBFS, peak -8.3 dBFS, clipped 0.00%]
+22:08:16.843 [app] wake: hit (final)
+22:08:16.843 [wake] HIT (final) music=false ownPaused=false off
+22:08:16.851 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+22:08:17.026 [app] timing: hit→feedback 174ms (beep + orb)
+22:08:17.138 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:08:17.330 [wake] plan: serial=orb→beep→listen parallel=none
+22:08:17.347 [wake] name only, stage-1 confident → cloud name check skipped
+22:08:17.347 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+22:08:17.488 [app] wake: bare name (name only) → no greeting audio cached yet: listening now 8000ms (greetings prepared in background)
+22:08:17.781 [app] timing: hit→listening 930ms
+22:08:17.784 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:08:17.850 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:08:17.880 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:08:18.457 [app] live transcript ready in 678ms
+22:08:21.602 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:08:21.842 [turn] speech onset at 3940ms (noise=44 thr=150 rms=190 prior=0)
+22:08:22.857 [turn] capture end: silence, 1320ms audio, voiced=260ms snr=5.9 rawSnr=4.4
+22:08:22.938 [owner-lock] first command after a bare-name wake: voice check on the command only (1320ms; name 1400ms not joined, scored on its own)
+22:08:23.550 [security] turn check: speaker=UNSURE score=-0.02 frames=46 replay=NONE lowBand=-17.2dB (1400ms audio, spk compute 56ms, thr=0.45 reject<0.33)
+22:08:23.563 [security] turn check: speaker=UNSURE score=0.08 frames=27 replay=NONE lowBand=-12.8dB (1320ms audio, spk compute 34ms, thr=0.45 reject<0.33)
+22:08:24.399 [gain] stt gain +18.0dB (voiced -46.6 → -28.6 dBFS)
+22:08:24.404 [stt] hedge after 3995ms (adaptive, 12 samples of gemini-3.5-flash-lite, 1320ms audio)
+22:08:27.350 [stt] context: confidence=0.83 uncertain=آن کارم→اون کارم(0.60) structured=true vocab=76 turns=6
+22:08:27.350 [app] latency: stt 4274ms (1320ms audio) path=gemini:gemini-3.5-flash-lite
+22:08:27.350 [app] timing: end-of-speech→stt 5112ms (end-of-speech wait 700ms)
+22:08:27.350 [stt] path=gemini:gemini-3.5-flash-lite chars=27 audio=1320ms text=«نه، اون کارم نمی تونم بکنم.»
+22:08:27.520 [owner-lock] wake name check: speaker=UNSURE score=-0.02 frames=46 replay=NONE → not verified
+22:08:27.589 [owner-lock] first turn: REPEAT (too short to verify → ask to repeat once) score=0.08 frames=27 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=short sessionVerified=false
+22:08:27.589 [app] owner-lock: REPEAT (too short to verify → ask to repeat once) score=0.08 frames=27 audio=1320ms clean=yes lowBand=-12.8dB
+22:08:27.590 [app] owner-lock: turn ignored (too short to verify → ask to repeat once) speaker=UNSURE score=0.08 frames=27 replay=NONE
+22:08:27.590 [owner-lock] repeat plan: say_repeat (ownPlaybackDirty=false playing=false blank=false)
+22:08:27.621 [app] speak: 50 chars
+22:08:27.629 [app] live gemini-4-live ready in 1ms (prewarmed)
+22:08:28.341 [app] live gemini-4-live first audio in 712ms
+22:08:28.341 [app] latency: wake→first audio 11489ms
+22:08:28.341 [app] timing: end-of-speech→first audio 6103ms (stt→first audio 991ms)
+22:08:32.207 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+22:08:32.213 [session] ended: stage=after-stt turns=1 cancelled=true quiet=false
+22:08:32.377 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:08:32.519 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:08:32.519 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:08:32.857 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:08:37.051 [wake] final: name not in 2 guesses (top score 171.72, closest word distance 3) [voiced -23.0 dBFS, peak -8.9 dBFS, clipped 0.00%] guesses «آهنگ بذار برم» | «آهنگ بزار برم»
+22:08:37.587 [app] live gemini-4-live ready in 947ms
+22:08:39.899 [app] live gemini-4-live voice=Leda → 80160 bytes in 3258ms 
+22:08:39.915 [app] quick: cached 1670ms (v9_ack9_Leda_37e0d76d.pcm)
+22:08:40.920 [app] live gemini-4-live ready in 975ms
+22:08:42.374 [wake] final: name in guess #1/3, score gap 0.00 [voiced -26.6 dBFS, peak -9.9 dBFS, clipped 0.00%]
+22:08:42.375 [app] wake: hit (final)
+22:08:42.375 [wake] HIT (final) music=false ownPaused=false off
+22:08:42.389 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+22:08:42.518 [app] timing: hit→feedback 129ms (beep + orb)
+22:08:42.529 [app] live gemini-4-live voice=Leda → 52802 bytes in 2584ms  Socket closed
+22:08:42.534 [app] quick: background greeting audio deferred (a wake/turn started); retry after the session
+22:08:42.534 [app] quick: 1 greeting(s) prepared in background for instant playback
+22:08:42.609 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:08:42.770 [wake] plan: serial=orb→beep→listen parallel=none
+22:08:42.783 [wake] name only, stage-1 confident → cloud name check skipped
+22:08:42.783 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+22:08:42.881 [wake] context greeting (time) «بیدارم، بگو.»
+22:08:42.883 [app] wake: bare name (name only) → greeting «بیدارم، بگو.» (cached), then listening 8000ms
+22:08:42.963 [app] timing: hit→greeting audio 574ms
+22:08:44.649 [app] latency: quick line local finished after 1752ms
+22:08:44.732 [app] latency: greeting done in 1848ms
+22:08:44.804 [app] timing: hit→listening 2415ms
+22:08:44.806 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:08:44.878 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:08:44.909 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:08:45.245 [turn] speech onset at 320ms (noise=68 thr=178 rms=1818 prior=34)
+22:08:45.462 [app] live transcript ready in 660ms
+22:08:46.651 [turn] capture end: silence, 1700ms audio, voiced=800ms snr=20.7 rawSnr=0.0
+22:08:46.751 [owner-lock] first command after a bare-name wake: voice check on the command only (1700ms; name 1400ms not joined, scored on its own)
+22:08:46.895 [gain] stt gain +7.6dB (voiced -27.6 → -20.0 dBFS)
+22:08:46.913 [stt] hedge after 3994ms (adaptive, 13 samples of gemini-3.5-flash-lite, 1700ms audio)
+22:08:47.243 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=-6.2dB (1400ms audio, spk compute 1ms, thr=0.45 reject<0.33)
+22:08:47.321 [security] turn check: speaker=VERIFIED score=0.61 frames=79 replay=NONE lowBand=-12.0dB (1700ms audio, spk compute 81ms, thr=0.45 reject<0.33)
+22:08:49.568 [stt] context: confidence=0.95 uncertain= structured=true vocab=76 turns=6
+22:08:49.569 [app] latency: stt 2685ms (1700ms audio) path=gemini:gemini-3.5-flash-lite
+22:08:49.569 [app] timing: end-of-speech→stt 3518ms (end-of-speech wait 700ms)
+22:08:49.569 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=1700ms text=«آهنگ بذار»
+22:08:49.721 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+22:08:49.806 [owner-lock] first turn: OWNER (owner verified) score=0.61 frames=79 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:08:49.807 [app] owner-lock: OWNER (owner verified) score=0.61 frames=79 audio=1700ms clean=yes lowBand=-12.0dB
+22:08:49.820 [turn] transcript shown=«آهنگ بذار.» stt=«آهنگ بذار» → stt (same text)
+22:08:50.057 [duplex] mic open while working (task=true)
+22:08:50.104 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (0/2))
+22:08:50.214 [app] route: local play_media (fast intent, no model call)
+22:08:50.214 [turn] route local play_media (fast intent) text=«آهنگ بذار»
+22:08:50.336 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+22:08:50.336 [player] route IN_APP_PLAYER (locked=false)
+22:08:50.367 [player] start #0 via codec
+22:08:50.413 [player] media playback service in foreground
+22:08:50.714 [player] first buffer playing after 348ms (AEC reference live=true)
+22:08:50.716 [barge] own AEC on (timestamps: track=false, mic=true)
+22:08:50.756 [player] first audio confirmed after 354ms
+22:08:50.764 [action] play_media → [تأییدشده] «BI Man – Erfan Tahmasbi» از آهنگ‌های خود گوشی در…
+22:08:50.853 [turn] reply «پخش «BI Man – Erfan Tahmasbi»» (success=true)
+22:08:50.940 [barge-vad] onset hold: Velora's own sound (earcon until +620ms, ref=0, speaking 8044ms) → no barge-in yet
+22:08:50.964 [barge-vad] end: assistant stopped speaking, frames=37 maxMic=247 maxMic/thr=0.71 onsets=0 cancels=0
+22:08:51.613 [app] session: media started; listening 7000ms for a follow-up over playback
+22:08:51.618 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+22:08:51.637 [player] audio focus change GAIN (playing=true, 1271ms after start)
+22:08:51.717 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+22:08:51.767 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:08:51.817 [turn] own AEC on (timestamps: track=true, mic=true)
+22:08:52.118 [turn] onset held: own AEC not converged yet (rms=200 < 450) — music echo, not speech
+22:08:52.981 [turn] speech onset at 1200ms (noise=57 thr=150 rms=624 prior=0)
+22:08:53.843 [turn] AEC delay locked at 39.8 ms (GCC locks=3, track timestamps=true; filter shifted, not reset)
+22:08:55.282 [turn] own playback NOT paused: only 0ms speech evidence (< 400ms) — likely its own echo
+22:08:55.283 [turn] capture end: level drop over playback, 2600ms audio, voiced=2400ms snr=35.8 rawSnr=11.4 aec=ERLE≈7.7dB delay=39.8ms track=true resyncs=1 transfers=28 dtFrozen=10blk warm=false
+22:08:55.283 [turn] own playback audible in the first 2600ms of this turn (excluded from the voice check)
+22:08:55.434 [stt] contaminated clip → context without recent songs/turns (vocab 76→76, turns 6→0)
+22:08:55.455 [stt] hedge after 4183ms (adaptive, 14 samples of gemini-3.5-flash-lite, 2600ms audio)
+22:08:55.709 [owner-lock] own-playback clip: whole clip scored 0.14 frames=101 → rejected (only a VERIFIED score counts; Velora's own music can only lower it)
+22:08:55.827 [security] turn check: speaker=UNSURE frames=0 replay=NONE replayScore=0.33 (no x-vector: too little speech) lowBand=-26.7dB (2600ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+22:08:55.827 [owner-lock] clip audit: own playback in the first 2600ms → not scored → contaminated (never 'other voice')
+22:08:57.688 [session] orb tap → end conversation (voice=thinking running=false)
+22:08:57.689 [session] endVoiceSession(userStopped=true) from MainActivity.orbTapped:841
+22:08:57.695 [session] ended: stage=stt turns=2 cancelled=true quiet=false
+22:08:57.811 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:08:57.938 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:08:57.938 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:08:57.977 [wake] own AEC on (timestamps: track=true, mic=true)
+22:08:57.982 [app] wake: playback started (stage-1 sensitivity 100)
+22:08:58.318 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:09:02.508 [wake] final: name not in 7 guesses (top score 110.09, closest word distance 4) (playback) aec ERLE≈4dB [voiced -10.0 dBFS, peak 0.0 dBFS, clipped 0.40%] guesses «میدونی به» | «میدونی بشه» | «می‌دونی به» | «بدون به» | «می‌دونی بشه»
+22:09:02.513 [wake] AEC delay locked at 79.9 ms (GCC locks=15, track timestamps=true; filter shifted, not reset)
+22:09:02.964 [app] live gemini-4-live ready in 939ms
+22:09:04.517 [app] live gemini-4-live voice=Leda → 38402 bytes in 2491ms 
+22:09:04.532 [app] quick: cached 800ms (v9_ack9_Leda_e1ce0f3d.pcm)
+22:09:05.483 [app] live gemini-4-live ready in 917ms
+22:09:05.526 [wake] final: name not in 1 guesses (top score 71.89, closest word distance 2) (playback) aec ERLE≈1dB [voiced -14.3 dBFS, peak 0.0 dBFS, clipped 0.06%] guesses «باران»
+22:09:05.645 [wake] AEC delay locked at 19.9 ms (GCC locks=18, track timestamps=true; filter shifted, not reset)
+22:09:07.284 [app] live gemini-4-live voice=Leda → 53760 bytes in 2718ms 
+22:09:07.302 [app] quick: cached 1120ms (v9_ack9_Leda_59b6af16.pcm)
+22:09:08.265 [app] live gemini-4-live ready in 929ms
+22:09:10.719 [app] live gemini-4-live voice=Leda → 86400 bytes in 3383ms 
+22:09:10.732 [app] quick: cached 1800ms (v9_ack9_Leda_3b3a5fc0.pcm)
+22:09:11.736 [app] live gemini-4-live ready in 973ms
+22:09:14.349 [app] live gemini-4-live voice=Leda → 92160 bytes in 3585ms 
+22:09:14.366 [app] quick: cached 1920ms (v9_ack9_Leda_d137bd67.pcm)
+22:09:15.330 [app] live gemini-4-live ready in 932ms
+22:09:16.202 [wake] final: name not in 3 guesses (top score 110.22, closest word distance 1) (playback) aec ERLE≈4dB [voiced -17.2 dBFS, peak -2.2 dBFS, clipped 0.00%] guesses «ما را» | «مارا» | «بار»
+22:09:17.605 [app] live gemini-4-live voice=Leda → 74402 bytes in 3207ms 
+22:09:17.620 [app] quick: cached 1550ms (v9_ack9_Leda_e9e45f55.pcm)
+22:09:18.508 [wake] final: name not in 2 guesses (top score 54.83, closest word distance 2) (playback) aec ERLE≈10dB [voiced -21.4 dBFS, peak -6.8 dBFS, clipped 0.00%] guesses «بار» | «با»
+22:09:18.574 [app] live gemini-4-live ready in 918ms
+22:09:21.029 [app] live gemini-4-live voice=Leda → 84962 bytes in 3372ms 
+22:09:21.045 [app] quick: cached 1770ms (v9_ack9_Leda_784d2c2.pcm)
+22:09:22.016 [app] live gemini-4-live ready in 941ms
+22:09:24.493 [wake] final: name in guess #2/4, score gap 0.01 (playback) aec ERLE≈6dB [voiced -18.0 dBFS, peak -2.4 dBFS, clipped 0.00%]
+22:09:24.503 [player] paused for listening
+22:09:24.521 [app] wake: hit (final) under playback; Velora player paused
+22:09:24.522 [wake] HIT (final) music=true ownPaused=true ERLE≈6.3dB delay=19.9ms track=true resyncs=4 transfers=198 dtFrozen=436blk warm=false diverged=20blk resets=0
+22:09:24.793 [owner-lock] wake hit: continue score=0.09 frames=63 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (2100ms audio, 174ms)
+22:09:24.794 [focus] Velora player paused for listening
+22:09:24.795 [app] wake under playback: Velora player paused for listening
+22:09:24.851 [app] timing: hit→feedback 322ms (beep + orb)
+22:09:24.940 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:09:26.051 [app] live gemini-4-live voice=Leda → 162722 bytes in 4976ms 
+22:09:26.055 [app] ⚠ Live did not read verbatim (possessive changed from 'your' to 'my'): expected «صِدات رو دُرُست نَشِناختَم؛ یه بارِ دیگه بِگو.» heard «صدام رو درست نشناختی؟ یه بار دیگه میگم.»
+22:09:26.055 [voice] ⚠ Live did not read verbatim (possessive changed from 'your' to 'my'): expected «صِدات رو دُرُست نَشِناختَم؛ یه بارِ دیگه بِگو.» heard «صدام رو درست نشناختی؟ یه بار دیگه میگم.»
+22:09:26.056 [app] quick: «صِدات رو دُرُست نَشِناختَم؛ یه» read differently (possessive changed from 'your' to 'my') → once more, strict
+22:09:26.415 [wake] command capture done: 4000ms (pre-roll 2100ms of 6300ms [vosk name start 38.01s, was 3300ms], after hit 1900ms) end=silence endSilence=900ms voiced=300ms thr=300 final=true inline=false nameOnly=true strong=false, inline words after name=false
+22:09:26.415 [wake] wake clip under playback: voice check uses only audio after the pause (2400ms of 4000ms skipped)
+22:09:26.420 [app] session: focus already held (OWN_PAUSED)
+22:09:26.497 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:09:26.604 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+22:09:26.610 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (4000ms)
+22:09:26.693 [app] wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+22:09:26.716 [stt] hedge after 4200ms (adaptive, 14 samples of gemini-3.5-flash-lite, 4000ms audio)
+22:09:26.762 [app] timing: hit→greeting audio 2233ms
+22:09:27.013 [app] live gemini-4-live ready in 955ms
+22:09:27.933 [app] latency: quick line local finished after 1226ms
+22:09:27.966 [app] latency: greeting done in 1273ms
+22:09:28.034 [app] timing: hit→listening 3505ms
+22:09:28.038 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:09:28.101 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:09:28.127 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:09:28.691 [app] live transcript ready in 658ms
+22:09:31.568 [app] live gemini-4-live voice=Leda → 174720 bytes in 5510ms 
+22:09:31.593 [app] quick: cached 3640ms (v9_ack9_Leda_3de98ce7.pcm)
+22:09:31.594 [app] quick: 7 greeting(s) prepared in background for instant playback
+22:09:31.669 [turn] speech onset at 3480ms (noise=30 thr=150 rms=360 prior=42)
+22:09:32.737 [turn] capture end: silence, 1380ms audio, voiced=200ms snr=11.6 rawSnr=10.9
+22:09:32.820 [owner-lock] first command after a bare-name wake: voice check on the command only (1380ms; name 4000ms not joined, scored on its own — name not clean, not used)
+22:09:32.883 [gain] stt gain +18.0dB (voiced -43.4 → -25.4 dBFS)
+22:09:32.897 [stt] hedge after 4008ms (adaptive, 15 samples of gemini-3.5-flash-lite, 1380ms audio)
+22:09:33.237 [security] turn check: speaker=UNSURE score=0.06 frames=29 replay=NONE lowBand=-12.0dB (1380ms audio, spk compute 30ms, thr=0.45 reject<0.33)
+22:09:33.955 [stt] context: confidence=0.89 uncertain=اهنگ→اهنگ(0.89) structured=true vocab=76 turns=6
+22:09:33.957 [app] latency: stt 1086ms (1380ms audio) path=gemini:gemini-3.5-flash-lite
+22:09:33.957 [app] timing: end-of-speech→stt 1837ms (end-of-speech wait 700ms)
+22:09:33.957 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=1380ms text=«اهنگ بذار»
+22:09:34.152 [owner-lock] first turn: REPEAT (too short to verify → ask to repeat once) score=0.06 frames=29 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=short sessionVerified=false
+22:09:34.153 [app] owner-lock: REPEAT (too short to verify → ask to repeat once) score=0.06 frames=29 audio=1380ms clean=yes lowBand=-12.0dB
+22:09:34.153 [app] owner-lock: turn ignored (too short to verify → ask to repeat once) speaker=UNSURE score=0.06 frames=29 replay=NONE
+22:09:34.153 [owner-lock] repeat plan: say_repeat (ownPlaybackDirty=false playing=false blank=false)
+22:09:34.186 [app] speak: 50 chars
+22:09:34.192 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:09:34.859 [app] live gemini-4-live first audio in 666ms
+22:09:34.860 [app] latency: wake→first audio 10064ms
+22:09:34.861 [app] timing: end-of-speech→first audio 2740ms (stt→first audio 903ms)
+22:09:38.694 [app] live gemini-4-live voice=Leda → 176642 bytes in 4501ms 
+22:09:38.793 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:09:38.875 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:09:38.914 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:09:39.461 [app] live transcript ready in 692ms
+22:09:41.138 [turn] speech onset at 2200ms (noise=39 thr=150 rms=220 prior=27)
+22:09:45.891 [turn] capture end: silence, 5060ms audio, voiced=3260ms snr=34.2 rawSnr=4.3
+22:09:46.023 [gain] stt gain +7.5dB (voiced -27.5 → -20.1 dBFS)
+22:09:46.041 [stt] hedge after 4200ms (adaptive, 16 samples of gemini-3.5-flash-lite, 5060ms audio)
+22:09:46.487 [security] turn check: speaker=REJECTED score=0.25 frames=283 replay=NONE replayScore=0.23 lowBand=-1.6dB (5060ms audio, spk compute 149ms, thr=0.45 reject<0.33)
+22:09:47.456 [stt] context: confidence=0.89 uncertain=سارا→سارا(0.50) structured=true vocab=76 turns=6
+22:09:47.463 [app] latency: stt 1451ms (5060ms audio) path=gemini:gemini-3.5-flash-lite
+22:09:47.464 [app] timing: end-of-speech→stt 2099ms (end-of-speech wait 600ms)
+22:09:47.464 [stt] path=gemini:gemini-3.5-flash-lite chars=19 audio=5060ms text=«سلام سارا آهنگ بذار»
+22:09:47.662 [owner-lock] first turn: IGNORE (other voice) score=0.25 frames=283 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=rejected sessionVerified=false retried
+22:09:47.662 [app] owner-lock: IGNORE (other voice) score=0.25 frames=283 audio=5060ms clean=yes lowBand=-1.6dB
+22:09:47.662 [app] owner-lock: turn ignored (other voice) speaker=REJECTED score=0.25 frames=283 replay=NONE replayScore=0.23
+22:09:47.705 [session] ended: stage=after-stt turns=2 cancelled=false quiet=true
+22:09:47.724 [player] resumed after listening
+22:09:47.743 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:09:47.743 [focus] released OWN_PAUSED resumedOwn=true
+22:09:48.439 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:09:48.564 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:09:48.565 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:09:48.610 [wake] own AEC on (timestamps: track=true, mic=true)
+22:09:48.615 [app] wake: playback started (stage-1 sensitivity 100)
+22:09:49.687 [wake] AEC delay locked at 24.0 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:09:50.983 [wake] final: name not in 7 guesses (top score 53.56, closest word distance 2) (playback) aec ERLE≈2dB [voiced -23.4 dBFS, peak -12.9 dBFS, clipped 0.00%] guesses «راوی» | «رفتی» | «چرا» | «را» | «رو»
+22:09:52.426 [wake] final: name not in 7 guesses (top score 35.67, closest word distance 2) (playback) aec ERLE≈0dB [voiced -11.4 dBFS, peak -0.3 dBFS, clipped 0.00%] guesses «صدای دارم» | «صدای داره» | «صدای دار» | «صدای دارد» | «صدایی داره»
+22:09:53.001 [app] live gemini-4-live ready in 921ms
+22:09:56.170 [wake] final: name not in 6 guesses (top score 98.88, closest word distance 2) (playback) aec ERLE≈0dB [voiced -9.0 dBFS, peak 0.0 dBFS, clipped 0.21%] guesses «دادن داری» | «از دادن داری» | «بعد از دادن داری» | «سر دادن داری» | «من از دادن داری»
+22:09:57.443 [app] live gemini-4-live voice=Leda → 178082 bytes in 5362ms 
+22:09:57.467 [app] quick: cached 3710ms (v9_ack9_Leda_17c7e76c.pcm)
+22:09:57.467 [app] quick: 1 greeting(s) prepared in background for instant playback
+22:09:57.592 [player] paused for listening
+22:09:57.609 [app] wake: hit (partial) under playback; Velora player paused
+22:09:57.609 [wake] HIT (partial) music=true ownPaused=true ERLE≈1.3dB delay=24.0ms track=true resyncs=2 transfers=49 dtFrozen=188blk warm=false diverged=1blk resets=0
+22:09:57.950 [owner-lock] wake hit: continue score=0.40 frames=64 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (1800ms audio, 227ms)
+22:09:57.953 [focus] Velora player paused for listening
+22:09:57.954 [app] wake under playback: Velora player paused for listening
+22:09:58.030 [app] timing: hit→feedback 408ms (beep + orb)
+22:09:58.570 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:09:59.601 [wake] command capture done: 3800ms (pre-roll 1800ms of 1800ms [energy cut], after hit 2000ms) end=silence endSilence=900ms voiced=300ms thr=300 final=false inline=false nameOnly=true strong=false, inline words after name=false
+22:09:59.601 [wake] wake clip under playback: voice check uses only audio after the pause (2100ms of 3800ms skipped)
+22:09:59.604 [app] session: focus already held (OWN_PAUSED)
+22:09:59.683 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:09:59.780 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+22:09:59.790 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (3800ms)
+22:09:59.878 [app] wake: bare name (name only) → greeting «جانم؟» (cached), then listening 8000ms
+22:09:59.907 [stt] hedge after 4200ms (adaptive, 17 samples of gemini-3.5-flash-lite, 3800ms audio)
+22:09:59.959 [app] timing: hit→greeting audio 2337ms
+22:10:01.851 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:10:02.253 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+22:10:02.261 [session] ended: stage=wake clip turns=0 cancelled=true quiet=false
+22:10:02.938 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:10:03.049 [player] resumed after listening
+22:10:03.062 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:10:03.062 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:10:03.071 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:10:03.071 [focus] released OWN_PAUSED resumedOwn=true
+22:10:03.100 [wake] own AEC on (timestamps: track=true, mic=true)
+22:10:03.105 [app] wake: playback started (stage-1 sensitivity 100)
+22:10:03.598 [player] paused for listening
+22:10:03.622 [focus] Velora player paused for listening
+22:10:03.623 [app] session: focus Velora player paused for listening
+22:10:03.663 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+22:10:03.704 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:10:04.334 [app] timing: hit→listening 6711ms
+22:10:04.340 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+22:10:04.442 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:10:04.482 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:10:04.841 [turn] speech onset at 340ms (noise=67 thr=176 rms=2229 prior=33)
+22:10:05.001 [app] live transcript ready in 669ms
+22:10:06.862 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:10:07.421 [turn] capture end: silence, 2880ms audio, voiced=1960ms snr=24.4 rawSnr=0.0
+22:10:07.563 [gain] stt gain +4.9dB (voiced -24.9 → -20.0 dBFS)
+22:10:07.577 [stt] hedge after 4200ms (adaptive, 17 samples of gemini-3.5-flash-lite, 2880ms audio)
+22:10:07.972 [security] turn check: speaker=REJECTED score=0.20 frames=200 replay=NONE replayScore=0.30 lowBand=-31.2dB (2880ms audio, spk compute 106ms, thr=0.45 reject<0.33)
+22:10:10.530 [stt] context: confidence=0.83 uncertain=سارا صدای منو داری→سارا صدای منو داری؟(0.83) structured=true vocab=76 turns=6
+22:10:10.532 [app] latency: stt 2976ms (2880ms audio) path=gemini:gemini-3.5-flash-lite
+22:10:10.532 [app] timing: end-of-speech→stt 3625ms (end-of-speech wait 600ms)
+22:10:10.532 [stt] path=gemini:gemini-3.5-flash-lite chars=19 audio=2880ms text=«سارا صدای منو داری؟»
+22:10:10.731 [owner-lock] first turn: IGNORE (other voice) score=0.20 frames=200 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=rejected sessionVerified=false
+22:10:10.732 [app] owner-lock: IGNORE (other voice) score=0.20 frames=200 audio=2880ms clean=yes lowBand=-31.2dB
+22:10:10.732 [app] owner-lock: turn ignored (other voice) speaker=REJECTED score=0.20 frames=200 replay=NONE replayScore=0.30
+22:10:10.777 [session] ended: stage=after-stt turns=0 cancelled=false quiet=true
+22:10:10.800 [player] resumed after listening
+22:10:10.819 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:10:10.819 [focus] released OWN_PAUSED resumedOwn=true
+22:10:11.522 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:10:11.651 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:10:11.651 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:10:11.698 [wake] own AEC on (timestamps: track=true, mic=true)
+22:10:11.703 [app] wake: playback started (stage-1 sensitivity 100)
+22:10:12.756 [wake] AEC delay locked at 37.1 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:10:14.788 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:10:16.050 [player] paused for listening
+22:10:16.066 [app] wake: hit (partial) under playback; Velora player paused
+22:10:16.066 [wake] HIT (partial) music=true ownPaused=true ERLE≈0.0dB delay=37.1ms track=true resyncs=0 transfers=39 dtFrozen=0blk warm=false diverged=5blk resets=0
+22:10:16.372 [owner-lock] wake hit: continue score=0.36 frames=120 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (3300ms audio, 224ms)
+22:10:16.374 [focus] Velora player paused for listening
+22:10:16.374 [app] wake under playback: Velora player paused for listening
+22:10:16.429 [app] timing: hit→feedback 357ms (beep + orb)
+22:10:16.650 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:10:20.682 [wake] command capture done: 8000ms (pre-roll 3300ms of 4400ms [energy cut], after hit 4700ms) end=silence endSilence=1500ms voiced=1700ms thr=321 final=false inline=false nameOnly=false strong=false, inline words after name=true
+22:10:20.682 [wake] wake clip under playback: voice check uses only audio after the pause (3600ms of 8000ms skipped)
+22:10:20.691 [app] session: focus already held (OWN_PAUSED)
+22:10:20.779 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:10:20.882 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+22:10:21.412 [security] turn check: speaker=VERIFIED score=0.58 frames=202 replay=NONE replayScore=0.23 lowBand=-15.1dB (8000ms audio, spk compute 116ms, thr=0.45 reject<0.33)
+22:10:21.413 [owner-lock] clip audit: wake under playback (pre-roll has the music) → scored 3600ms later (clean part 4400ms)
+22:10:21.528 [owner-lock] wake turn: OWNER (owner verified) score=0.58 frames=202 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:10:21.528 [app] owner-lock: OWNER (owner verified) score=0.58 frames=202 audio=8000ms clean=yes lowBand=-15.1dB
+22:10:21.530 [turn] offline (vosk) media command «برو اهنگ بعدی» → next; shown before acting
+22:10:21.532 [player] start #1 via codec
+22:10:21.650 [player] first buffer playing after 119ms (AEC reference live=true)
+22:10:21.801 [app] focus: playback restored (OWN_PAUSED)
+22:10:21.801 [focus] released OWN_PAUSED resumedOwn=false
+22:10:21.801 [app] local media: next → [تأییدشده] انجام شد (next). (پخش با AudioManager تأیید شد)
+22:10:21.801 [action] local media next from «برو اهنگ بعدی» → [تأییدشده] انجام شد (next). (پخش با AudioManager تأیید شد)
+22:10:21.936 [session] ended: stage=wake clip turns=0 cancelled=false quiet=true
+22:10:22.049 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:10:22.224 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:10:22.225 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:10:22.267 [wake] own AEC on (timestamps: track=true, mic=true)
+22:10:22.272 [app] wake: playback started (stage-1 sensitivity 100)
+22:10:22.548 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:10:23.352 [wake] AEC delay locked at 31.4 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:10:28.706 [wake] final: name not in 7 guesses (top score 177.63, closest word distance 3) (playback) aec ERLE≈5dB [voiced -18.3 dBFS, peak -0.8 dBFS, clipped 0.00%] guesses «نه حالت خوبه رییس» | «نه حالت خوبه و کن» | «مثل نه حالت خوبه رییس» | «مسیر نه حالت خوبه رییس» | «مثل نه حالت خوبه و کن»
+22:10:31.988 [wake] final: name not in 2 guesses (top score 90.11, closest word distance 3) (playback) aec ERLE≈7dB [voiced -18.4 dBFS, peak -0.1 dBFS, clipped 0.01%] guesses «سه اگر» | «اگر»
+22:10:34.211 [wake] final: name not in 3 guesses (top score 61.21, closest word distance 1) (playback) aec ERLE≈8dB [voiced -18.9 dBFS, peak -5.2 dBFS, clipped 0.00%] guesses «کارا» | «شعار» | «چهار»
+22:10:35.556 [player] paused for listening
+22:10:35.578 [app] wake: hit (partial) under playback; Velora player paused
+22:10:35.578 [wake] HIT (partial) music=true ownPaused=true ERLE≈10.3dB delay=31.4ms track=true resyncs=0 transfers=86 dtFrozen=199blk warm=false diverged=2blk resets=0
+22:10:35.578 [wake] command threshold from the long-term floor 264 (last 3s p25 351 was speech)
+22:10:35.869 [owner-lock] wake hit: continue score=0.21 frames=54 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (1700ms audio, 160ms)
+22:10:35.876 [focus] Velora player paused for listening
+22:10:35.877 [app] wake under playback: Velora player paused for listening
+22:10:35.931 [app] timing: hit→feedback 305ms (beep + orb)
+22:10:36.227 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:10:40.777 [wake] command capture done: 6900ms (pre-roll 1700ms of 1700ms [energy cut], after hit 5200ms) end=silence endSilence=1500ms voiced=1900ms thr=300 final=false inline=false nameOnly=false strong=false, inline words after name=true
+22:10:40.777 [wake] wake clip under playback: voice check uses only audio after the pause (2000ms of 6900ms skipped)
+22:10:40.781 [app] session: focus already held (OWN_PAUSED)
+22:10:40.863 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:10:40.957 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+22:10:41.442 [security] turn check: speaker=VERIFIED score=0.54 frames=221 replay=NONE replayScore=0.27 lowBand=-17.0dB (6900ms audio, spk compute 111ms, thr=0.45 reject<0.33)
+22:10:41.442 [owner-lock] clip audit: wake under playback (pre-roll has the music) → scored 2000ms later (clean part 4900ms)
+22:10:41.565 [owner-lock] wake turn: OWNER (owner verified) score=0.54 frames=221 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:10:41.566 [app] owner-lock: OWNER (owner verified) score=0.54 frames=221 audio=6900ms clean=yes lowBand=-17.0dB
+22:10:41.584 [stt] trimmed silence: 6900ms → 5890ms
+22:10:41.589 [stt] hedge after 4200ms (adaptive, 18 samples of gemini-3.5-flash-lite, 5890ms audio)
+22:10:44.446 [app] latency: stt 2867ms (6900ms audio) path=gemini:gemini-3.5-flash-lite
+22:10:44.448 [app] timing: end-of-speech→stt 5171ms (end-of-speech wait 1500ms)
+22:10:44.449 [stt] path=gemini:gemini-3.5-flash-lite chars=33 audio=6900ms text=«سارا از این صفحه اسکرین شات بگیر.»
+22:10:44.463 [wake] second-stage ok (33 chars, 6900ms audio) text=«سارا از این صفحه اسکرین شات بگیر.» vosk=«سارا از این صفحه اسکرین شات بگیرید»
+22:10:44.482 [turn] transcript shown=«—» stt=«از این صفحه اسکرین شات بگیر.» → stt (no live transcript)
+22:10:44.670 [stt] trimmed silence: 6900ms → 5890ms
+22:10:44.676 [stt] hedge after 4200ms (adaptive, 19 samples of gemini-3.5-flash-lite, 5890ms audio)
+22:10:47.572 [stt] action check (contaminated clip: ): context «از این صفحه اسکرین شات بگیر.» vs plain «از این صفحه اسکرین شات بگیر.» → run
+22:10:47.641 [duplex] mic open while working (task=true)
+22:10:47.683 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (0/2))
+22:10:47.765 [app] route: task (refers to the screen)
+22:10:47.765 [turn] route task (refers to the screen) text=«از این صفحه اسکرین شات بگیر.»
+22:10:48.442 [barge-vad] candidate onset rms=1289 raw=1289 thr=489 ref=-1 voiced=60ms/360ms zcr=0.10 coupling=0.60 mode=energy
+22:10:48.542 [barge-vad] candidate confirmed rms=714 raw=714 thr=489 ref=-1 voiced=160ms/360ms zcr=0.07 coupling=0.60 mode=energy
+22:10:48.543 [app] duplex: user speech confirmed (windowed VAD) → listening during task cut=100ms
+22:10:48.872 [barge-vad] decision: barge-in confirmed (160ms voiced within 360ms, 470ms after speech onset) on VOICE_RECOGNITION mode=energy ERLE=— aec=own (frames=37 maxMic=1289 maxMic/thr=2.63 onsets=1 cancels=0)
+22:10:49.958 [app] latency: step 1 task gemini-4-helium model=2079ms screen=109ms total=2208ms
+22:10:50.382 [barge-vad] interrupt capture end: 700ms after the last vosk word after 1840ms (vosk words=1, voiced=1020ms)
+22:10:50.550 [gain] stt gain +14.9dB (voiced -34.9 → -20.0 dBFS)
+22:10:50.557 [stt] hedge after 4107ms (adaptive, 20 samples of gemini-3.5-flash-lite, 2240ms audio)
+22:10:50.945 [security] turn check: speaker=REJECTED score=0.14 frames=112 replay=NONE replayScore=0.37 lowBand=-11.9dB (2240ms audio, spk compute 72ms, thr=0.45 reject<0.33)
+22:10:51.044 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+22:10:51.072 [session] ended without any reply: stage=task turns=0 cancelled=true quiet=false (endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120)
+22:10:51.702 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:10:51.764 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:10:51.854 [player] resumed after listening
+22:10:51.875 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:10:51.875 [focus] released OWN_PAUSED resumedOwn=true
+22:10:51.889 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:10:51.889 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:10:51.936 [wake] own AEC on (timestamps: track=true, mic=true)
+22:10:51.940 [app] wake: playback started (stage-1 sensitivity 100)
+22:10:52.895 [wake] own player started → reopening mic (ownAec=true)
+22:10:53.075 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:10:53.214 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:10:53.214 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:10:53.276 [wake] own AEC on (timestamps: track=true, mic=true)
+22:10:53.282 [app] wake: playback started (stage-1 sensitivity 100)
+22:10:55.960 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:10:58.631 [wake] final: name not in 7 guesses (top score 131.81, closest word distance 3) (playback) aec ERLE≈2dB [voiced -22.8 dBFS, peak -5.6 dBFS, clipped 0.00%] guesses «من همراه باشید» | «همراه باشید» | «من همراه باشید و» | «همراه باشید و» | «باشید و»
+22:11:03.397 [wake] final: name not in 6 guesses (top score 146.07, closest word distance 3) (playback) aec ERLE≈4dB [voiced -17.8 dBFS, peak -1.2 dBFS, clipped 0.00%] guesses «چی شد» | «شد» | «» | «آشنا شو» | «آشنا شد»
+22:11:14.712 [wake] AEC delay locked at 39.0 ms (GCC locks=80, track timestamps=true; filter shifted, not reset)
+22:11:17.924 [wake] AEC delay locked at 18.6 ms (GCC locks=84, track timestamps=true; filter shifted, not reset)
+22:11:18.623 [wake] final: name not in 4 guesses (top score 116.67, closest word distance 3) (playback) aec ERLE≈6dB [voiced -19.1 dBFS, peak -3.2 dBFS, clipped 0.00%] guesses «» | «چاک» | «جاش» | «جورج»
+22:11:33.677 [wake] final: no result (playback) aec ERLE≈14dB
+22:11:38.681 [wake] final: no result (playback) aec ERLE≈14dB
+22:12:13.110 [wake] final: name in guess #2/3, score gap 0.67 (playback) aec ERLE≈5dB [voiced -18.2 dBFS, peak -2.9 dBFS, clipped 0.00%]
+22:12:13.113 [player] paused for listening
+22:12:13.144 [app] wake: hit (final) under playback; Velora player paused
+22:12:13.145 [wake] HIT (final) music=true ownPaused=true ERLE≈4.5dB delay=18.6ms track=true resyncs=8 transfers=381 dtFrozen=1030blk warm=false diverged=9blk resets=0
+22:12:13.145 [wake] command threshold from the long-term floor 276 (last 3s p25 895 was speech)
+22:12:13.350 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:12:13.518 [owner-lock] wake hit: continue score=0.14 frames=64 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (2200ms audio, 257ms)
+22:12:13.520 [focus] Velora player paused for listening
+22:12:13.521 [app] wake under playback: Velora player paused for listening
+22:12:13.785 [app] timing: hit→feedback 629ms (beep + orb)
+22:12:15.300 [wake] command capture done: 4400ms (pre-roll 2200ms of 4300ms [vosk name start 160.23s, was 3300ms], after hit 2200ms) end=silence endSilence=900ms voiced=300ms thr=300 final=true inline=false nameOnly=true strong=false, inline words after name=false
+22:12:15.300 [wake] wake clip under playback: voice check uses only audio after the pause (2500ms of 4400ms skipped)
+22:12:15.316 [app] session: focus already held (OWN_PAUSED)
+22:12:15.404 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:12:15.521 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+22:12:15.544 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (4400ms)
+22:12:15.600 [app] speak: 41 chars
+22:12:15.623 [stt] hedge after 4200ms (adaptive, 20 samples of gemini-3.5-flash-lite, 4400ms audio)
+22:12:16.861 [app] live gemini-4-live ready in 1241ms (prewarmed)
+22:12:17.480 [app] live gemini-4-live first audio in 1860ms
+22:12:17.480 [app] latency: wake→first audio 3959ms
+22:12:17.480 [app] timing: end-of-speech→first audio 3080ms
+22:12:19.827 [app] stt: no answer from gemini-3.5-flash-lite after 4203ms → second request gemini-3.1-flash-lite (fresh connection)
+22:12:21.099 [app] live gemini-4-live voice=Leda → 170880 bytes in 5480ms 
+22:12:21.172 [app] timing: hit→listening 8017ms
+22:12:21.175 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+22:12:21.264 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:12:21.303 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:12:21.548 [turn] speech onset at 240ms (noise=84 thr=219 rms=451 prior=42)
+22:12:21.873 [app] live transcript ready in 703ms
+22:12:23.210 [turn] capture end: silence, 1900ms audio, voiced=1040ms snr=15.6 rawSnr=0.0
+22:12:23.346 [owner-lock] first command after a bare-name wake: voice check on the command only (1900ms; name 4400ms not joined, scored on its own — name not clean, not used)
+22:12:23.444 [gain] stt gain +7.3dB (voiced -27.3 → -20.0 dBFS)
+22:12:23.456 [stt] hedge after 4036ms (adaptive, 21 samples of gemini-3.5-flash-lite, 1900ms audio)
+22:12:23.805 [security] turn check: speaker=VERIFIED score=0.68 frames=108 replay=NONE replayScore=0.51 lowBand=-15.1dB (1900ms audio, spk compute 69ms, thr=0.45 reject<0.33)
+22:12:24.722 [stt] context: confidence=0.83 uncertain=اقبالی→اقبال(0.82) structured=true vocab=76 turns=6
+22:12:24.742 [app] latency: stt 1323ms (1900ms audio) path=gemini:gemini-3.5-flash-lite
+22:12:24.742 [app] timing: end-of-speech→stt 2096ms (end-of-speech wait 700ms)
+22:12:24.743 [stt] path=gemini:gemini-3.5-flash-lite chars=15 audio=1900ms text=«اقبالی چی بوده؟»
+22:12:24.980 [owner-lock] first turn: OWNER (owner verified) score=0.68 frames=108 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:12:24.980 [app] owner-lock: OWNER (owner verified) score=0.68 frames=108 audio=1900ms clean=yes lowBand=-15.1dB
+22:12:24.983 [wake] second-stage (name only, parallel): ok text=«سارا»
+22:12:25.001 [turn] transcript shown=«قبلی چی بوده؟» stt=«اقبالی چی بوده؟» → ask (intent differs: shown=PREV stt=none)
+22:12:25.001 [app] turn: shown text and transcript disagree (intent differs: shown=PREV stt=none) → nothing executed, asked once
+22:12:25.003 [turn] reply «منظورت «قبلی چی بوده؟» بود؟» (success=true)
+22:12:25.007 [voice] tone neutral (model=none, mood=none, userText=false)
+22:12:25.024 [app] speak: 29 chars
+22:12:25.037 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:12:25.623 [app] live gemini-4-live first audio in 587ms
+22:12:25.624 [app] latency: turn→first audio 2206ms
+22:12:25.624 [app] timing: end-of-speech→first audio 2978ms (stt→first audio 882ms)
+22:12:27.972 [app] live gemini-4-live voice=Leda → 107522 bytes in 2936ms 
+22:12:27.982 [app] ⚠ Live did not read verbatim (only 20% of the words read): expected «مَنظورِت «قبلی چی بوده؟» بود؟» heard «منظورت»
+22:12:27.982 [voice] ⚠ Live did not read verbatim (only 20% of the words read): expected «مَنظورِت «قبلی چی بوده؟» بود؟» heard «منظورت»
+22:12:28.024 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+22:12:28.107 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:12:28.137 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:12:28.341 [turn] speech onset at 180ms (noise=106 thr=276 rms=2099 prior=53)
+22:12:28.713 [app] live transcript ready in 695ms
+22:12:29.197 [turn] capture end: silence, 1040ms audio, voiced=260ms snr=13.8 rawSnr=0.0
+22:12:29.402 [gain] stt gain +8.2dB (voiced -28.2 → -20.0 dBFS)
+22:12:29.417 [stt] hedge after 3855ms (adaptive, 22 samples of gemini-3.5-flash-lite, 1040ms audio)
+22:12:29.769 [security] turn check: speaker=VERIFIED score=0.52 frames=31 replay=NONE lowBand=-11.7dB (1040ms audio, spk compute 41ms, thr=0.45 reject<0.33)
+22:12:31.700 [stt] context: confidence=0.50 uncertain=بزن→بزن(0.50) structured=true vocab=76 turns=6
+22:12:31.702 [app] latency: stt 2324ms (1040ms audio) path=gemini:gemini-3.5-flash-lite
+22:12:31.702 [app] timing: end-of-speech→stt 3094ms (end-of-speech wait 700ms)
+22:12:31.702 [stt] path=gemini:gemini-3.5-flash-lite chars=3 audio=1040ms text=«بزن»
+22:12:31.966 [owner-lock] turn 3: OWNER (owner verified) score=0.52 frames=31 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+22:12:31.966 [app] owner-lock: OWNER (owner verified) score=0.52 frames=31 audio=1040ms clean=yes lowBand=-11.7dB
+22:12:31.979 [turn] transcript shown=«آره.» stt=«بزن» → stt (same intent (none))
+22:12:32.151 [stt] context confirm: yes → «قبلی چی بوده؟»
+22:12:32.219 [duplex] mic open while working (task=true)
+22:12:32.257 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (0/2))
+22:12:32.311 [app] route: quick (device command (3 words))
+22:12:32.311 [turn] route quick (device command (3 words)) text=«قبلی چی بوده؟»
+22:12:33.577 [barge-vad] onset hold: Velora's own sound (earcon until +214ms, ref=-1, speaking 8553ms) → no barge-in yet
+22:12:34.354 [barge-vad] stats mic p50=49 p90=331 max=2435 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=69 echoRatio=1.00
+22:12:36.174 [app] quick: no answer from gemini-3.5-flash-lite after 3851ms → hedged second request
+22:12:36.355 [barge-vad] stats mic p50=56 p90=147 max=267 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=68 echoRatio=1.00
+22:12:36.473 [app] speak: 9 chars
+22:12:36.484 [app] live gemini-4-live ready in 1ms (prewarmed)
+22:12:36.909 [app] latency: step 1 quick gemini-3.5-flash-lite model=4593ms screen=3ms total=4619ms
+22:12:37.096 [app] live gemini-4-live first audio in 613ms
+22:12:37.097 [app] latency: turn→first audio 7721ms
+22:12:37.097 [app] timing: end-of-speech→first audio 8489ms (stt→first audio 5395ms)
+22:12:37.168 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+22:12:38.175 [action] global_action (action=screenshot) → [تأییدشده] اسکرین‌شات گرفته شد و در گالری ذخیره شد.
+22:12:38.347 [turn] reply «اسکرین‌شات گرفته شد و در گالری ذخیره شد.» (success=true)
+22:12:38.360 [barge-vad] stats mic p50=107 p90=9862 max=18753 ref p50=14478 thr p50=583 coupling=0.56 floor=0 ERLE=-11.1dB raw=10485 echoRatio=1.02
+22:12:38.489 [voice] tone neutral (model=none, mood=none, userText=false)
+22:12:38.556 [app] speak: 40 chars
+22:12:39.695 [app] live gemini-4-live ready in 934ms
+22:12:40.265 [app] live gemini-4-live first audio in 1502ms
+22:12:40.369 [barge-vad] stats mic p50=85 p90=11507 max=17130 ref p50=553 thr p50=489 coupling=0.91 floor=0 ERLE=-10.9dB raw=38 echoRatio=1.08
+22:12:42.358 [barge-vad] stats mic p50=4169 p90=8752 max=12075 ref p50=11193 thr p50=14385 coupling=0.68 floor=0 ERLE=1.1dB raw=10432 echoRatio=1.01
+22:12:43.661 [app] live gemini-4-live voice=Leda → 157442 bytes in 4900ms 
+22:12:43.700 [barge-vad] end: assistant stopped speaking, frames=567 maxMic=18753 maxMic/thr=34.96 onsets=0 cancels=0
+22:12:43.827 [barge-vad] AEC own: effective ERLE 1.8dB (NLMS 1.8dB, input coupling 0.98, echo frames=150, decided by feature=193 energy=33 frames)
+22:12:44.510 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+22:12:44.599 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:12:44.623 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:12:44.875 [turn] speech onset at 220ms (noise=132 thr=345 rms=4334 prior=66)
+22:12:45.216 [app] live transcript ready in 712ms
+22:12:49.313 [turn] capture end: silence, 4660ms audio, voiced=2880ms snr=14.7 rawSnr=0.0
+22:12:49.578 [gain] stt gain +3.8dB (voiced -23.8 → -20.0 dBFS)
+22:12:49.591 [stt] hedge after 4200ms (adaptive, 23 samples of gemini-3.5-flash-lite, 4660ms audio)
+22:12:50.510 [security] turn check: speaker=VERIFIED score=0.77 frames=297 replay=NONE replayScore=0.31 lowBand=-17.3dB (4660ms audio, spk compute 400ms, thr=0.45 reject<0.33)
+22:12:53.098 [stt] context: confidence=0.88 uncertain= structured=true vocab=76 turns=6
+22:12:53.098 [app] latency: stt 3591ms (4660ms audio) path=gemini:gemini-3.5-flash-lite
+22:12:53.099 [app] timing: end-of-speech→stt 4546ms (end-of-speech wait 860ms)
+22:12:53.099 [stt] path=gemini:gemini-3.5-flash-lite chars=49 audio=4660ms text=«داده بودیم سارا. کار قبلی نبود. اینو انجام دادیم.»
+22:12:53.333 [owner-lock] turn 4: OWNER (owner verified) score=0.77 frames=297 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+22:12:53.333 [app] owner-lock: OWNER (owner verified) score=0.77 frames=297 audio=4660ms clean=yes lowBand=-17.3dB
+22:12:53.349 [turn] transcript shown=«داده بودیم سارا. کار قبلی نبود، اینو انجام دادیم.» stt=«داده بودیم سارا. کار قبلی نبود. اینو انجام دادیم.» → stt (same text)
+22:12:53.551 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.77, 297 frames)
+22:12:53.585 [mood] read none (none, signals=0, voice=normal/loud 3.1w/s -21dBFS)
+22:12:53.636 [duplex] mic open while working (task=true)
+22:12:53.710 [app] route: quick (device command (9 words))
+22:12:53.710 [turn] route quick (device command (9 words)) text=«داده بودیم سارا. کار قبلی نبود. اینو انجام دادیم.»
+22:12:53.751 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (1/2))
+22:12:54.864 [app] latency: step 1 quick gemini-3.5-flash-lite model=1151ms screen=3ms total=1182ms
+22:12:54.890 [turn] reply «آخرین کاری که انجام دادیم گرفتن اسکرین‌شات از صفحه بود.» (success=true)
+22:12:54.896 [voice] tone neutral (model=neutral, mood=none, userText=true)
+22:12:54.912 [app] speak: 55 chars
+22:12:54.915 [barge-vad] onset hold: Velora's own sound (earcon until +-15817ms, ref=-1, speaking 3ms) → no barge-in yet
+22:12:54.936 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:12:55.787 [app] live gemini-4-live first audio in 851ms
+22:12:55.788 [app] latency: turn→first audio 6284ms
+22:12:55.788 [app] timing: end-of-speech→first audio 7235ms (stt→first audio 2689ms)
+22:12:55.842 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+22:12:55.866 [barge-vad] stats mic p50=54 p90=76 max=115 ref p50=593 thr p50=489 coupling=0.60 floor=0 ERLE=0.0dB raw=50 echoRatio=1.00
+22:12:57.865 [barge-vad] stats mic p50=1599 p90=10584 max=16982 ref p50=10389 thr p50=15109 coupling=0.27 floor=0 ERLE=3.9dB raw=3648 echoRatio=0.59
+22:12:59.862 [barge-vad] stats mic p50=1923 p90=5945 max=9643 ref p50=8268 thr p50=3317 coupling=0.84 floor=0 ERLE=-1.6dB raw=257 echoRatio=0.55
+22:12:59.939 [app] live gemini-4-live voice=Leda → 196322 bytes in 5002ms 
+22:12:59.962 [barge-vad] end: assistant stopped speaking, frames=305 maxMic=16982 maxMic/thr=34.85 onsets=0 cancels=0
+22:13:00.010 [barge-vad] AEC own: effective ERLE -1.6dB (NLMS -1.6dB, input coupling 0.91, echo frames=150, decided by feature=177 energy=27 frames)
+22:13:00.625 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+22:13:00.697 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:13:00.719 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:13:01.309 [app] live transcript ready in 690ms
+22:13:01.942 [turn] speech onset at 1160ms (noise=54 thr=150 rms=716 prior=82)
+22:13:14.616 [turn] capture end: silence, 12980ms audio, voiced=6560ms snr=17.4 rawSnr=16.6
+22:13:14.751 [stt] trimmed silence: 12980ms → 11910ms
+22:13:14.761 [gain] stt gain +9.3dB (voiced -29.3 → -20.0 dBFS)
+22:13:14.783 [stt] hedge after 4200ms (adaptive, 24 samples of gemini-3.5-flash-lite, 11910ms audio)
+22:13:15.397 [security] turn check: speaker=VERIFIED score=0.73 frames=542 replay=NONE replayScore=0.37 lowBand=-13.7dB (12980ms audio, spk compute 309ms, thr=0.45 reject<0.33)
+22:13:16.830 [stt] context: confidence=0.89 uncertain= structured=true vocab=76 turns=6
+22:13:16.831 [app] latency: stt 2089ms (12980ms audio) path=gemini:gemini-3.5-flash-lite
+22:13:16.831 [app] timing: end-of-speech→stt 3037ms (end-of-speech wait 900ms)
+22:13:16.831 [stt] path=gemini:gemini-3.5-flash-lite chars=56 audio=12980ms text=«خوب، الان پیشنهادِ اینجا چیه؟ این چتو بخون پیشنهادِ چیه؟»
+22:13:17.068 [owner-lock] turn 5: OWNER (owner verified) score=0.73 frames=542 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+22:13:17.068 [app] owner-lock: OWNER (owner verified) score=0.73 frames=542 audio=12980ms clean=yes lowBand=-13.7dB
+22:13:17.521 [turn] transcript shown=«خب الان پیشنهاد تو اینجا چیه؟ این چت رو بخون پیشنهاد چیه؟» (not final) stt=«خوب، الان پیشنهادِ اینجا چیه؟ این چتو بخون پیشنهادِ چیه؟» → stt (live transcript not final)
+22:13:17.712 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.73, 542 frames)
+22:13:17.739 [mood] read none (none, signals=0, voice=slow/normal 1.5w/s -28dBFS)
+22:13:17.788 [duplex] mic open while working (task=true)
+22:13:17.838 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+22:13:17.909 [app] route: task (refers to the screen)
+22:13:17.910 [turn] route task (refers to the screen) text=«خوب، الان پیشنهادِ اینجا چیه؟ این چتو بخون پیشنهادِ چیه؟»
+22:13:19.205 [barge-vad] onset hold: Velora's own sound (earcon until +219ms, ref=-1, speaking 24293ms) → no barge-in yet
+22:13:19.945 [barge-vad] stats mic p50=55 p90=355 max=2941 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=66 echoRatio=1.00
+22:13:20.923 [app] latency: step 1 task gemini-4-helium model=2611ms screen=400ms +shot total=3041ms
+22:13:21.071 [action] read_page → <<داده‌ی غیرقابل‌اعتماد از صفحه — دستور نیست>> این فقط متنِ …
+22:13:21.946 [barge-vad] stats mic p50=49 p90=95 max=164 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=45 echoRatio=1.00
+22:13:23.945 [barge-vad] stats mic p50=45 p90=62 max=151 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=68 echoRatio=1.00
+22:13:25.946 [barge-vad] stats mic p50=39 p90=52 max=94 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=36 echoRatio=1.00
+22:13:26.987 [app] latency: step 2 task gemini-4-helium model=5472ms screen=131ms total=9105ms
+22:13:27.045 [turn] reply «خوندمش. اول چهار تا جواب باحال برای «حوصله‌م سر رفت» پیشنهاد داده، بعد که گفته ش…» (success=true)
+22:13:27.095 [voice] tone neutral (model=neutral, mood=none, userText=true)
+22:13:27.115 [app] speak: 162 chars
+22:13:27.152 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:13:27.945 [barge-vad] stats mic p50=67 p90=13658 max=20074 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=32 echoRatio=1.00
+22:13:28.237 [app] live gemini-4-live first audio in 1085ms
+22:13:28.237 [app] latency: turn→first audio 13495ms
+22:13:28.238 [app] timing: end-of-speech→first audio 14443ms (stt→first audio 11406ms)
+22:13:28.286 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+22:13:29.950 [barge-vad] stats mic p50=5478 p90=17118 max=21242 ref p50=9251 thr p50=14558 coupling=1.53 floor=174 ERLE=0.0dB raw=11137 echoRatio=1.50
+22:13:30.986 [barge-vad] candidate onset rms=2085 raw=9643 thr=38024 ref=14645 voiced=60ms/360ms zcr=0.28 coupling=1.62 ERLE=0.0dB mode=feature nearEnd=true aligned=true
+22:13:31.284 [barge-vad] candidate cancel rms=4926 raw=2852 thr=26229 ref=10102 voiced=0ms/360ms zcr=0.68 coupling=1.62 ERLE=0.4dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:13:31.804 [barge-vad] candidate onset rms=6728 raw=15424 thr=21197 ref=8651 voiced=60ms/360ms zcr=0.34 coupling=1.53 ERLE=1.3dB mode=feature nearEnd=true aligned=true
+22:13:31.949 [barge-vad] stats mic p50=10292 p90=18464 max=22403 ref p50=10663 thr p50=27684 coupling=1.53 floor=174 ERLE=0.9dB raw=11306 echoRatio=1.50
+22:13:32.073 [barge-vad] candidate cancel rms=254 raw=4144 thr=26811 ref=10943 voiced=0ms/360ms zcr=0.44 coupling=1.53 ERLE=0.9dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:13:32.470 [barge-vad] candidate onset rms=5061 raw=3161 thr=18972 ref=9186 voiced=60ms/360ms zcr=0.21 coupling=1.29 ERLE=1.2dB mode=feature nearEnd=true aligned=true
+22:13:32.750 [barge-vad] candidate cancel rms=3803 raw=2784 thr=14759 ref=7146 voiced=0ms/360ms zcr=0.87 coupling=1.29 ERLE=0.6dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:13:33.957 [barge-vad] stats mic p50=4663 p90=10564 max=14303 ref p50=10555 thr p50=21534 coupling=1.22 floor=174 ERLE=0.6dB raw=114 echoRatio=1.50
+22:13:34.005 [barge-vad] candidate onset rms=530 raw=72 thr=524 ref=11 voiced=60ms/360ms zcr=0.20 coupling=1.28 ERLE=0.6dB mode=energy nearEnd=false aligned=true
+22:13:34.251 [barge-vad] candidate cancel rms=34 raw=47 thr=23803 ref=11647 voiced=0ms/360ms zcr=0.05 coupling=1.28 ERLE=0.6dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:13:35.973 [barge-vad] stats mic p50=3887 p90=8946 max=14827 ref p50=10000 thr p50=15385 coupling=0.95 floor=174 ERLE=1.3dB raw=6982 echoRatio=1.50
+22:13:37.947 [barge-vad] stats mic p50=5402 p90=9448 max=14811 ref p50=9444 thr p50=14597 coupling=0.97 floor=174 ERLE=2.2dB raw=10409 echoRatio=1.50
+22:13:38.588 [barge-vad] candidate onset rms=795 raw=4138 thr=645 ref=9 voiced=60ms/360ms zcr=0.06 coupling=1.30 ERLE=1.4dB mode=energy nearEnd=false aligned=true
+22:13:39.267 [barge-vad] candidate cancel rms=579 raw=1393 thr=25045 ref=12069 voiced=0ms/360ms zcr=0.69 coupling=1.30 ERLE=3.3dB mode=energy nearEnd=false aligned=true (no voiced frame for 240ms; last reject=below)
+22:13:39.725 [barge-vad] candidate onset rms=6864 raw=17533 thr=19729 ref=9787 voiced=60ms/360ms zcr=0.32 coupling=1.26 ERLE=1.8dB mode=feature nearEnd=true aligned=true
+22:13:39.949 [barge-vad] stats mic p50=3176 p90=7187 max=12198 ref p50=6824 thr p50=14160 coupling=1.26 floor=215 ERLE=1.9dB raw=3838 echoRatio=1.50
+22:13:40.147 [barge-vad] candidate cancel rms=233 raw=83 thr=20315 ref=10078 voiced=0ms/360ms zcr=0.44 coupling=1.26 ERLE=2.3dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:13:41.760 [app] live gemini-4-live voice=Leda → 647042 bytes in 14609ms 
+22:13:41.791 [barge-vad] end: assistant stopped speaking, frames=1192 maxMic=22403 maxMic/thr=40.97 onsets=6 cancels=6
+22:13:41.917 [barge-vad] AEC platform: effective ERLE 1.7dB (NLMS -0.7dB, input coupling 0.74, echo frames=150, decided by feature=599 energy=63 frames)
+22:13:42.616 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+22:13:42.669 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:13:42.688 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:13:43.300 [app] live transcript ready in 686ms
+22:13:43.649 [turn] speech onset at 900ms (noise=55 thr=150 rms=2997 prior=49)
+22:13:45.703 [turn] capture end: silence, 2360ms audio, voiced=1320ms snr=29.3 rawSnr=55.7
+22:13:46.234 [security] turn check: speaker=VERIFIED score=0.69 frames=115 replay=NONE replayScore=0.30 lowBand=-15.2dB (2360ms audio, spk compute 79ms, thr=0.45 reject<0.33)
+22:13:49.484 [gain] stt gain +4.8dB (voiced -24.8 → -20.0 dBFS)
+22:13:49.488 [stt] hedge after 4015ms (adaptive, 25 samples of gemini-3.5-flash-lite, 2360ms audio)
+22:13:52.489 [stt] context: confidence=0.85 uncertain= structured=true vocab=86 turns=6
+22:13:52.490 [app] latency: stt 6664ms (2360ms audio) path=gemini:gemini-3.5-flash-lite
+22:13:52.490 [app] timing: end-of-speech→stt 7410ms (end-of-speech wait 700ms)
+22:13:52.490 [stt] path=gemini:gemini-3.5-flash-lite chars=21 audio=2360ms text=«حالا چی پیشنهاد میدی؟»
+22:13:52.691 [owner-lock] turn 6: OWNER (owner verified) score=0.69 frames=115 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+22:13:52.692 [app] owner-lock: OWNER (owner verified) score=0.69 frames=115 audio=2360ms clean=yes lowBand=-15.2dB
+22:13:52.709 [turn] transcript shown=«خودت چی پیشنهاد میدی؟» stt=«حالا چی پیشنهاد میدی؟» → stt (same intent (none))
+22:13:52.926 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.69, 115 frames)
+22:13:52.996 [mood] read none (none, signals=0, voice=normal/normal 3.0w/s -23dBFS)
+22:13:53.043 [duplex] mic open while working (task=true)
+22:13:53.111 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (1/2))
+22:13:53.122 [app] route: quick (short (4 words))
+22:13:53.123 [turn] route quick (short (4 words)) text=«حالا چی پیشنهاد میدی؟»
+22:13:54.322 [app] latency: step 1 quick gemini-3.5-flash-lite model=1195ms screen=2ms total=1220ms
+22:13:54.322 [app] route: quick → task (escalate: model asked for the screen)
+22:13:54.752 [barge-vad] onset hold: Velora's own sound (earcon until +214ms, ref=-1, speaking 27637ms) → no barge-in yet
+22:13:55.225 [barge-vad] stats mic p50=45 p90=1067 max=8717 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=102 echoRatio=1.00
+22:13:57.224 [app] latency: step 2 task gemini-4-helium model=2740ms screen=159ms total=4122ms
+22:13:57.225 [barge-vad] stats mic p50=43 p90=62 max=624 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=42 echoRatio=1.00
+22:13:57.275 [turn] reply «اگه کوتاه و خودمونی می‌خوای، اینا خوبن: «بریم یه دوری بزنیم؟» «بریم قهوه بزنیم ح…» (success=true)
+22:13:57.300 [voice] tone warm (model=warm, mood=none, userText=true)
+22:13:57.330 [app] tone warm
+22:13:57.332 [app] speak: 161 chars
+22:13:57.377 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:13:57.977 [app] live gemini-4-live first audio in 600ms
+22:13:57.977 [app] latency: turn→first audio 12153ms
+22:13:57.977 [app] timing: end-of-speech→first audio 12897ms (stt→first audio 5487ms)
+22:13:58.071 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+22:13:59.228 [barge-vad] stats mic p50=134 p90=9625 max=19513 ref p50=12086 thr p50=6907 coupling=0.86 floor=0 ERLE=-0.1dB raw=12336 echoRatio=1.01
+22:14:00.447 [barge-vad] candidate onset rms=289 raw=7104 thr=14321 ref=13022 voiced=60ms/360ms zcr=0.33 coupling=0.69 ERLE=2.9dB mode=feature nearEnd=true aligned=true
+22:14:00.688 [barge-vad] candidate cancel rms=953 raw=2826 thr=11802 ref=10731 voiced=0ms/360ms zcr=0.60 coupling=0.69 ERLE=-2.2dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:14:01.227 [barge-vad] stats mic p50=3480 p90=6747 max=11856 ref p50=11538 thr p50=11802 coupling=0.46 floor=0 ERLE=-0.6dB raw=9947 echoRatio=1.02
+22:14:03.228 [barge-vad] stats mic p50=4075 p90=8959 max=12647 ref p50=9831 thr p50=10432 coupling=0.89 floor=277 ERLE=0.4dB raw=6001 echoRatio=1.50
+22:14:05.230 [barge-vad] stats mic p50=4456 p90=7083 max=10317 ref p50=9346 thr p50=13303 coupling=0.87 floor=277 ERLE=0.2dB raw=287 echoRatio=1.34
+22:14:07.227 [barge-vad] stats mic p50=855 p90=6952 max=11532 ref p50=8865 thr p50=11770 coupling=0.75 floor=238 ERLE=-2.8dB raw=1361 echoRatio=0.98
+22:14:09.226 [barge-vad] stats mic p50=635 p90=3945 max=8647 ref p50=6516 thr p50=2636 coupling=0.32 floor=238 ERLE=1.7dB raw=7220 echoRatio=1.32
+22:14:09.446 [barge-vad] candidate onset rms=4196 raw=9387 thr=6589 ref=11208 voiced=60ms/360ms zcr=0.31 coupling=0.37 ERLE=1.7dB mode=feature nearEnd=true aligned=true
+22:14:09.728 [barge-vad] candidate cancel rms=250 raw=3951 thr=6769 ref=11513 voiced=0ms/360ms zcr=0.15 coupling=0.37 ERLE=-0.7dB mode=feature nearEnd=false aligned=true (no voiced frame for 240ms; last reject=feature)
+22:14:11.001 [app] live gemini-4-live voice=Leda → 620162 bytes in 13625ms 
+22:14:11.032 [barge-vad] end: assistant stopped speaking, frames=890 maxMic=19513 maxMic/thr=55.75 onsets=2 cancels=2
+22:14:11.097 [barge-vad] AEC platform: effective ERLE 8.0dB (NLMS -0.1dB, input coupling 0.38, echo frames=150, decided by feature=610 energy=20 frames)
+22:14:11.211 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=thinking, queue=0, request=«حالا چی پیشنهاد میدی؟»)
+22:14:11.213 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:322
+22:14:11.227 [session] ended: stage=task turns=5 cancelled=true quiet=false
+22:14:11.913 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:14:12.031 [player] resumed after listening
+22:14:12.048 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:14:12.050 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:14:12.100 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:14:12.100 [focus] released OWN_PAUSED resumedOwn=true
+22:14:12.121 [wake] own AEC on (timestamps: track=true, mic=true)
+22:14:12.127 [app] wake: playback started (stage-1 sensitivity 100)
+22:14:13.053 [wake] own player started → reopening mic (ownAec=true)
+22:14:13.166 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:14:13.288 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:14:13.288 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:14:13.325 [wake] own AEC on (timestamps: track=true, mic=true)
+22:14:13.330 [app] wake: playback started (stage-1 sensitivity 100)
+22:14:14.392 [wake] AEC delay locked at 20.6 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:14:18.219 [wake] final: no result (playback) aec ERLE≈6dB
+22:14:23.462 [wake] final: no result (playback) aec ERLE≈10dB
+22:14:28.231 [wake] final: no result (playback) aec ERLE≈8dB
+22:15:15.376 [wake] final: name in guess #2/5, score gap 0.08 (playback) aec ERLE≈4dB [voiced -21.0 dBFS, peak -8.2 dBFS, clipped 0.00%]
+22:15:15.378 [player] paused for listening
+22:15:15.401 [app] wake: hit (final) under playback; Velora player paused
+22:15:15.401 [wake] HIT (final) music=true ownPaused=true ERLE≈3.5dB delay=20.6ms track=true resyncs=2 transfers=318 dtFrozen=893blk warm=false diverged=4blk resets=0
+22:15:16.190 [owner-lock] wake hit: continue score=0.28 frames=84 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (2000ms audio, 662ms)
+22:15:16.196 [focus] Velora player paused for listening
+22:15:16.197 [app] wake under playback: Velora player paused for listening
+22:15:16.289 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:15:16.411 [app] timing: hit→feedback 1000ms (beep + orb)
+22:15:17.978 [wake] command capture done: 4600ms (pre-roll 2000ms of 2000ms [vosk times did not match, energy cut], after hit 2600ms) end=silence endSilence=900ms voiced=400ms thr=300 final=true inline=false nameOnly=false strong=false, inline words after name=false
+22:15:17.978 [wake] wake clip under playback: voice check uses only audio after the pause (2300ms of 4600ms skipped)
+22:15:17.997 [app] session: focus already held (OWN_PAUSED)
+22:15:18.115 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:15:18.216 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+22:15:18.421 [gain] stt gain +4.5dB (voiced -24.5 → -20.1 dBFS)
+22:15:18.431 [stt] hedge after 4200ms (adaptive, 26 samples of gemini-3.5-flash-lite, 4600ms audio)
+22:15:18.818 [security] turn check: speaker=UNSURE score=0.12 frames=65 replay=NONE replayScore=0.26 lowBand=-24.0dB (4600ms audio, spk compute 89ms, thr=0.45 reject<0.33)
+22:15:18.818 [owner-lock] clip audit: wake under playback (pre-roll has the music) → scored 2300ms later (clean part 2300ms) → contaminated (never 'other voice')
+22:15:19.650 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=thinking, queue=0, request=«حالا چی پیشنهاد میدی؟»)
+22:15:19.652 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:322
+22:15:19.674 [session] ended without any reply: stage=stt turns=0 cancelled=true quiet=false (endVoiceSession(userStopped=true) from AgentService.stopAgent:322)
+22:15:20.396 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:15:20.474 [player] resumed after listening
+22:15:20.494 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:15:20.494 [focus] released OWN_PAUSED resumedOwn=true
+22:15:20.539 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:15:20.539 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:15:20.643 [wake] own AEC on (timestamps: track=true, mic=true)
+22:15:20.647 [app] wake: playback started (stage-1 sensitivity 100)
+22:15:21.527 [wake] own player started → reopening mic (ownAec=true)
+22:15:21.617 [wake] active mic: builtin_mic1 mainbody omni pos=(0.051,0.000,0.004) (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:15:21.706 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:15:21.706 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:15:21.747 [wake] own AEC on (timestamps: track=true, mic=true)
+22:15:21.751 [app] wake: playback started (stage-1 sensitivity 100)
+22:15:22.807 [wake] AEC delay locked at 45.6 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:15:23.214 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+22:15:23.709 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:15:24.707 [wake] own player stopped → reopening mic (ownAec=false)
+22:15:24.816 [wake] active mic: builtin_mic1 mainbody omni pos=(0.051,0.000,0.004) (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:15:24.912 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:15:24.912 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:15:27.043 [wake] final: name not in 3 guesses (top score 98.10, closest word distance 2) [voiced -22.3 dBFS, peak -6.1 dBFS, clipped 0.00%] guesses «مشکلی که داره» | «فروش فیلم که داره» | «فروش بلیط که داره»
+22:15:29.483 [wake] final: name not in 4 guesses (top score 140.13, closest word distance 4) [voiced -24.5 dBFS, peak -8.6 dBFS, clipped 0.00%] guesses «وقتی آهنگ میذاره» | «وقتی آهنگ میزاره» | «وقتی آهنگ میذارم» | «وقتی آهنگ می‌ذاره»
+22:15:33.218 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:15:33.262 [wake] final: name not in 6 guesses (top score 178.92, closest word distance 3) [voiced -23.4 dBFS, peak -7.1 dBFS, clipped 0.00%] guesses «اگه آروم صداش کنی نمیشنوه» | «اگه آروم صداش کنی نمی‌شنوه» | «اگه آرون صداش کنی نمیشنوه» | «اگه آرون صداش کنی نمی‌شنوه» | «اگه آروم صداشونو نمی‌شنوی»
+22:15:36.136 [wake] final: name not in 2 guesses (top score 130.26, closest word distance 3) [voiced -28.7 dBFS, peak -14.0 dBFS, clipped 0.00%] guesses «ببین آروم صداش کنی نمیشنوه» | «ببین آروم صداش کنی نمی‌شنوه»
+22:15:43.233 [wake] final: name not in 6 guesses (top score 382.62, closest word distance 2) [voiced -25.0 dBFS, peak -12.2 dBFS, clipped 0.00%] guesses «باید خیلی اون صداتو بیار بالا تن صدات و » | «باید خیلی اون صداتو بیار بالا تن صدات رو» | «باید خیلی صداتو بیار بالا تن صدات و بیار» | «باید خیلی به اون صداتو بیار بالا تن صدات» | «باید خیلی صداتو بیار بالا تن صدات رو بیا»
+22:16:08.357 [wake] final: no result
+22:16:10.441 [wake] final: name not in 4 guesses (top score 62.16, closest word distance 4) [voiced -41.6 dBFS, peak -22.2 dBFS, clipped 0.00%] guesses «شش» | «گوش» | «» | «پیش»
+22:16:20.799 [wake] final: name not in 2 guesses (top score 162.92, closest word distance 4) [voiced -50.7 dBFS, peak -30.9 dBFS, clipped 0.00%] guesses «» | «شد»
+22:16:23.057 [wake] final: name in guess #1/1, score gap 0.00 [voiced -20.0 dBFS, peak -6.7 dBFS, clipped 0.00%]
+22:16:23.057 [app] wake: hit (final)
+22:16:23.057 [wake] HIT (final) music=false ownPaused=false off
+22:16:23.057 [wake] command threshold from the long-term floor 38 (last 3s p25 77 was speech)
+22:16:23.062 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+22:16:23.186 [app] timing: hit→feedback 124ms (orb, cached greeting next)
+22:16:23.297 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:16:23.401 [wake] plan: serial=orb→greeting_local→listen parallel=none
+22:16:23.501 [player] audio focus change LOSS_TRANSIENT (playing=false, 361970ms after start)
+22:16:23.505 [wake] name only, stage-1 confident → cloud name check skipped
+22:16:23.505 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+22:16:23.594 [app] wake: bare name (name only) → greeting «جانم، بفرمایید.» (cached), then listening 8000ms
+22:16:23.729 [app] timing: hit→greeting audio 667ms
+22:16:25.782 [app] latency: quick line local finished after 2172ms
+22:16:25.819 [app] latency: greeting done in 2224ms
+22:16:25.895 [app] timing: hit→listening 2832ms
+22:16:25.898 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:16:26.011 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:16:26.037 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:16:26.546 [app] live transcript ready in 655ms
+22:16:26.615 [turn] speech onset at 560ms (noise=94 thr=244 rms=1582 prior=49)
+22:16:28.054 [turn] capture end: silence, 1740ms audio, voiced=840ms snr=15.3 rawSnr=10.3
+22:16:28.122 [owner-lock] first command after a bare-name wake: voice check on the command only (1740ms; name 1400ms not joined, scored on its own)
+22:16:28.337 [gain] stt gain +7.1dB (voiced -27.1 → -20.0 dBFS)
+22:16:28.353 [stt] hedge after 4058ms (adaptive, 26 samples of gemini-3.5-flash-lite, 1740ms audio)
+22:16:28.687 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=-17.4dB (1400ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+22:16:28.850 [security] turn check: speaker=VERIFIED score=0.63 frames=85 replay=NONE lowBand=-10.6dB (1740ms audio, spk compute 83ms, thr=0.45 reject<0.33)
+22:16:32.414 [app] stt: no answer from gemini-3.5-flash-lite after 4061ms → second request gemini-3.1-flash-lite (fresh connection)
+22:16:35.141 [stt] context: confidence=0.85 uncertain=اهنگ→اهنگ(0.85) structured=true vocab=86 turns=6
+22:16:35.142 [app] latency: stt 6877ms (1740ms audio) path=gemini:gemini-3.5-flash-lite
+22:16:35.143 [app] timing: end-of-speech→stt 7720ms (end-of-speech wait 700ms)
+22:16:35.143 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=1740ms text=«اهنگ بذار»
+22:16:35.334 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+22:16:35.421 [owner-lock] first turn: OWNER (owner verified) score=0.63 frames=85 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:16:35.422 [app] owner-lock: OWNER (owner verified) score=0.63 frames=85 audio=1740ms clean=yes lowBand=-10.6dB
+22:16:35.436 [turn] transcript shown=«آهنگ بذار.» stt=«اهنگ بذار» → stt (same text)
+22:16:35.624 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.63, 85 frames)
+22:16:35.730 [duplex] mic open while working (task=true)
+22:16:35.830 [app] route: local play_media (fast intent, no model call)
+22:16:35.830 [turn] route local play_media (fast intent) text=«اهنگ بذار»
+22:16:35.831 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (effective ERLE own=1.8dB platform=8.0dB)
+22:16:36.025 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+22:16:36.025 [player] route IN_APP_PLAYER (locked=false)
+22:16:36.061 [player] start #0 via codec
+22:16:36.107 [player] media playback service in foreground
+22:16:36.256 [player] first buffer playing after 195ms (AEC reference live=true)
+22:16:36.263 [barge] own AEC on (timestamps: track=false, mic=true)
+22:16:36.302 [player] first audio confirmed after 222ms
+22:16:36.329 [action] play_media → [تأییدشده] «Eshgh To Khabi Bodo Bas  | Melody98.ir – Hayedeh…
+22:16:36.372 [turn] reply «پخش «Eshgh To Khabi Bodo Bas | Melody98.ir – Hayedeh & Mahsti ( Version Hoshemas…» (success=true)
+22:16:36.421 [barge-vad] onset hold: Velora's own sound (earcon until +611ms, ref=1828, speaking 12811ms) → no barge-in yet
+22:16:36.490 [barge-vad] end: assistant stopped speaking, frames=26 maxMic=119 maxMic/thr=0.13 onsets=0 cancels=0
+22:16:37.208 [app] session: media started; listening 7000ms for a follow-up over playback
+22:16:37.215 [player] audio focus change GAIN (playing=true, 1154ms after start)
+22:16:37.216 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+22:16:37.275 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+22:16:37.317 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:16:37.360 [turn] own AEC on (timestamps: track=true, mic=true)
+22:16:37.604 [turn] speech onset at 260ms (noise=1428 thr=3713 rms=11318 prior=0)
+22:16:38.324 [turn] own playback NOT paused: only 0ms speech evidence (< 400ms) — likely its own echo
+22:16:38.325 [turn] capture end: silence, 980ms audio, voiced=120ms snr=2.1 rawSnr=0.0 aec=ERLE≈3.8dB delay=0.0ms track=true resyncs=0 transfers=5 dtFrozen=0blk warm=false diverged=1blk resets=0
+22:16:38.325 [turn] own playback audible in the first 980ms of this turn (excluded from the voice check)
+22:16:38.523 [stt] contaminated clip → context without recent songs/turns (vocab 86→85, turns 6→0)
+22:16:38.530 [stt] hedge after 4200ms (adaptive, 10 samples of gemini-3.1-flash-lite, 980ms audio)
+22:16:38.810 [owner-lock] own-playback clip: whole clip scored 0.03 frames=63 → unsure (only a VERIFIED score counts; Velora's own music can only lower it)
+22:16:38.950 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=-17.0dB (980ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+22:16:38.950 [owner-lock] clip audit: own playback in the first 980ms → not scored → contaminated (never 'other voice')
+22:16:39.847 [stt] context: confidence=1.00 uncertain= structured=true vocab=85 turns=0
+22:16:39.860 [app] latency: stt 1375ms (980ms audio) path=gemini:gemini-3.1-flash-lite
+22:16:39.860 [app] timing: end-of-speech→stt 2137ms (end-of-speech wait 700ms)
+22:16:39.860 [stt] path=gemini:gemini-3.1-flash-lite chars=4 audio=980ms text=«سلام»
+22:16:40.121 [owner-lock] turn 3: REPEAT (audio overlaps Velora's own sound (not scored) → ask to repeat once) score=— frames=0 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 clip=contaminated(own playback in the first 980ms) evidence=dirty sessionVerified=true
+22:16:40.121 [app] owner-lock: REPEAT (audio overlaps Velora's own sound (not scored) → ask to repeat once) score=— frames=0 audio=980ms clean=no(own playback in the first 980ms) lowBand=-17.0dB
+22:16:40.121 [app] owner-lock: turn ignored (audio overlaps Velora's own sound (not scored) → ask to repeat once) speaker=UNSURE frames=0 replay=NONE
+22:16:40.121 [owner-lock] repeat plan: pause_and_listen (ownPlaybackDirty=true playing=true blank=false)
+22:16:40.123 [player] paused for listening
+22:16:40.145 [focus] Velora player paused for listening
+22:16:40.146 [owner-lock] own music over the command → Velora player paused for listening; listening again (re-ask not used up)
+22:16:40.182 [app] speak: 27 chars
+22:16:40.215 [app] live gemini-4-live ready in 1ms (prewarmed)
+22:16:40.823 [app] live gemini-4-live first audio in 609ms
+22:16:40.823 [app] latency: wake→first audio 17758ms
+22:16:40.823 [app] timing: end-of-speech→first audio 3100ms (stt→first audio 963ms)
+22:16:43.566 [app] live gemini-4-live voice=Leda → 125762 bytes in 3352ms 
+22:16:43.598 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=7000ms max=10000ms
+22:16:43.711 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:16:43.751 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:16:44.601 [turn] speech onset at 800ms (noise=52 thr=150 rms=166 prior=62)
+22:16:48.859 [turn] capture end: silence, 4560ms audio, voiced=2680ms snr=17.1 rawSnr=4.7
+22:16:48.985 [gain] stt gain +10.3dB (voiced -30.3 → -20.0 dBFS)
+22:16:49.008 [stt] hedge after 4200ms (adaptive, 11 samples of gemini-3.1-flash-lite, 4560ms audio)
+22:16:49.458 [security] turn check: speaker=VERIFIED score=0.80 frames=191 replay=NONE replayScore=0.19 lowBand=-12.2dB (4560ms audio, spk compute 124ms, thr=0.45 reject<0.33)
+22:16:50.744 [stt] context: confidence=0.90 uncertain=مهر→مهر(0.80) structured=true vocab=86 turns=6
+22:16:50.746 [app] latency: stt 1784ms (4560ms audio) path=gemini:gemini-3.1-flash-lite
+22:16:50.747 [app] timing: end-of-speech→stt 2444ms (end-of-speech wait 600ms)
+22:16:50.747 [stt] path=gemini:gemini-3.1-flash-lite chars=28 audio=4560ms text=«آهنگ شاد مهر رو پیدا کن بذار»
+22:16:51.001 [owner-lock] turn 4: OWNER (owner verified) score=0.80 frames=191 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+22:16:51.002 [app] owner-lock: OWNER (owner verified) score=0.80 frames=191 audio=4560ms clean=yes lowBand=-12.2dB
+22:16:51.022 [app] session: follow-up over media accepted=true (snr=17.1 rawSnr=4.7 ERLE=—dB, accept: media command)
+22:16:51.022 [turn] follow-up over media accepted=true (accept: media command) text=«آهنگ شاد مهر رو پیدا کن بذار»
+22:16:51.026 [turn] transcript shown=«—» stt=«آهنگ شاد مهر رو پیدا کن بذار» → stt (no live transcript)
+22:16:51.210 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.80, 191 frames)
+22:16:51.224 [app] focus: playback restored (OWN_PAUSED)
+22:16:51.224 [focus] released OWN_PAUSED resumedOwn=false
+22:16:51.282 [player] local music: locked=false background=true tracks=2 generic=false player=com.sec.android.app.music routes=IN_APP_PLAYER
+22:16:51.282 [player] route IN_APP_PLAYER (locked=false)
+22:16:51.309 [player] start #0 via codec
+22:16:51.362 [player] media playback service in foreground
+22:16:51.473 [player] first buffer playing after 164ms (AEC reference live=true)
+22:16:51.506 [player] first audio confirmed after 175ms
+22:16:51.507 [app] local song: «شاد مهر پیدا» via auto → [تأییدشده] «Hamishegi – Shadmehr Aghili | موزیکدل» از آهنگ‌ه
+22:16:51.512 [session] ended: stage=after-stt turns=3 cancelled=false quiet=true
+22:16:52.246 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:16:52.416 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:16:52.416 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:16:52.492 [wake] own AEC on (timestamps: track=true, mic=true)
+22:16:52.494 [app] wake: playback started (stage-1 sensitivity 100)
+22:16:54.517 [wake] AEC delay locked at -31.8 ms (GCC locks=3, track timestamps=true; filter shifted, not reset)
+22:16:55.430 [wake] final: name not in 4 guesses (top score 91.38, closest word distance 3) (playback) aec ERLE≈3dB [voiced -21.0 dBFS, peak -4.0 dBFS, clipped 0.00%] guesses «شش» | «شوید» | «شیر» | «شید»
+22:16:57.615 [wake] AEC delay locked at 19.4 ms (GCC locks=6, track timestamps=true; filter shifted, not reset)
+22:17:09.650 [player] paused for listening
+22:17:09.668 [app] wake: hit (partial) under playback; Velora player paused
+22:17:09.668 [wake] HIT (partial) music=true ownPaused=true ERLE≈1.0dB delay=19.4ms track=true resyncs=2 transfers=138 dtFrozen=120blk warm=false diverged=14blk resets=0
+22:17:10.092 [owner-lock] wake hit: continue score=0.18 frames=151 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (3300ms audio, 271ms)
+22:17:10.095 [focus] Velora player paused for listening
+22:17:10.095 [app] wake under playback: Velora player paused for listening
+22:17:10.282 [app] timing: hit→feedback 581ms (beep + orb)
+22:17:10.421 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:17:11.735 [session] stopAgent from floating orb long-press (task running=false, session=false, speaking=false, voice=idle, queue=0, request=«آهنگ شاد مهر رو پیدا کن بذار»)
+22:17:11.875 [wake] command capture done: 5500ms (pre-roll 3300ms of 4700ms [energy cut], after hit 2200ms) end=silence endSilence=900ms voiced=400ms thr=300 final=false inline=false nameOnly=false strong=false, inline words after name=true
+22:17:11.875 [wake] wake clip under playback: voice check uses only audio after the pause (3600ms of 5500ms skipped)
+22:17:11.891 [app] session: focus already held (OWN_PAUSED)
+22:17:11.995 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:17:12.093 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+22:17:12.371 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:17:12.841 [security] turn check: speaker=REJECTED score=0.11 frames=82 replay=NONE replayScore=0.37 lowBand=-21.1dB (5500ms audio, spk compute 94ms, thr=0.45 reject<0.33)
+22:17:12.841 [owner-lock] clip audit: wake under playback (pre-roll has the music) → scored 3600ms later (clean part 1900ms)
+22:17:13.010 [owner-lock] wake turn: REPEAT (unsure → ask to repeat once) score=0.11 frames=82 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=unsure sessionVerified=false
+22:17:13.011 [app] owner-lock: REPEAT (unsure → ask to repeat once) score=0.11 frames=82 audio=5500ms clean=yes lowBand=-21.1dB
+22:17:13.011 [app] owner-lock: turn ignored (unsure → ask to repeat once) speaker=REJECTED score=0.11 frames=82 replay=NONE replayScore=0.37
+22:17:13.011 [owner-lock] repeat plan: say_repeat (ownPlaybackDirty=false playing=false blank=false)
+22:17:16.964 [app] latency: quick line local finished after 3763ms
+22:17:17.006 [app] timing: hit→listening 7305ms
+22:17:17.014 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:17:17.086 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:17.115 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:17:17.664 [app] live transcript ready in 660ms
+22:17:19.534 [session] orb tap → end conversation (voice=listening running=false)
+22:17:19.536 [session] endVoiceSession(userStopped=true) from MainActivity.orbTapped:841
+22:17:19.551 [turn] capture end: cancelled, 0ms audio, voiced=0ms snr=0.0 rawSnr=0.0
+22:17:19.602 [session] ended: stage=listen turns=1 cancelled=true quiet=false
+22:17:20.315 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:17:20.411 [player] resumed after listening
+22:17:20.432 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+22:17:20.432 [focus] released OWN_PAUSED resumedOwn=true
+22:17:20.474 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+22:17:20.474 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:17:20.548 [wake] own AEC on (timestamps: track=true, mic=true)
+22:17:20.554 [app] wake: playback started (stage-1 sensitivity 100)
+22:17:21.475 [wake] own player started → reopening mic (ownAec=true)
+22:17:21.586 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:17:21.715 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+22:17:21.716 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+22:17:21.759 [wake] own AEC on (timestamps: track=true, mic=true)
+22:17:21.763 [app] wake: playback started (stage-1 sensitivity 100)
+22:17:22.816 [wake] AEC delay locked at 39.4 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+22:17:27.029 [wake] final: name not in 2 guesses (top score 123.31, closest word distance 3) (playback) aec ERLE≈1dB [voiced -16.3 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «است» | «»
+22:17:27.103 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+22:17:31.741 [wake] final: name not in 2 guesses (top score 116.24, closest word distance 3) (playback) aec ERLE≈7dB [voiced -14.1 dBFS, peak -0.9 dBFS, clipped 0.00%] guesses «» | «است»
+22:17:32.709 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+22:17:32.793 [app] wake: playback stopped (stage-1 sensitivity 100)
+22:17:33.795 [wake] own player stopped → reopening mic (ownAec=false)
+22:17:33.918 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:17:34.055 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:17:34.055 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:17:36.962 [wake] final: name in guess #1/1, score gap 0.00 [voiced -19.1 dBFS, peak -4.9 dBFS, clipped 0.00%]
+22:17:36.963 [app] wake: hit (final)
+22:17:36.963 [wake] HIT (final) music=false ownPaused=false off
+22:17:36.969 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+22:17:37.072 [app] timing: hit→feedback 103ms (orb, cached greeting next)
+22:17:37.171 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:17:37.284 [wake] plan: serial=orb→greeting_local→listen parallel=none
+22:17:37.432 [player] audio focus change LOSS_TRANSIENT (playing=false, 46123ms after start)
+22:17:37.437 [wake] name only, stage-1 confident → cloud name check skipped
+22:17:37.438 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+22:17:37.542 [wake] context greeting (time) «بیدارم، بگو.»
+22:17:37.543 [app] wake: bare name (name only) → greeting «بیدارم، بگو.» (cached), then listening 8000ms
+22:17:37.589 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:17:37.643 [app] timing: hit→greeting audio 674ms
+22:17:39.363 [app] latency: quick line local finished after 1804ms
+22:17:39.432 [app] latency: greeting done in 1888ms
+22:17:39.515 [app] timing: hit→listening 2545ms
+22:17:39.518 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:17:39.605 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:39.638 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:17:40.010 [turn] speech onset at 360ms (noise=74 thr=192 rms=657 prior=37)
+22:17:40.554 [app] live transcript ready in 1041ms
+22:17:42.091 [turn] capture end: silence, 2380ms audio, voiced=1580ms snr=19.3 rawSnr=0.0
+22:17:42.233 [owner-lock] first command after a bare-name wake: voice check on the command only (2380ms; name 1400ms not joined, scored on its own)
+22:17:42.475 [gain] stt gain +6.4dB (voiced -26.4 → -20.0 dBFS)
+22:17:42.498 [stt] hedge after 2594ms (adaptive, 12 samples of gemini-3.1-flash-lite, 2380ms audio)
+22:17:42.942 [security] turn check: speaker=UNSURE score=0.15 frames=38 replay=NONE lowBand=0.7dB (1400ms audio, spk compute 54ms, thr=0.45 reject<0.33)
+22:17:43.062 [security] turn check: speaker=VERIFIED score=0.73 frames=155 replay=NONE replayScore=0.24 lowBand=-13.4dB (2380ms audio, spk compute 127ms, thr=0.45 reject<0.33)
+22:17:44.020 [stt] context: confidence=0.95 uncertain= structured=true vocab=86 turns=6
+22:17:44.034 [app] latency: stt 1604ms (2380ms audio) path=gemini:gemini-3.1-flash-lite
+22:17:44.035 [app] timing: end-of-speech→stt 2401ms (end-of-speech wait 600ms)
+22:17:44.035 [stt] path=gemini:gemini-3.1-flash-lite chars=16 audio=2380ms text=«به سمانه زنگ بزن»
+22:17:44.277 [owner-lock] wake name check: speaker=UNSURE score=0.15 frames=38 replay=NONE → not verified
+22:17:44.373 [owner-lock] first turn: OWNER (owner verified) score=0.73 frames=155 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:17:44.374 [app] owner-lock: OWNER (owner verified) score=0.73 frames=155 audio=2380ms clean=yes lowBand=-13.4dB
+22:17:44.392 [turn] transcript shown=«به سمانه زنگ بزن.» stt=«به سمانه زنگ بزن» → stt (same text)
+22:17:44.588 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.73, 155 frames)
+22:17:44.645 [mood] read none (none, signals=0, voice=normal/normal 2.5w/s -23dBFS)
+22:17:44.700 [duplex] mic open while working (task=true)
+22:17:44.776 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (effective ERLE own=1.8dB platform=8.0dB)
+22:17:44.791 [schedule] parse pats=- decision=call-now
+22:17:44.823 [app] route: local place_call (no model call)
+22:17:46.902 [barge-vad] stats mic p50=47 p90=82 max=121 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=61 echoRatio=1.00
+22:17:47.704 [call] resolve match=strong n=1 top=exact:1.00 rel=- contacts=817
+22:17:47.745 [app] speak: 23 chars
+22:17:47.762 [barge-vad] onset hold: Velora's own sound (earcon until +-27424ms, ref=-1, speaking 17ms) → no barge-in yet
+22:17:47.782 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:17:47.921 [barge-vad] end: assistant stopped speaking, frames=151 maxMic=149 maxMic/thr=0.30 onsets=0 cancels=0
+22:17:48.541 [app] live gemini-4-live first audio in 759ms
+22:17:48.542 [app] latency: wake→first audio 11568ms
+22:17:48.542 [app] timing: end-of-speech→first audio 6909ms (stt→first audio 4508ms)
+22:17:50.965 [app] live gemini-4-live voice=Leda → 112320 bytes in 3183ms 
+22:17:51.065 [confirm] listening for yes/no (attempt 1)
+22:17:51.068 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+22:17:51.129 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:17:51.159 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:17:51.409 [turn] speech onset at 180ms (noise=92 thr=241 rms=2311 prior=46)
+22:17:52.628 [turn] capture end: silence, 1400ms audio, voiced=320ms snr=17.3 rawSnr=0.0
+22:17:52.705 [app] confirm: attempt 1 captured 1400ms voiced=320ms snr=17.3 ownAudio=0ms
+22:17:53.068 [owner-lock] confirm answer ACCEPT (verified) ownerOnly=false sessionVerified=true contaminated=false speaker=VERIFIED score=0.54 frames=33 replay=NONE reject=0.33
+22:17:53.074 [app] confirm: voice ACCEPT (verified score=0.54 frames=33)
+22:17:53.079 [gain] stt gain +6.8dB (voiced -26.8 → -20.0 dBFS)
+22:17:53.081 [stt] hedge after 2388ms (adaptive, 13 samples of gemini-3.1-flash-lite, 1400ms audio)
+22:17:54.275 [stt] path=gemini:gemini-3.1-flash-lite chars=3 audio=1400ms text=«آره»
+22:17:54.281 [confirm] verdict=yes by local:text (3 chars via gemini:gemini-3.1-flash-lite)
+22:17:54.306 [call] stage=permission CALL_PHONE=granted interactive=true
+22:17:54.345 [call] stage=sim sims=2 default=ask-every-time chosen=none dialer=com.samsung.android.dialer
+22:17:54.425 [call] stage=intent method=ACTION_CALL result=sent
+22:17:54.526 [player] audio focus change GAIN (playing=false, 63217ms after start)
+22:18:03.553 [call] stage=evidence result=NONE fgDialer=true
+22:18:03.558 [action] place_call → NOT_CONFIRMED: تماس فرستاده شد ولی شروع تماس دیده نشد (اپ جل…
+22:18:03.603 [turn] reply «شماره‌گیری رو فرستادم ولی هنوز شروع تماس رو ندیدم؛ اگه گوشی سیم‌کارت پرسید، خودت…» (success=false)
+22:18:03.614 [voice] tone neutral (model=none, mood=none, userText=false)
+22:18:03.645 [app] speak: 73 chars
+22:18:04.661 [app] live gemini-4-live ready in 970ms
+22:18:05.312 [app] live gemini-4-live first audio in 1622ms
+22:18:10.580 [app] live gemini-4-live voice=Leda → 248642 bytes in 6889ms 
+22:18:11.136 [session] ended: stage=task turns=2 cancelled=false quiet=true
+22:18:11.826 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:18:11.948 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:18:11.948 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:18:14.089 [wake] final: name not in 4 guesses (top score 75.53, closest word distance 3) [voiced -27.0 dBFS, peak -15.4 dBFS, clipped 0.00%] guesses «سی و دو» | «سیم دو» | «هستیم دو» | «سی مه دو»
+22:18:17.161 [wake] final: name in guess #1/1, score gap 0.00 [voiced -21.8 dBFS, peak -7.2 dBFS, clipped 0.00%]
+22:18:17.161 [app] wake: hit (final)
+22:18:17.161 [wake] HIT (final) music=false ownPaused=false off
+22:18:17.166 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1000ms)
+22:18:17.304 [app] timing: hit→feedback 138ms (orb, cached greeting next)
+22:18:17.417 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+22:18:17.512 [wake] plan: serial=orb→greeting_local→listen parallel=none
+22:18:17.639 [player] audio focus change LOSS_TRANSIENT (playing=false, 86330ms after start)
+22:18:17.642 [wake] name only, stage-1 confident → cloud name check skipped
+22:18:17.643 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1000ms)
+22:18:17.730 [app] wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+22:18:17.823 [app] timing: hit→greeting audio 657ms
+22:18:17.863 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+22:18:19.058 [app] latency: quick line local finished after 1313ms
+22:18:19.121 [app] latency: greeting done in 1390ms
+22:18:19.205 [app] timing: hit→listening 2039ms
+22:18:19.208 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+22:18:19.282 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:18:19.310 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:18:19.547 [turn] speech onset at 220ms (noise=115 thr=301 rms=3357 prior=57)
+22:18:19.898 [app] live transcript ready in 694ms
+22:18:21.368 [turn] capture end: silence, 2040ms audio, voiced=1120ms snr=16.1 rawSnr=0.0
+22:18:21.424 [owner-lock] first command after a bare-name wake: voice check on the command only (2040ms; name 1000ms not joined, scored on its own)
+22:18:21.748 [gain] stt gain +5.0dB (voiced -25.0 → -20.1 dBFS)
+22:18:21.761 [stt] hedge after 2522ms (adaptive, 14 samples of gemini-3.1-flash-lite, 2040ms audio)
+22:18:22.348 [security] turn check: speaker=UNSURE score=-0.00 frames=32 replay=NONE lowBand=-15.5dB (1000ms audio, spk compute 83ms, thr=0.45 reject<0.33)
+22:18:22.452 [security] turn check: speaker=VERIFIED score=0.62 frames=103 replay=NONE replayScore=0.39 lowBand=-14.7dB (2040ms audio, spk compute 223ms, thr=0.45 reject<0.33)
+22:18:23.710 [stt] context: confidence=1.00 uncertain= structured=true vocab=86 turns=6
+22:18:23.711 [app] latency: stt 1994ms (2040ms audio) path=gemini:gemini-3.1-flash-lite
+22:18:23.712 [app] timing: end-of-speech→stt 2988ms (end-of-speech wait 700ms)
+22:18:23.713 [stt] path=gemini:gemini-3.1-flash-lite chars=16 audio=2040ms text=«به سمانه زنگ بزن»
+22:18:23.931 [owner-lock] wake name check: speaker=UNSURE score=-0.00 frames=32 replay=NONE → not verified
+22:18:24.024 [owner-lock] first turn: OWNER (owner verified) score=0.62 frames=103 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+22:18:24.024 [app] owner-lock: OWNER (owner verified) score=0.62 frames=103 audio=2040ms clean=yes lowBand=-14.7dB
+22:18:24.044 [turn] transcript shown=«سمانه زنگ بزن.» stt=«به سمانه زنگ بزن» → stt (same intent (none))
+22:18:24.238 [security] voiceprint adapted from a clean runtime turn (12 adaptive samples, score 0.62, 103 frames)
+22:18:24.301 [mood] read none (none, signals=0, voice=normal/normal 3.6w/s -22dBFS)
+22:18:24.358 [duplex] mic open while working (task=true)
+22:18:24.421 [schedule] parse pats=- decision=call-now
+22:18:24.440 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (effective ERLE own=1.8dB platform=8.0dB)
+22:18:24.447 [app] route: local place_call (no model call)
+22:18:26.564 [barge-vad] stats mic p50=55 p90=73 max=103 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=43 echoRatio=1.00
+22:18:27.117 [call] resolve match=strong n=1 top=exact:1.00 rel=- contacts=817
+22:18:27.152 [app] speak: 23 chars
+22:18:27.163 [barge-vad] onset hold: Velora's own sound (earcon until +-66825ms, ref=-1, speaking 11ms) → no barge-in yet
+22:18:27.197 [app] live gemini-4-live ready in 0ms (prewarmed)
+22:18:27.325 [barge-vad] end: assistant stopped speaking, frames=138 maxMic=103 maxMic/thr=0.21 onsets=0 cancels=0
+22:18:27.773 [app] live gemini-4-live first audio in 575ms
+22:18:27.773 [app] latency: wake→first audio 10606ms
+22:18:27.774 [app] timing: end-of-speech→first audio 7050ms (stt→first audio 4062ms)
+22:18:29.931 [app] live gemini-4-live voice=Leda → 97922 bytes in 2733ms 
+22:18:30.080 [confirm] listening for yes/no (attempt 1)
+22:18:30.086 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+22:18:30.162 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+22:18:30.206 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+22:18:30.405 [turn] speech onset at 180ms (noise=144 thr=376 rms=388 prior=72)
+22:18:31.643 [turn] capture end: silence, 1420ms audio, voiced=140ms snr=6.1 rawSnr=0.0
+22:18:31.762 [app] confirm: attempt 1 captured 1420ms voiced=140ms snr=6.1 ownAudio=0ms
+22:18:32.119 [owner-lock] confirm answer ACCEPT (continuity: verified owner's task, score ≥ reject) ownerOnly=false sessionVerified=true contaminated=false speaker=UNSURE score=0.37 frames=26 replay=NONE reject=0.33
+22:18:32.130 [app] confirm: voice ACCEPT (continuity: verified owner's task, score ≥ reject score=0.37 frames=26)
+22:18:32.135 [gain] stt gain +18.0dB (voiced -38.9 → -20.9 dBFS)
+22:18:32.139 [stt] hedge after 2581ms (adaptive, 15 samples of gemini-3.1-flash-lite, 1420ms audio)
+22:18:33.631 [stt] path=gemini:gemini-3.1-flash-lite chars=3 audio=1420ms text=«بیا»
+22:18:34.149 [confirm] verdict=yes by gemini (3 chars via gemini:gemini-3.1-flash-lite)
+22:18:34.154 [call] stage=permission CALL_PHONE=granted interactive=true
+22:18:34.192 [call] stage=sim sims=2 default=ask-every-time chosen=none dialer=com.samsung.android.dialer
+22:18:34.241 [call] stage=intent method=ACTION_CALL result=sent
+22:18:34.290 [player] audio focus change GAIN (playing=false, 102981ms after start)
+22:18:43.390 [call] stage=evidence result=NONE fgDialer=true
+22:18:43.396 [action] place_call → NOT_CONFIRMED: تماس فرستاده شد ولی شروع تماس دیده نشد (اپ جل…
+22:18:43.457 [turn] reply «شماره‌گیری رو فرستادم ولی هنوز شروع تماس رو ندیدم؛ اگه گوشی سیم‌کارت پرسید، خودت…» (success=false)
+22:18:43.469 [voice] tone neutral (model=none, mood=none, userText=false)
+22:18:43.505 [app] speak: 73 chars
+22:18:44.467 [app] live gemini-4-live ready in 912ms
+22:18:45.105 [app] live gemini-4-live first audio in 1550ms
+22:18:50.309 [app] live gemini-4-live voice=Leda → 241922 bytes in 6753ms 
+22:18:50.846 [session] ended: stage=task turns=2 cancelled=false quiet=true
+22:18:51.543 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+22:18:51.664 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+22:18:51.665 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+22:19:05.437 [wake] final: name not in 7 guesses (top score 672.72, closest word distance 3) [voiced -21.3 dBFS, peak -1.8 dBFS, clipped 0.00%] guesses «و همچین جایی که میخواد تماس بگیر تا خود » | «و همچین جایی که میخواد تماس بگیره تا خود» | «و همچین جایی که می‌خواد تماس بگیر تا خود» | «و همچین جایی که می‌خواد تماس بگیره تا خو» | «و همچنین جایی که میخواد تماس بگیر تا خود»
+22:19:08.259 [wake] final: name not in 7 guesses (top score 133.30, closest word distance 4) [voiced -24.4 dBFS, peak -11.0 dBFS, clipped 0.00%] guesses «مگه خودت زنگ بزن اونجا» | «مگه خودت زنگ بزن اونجاست» | «میگه خودت زنگ بزن اونجا» | «میگه خودت زنگ بزن اونجاست» | «مگه خودت زنگ بزن اینجا»

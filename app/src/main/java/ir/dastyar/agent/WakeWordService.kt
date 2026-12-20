@@ -273,6 +273,7 @@ class WakeWordService : Service() {
                 }
                 mic = opened ?: throw IllegalStateException("mic")
                 val rec = mic.rec
+                val micSrc = mic.source
                 val tap = aec!!
                 AudioDiag.micSource = mic.describe()
                 wlog("wake: listening (${mic.describe()}, playback=${MediaFocus.playbackActive(this@WakeWordService)}, ownAec=$ownMode)")
@@ -333,7 +334,13 @@ class WakeWordService : Service() {
                         AudioDiag.aecOn = EchoReference.live() && tap.used
                         // پخش‌کننده‌ی ولورا شروع/تمام شد: میکروفون با منبع مناسب دوباره باز شود (نه وسط ضبط دستور)
                         val want = prefs.ownAec && EchoReference.live()
-                        modeMismatch = if (want != ownMode && !capturing) modeMismatch + 1 else 0
+                        // ۲.۳۲.۱۰ §12 (WakeReopen): فقط وقتی منبع/جلوه‌ها واقعاً عوض می‌شوند؛ AEC خود ولورا روی همین ضبط با مرجع زنده خودش روشن می‌شود
+                        // (لاگ ۲.۳۲.۹ ۲۲:۱۴:۱۲→۱۳، ۲۲:۱۵:۲۰→۲۱، ۲۲:۱۷:۲۰→۲۱: همان VOICE_RECOGNITION دوباره باز شد، ~۱ ثانیه کر)
+                        val otherNow = !want && !LocalPlayer.isPlaying() && m
+                        val wantSrc = MicPolicy.wakeSources(want, otherNow).first()
+                        val differs = WakeReopen.needed(micSrc, wantSrc, MicPolicy.wakeEffects(micSrc), MicPolicy.wakeEffects(wantSrc), capturing)
+                        modeMismatch = if (want != ownMode && differs) modeMismatch + 1 else 0
+                        if (want != ownMode && !differs && !capturing && modeMismatch == 0 && frame % 50 == 1) AudioDiag.log("wake", "own player ${if (want) "started" else "stopped"} → same source ${MicPolicy.name(micSrc)}, mic kept open (AEC follows the live reference)")
                         if (modeMismatch >= 2) {
                             AudioDiag.log("wake", "own player ${if (want) "started" else "stopped"} → reopening mic (ownAec=$want)")
                             main.post { listening = false; resumeListening() }
@@ -445,6 +452,7 @@ class WakeWordService : Service() {
                             val alts = WakeMatcher.parseAlternatives(json)
                             // ۲.۳۲.۱: اسم در «بهترین» حدس نتیجه‌ی نهایی Vosk بود (مرحله‌ی ۱ مطمئن) → رد مرحله‌ی ۲ دیگر بی‌صدا بسته نمی‌شود (BareWake)
                             hitStrong = WakeMatcher.strongHit(final, alts, prefs.wakePhrase)
+                            hitVariant = lastSpotVariant && !hitStrong
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
                             // اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
                             val inline = WakeMatcher.hasWordsAfterWake(alts, prefs.wakePhrase)
@@ -552,7 +560,8 @@ class WakeWordService : Service() {
                             if (clip.whole || clip.partial) AudioDiag.log("wake", "wake clip under playback: voice check uses only audio after the pause (${clip.cleanFromBytes / 32}ms of ${pcm.size / 32}ms skipped)")
                             val fullPre = hitFullPre
                             val fullPcm = if (fullPre != null && !nameOnly && pcm.size >= hitPreRollBytes) fullPre + pcm.copyOfRange(hitPreRollBytes, pcm.size) else null
-                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip, fullPcm = fullPcm) }
+                            val variant = hitVariant
+                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip, fullPcm = fullPcm, variant = variant) }
                             break
                         }
                     }
@@ -605,6 +614,9 @@ class WakeWordService : Service() {
 
     /** نتیجه‌ی نهایی یک جمله از Vosk: آیا کلمه‌ی بیدارباش به‌صورت کلمه(های) کامل در یکی از حدس‌های برتر هست؟ */
     @Volatile private var playbackNow = false
+    /** ۲.۳۲.۱۰ (بازبینی e): آخرین تطبیق مرحله‌ی ۱ فقط «شکل اول‌پوشیده‌ی اسم» روی آهنگ خود ولورا بود ⇒ سنجش ابری اسم واقعاً تصمیم می‌گیرد */
+    @Volatile private var lastSpotVariant = false
+    @Volatile private var hitVariant = false
 
     private fun wakeIn(json: String?): Boolean {
         if (!listening || json == null) return false
@@ -615,7 +627,11 @@ class WakeWordService : Service() {
         // ۲.۳۲.۶: اسم دلخواه با واکه‌ی آخر دیگر («ساره») فقط وقتی رونویسی ابری بعدش اسم را تأیید می‌کند (هرگز «مطمئن» نیست)
         val ok = WakeMatcher.spot(alts, prefs.wakePhrase, sens) ||
             (prefs.wakeVerify && WakeMatcher.spotFuzzy(alts, prefs.wakePhrase, sens).also { if (it) AudioDiag.log("wake", "stage-1 name-key match (other final vowel) → weak hit, cloud check decides") })
-        return ok && System.currentTimeMillis() - lastTrigger > 2500
+        // ۲.۳۲.۱۰ §12: روی آهنگ خود ولورا (AEC زنده) شکل‌های اول‌پوشیده‌ی اسم = بیدارباش ضعیف؛ مرحله‌ی ۲ تصمیم می‌گیرد
+        val weakPlayback = !ok && prefs.wakeVerify && playbackNow && EchoReference.live() && WakeMatcher.spotPlayback(alts, prefs.wakePhrase, sens)
+        if (weakPlayback) AudioDiag.log("wake", "stage-1 playback variant «${alts.firstOrNull()?.first?.take(30)}» over own music → weak hit, cloud name check decides")
+        lastSpotVariant = weakPlayback
+        return (ok || weakPlayback) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
     private fun onWakeStart(music: Boolean = false, bare: Boolean = false) {
@@ -642,7 +658,7 @@ class WakeWordService : Service() {
     }
 
     private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false,
-                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN, fullPcm: ByteArray? = null) {
+                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN, fullPcm: ByteArray? = null, variant: Boolean = false) {
         hitInProgress = false
         listening = false
         loopThread = null
@@ -657,7 +673,7 @@ class WakeWordService : Service() {
             return
         }
         val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong,
-            wakeFast = fast, wakeClip = clip, wakeFullPcm = fullPcm)
+            wakeFast = fast, wakeClip = clip, wakeFullPcm = fullPcm, wakeVariant = variant)
         if (!started) {
             // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
             // نه این‌که ۱۵ ثانیه کر بماند

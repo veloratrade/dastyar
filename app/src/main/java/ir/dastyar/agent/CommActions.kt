@@ -207,14 +207,41 @@ class CommActions(private val service: AgentService) {
             HelperActivity.ensure(service, "اختیاری: با اجازه‌ی «وضعیت تلفن»، ولورا می‌فهمد تماس کی شروع شد و کی تمام شد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)
             CallMonitor.refreshTelephony()
         }
-        // ۲.۲۸.۱: سیم‌کارت: صریح (کار زمان‌بندی‌شده/«با سیم دو») ← سیمِ ذخیره‌شده‌ی ولورا (وقتی گوشی «هر بار بپرس» است)
-        val sims = SimProbe.list(service)
-        val acct = account ?: (refSim ?: simRef?.let { r -> sims?.let { SimChoice.resolve(r, it) } })?.let { SimProbe.handle(it.accountComponent, it.accountId) }
-            ?: if (sims != null && SimProbe.needsChoice(service, sims)) SimChoice.findSaved(service.prefs.callSim, sims)?.let { SimProbe.handle(it.accountComponent, it.accountId) } else null
-        val slot = acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
+        // ۲.۳۲.۱۰ §13 (SimRule): لاگ ۲.۳۲.۹ ۲۲:۱۷:۵۴ و ۲۲:۱۸:۳۴: «sims=2 default=ask-every-time chosen=none» ⇒ ACTION_CALL بی سیم ⇒ صفحه‌ی انتخاب سیم
+        // شماره‌گیر سامسونگ، ۹ ثانیه بی نشانه‌ی تماس ⇒ NOT_CONFIRMED و «… خودت انتخاب کن». حالا همیشه سیم با یک قانون انتخاب و با
+        // TelecomManager.placeCall + EXTRA_PHONE_ACCOUNT_HANDLE زده می‌شود؛ صفحه‌ی انتخاب اگر باز شد با دسترس‌پذیری انتخاب می‌شود.
+        var sims = SimProbe.list(service)
+        if (sims == null && interactive && canCall && !service.prefs.phoneStateAsked) {
+            service.prefs.phoneStateAsked = true
+            if (HelperActivity.ensure(service, "برای این‌که ولورا سیم‌کارت تماس را خودش انتخاب کند، اجازه‌ی «وضعیت تلفن» لازم است (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)) sims = SimProbe.list(service)
+        }
+        val defH = SimProbe.defaultOutgoing(service)
+        val sysDefault = sims?.firstOrNull { s -> defH != null && s.accountId == defH.id && s.accountComponent == defH.componentName.flattenToString() }
+        var chosenSim: SimChoice.Sim? = null
+        var simSource = "explicit-account"
+        if (account == null) {
+            val rule = SimRule.choose(SimRule.In(sims, if (refSim != null) null else simRef, SimRule.getContact(service.prefs.contactLastSim, num.number, sims.orEmpty()),
+                sysDefault, sims?.let { SimChoice.findSaved(service.prefs.callSim, it) }))
+            chosenSim = refSim ?: rule.sim
+            simSource = if (refSim != null) "NAMED" else rule.source.name
+            if (refSim == null && rule.source == SimRule.Source.ASK && sims != null && interactive) {
+                val (q, qs) = SimRule.question(sims)
+                AudioDiag.log("call", "stage=sim ask (sims=${sims.size}, no default, nothing remembered)")
+                val ans = service.askOnce(q, qs)
+                val ref = ans?.let { SimPhrase.answer(it, sims.map { s -> s.carrier }) }
+                chosenSim = ref?.let { SimChoice.resolve(it, sims) }
+                AudioDiag.log("call", "stage=sim answer=${if (ans == null) "none" else if (chosenSim == null) "unclear" else "slot${chosenSim.slot}"}")
+                if (chosenSim == null) { service.callFailed(); return "SIM_UNANSWERED: سیم‌کارت معلوم نشد؛ زنگ نزدم. به کاربر کوتاه بگو «زنگ نزدم؛ بگو با سیم یک یا دو.»" }
+                service.prefs.callSim = SimChoice.encode(chosenSim)
+                simSource = "ASKED"
+            }
+        }
+        val acct = account ?: chosenSim?.let { SimProbe.handle(it.accountComponent, it.accountId) } ?: defH
+        val slot = chosenSim?.slot ?: acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
         val dialer = try { service.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage ?: "?" } catch (_: Throwable) { "?" }
-        AudioDiag.log("call", "stage=sim sims=${sims?.size ?: "unknown(no phone-state)"} default=${if (SimProbe.defaultOutgoing(service) != null || SimProbe.defaultVoiceValid()) "set" else "ask-every-time"} " +
-            "chosen=${slot?.let { "slot$it" } ?: if (acct != null) "account" else "none"} dialer=$dialer")
+        AudioDiag.log("call", "stage=sim sims=${sims?.size ?: "unknown(no phone-state)"} default=${if (defH != null || SimProbe.defaultVoiceValid()) "set" else "ask-every-time"} " +
+            "chosen=${slot?.let { "slot$it" } ?: if (acct != null) "account" else "none"} by=$simSource dialer=$dialer")
+        service.speaker.log("call: sim ${slot?.let { "slot$it" } ?: "none"} by $simSource (sims=${sims?.size ?: "?"})")
         // قبل از شروع تماس: جمله‌ی کوتاه، بعد میکروفون و فوکوس صدا آزاد شود تا با تماس تداخل نکند و گفت‌وگو خودش قطع نشود
         service.prepareForCall()
         val uri = Uri.parse("tel:" + PhoneUtil.clean(num.number))
@@ -238,11 +265,58 @@ class CommActions(private val service: AgentService) {
         guard?.onDialed(label)
         // شماره‌گیر باز شد ≠ تماس گرفته شد
         if (!canCall) return CallText.dialerOnly(num.number)
-        // شروع تماس روی بعضی گوشی‌ها (انتخاب سیم‌کارت، IMS) تا ۵-۶ ثانیه طول می‌کشد
-        val evidence = CallMonitor.awaitDialing(DIAL_EVIDENCE_MS)
+        // ۲.۳۲.۱۰ §13: صفحه‌ی انتخاب سیم شکست/لغو نیست: اگر باز شد، سیم انتخاب‌شده با دسترس‌پذیری لمس می‌شود؛ اگر سیمی معلوم نیست، کاربر انتخاب می‌کند و صبر طولانی‌تر
+        val chooser = handleSimChooser(chosenSim, sims.orEmpty())
+        val evidence = CallMonitor.awaitDialing(if (chooser == ChooserOutcome.LEFT_TO_USER) DIAL_EVIDENCE_MS + 12_000L else DIAL_EVIDENCE_MS)
         val fg = service.foregroundPackage() ?: ""
-        AudioDiag.log("call", "stage=evidence result=${evidence.name} fgDialer=${DialerPolicy.isDialer(fg)}")
+        AudioDiag.log("call", "stage=evidence result=${evidence.name} fgDialer=${DialerPolicy.isDialer(fg)} chooser=${chooser.name.lowercase()}")
+        if (evidence.name != "NONE" && chosenSim != null) service.prefs.contactLastSim = SimRule.putContact(service.prefs.contactLastSim, num.number, chosenSim)
         return CallText.afterPlace(label, evidence.name, fg)
+    }
+
+    enum class ChooserOutcome { NONE, PICKED, LEFT_TO_USER }
+
+    /** ۲.۳۲.۱۰ §13: تا ۳٫۵ ثانیه بعد از شماره‌گیری: صفحه‌ی انتخاب سیم؟ گزینه‌ی همان سیم را لمس کن (هرگز «لغو»/«برگشت») */
+    private suspend fun handleSimChooser(sim: SimChoice.Sim?, sims: List<SimChoice.Sim>): ChooserOutcome {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 3500) {
+            if (CallMonitor.inCall()) return ChooserOutcome.NONE
+            val nodes = visibleLabelNodes()
+            val labels = nodes.map { it.first }
+            if (labels.isNotEmpty() && (SimChooser.looksLikeChooser(labels, sims) || (sims.isEmpty() && labels.count { Regex("(?i)(sim|سیم)\\s*[12۱۲]").containsMatchIn(it) } >= 2))) {
+                val idx = sim?.let { SimChooser.pick(labels, it) }
+                if (idx != null) {
+                    val ok = clickNode(nodes[idx].second)
+                    AudioDiag.log("call", "stage=sim-chooser shown → picked slot${sim!!.slot} via accessibility (${if (ok) "clicked" else "click failed"})")
+                    if (ok) return ChooserOutcome.PICKED
+                }
+                AudioDiag.log("call", "stage=sim-chooser shown → left to the user (${if (sim == null) "no sim chosen" else "option not found"})")
+                try { service.speaker.speak("سیم‌کارت رو روی صفحه انتخاب کن.") } catch (_: Throwable) {}
+                return ChooserOutcome.LEFT_TO_USER
+            }
+            kotlinx.coroutines.delay(250)
+        }
+        return ChooserOutcome.NONE
+    }
+
+    private fun visibleLabelNodes(): List<Pair<String, android.view.accessibility.AccessibilityNodeInfo>> {
+        val out = ArrayList<Pair<String, android.view.accessibility.AccessibilityNodeInfo>>()
+        val roots = try { service.windows.mapNotNull { it.root } } catch (_: Throwable) { emptyList() } + listOfNotNull(try { service.rootInActiveWindow } catch (_: Throwable) { null })
+        val q = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>(); roots.forEach { if (it.packageName?.toString() != service.packageName) q.add(it) }
+        var guard = 0
+        while (q.isNotEmpty() && guard++ < 600) {
+            val n = q.removeFirst()
+            val t = (n.text?.toString() ?: n.contentDescription?.toString()).orEmpty().trim()
+            if (t.isNotBlank() && t.length <= 60) out.add(t to n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return out
+    }
+
+    private fun clickNode(n: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+        var c: android.view.accessibility.AccessibilityNodeInfo? = n; var d = 0
+        while (c != null && d < 5) { if (c.isClickable) return c.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK); c = c.parent; d++ }
+        return false
     }
 
     /**

@@ -245,14 +245,54 @@ open class PlaybackEchoRef : EchoRefSource {
         for (i in 0 until n) {
             val k = index + i
             val dead = k >= stop || (k >= df && k < dt)
-            dst[i] = if (!dead && k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] else 0.0
+            dst[i] = if (!dead && k >= 0 && k >= oldest && k < written) ring[(k and (SIZE - 1).toLong()).toInt()] * gains.at(k) else 0.0
         }
+    }
+
+    /**
+     * ۲.۳۲.۱۰ §12: بهره‌ی «آرام هنگام حرف کاربر» روی خواندن مرجع، از اندیسی که بلندگو با آن بهره پخش می‌کند (نه هنگام رمزگشایی
+     * که ~۲۰۰ ms جلوتر از بلندگوست). setVolume پخش‌کننده همین حالا روی ترکیب اعمال می‌شود و بعد از تأخیر خروجی به بلندگو می‌رسد.
+     */
+    val gains = GainTimeline()
+    fun gainChange(gain: Double, nowNanos: Long = System.nanoTime(), latencyMs: Int = GainTimeline.OUT_LATENCY_MS) {
+        val at = refIndexAt(nowNanos)
+        val idx = if (at >= 0) at + latencyMs * Resampler16k.OUT / 1000 else written
+        synchronized(this) { gains.set(idx, gain) }
     }
 }
 
 /** ۲.۲۷.۱: مرجع barge-in = بلندترِ صدای TTS و آهنگ پخش‌کننده‌ی خود ولورا (هر دو از یک بلندگو)؛ ‎-1 اگر هیچ‌کدام معلوم نیست */
 object BargeRef {
     fun combine(tts: Double, music: Double): Double = if (tts < 0 && music < 0) -1.0 else maxOf(tts, music)
+}
+
+/** ۲.۳۲.۱۰ §12: بهره‌ی مرجع بر حسب اندیس نمونه (چند تغییر آخر، هر کدام با شیب کوتاه) — منطق خالص، با تست */
+class GainTimeline(private val rampSamples: Int = RAMP) {
+    private val idx = LongArray(8); private val from = DoubleArray(8); private val to = DoubleArray(8); private var n = 0
+    var current = 1.0; private set
+    fun set(at: Long, g: Double) {
+        if (g == current) return
+        val start = gainAtEnd()
+        if (n == idx.size) { System.arraycopy(idx, 1, idx, 0, n - 1); System.arraycopy(from, 1, from, 0, n - 1); System.arraycopy(to, 1, to, 0, n - 1); n-- }
+        idx[n] = at; from[n] = start; to[n] = g; n++
+        current = g
+    }
+    private fun gainAtEnd() = if (n == 0) 1.0 else to[n - 1]
+    fun at(k: Long): Double {
+        var g = if (n == 0) 1.0 else from[0]
+        for (e in 0 until n) {
+            if (k < idx[e]) break
+            val d = k - idx[e]
+            g = if (d >= rampSamples) to[e] else from[e] + (to[e] - from[e]) * d / rampSamples
+        }
+        return g
+    }
+    companion object {
+        /** شیب ۳۰ ms */
+        const val RAMP = 480
+        /** تأخیر ترکیب‌کننده تا بلندگو (تخمین؛ فیلتر AEC خطای کوچک را جذب می‌کند و یادگیری در این فاصله متوقف است) */
+        const val OUT_LATENCY_MS = 60
+    }
 }
 
 /** مرجع پخش‌کننده‌ی داخلی ولورا (آهنگ) */
@@ -360,6 +400,28 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     private var lastNear = 0
     var used = false
         private set
+    /** ۲.۳۲.۱۰ §12: آرام کردن پیش‌دستانه‌ی آهنگ خود ولورا وقتی صدای کاربر روی آن بالا می‌آید (فقط مرجع آهنگ، نه TTS) */
+    private val listen: OwnPlaybackListen.Controller? = if (ref === EchoReference && (tag == "wake" || tag == "turn")) OwnPlaybackListen.Controller() else null
+    private var duckLogAt = 0L
+
+    init {
+        listen?.let { c ->
+            stream.blockTap = { out, r ->
+                val g = c.onBlock(out, r, ref.live())
+                if (c.ducked) LocalPlayer.listenKeep()
+                if (g != null) {
+                    stream.holdAdaptation(12)
+                    LocalPlayer.listenDuck(g, tag)
+                    val now = System.currentTimeMillis()
+                    if (g < 1.0 || now - duckLogAt > 1000) { duckLogAt = now
+                        AudioDiag.log(tag, "own music ${if (g < 1.0) "ducked −15dB (near-end voice +${"%.1f".format(c.det.lastExcessDb)}dB over the echo baseline)" else "back to full (${c.lastReason.name.lowercase()})"} ERLE≈${"%.1f".format(stream.erleDb)}dB") }
+                }
+            }
+        }
+    }
+
+    /** ۲.۳۲.۱۰: پایان این ضبط: آهنگ اگر به‌خاطر همین ضبط آرام شده بود برگردد */
+    fun releaseDuck() { if (listen?.ducked == true) LocalPlayer.listenDuck(1.0, tag) }
 
     /** [buf] در جا پاک می‌شود اگر پخش داخلی هست (یا این ضبط قبلاً با AEC شروع شده تا خروجی پیوسته بماند). */
     fun process(buf: ShortArray, n: Int) {
@@ -410,7 +472,7 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     val doubleTalk: Boolean get() = stream.doubleTalk
 
     /** پایان ضبط: وضعیت برای ضبط بعدی ذخیره شود */
-    fun finish() { if (used) try { stream.save() } catch (_: Throwable) {} }
+    fun finish() { releaseDuck(); if (used) try { stream.save() } catch (_: Throwable) {} }
 
     fun summary(): String = if (!used) "off" else "ERLE≈${"%.1f".format(stream.erleDb)}dB delay=${"%.1f".format(stream.delayMs)}ms track=${ref.precise} resyncs=${stream.resyncs} transfers=${stream.aec.transfers}" +
         " dtFrozen=${stream.aec.frozenBlocks}blk warm=${stream.warm}" +
