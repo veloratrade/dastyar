@@ -1477,7 +1477,9 @@ class AgentService : AccessibilityService() {
             return null
         }
         // ۲.۲۷ (#10): حرف وسط کار هم فقط از صاحب گوشی (هم‌زمان با رونویسی)
-        val secD = security.check(scope, r.pcm, false, ClipAudit.forTurn(r.pcm.size, r.bargeIn, r.ownAudioMs, r.otherAudio))
+        // (۲.۳۲.۸: بی ClipAudit مثل قبل — وسط کار فقط VERIFIED اجرا می‌شود و صدای خود ولورا شباهت را فقط کم می‌کند؛ با «آلوده» حساب کردن،
+        // «زنگ نزن»ِ صاحب گوشی وسط روایت ولورا نادیده می‌ماند)
+        val secD = security.check(scope, r.pcm, false)
         val raw = transcribeDuringTask(r)
         val secC = security.await(secD)
         // ۲.۳۲.۸: قانون پژواک خود ولورا پیش از هر قانون دیگر (همان نقطه‌ی نوبت عادی)
