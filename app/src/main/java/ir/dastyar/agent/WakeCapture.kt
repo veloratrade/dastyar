@@ -118,7 +118,8 @@ class WakeCapture(
          */
         fun forWake(preNoise: Double, commandInline: Boolean, music: Boolean, learnedPause: Int = EndOfSpeech.learnedPause, finalHit: Boolean = false): WakeCapture =
             if (!music) WakeCapture(maxOf(preNoise * 2.5, 300.0), commandInline, adaptive = true, learnedPause = learnedPause, finalHit = finalHit)
-            else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 5000, endSilenceMs = 1500, calFromMs = 100, calToMs = 500,
+            // ۲.۳۲.۲: مهلت شروع دستور روی آهنگ ۵ → ۳٫۵ ثانیه (اسم تنها زودتر به سلام می‌رسد)
+            else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 3500, endSilenceMs = 1500, calFromMs = 100, calToMs = 500,
                 adaptive = true, music = true, learnedPause = learnedPause, finalHit = finalHit)
     }
 }
@@ -142,10 +143,11 @@ object WakeEos {
             val learned = if (learnedPause > 0) minOf(learnedPause + 250, FINAL_INLINE_CAP_MS) else 0
             return maxOf(FINAL_INLINE_MS + (if (music) 300 else 0), learned).coerceAtMost(capMs)
         }
+        // ۲.۳۲.۲: ۷۰۰/۷۵۰/۹۰۰ → ۶۰۰/۶۰۰/۷۰۰ (لاگ ۲.۳۲.۱: endSilence=750 در هر بیدارباش)
         val base = when {
-            commandInline && voicedMs == 0 -> 700
-            voicedMs < 700 -> 750
-            voicedMs < 1500 -> 900
+            commandInline && voicedMs == 0 -> 600
+            voicedMs < 700 -> 600
+            voicedMs < 1500 -> 700
             else -> capMs
         } + (if (music) 300 else 0)
         val adapt = if (learnedPause > 0) learnedPause + 250 else 0

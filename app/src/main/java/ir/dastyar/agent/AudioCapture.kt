@@ -38,6 +38,12 @@ object AudioCapture {
         @Volatile var spokenAtBarge: String = ""
         /** ۲.۲۹.۱: چند میلی‌ثانیه از جوابِ ولورا لحظه‌ی قطع واقعاً پخش شده بود (‎-1 = قطع وسط جواب نبود) — BargeContinuation */
         @Volatile var heardMsAtBarge: Long = -1L
+        /** ۲.۳۲.۲: میلی‌ثانیه‌های اولِ این صدا که پخش‌کننده‌ی ولورا هنوز صدا داشت (برای سنجش صدای صاحب گوشی کنار گذاشته می‌شود؛ ClipAudit) */
+        @Volatile var ownAudioMs: Long = 0L
+        /** ۲.۳۲.۲: سکوت پایانی که ضبط برای تشخیص پایان حرف منتظر ماند (StageTiming) */
+        @Volatile var endSilenceMs: Long = 0L
+        /** ۲.۳۲.۲: هم‌زمان با گفتن ولورا ضبط شد (حرف وسط جواب) */
+        val bargeIn get() = heardMsAtBarge >= 0 || spokenAtBarge.isNotBlank()
     }
 
     /** میکروفون باز است ولی اندروید فقط صفر می‌دهد (مثلاً اپ در پس‌زمینه اجازه‌ی میکروفون را از دست داده). */
@@ -169,6 +175,8 @@ object AudioCapture {
         var onsetRms = 0.0
         // پخش‌کننده‌ی ولورا وسط حرف کاربر مکث کرد: پایان حرف با آستانه‌ی اتاق ساکت (PausedPlaybackGate)
         var pausedThr = 0.0
+        // ۲.۳۲.۲: تا کجای صدای ضبط‌شده پخش‌کننده‌ی ولورا هنوز صدا داشت (بایت)
+        var ownUntil = 0
         AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
@@ -214,6 +222,7 @@ object AudioCapture {
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
                     if (onset.feed(loud)) {
                         speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it); tap(it) }; pre.clear()
+                        if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                         for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
                         onsetRms = onsetLoud.filter { it > 0 }.let { if (it.isEmpty()) rms else it.average() }
                         val rawFloor = if (rawPre.size >= 5) rawPre.sorted()[rawPre.size / 4] else 0.0
@@ -225,6 +234,7 @@ object AudioCapture {
                     if (elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} peak=${dead.peak.toInt()})"); return@coroutineScope Attempt(null, false) }
                 } else {
                     out.write(bytes); tap(bytes)
+                    if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                     // ۲.۲۵: پخش‌کننده‌ی ولورا برای شنیدن همین حرف مکث کرد → کف صدا دیگر آهنگ نیست
                     if (pausedThr == 0.0 && ownPlayingAtStart && plan.playbackSafeEnd && elapsed % 100 == 0L && !LocalPlayer.isPlaying()) {
                         val pn = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
@@ -259,7 +269,11 @@ object AudioCapture {
         val erle = if (aec != null && aec.used) aec.erleDb else Double.NaN
         AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
             "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
-        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr), false)
+        val endWait = if (endReason == "silence") silenceMs.coerceAtLeast(eos?.silenceMs?.toLong() ?: 0L) else 0L
+        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr).also {
+            it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait
+            if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")
+        }, false)
     }
 
     /**

@@ -167,10 +167,16 @@ object OwnerGate {
          * ۲.۳۲.۱: صدای نوبت برای بردار صدا قابل اعتماد نیست — روی پخش خود ولورا با حذف پژواک ناکافی (ERLE زیر ۳ دسی‌بل): بردار
          * بیشتر مال آهنگ است تا گوینده (لاگ ۱۳:۳۰:۵۰: صاحب گوشی score=-0.03 روی آهنگ).
          */
-        val unreliableAudio: Boolean = false
+        val unreliableAudio: Boolean = false,
+        /**
+         * ۲.۳۲.۲: بردار صدا روی صدای آلوده ساخته شد یا اصلاً بخش تمیزِ کافی نبود ([ClipAudit]): حرف وسط جواب ولورا، اسم روی آهنگ.
+         * چنین امتیازی هرگز «صدای دیگر» حساب نمی‌شود.
+         */
+        val contaminated: Boolean = false
     )
 
-    data class Decision(val who: Who, val reason: String) {
+    /** [pending]: پذیرفته ولی هنوز تأییدنشده (شروع گفت‌وگو با صدای کوتاه/آلوده)؛ نوبت تمیزِ بعدی دوباره سنجیده می‌شود */
+    data class Decision(val who: Who, val reason: String, val pending: Boolean = false) {
         val answer get() = who != Who.IGNORE
         val guest get() = who == Who.GUEST || who == Who.CAPTURE_GUEST
     }
@@ -193,26 +199,46 @@ object OwnerGate {
         }
         // «به این صدا جواب بده»: صدای بعدیِ متفاوت (نه صاحب گوشیِ تأییدشده)
         if (i.guestAwaiting && i.hasSpeech && i.verdict != SpeakerVerify.Verdict.VERIFIED) return Decision(Who.CAPTURE_GUEST, "next different voice")
-        // ادامه‌ی کوتاهِ صاحب گوشی وسط گفت‌وگوی خودش («آره»، «بعدی»): کوتاه‌تر از آن است که بردار صدا قابل اعتماد باشد.
-        // ۲.۳۲.۱ (طبق مشخصات): نامطمئن پذیرفته است مگر «آشکارا صدای دیگر» (REJECTED، که فقط با گفتار کافی داده می‌شود) یا شبیه‌تر به مهمان.
-        // تا ۲.۳۲.۰ امتیاز هم باید ≥ مرز رد می‌بود و «بعدی»ی صاحب گوشی روی آهنگ (۰٫۵ ثانیه، score=-0.03) نادیده ماند.
         val guestCloser = i.guestActive && !i.guestScore.isNaN() && (s.isNaN() || i.guestScore >= s)
+        val other = clearlyOther(i)
+        // ۲.۳۲.۲ (سیاست امن): در گفت‌وگویی که صاحب گوشی شروع کرده، هیچ نوبتی «صدای دیگر» نیست مگر روی صدای تمیز، با دست‌کم
+        // [CLEAR_OTHER_FRAMES] قاب گفتار (۲ ثانیه) و زیر مرز رد. لاگ ۲.۳۲.۱: صاحب گوشی روی صدای آلوده 0.08–0.16 و روی جمله‌ی کوتاهِ
+        // تمیز 0.04–0.41 گرفت؛ این امتیازها با صدای دیگران هم‌پوشانی دارند و قابل اتکا نیستند.
         if (!i.newSession && i.sessionSpeaker == Who.OWNER && !guestCloser) {
-            if (short && i.verdict != SpeakerVerify.Verdict.REJECTED) return Decision(Who.OWNER, "owner short follow-up")
-            // روی پخش خود ولورا با پژواک باقی‌مانده: بردار صدا بی‌اعتبار است؛ در گفت‌وگوی صاحب گوشی پذیرفته (پنجره‌ی ۷ ثانیه‌ای بعد از پخش)
-            if (i.unreliableAudio && !(i.verdict == SpeakerVerify.Verdict.REJECTED && i.frames >= UNRELIABLE_REJECT_FRAMES))
-                return Decision(Who.OWNER, "owner follow-up over own playback (audio not verifiable)")
+            if (other) return Decision(Who.IGNORE, "other voice")
+            return Decision(Who.OWNER, when {
+                i.contaminated || i.unreliableAudio -> "owner session: audio has own playback, not scored"
+                i.frames < SpeakerVerify.MIN_FRAMES -> "owner short follow-up"
+                else -> "owner session: not clearly another voice"
+            })
         }
-        return Decision(Who.IGNORE, if (i.verdict == SpeakerVerify.Verdict.REJECTED) "other voice" else if (short) "too short to verify" else "not verified")
+        if (other) return Decision(Who.IGNORE, "other voice")
+        if (guestCloser) return Decision(Who.IGNORE, "closer to the guest than to the owner")
+        // شروع گفت‌وگو (یا نوبت بعد از اسم تنها): صدای کوتاه یا آلوده قابل سنجش نیست. پذیرفته می‌شود و نوبت تمیزِ بعدی دوباره سنجیده
+        // می‌شود (کار حساس همچنان با «تأییدنشده» گیت می‌شود: قفل گوشی/پرسش). تا ۲.۳۲.۱ این‌جا بی‌صدا نادیده می‌ماند و صاحب گوشی پشت در می‌ماند.
+        if (i.newSession || i.sessionSpeaker == null || i.sessionSpeaker == Who.OWNER)
+            return Decision(Who.OWNER, when {
+                i.contaminated || i.unreliableAudio -> "session start on contaminated audio → accepted, verify on next clean turn"
+                i.frames < SpeakerVerify.MIN_FRAMES -> "session start too short to verify → accepted, verify on next clean turn"
+                else -> "session start unsure → accepted, verify on next clean turn"
+            }, pending = true)
+        return Decision(Who.IGNORE, if (i.verdict == SpeakerVerify.Verdict.REJECTED) "other voice" else if (i.frames < SpeakerVerify.MIN_FRAMES) "too short to verify" else "not verified")
     }
+
+    /** «آشکارا صدای دیگر»: رد، روی صدای تمیز، با گفتار کافی */
+    fun clearlyOther(i: Input): Boolean = i.verdict == SpeakerVerify.Verdict.REJECTED && !i.contaminated && !i.unreliableAudio &&
+        i.frames >= CLEAR_OTHER_FRAMES && !i.ownerScore.isNaN() && i.ownerScore < i.reject
 
     /**
      * لحظه‌ی شنیدن کلمه‌ی بیدارباش (پیش از بوق و گوی): فقط وقتی صدا آشکارا مال کس دیگری است (به اندازه‌ی کافی گفتار و زیر مرز رد)
      * بی‌صدا نادیده گرفته می‌شود. اسم تنها کوتاه است؛ نوبت دستورِ بعدش به‌طور کامل بررسی می‌شود.
      */
-    fun wakeHitIgnored(lockOn: Boolean, score: Double, frames: Int, reject: Double, guestAwaiting: Boolean, guestActive: Boolean, guestScore: Double, guestReject: Double = GUEST_REJECT): Boolean {
+    fun wakeHitIgnored(lockOn: Boolean, score: Double, frames: Int, reject: Double, guestAwaiting: Boolean, guestActive: Boolean, guestScore: Double, guestReject: Double = GUEST_REJECT,
+                       contaminated: Boolean = false): Boolean {
         if (!lockOn || score.isNaN() || guestAwaiting) return false
-        if (frames < WAKE_MIN_FRAMES) return false
+        // ۲.۳۲.۲: روی پخش (آهنگ در بافر بیدارباش) هرگز؛ و فقط با ۲ ثانیه گفتار تمیز (لاگ ۲.۳۲.۱: صاحب گوشی روی آهنگ 0.06–0.15 → بی‌بوق نادیده)
+        if (contaminated) return false
+        if (frames < CLEAR_OTHER_FRAMES) return false
         if (guestActive && !guestScore.isNaN() && guestScore >= guestReject) return false
         return score < reject
     }
@@ -221,11 +247,13 @@ object OwnerGate {
      * جواب «آره/نه» برای یک کار حساس. با قفل روشن: صدای آشکارا دیگر پذیرفته نیست؛ وقتی مهمان فعال است یا کار را مهمان خواسته
      * ([ownerOnly])، فقط صاحب گوشی: جمله‌ی بلند باید تأیید شود و جمله‌ی کوتاه باید از مرز رد بالاتر و به صاحب گوشی شبیه‌تر از مهمان باشد.
      */
-    fun confirmAccepted(lockOn: Boolean, ownerOnly: Boolean, verdict: SpeakerVerify.Verdict, ownerScore: Double, frames: Int, reject: Double, guestScore: Double): Boolean {
+    fun confirmAccepted(lockOn: Boolean, ownerOnly: Boolean, verdict: SpeakerVerify.Verdict, ownerScore: Double, frames: Int, reject: Double, guestScore: Double,
+                        contaminated: Boolean = false): Boolean {
         if (!lockOn) return true
         if (verdict == SpeakerVerify.Verdict.UNAVAILABLE || verdict == SpeakerVerify.Verdict.OFF) return !ownerOnly
+        // ۲.۳۲.۲: «آره»ی کوتاه صاحب گوشی در گفت‌وگوی خودش: فقط صدای آشکارا دیگر رد می‌شود (امتیاز جمله‌ی کوتاه بی‌اعتبار است)
+        if (!ownerOnly) return !(verdict == SpeakerVerify.Verdict.REJECTED && !contaminated && frames >= CLEAR_OTHER_FRAMES)
         if (verdict == SpeakerVerify.Verdict.REJECTED) return false
-        if (!ownerOnly) return ownerScore.isNaN() || ownerScore >= reject
         if (!guestScore.isNaN() && guestScore + GUEST_MARGIN > ownerScore) return false
         if (frames >= SpeakerVerify.MIN_FRAMES) return verdict == SpeakerVerify.Verdict.VERIFIED
         return ownerScore >= reject
@@ -233,8 +261,10 @@ object OwnerGate {
 
     /** روی پخش با پژواک باقی‌مانده: فقط رد با این‌قدر گفتار (۱٫۵ ثانیه) «آشکارا صدای دیگر» است */
     const val UNRELIABLE_REJECT_FRAMES = 150
-    /** کمتر از این تعداد قاب (۱۰ میلی‌ثانیه) در لحظه‌ی بیدارباش: قضاوت نمی‌شود */
-    const val WAKE_MIN_FRAMES = 50
+    /** کمتر از این تعداد قاب (۱۰ میلی‌ثانیه) در لحظه‌ی بیدارباش: قضاوت نمی‌شود (۲.۳۲.۲: همان [CLEAR_OTHER_FRAMES]) */
+    const val WAKE_MIN_FRAMES = 200
+    /** ۲.۳۲.۲: «آشکارا صدای دیگر» فقط با دست‌کم این‌قدر گفتار تمیز (۲ ثانیه) */
+    const val CLEAR_OTHER_FRAMES = 200
     /** آستانه‌های پیش‌فرض مهمان (موتور اصلی CAM++؛ هر موتور مقدار خودش را دارد: [SpkEngines]) */
     const val GUEST_ACCEPT = 0.36
     const val GUEST_ACCEPT_SHORT = 0.42
@@ -326,5 +356,34 @@ object SpeechSpan {
         val a = (sp.first() - marginFrames).coerceAtLeast(0)
         val z = (sp.last() + marginFrames + 1).coerceAtMost(n)
         return Span(a * FRAME, z * FRAME, sp.size)
+    }
+
+    /**
+     * ۲.۳۲.۲: فقط قاب‌های گفتار (با [hang] قاب حاشیه دو طرف هر تکه) پشت هم، برای بردار صدا. تا ۲.۳۲.۱ کل بازه‌ی اولین تا آخرین قاب
+     * بلند (با مکث‌ها و هر صدای دیگری بین‌شان) به مدل داده می‌شد. [frames] = قاب‌های گفتار.
+     */
+    data class Voiced(val pcm: ShortArray, val frames: Int)
+
+    fun voiced(pcm: ShortArray, hang: Int = 3): Voiced {
+        val n = pcm.size / FRAME
+        if (n == 0) return Voiced(ShortArray(0), 0)
+        val db = DoubleArray(n) { f ->
+            var e = 0.0; val o = f * FRAME
+            for (i in 0 until FRAME) { val v = pcm[o + i] / 32768.0; e += v * v }
+            10 * kotlin.math.log10(e / FRAME + 1e-10)
+        }
+        val floor = db.sorted()[(n * 0.2).toInt().coerceAtMost(n - 1)]
+        val thr = maxOf(floor + 10.0, -55.0)
+        val keep = BooleanArray(n)
+        var speech = 0
+        for (f in 0 until n) if (db[f] > thr) {
+            speech++
+            for (k in (f - hang).coerceAtLeast(0)..(f + hang).coerceAtMost(n - 1)) keep[k] = true
+        }
+        if (speech == 0) return Voiced(ShortArray(0), 0)
+        val out = ShortArray(keep.count { it } * FRAME)
+        var o = 0
+        for (f in 0 until n) if (keep[f]) { System.arraycopy(pcm, f * FRAME, out, o, FRAME); o += FRAME }
+        return Voiced(out, speech)
     }
 }

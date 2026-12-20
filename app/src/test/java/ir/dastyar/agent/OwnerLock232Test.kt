@@ -149,8 +149,9 @@ class OwnerLock232Test {
         assertEquals(OwnerGate.Who.OPEN, inp(V.REJECTED, 0.0, lock = false).who)
         assertEquals(OwnerGate.Who.OWNER, inp(V.VERIFIED, 0.55).who)
         assertEquals(OwnerGate.Who.IGNORE, inp(V.REJECTED, 0.10).who)
-        assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.33).who)                       // نامطمئن در گفت‌وگوی تازه: نادیده
-        assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.35, frames = 40).who)          // کوتاه در گفت‌وگوی تازه
+        // ۲.۳۲.۲: نامطمئن/کوتاه در گفت‌وگوی تازه: پذیرفته با «تأیید در نوبت تمیز بعدی» (تا ۲.۳۲.۱ نادیده؛ صاحب گوشی پشت در می‌ماند)
+        assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.33).who); assertTrue(inp(V.UNSURE, 0.33).pending)
+        assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.35, frames = 40).who)
         assertEquals(OwnerGate.Who.IGNORE, inp(V.VERIFIED, 0.9, replay = true).who)       // پخش دوباره
         assertEquals(OwnerGate.Who.OPEN, inp(V.UNAVAILABLE, Double.NaN).who)              // مدل نیست: لاگ، نه قفل کامل
         assertFalse(inp(V.REJECTED, 0.10).answer)
@@ -160,8 +161,10 @@ class OwnerLock232Test {
         assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.30, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER).who)   // «آره»
         // ۲.۳۲.۱: کوتاه و نامطمئن در گفت‌وگوی صاحب گوشی پذیرفته است حتی زیر مرز رد (بردار ۰٫۵ ثانیه‌ای قابل اعتماد نیست)
         assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.25, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER).who)
-        assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.33, frames = 150, newSession = false, prev = OwnerGate.Who.OWNER).who) // بلند ولی تأییدنشده
-        assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.30, frames = 45, newSession = true).who)
+        // ۲.۳۲.۲: وسط گفت‌وگوی صاحب گوشی فقط «آشکارا دیگر» (رد، تمیز، ≥ ۲ ثانیه) نادیده است
+        assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.33, frames = 150, newSession = false, prev = OwnerGate.Who.OWNER).who)
+        assertEquals(OwnerGate.Who.IGNORE, inp(V.REJECTED, 0.10, frames = 250, newSession = false, prev = OwnerGate.Who.OWNER).who)
+        assertTrue(inp(V.UNSURE, 0.30, frames = 45, newSession = true).pending)
         // مهمان فعال و صدا به او شبیه‌تر: ادامه‌ی کوتاه صاحب گوشی حساب نمی‌شود
         assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.30, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER, active = true, gs = 0.35).who)
     }
@@ -209,21 +212,24 @@ class OwnerLock232Test {
     }
 
     @Test fun wakeHitOnlyIgnoresClearOtherVoices() {
-        assertTrue(OwnerGate.wakeHitIgnored(true, 0.05, 80, rej, false, false, Double.NaN))
+        // ۲.۳۲.۲: فقط با ۲ ثانیه گفتار تمیز (قبلاً ۵۰ قاب)
+        assertTrue(OwnerGate.wakeHitIgnored(true, 0.05, 250, rej, false, false, Double.NaN))
+        assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, 80, rej, false, false, Double.NaN))
         assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, OwnerGate.WAKE_MIN_FRAMES - 1, rej, false, false, Double.NaN))   // اسم تنها کوتاه است
-        assertFalse(OwnerGate.wakeHitIgnored(true, 0.30, 80, rej, false, false, Double.NaN))                               // نامطمئن: نوبت بعد تصمیم می‌گیرد
-        assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, 80, rej, true, false, Double.NaN))                                // منتظر مهمان
-        assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, 80, rej, false, true, 0.5))                                       // مهمان فعال
-        assertTrue(OwnerGate.wakeHitIgnored(true, 0.05, 80, rej, false, true, 0.05))
-        assertFalse(OwnerGate.wakeHitIgnored(false, 0.05, 80, rej, false, false, Double.NaN))
-        assertFalse(OwnerGate.wakeHitIgnored(true, Double.NaN, 80, rej, false, false, Double.NaN))
+        assertFalse(OwnerGate.wakeHitIgnored(true, 0.30, 250, rej, false, false, Double.NaN))                              // نامطمئن: نوبت بعد تصمیم می‌گیرد
+        assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, 250, rej, true, false, Double.NaN))                               // منتظر مهمان
+        assertFalse(OwnerGate.wakeHitIgnored(true, 0.05, 250, rej, false, true, 0.5))                                      // مهمان فعال
+        assertTrue(OwnerGate.wakeHitIgnored(true, 0.05, 250, rej, false, true, 0.05))
+        assertFalse(OwnerGate.wakeHitIgnored(false, 0.05, 250, rej, false, false, Double.NaN))
+        assertFalse(OwnerGate.wakeHitIgnored(true, Double.NaN, 250, rej, false, false, Double.NaN))
     }
 
     @Test fun confirmAnswersFromOwnerOnly() {
         assertTrue(OwnerGate.confirmAccepted(false, true, V.REJECTED, 0.0, 30, rej, 0.9))
         assertFalse(OwnerGate.confirmAccepted(true, false, V.REJECTED, 0.1, 200, rej, Double.NaN))
         assertTrue(OwnerGate.confirmAccepted(true, false, V.UNSURE, 0.30, 30, rej, Double.NaN))       // «آره» کوتاهِ صاحب گوشی
-        assertFalse(OwnerGate.confirmAccepted(true, false, V.UNSURE, 0.20, 30, rej, Double.NaN))
+        // ۲.۳۲.۲: «آره»ی کوتاه با امتیاز پایین هم پذیرفته (امتیاز ۰٫۳ ثانیه بی‌اعتبار است؛ صاحب گوشی 0.04–0.41 روی جمله‌ی کوتاه)
+        assertTrue(OwnerGate.confirmAccepted(true, false, V.UNSURE, 0.20, 30, rej, Double.NaN))
         // کار حساس مهمان: فقط صاحب گوشی
         assertFalse(OwnerGate.confirmAccepted(true, true, V.UNSURE, 0.30, 30, rej, 0.50))             // شبیه مهمان
         assertTrue(OwnerGate.confirmAccepted(true, true, V.UNSURE, 0.35, 30, rej, 0.10))

@@ -243,12 +243,16 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
     private suspend fun hedged(model: String, call: suspend () -> Outcome): Outcome = coroutineScope {
         // خطای هر درخواست به Outcome.Failed تبدیل می‌شود تا شکست یکی، دیگری (یا مدل بعدی) را از بین نبرد
         suspend fun safe(): Outcome = try { call() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: GeminiException) { Outcome.Failed(e) }
-        val a = async { safe() }
-        val early = withTimeoutOrNull(QUICK_HEDGE_MS) { a.await() }
+        val t0 = System.currentTimeMillis()
+        val a = async { safe().also { if (it is Outcome.Ok) SttLatency.quick.record(model, System.currentTimeMillis() - t0) } }
+        // ۲.۳۲.۲: درخواست دوم به همان مدل بعد از ۱٫۴ برابر زمان معمولش (۲٫۵ تا ۳٫۵ ثانیه)؛ مدلی که همیشه ۳ ثانیه است با ۲٫۵ ثانیه‌ی ثابت
+        // در هر نوبت دو برابر هزینه داشت بی‌آن‌که زودتر جواب بدهد (لاگ ۲.۳۲.۱: «hedged» و کل ۳٫۴ ثانیه)
+        val hedgeAt = SttLatency.quick.hedgeMs(model, QUICK_HEDGE_MS).coerceAtLeast(QUICK_HEDGE_MS)
+        val early = withTimeoutOrNull(hedgeAt) { a.await() }
         if (early != null) return@coroutineScope early
         // 429 همین مدل در این فاصله: درخواست دوم به همان مدل فقط سهمیه را بیشتر می‌سوزاند
         if (model in coolingNow()) return@coroutineScope a.await()
-        logThinking("quick: no answer from $model after ${QUICK_HEDGE_MS}ms → hedged second request")
+        logThinking("quick: no answer from $model after ${hedgeAt}ms → hedged second request")
         val b = async { safe() }
         val first = kotlinx.coroutines.selects.select<Pair<Int, Outcome>> { a.onAwait { 0 to it }; b.onAwait { 1 to it } }
         val result = if (first.second is Outcome.Ok) first.second else (if (first.first == 0) b else a).await()
@@ -442,7 +446,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
         val chain = ModelQuota.quickChain(prefs.quickModel)
         val usableModels = usable(chain)
-        val plan = SttPolicy.plan(usableModels)
+        // ۲.۳۲.۲: مدلی که اخیراً سریع‌تر رونویسی کرده اول (SttLatency)
+        val plan = SttLatency.stt.order(SttPolicy.plan(usableModels))
         if (plan.isEmpty()) throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
         // ۲.۳۰.۲: مدل سوم زنجیره فقط وقتی هر دو مدل اول شکست خوردند (قبلاً با دو 429 رونویسی شکست می‌خورد و flash-lite-latest هرگز امتحان نمی‌شد)
         val backup = SttPolicy.backup(usableModels)
@@ -451,7 +456,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val primaryFailed = CompletableDeferred<Unit>()
         val planFailed = CompletableDeferred<Unit>()
         val failures = java.util.concurrent.atomic.AtomicInteger()
-        val hedgeAfter = SttPolicy.hedgeMs((wav.size - 44).coerceAtLeast(0) / 32L)
+        // ۲.۳۲.۲: درخواست دوم بعد از ۱٫۴ برابر زمان معمول همان مدل (نه ۲٫۲ ثانیه‌ی ثابت برای همه)
+        val hedgeAfter = SttLatency.stt.hedgeMs(plan[0], SttPolicy.hedgeMs((wav.size - 44).coerceAtLeast(0) / 32L))
+        val tStart = System.currentTimeMillis()
         coroutineScope {
             val jobs = all.mapIndexed { i, m ->
                 launch {
@@ -464,8 +471,14 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                         if (done.isCompleted) return@launch
                     }
                     try {
+                        val t0 = System.currentTimeMillis()
                         val t = transcribeWith(key, m, audio, prompt, structured)
-                        if (done.complete(t)) lastSttPath = "gemini:$m" + if (i > 0) "+hedge" else ""
+                        SttLatency.stt.record(m, System.currentTimeMillis() - t0)
+                        if (done.complete(t)) {
+                            lastSttPath = "gemini:$m" + if (i > 0) "+hedge(${hedgeAfter}ms)" else ""
+                            // درخواست دوم برد: مدل اول دست‌کم تا الان طول کشید (زمانش برای انتخاب بعدی)
+                            if (i > 0) SttLatency.stt.recordLoss(plan[0], System.currentTimeMillis() - tStart)
+                        }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         if (i == 0) primaryFailed.complete(Unit)
                         val n = failures.incrementAndGet()

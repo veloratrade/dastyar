@@ -25,8 +25,12 @@ object Sounds {
     }
 
     /** صدای بیدار شدن را پخش می‌کند و طولش را (میلی‌ثانیه) برمی‌گرداند تا ضبط بعد از تمام شدنش شروع شود. */
+    /** ۲.۳۲.۲: پایان صدای بیدار شدن (تا ضبطِ بی‌سلام، بوق را «حرف» حساب نکند) */
+    @Volatile var wakeEndsAt = 0L
+
     fun wake(ctx: Context, name: String = DastyarApp.app.prefs.wakeSound): Int {
         val ms = play(ctx, res(name))
+        wakeEndsAt = System.currentTimeMillis() + ms
         if (DastyarApp.app.prefs.wakeVibrate) vibrate(ctx)
         return ms
     }

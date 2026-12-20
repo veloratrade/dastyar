@@ -1,0 +1,201 @@
+package ir.dastyar.agent
+
+/*
+ * ۲.۳۲.۲ — بیدار شدن فوری و قفل صدای امن (منطق خالص، با تست: FastWake2322Test).
+ *
+ * گزارش گوشی (SM-A266B، ۲.۳۲.۱): از گفتن «سارا» تا اولین صدا ۵٫۹–۷٫۵ ثانیه. مسیر سریالی بود: اسم ← ۱٫۶–۳٫۱ ثانیه انتظار برای
+ * دستور (صدای بوق/نویز ۲۰۰–۳۰۰ میلی‌ثانیه «شروع دستور» حساب می‌شد، پس nameOnly=false) ← رونویسی ابری اسم (۱٫۸–۴٫۶ ثانیه)
+ * ← مرحله‌ی ۲ ← سلام از Live (۰٫۷ ثانیه تا اولین صدا، ۲–۲٫۸ ثانیه تا پایان). حالا:
+ *  - [FastWake]: نتیجه‌ی نهایی Vosk فقط خود اسم است و اسم بهترین حدس است (مرحله‌ی ۱ مطمئن) و چیزی پخش نمی‌شود → همان لحظه سلامِ
+ *    ذخیره‌شده (PCM محلی) و بعد گوش دادن؛ بی انتظار برای دستور، بی رونویسی ابری اسم.
+ *  - [StageTiming]: زمان هر مرحله در «عیب‌یابی صدا».
+ *  - [SttLatency]: مدل رونویسیِ سریع‌تر اول (میانگین نمایی زمان هر مدل) و درخواست دوم فقط بعد از زمانی که واقعاً کند حساب می‌شود.
+ *  - [ClipAudit]: کدام بخش صدای یک نوبت برای بردار صدا «تمیز» است (نه صدای خود ولورا، نه آهنگ).
+ */
+
+/** تصمیم لحظه‌ی بیدارباش: سلام فوری یا صبر برای دستور. */
+object FastWake {
+    enum class Path { BARE_NOW, CAPTURE }
+
+    /**
+     * [final] نتیجه‌ی نهایی Vosk بود (کاربر بعد از اسم مکث کرد)، [strong] اسم در بهترین حدس، [nameOnlyUtt] در همان نتیجه کلمه‌ای بعد
+     * از اسم نبود، [playback] چیزی پخش می‌شد (روی آهنگ مرحله‌ی ۱ کمتر قابل اعتماد است؛ مسیر قبلی با تأیید ابری)، [forced] نتیجه‌ی
+     * نهاییِ تحمیلی (بخش‌بندی انرژی روی پخش).
+     */
+    fun decide(final: Boolean, strong: Boolean, nameOnlyUtt: Boolean, playback: Boolean, forced: Boolean = false): Path =
+        if (final && strong && nameOnlyUtt && !playback && !forced) Path.BARE_NOW else Path.CAPTURE
+
+    /**
+     * بعد از ضبطِ پس از اسم: «فقط اسم» بود؟ تا ۲.۳۲.۱ فقط [captureNameOnly] (پایان با مهلت و بی شروع دستور)؛ لاگ ۲.۳۲.۱ نشان داد
+     * ۲۰۰–۳۰۰ میلی‌ثانیه صدای بلند (پژواک بوق، ته آهنگ) «شروع دستور» حساب می‌شد و هر بار مسیر کند (رونویسی سریالی) انتخاب می‌شد.
+     * حالا اگر Vosk بعد از اسم هیچ کلمه‌ای نشنید و صدای بلند کمتر از [NAME_ONLY_MAX_VOICED_MS] بود هم «فقط اسم» است.
+     */
+    fun nameOnlyAfterCapture(captureNameOnly: Boolean, inline: Boolean, wordsAfter: Boolean, voicedMs: Int, startedByWords: Boolean): Boolean {
+        if (inline || wordsAfter || startedByWords) return false
+        return captureNameOnly || voicedMs < NAME_ONLY_MAX_VOICED_MS
+    }
+
+    const val NAME_ONLY_MAX_VOICED_MS = 400
+
+    enum class Step { ORB, BEEP, GREETING_LOCAL, LISTEN, WAIT_FOR_COMMAND, CLOUD_STT_WAKE_CLIP, CLOUD_NAME_CHECK, SPEAKER_CHECK }
+
+    /** ترتیب کارها بعد از بیدارباش: [serial] پشت هم (کاربر منتظر است)، [parallel] هم‌زمان و بی‌انتظار */
+    data class Plan(val serial: List<Step>, val parallel: List<Step>)
+
+    /**
+     * [path] از [decide]، [greetingCached] صدای دست‌کم یک سلام روی گوشی هست، [nameOnly] بعد از ضبط معلوم شد فقط اسم بود (مسیر CAPTURE)،
+     * [strong] مرحله‌ی ۱ مطمئن، [lockOn] قفل صدای صاحب گوشی.
+     */
+    fun plan(path: Path, greetingCached: Boolean, nameOnly: Boolean, strong: Boolean, lockOn: Boolean): Plan = when {
+        path == Path.BARE_NOW -> Plan(
+            listOfNotNull(Step.ORB, if (beepOnBare(greetingCached)) Step.BEEP else null, if (greetingCached) Step.GREETING_LOCAL else null, Step.LISTEN),
+            emptyList())  // اسم تنها: بی رونویسی ابری، بی سنجش صدا (کوتاه است؛ نوبت دستور سنجیده می‌شود)
+        nameOnly -> Plan(
+            listOfNotNull(Step.ORB, Step.BEEP, Step.WAIT_FOR_COMMAND, if (greetingCached) Step.GREETING_LOCAL else null, Step.LISTEN),
+            if (strong) emptyList() else listOf(Step.CLOUD_NAME_CHECK))
+        else -> Plan(
+            listOf(Step.ORB, Step.BEEP, Step.WAIT_FOR_COMMAND, Step.CLOUD_STT_WAKE_CLIP),
+            if (lockOn) listOf(Step.SPEAKER_CHECK) else emptyList())
+    }
+
+    /** مسیر سریع: بوق فقط وقتی سلام ذخیره‌شده‌ای نیست (سلام خودش بازخورد فوری است؛ بوق + سلام پشت هم کند و شلوغ است) */
+    fun beepOnBare(anyGreetingCached: Boolean): Boolean = !anyGreetingCached
+}
+
+/**
+ * زمان مرحله‌ها از لحظه‌ی بیدارباش و از پایان حرف کاربر. یک نمونه برای هر گفت‌وگو/نوبت؛ ساعت تزریقی برای تست.
+ * خط‌ها با برچسب «timing:» در «عیب‌یابی صدا».
+ */
+class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) {
+    @Volatile var hitAt = 0L; private set
+    @Volatile private var feedbackLogged = false
+    @Volatile private var greetLogged = false
+    @Volatile private var listenLogged = false
+    @Volatile var speechEndAt = 0L; private set
+    @Volatile var sttDoneAt = 0L; private set
+    @Volatile private var endSilenceMs = 0L
+
+    fun hit() { hitAt = now(); feedbackLogged = false; greetLogged = false; listenLogged = false }
+    private fun since(t: Long) = if (t <= 0L) -1L else now() - t
+
+    /** بوق/گوی/سلام: اولین بازخورد (یک بار برای هر بیدارباش) */
+    fun feedback(what: String): String? { if (hitAt == 0L || feedbackLogged) return null; feedbackLogged = true; return "timing: hit→feedback ${since(hitAt)}ms ($what)" }
+    fun greetingAudio(): String? { if (hitAt == 0L || greetLogged) return null; greetLogged = true; return "timing: hit→greeting audio ${since(hitAt)}ms" }
+    fun listening(): String? { if (hitAt == 0L || listenLogged) return null; listenLogged = true; return "timing: hit→listening ${since(hitAt)}ms" }
+
+    /** ضبط با [silenceMs] سکوت تمام شد: پایان واقعی حرف [silenceMs] پیش از حالا بود */
+    fun captureEnded(silenceMs: Long) { endSilenceMs = silenceMs.coerceAtLeast(0); speechEndAt = now() - endSilenceMs; sttDoneAt = 0L }
+    fun sttDone(): String? {
+        if (speechEndAt == 0L) return null
+        sttDoneAt = now()
+        return "timing: end-of-speech→stt ${sttDoneAt - speechEndAt}ms (end-of-speech wait ${endSilenceMs}ms)"
+    }
+    /** اولین صدای جواب */
+    fun firstAudio(): String? {
+        if (speechEndAt == 0L) return null
+        val t = now()
+        val line = "timing: end-of-speech→first audio ${t - speechEndAt}ms${if (sttDoneAt > 0) " (stt→first audio ${t - sttDoneAt}ms)" else ""}"
+        speechEndAt = 0L; sttDoneAt = 0L
+        return line
+    }
+
+    companion object {
+        /** یک نمونه برای کل اپ (WakeWordService و AgentService و Speaker) */
+        val app = StageTiming()
+    }
+}
+
+/**
+ * ۲.۳۲.۲: زمان رونویسی هر مدل (میانگین نمایی). لاگ ۲.۳۲.۱: مدل اول گاهی ۲٫۵–۴ ثانیه، و درخواست دوم ۲٫۲ ثانیه بعد فرستاده می‌شد
+ * (۵ نوبت از ۸ «+hedge» با ۳٫۳–۴٫۶ ثانیه). حالا مدلی که اخیراً سریع‌تر بوده اول می‌رود، و درخواست دوم بعد از ۱٫۴ برابر زمان معمول
+ * همان مدل (۱٫۶ تا ۳٫۵ ثانیه): برای مدلی که معمولاً ۱٫۲ ثانیه است زودتر، برای مدلی که همیشه ۲٫۵ است دیرتر (دو برابر کردن بی‌فایده نیست).
+ */
+class SttLatency(private val alpha: Double = 0.35) {
+    private val ewma = HashMap<String, Double>()
+    private val count = HashMap<String, Int>()
+
+    @Synchronized fun record(model: String, ms: Long) {
+        if (ms <= 0) return
+        val old = ewma[model]
+        ewma[model] = if (old == null) ms.toDouble() else old * (1 - alpha) + ms * alpha
+        count[model] = (count[model] ?: 0) + 1
+    }
+
+    /** مدل کند ولی نه شکست‌خورده: درخواست دومی که دیرتر رسید هم زمانِ «حداقل» را ثبت می‌کند */
+    @Synchronized fun recordLoss(model: String, atLeastMs: Long) {
+        val old = ewma[model] ?: return record(model, atLeastMs)
+        if (atLeastMs > old) record(model, atLeastMs)
+    }
+
+    @Synchronized fun typical(model: String): Double? = if ((count[model] ?: 0) >= MIN_SAMPLES) ewma[model] else null
+
+    /** ترتیب [plan]: سریع‌تر اول، فقط وقتی هر دو دست‌کم [MIN_SAMPLES] نمونه دارند و تفاوت معنادار است */
+    @Synchronized fun order(plan: List<String>): List<String> {
+        if (plan.size < 2) return plan
+        val a = typical(plan[0]); val b = typical(plan[1])
+        if (a == null || b == null) return plan
+        return if (b < a * 0.8) listOf(plan[1], plan[0]) + plan.drop(2) else plan
+    }
+
+    /** زمان درخواست دوم برای [primary]؛ [fallback] وقتی نمونه کم است */
+    @Synchronized fun hedgeMs(primary: String, fallback: Long): Long {
+        val t = typical(primary) ?: return fallback
+        return (t * 1.4).toLong().coerceIn(HEDGE_MIN_MS, HEDGE_MAX_MS)
+    }
+
+    companion object {
+        const val MIN_SAMPLES = 3
+        const val HEDGE_MIN_MS = 1600L
+        const val HEDGE_MAX_MS = 3500L
+        val stt = SttLatency()
+        /** مدل مسیر سریع (جواب) */
+        val quick = SttLatency()
+    }
+}
+
+/**
+ * ۲.۳۲.۲: کدام بخش صدای یک نوبت برای سنجش صدای صاحب گوشی قابل اعتماد است؟
+ * لاگ ۲.۳۲.۱: همه‌ی «رد»های صاحب گوشی روی صدای آلوده بودند: حرف وسط جواب ولورا (۸٫۴ ثانیه که صدای خود ولورا در آن بود، 0.08)،
+ * اسم روی آهنگ (پیش‌صدا از بافر بیدارباش با آهنگ، 0.06–0.16)، و دستور اول بعد از سلام که با صدای اسمِ روی آهنگ یکی شده بود (0.09).
+ * بردار صدا آن‌جا بیشتر مال آهنگ/ولورا بود. حالا آن بخش‌ها اصلاً سنجیده نمی‌شوند.
+ */
+object ClipAudit {
+    /** [cleanFromBytes]: از این بایت به بعد تمیز است؛ [whole]: کل صدا آلوده است */
+    data class Clip(val cleanFromBytes: Int, val whole: Boolean, val why: String) {
+        val partial get() = !whole && cleanFromBytes > 0
+    }
+
+    val CLEAN = Clip(0, false, "")
+
+    /** حاشیه بعد از توقف پخش (ته صدا/پژواک اتاق) */
+    const val MARGIN_MS = 300
+    const val BYTES_PER_MS = 32
+
+    /**
+     * یک نوبت گفت‌وگو. [bargeIn]: هم‌زمان با گفتن ولورا ضبط شد (صدای خودش در آن است) → کلش؛ [ownAudioMs]: میلی‌ثانیه‌های اول که پخش‌کننده‌ی
+     * ولورا هنوز صدا داشت → از بعدش.
+     */
+    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long): Clip = when {
+        bargeIn -> Clip(totalBytes, true, "barge-in during Velora's own speech")
+        ownAudioMs > 0 -> clip(totalBytes, (ownAudioMs + MARGIN_MS) * BYTES_PER_MS, "own playback in the first ${ownAudioMs}ms")
+        else -> CLEAN
+    }
+
+    /** نوبت بیدارباش: پیش‌صدا ([preRollBytes]) از بافر بیدارباش زیر پخش ضبط شده و پخش در لحظه‌ی اسم مکث شد */
+    fun forWake(totalBytes: Int, preRollBytes: Int, playbackAtHit: Boolean): Clip =
+        if (!playbackAtHit) CLEAN else clip(totalBytes, preRollBytes.toLong() + MARGIN_MS * BYTES_PER_MS, "wake under playback (pre-roll has the music)")
+
+    private fun clip(total: Int, from: Long, why: String): Clip {
+        val f = (from / 2 * 2).coerceAtLeast(0)
+        return if (f >= total) Clip(total, true, why) else Clip(f.toInt(), false, why)
+    }
+
+    /**
+     * صدای اسم (بیدارباش با اسم تنها) کنار دستور بعدی برای گفتار بیشتر؛ فقط اگر صدای اسم تمیز بود. اسمِ روی آهنگ دیگر به دستور
+     * چسبانده نمی‌شود (۱۴:۰۳:۱۲: ۴۴۰۰ میلی‌ثانیه اسم+آهنگ + ۲۹۶۰ میلی‌ثانیه دستور → 0.09).
+     */
+    fun joinName(nameClean: Boolean): Boolean = nameClean
+
+    /** کمترین قاب گفتارِ تمیز برای این‌که صدا «سنجیده» حساب شود (کمتر = آلوده/نامطمئن، نه رد) */
+    const val MIN_CLEAN_FRAMES = 80
+}

@@ -46,8 +46,14 @@ object SpeakerVerify {
     val DEFAULT_ACCEPT get() = SpkEngines.CAMPP_PARAMS.defaultAccept
     val REJECT_FLOOR get() = SpkEngines.CAMPP_PARAMS.rejectFloor
     /** نمونه‌های تطبیقی (نوبت‌هایی که با فاصله‌ی زیاد تأیید شدند و گوشی باز بود) */
-    const val ADAPT_MAX = 8
-    const val ADAPT_MARGIN = 0.08
+    /** ۲.۳۲.۲: ۸ → ۱۲؛ نمونه‌های مسیر واقعی (بافر بیدارباش + ضبط نوبت) دامنه‌ی ثبت را به دامنه‌ی استفاده نزدیک می‌کنند */
+    const val ADAPT_MAX = 12
+    /** ۲.۳۲.۲: ۰٫۰۸ → ۰٫۰۳ (صاحب گوشی روی نوبت‌های بلندِ تمیز 0.51–0.54 با پذیرش 0.45؛ با ۰٫۰۸ هرگز تطبیق نمی‌شد) */
+    const val ADAPT_MARGIN = 0.03
+    /** ۲.۳۲.۲: کمترین گفتار تمیز برای تطبیق (۱٫۵ ثانیه) */
+    const val ADAPT_MIN_FRAMES = 150
+    /** ۲.۳۲.۲: از این تعداد نمونه‌ی تطبیقی به بعد، خوشه‌ی «مسیر واقعی» جداگانه هم امتیاز می‌دهد */
+    const val ADAPT_CLUSTER_MIN = 3
     /** موتور نمایه‌های قدیمی (۲.۲۷–۲.۳۱) */
     const val LEGACY_ENGINE = SpkEngines.VOSK
 
@@ -105,7 +111,13 @@ object SpeakerVerify {
     }
 
     /** شباهت یک بردار به نمایه (نمونه‌های ثبت + تطبیقی) */
-    fun score(v: FloatArray, p: Profile): Double = if (p.isEmpty) 0.0 else fused(v, p.all)
+    fun score(v: FloatArray, p: Profile): Double {
+        if (p.isEmpty) return 0.0
+        val base = fused(v, p.all)
+        // ۲.۳۲.۲: ثبت صدا (جمله‌های خوانده‌شده، نزدیک، یک نشست) با استفاده‌ی واقعی (دستور کوتاه، فاصله، مسیر بیدارباش) فرق دارد:
+        // LOO ثبت 0.85 در برابر 0.51–0.54 در نوبت‌های واقعیِ تمیز. نمونه‌های تطبیقی که از همان مسیر واقعی آمده‌اند خوشه‌ی خودشان را دارند.
+        return if (p.adapted.size >= ADAPT_CLUSTER_MIN) maxOf(base, fused(v, p.adapted)) else base
+    }
 
     /** شباهت‌های دوبه‌دوی نمونه‌های ثبت (برای لاگ و پیدا کردن نمونه‌ی خراب) */
     fun pairwise(v: List<FloatArray>): List<Double> {
@@ -180,8 +192,8 @@ object SpeakerVerify {
     }
 
     /** نوبت تأییدشده با فاصله‌ی زیاد، گفتار کافی و گوشیِ باز (و بدون مهمان فعال): به نمونه‌های تطبیقی اضافه شود؟ */
-    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean, guestActive: Boolean = false): Boolean =
-        unlocked && !guestActive && frames >= MIN_FRAMES * 2 && !p.isEmpty && score >= acceptThreshold(p) + ADAPT_MARGIN
+    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean, guestActive: Boolean = false, clean: Boolean = true): Boolean =
+        unlocked && !guestActive && clean && frames >= ADAPT_MIN_FRAMES && !p.isEmpty && score >= acceptThreshold(p) + ADAPT_MARGIN
 
     fun adapt(p: Profile, v: FloatArray): Profile = Profile(p.enrolled, (p.adapted + v).takeLast(ADAPT_MAX), p.version, p.engine)
 

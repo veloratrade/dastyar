@@ -289,7 +289,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
      * ۲.۳۲.۱: جمله‌ی کوتاه ثابت (مثل «جانم؟») بی‌معطلی: اگر صدایش قبلاً از Live گرفته شده، محلی پخش می‌شود (~۵۰ میلی‌ثانیه، بدون شبکه)؛
      * وگرنه مثل جمله‌ی عادی (Live یا پشتیبان‌ها) و صدای Live برای دفعه‌ی بعد نگه داشته می‌شود. [onDone] بعد از پایان پخش.
      */
-    fun speakQuick(spoken: String, onDone: (() -> Unit)? = null) {
+    fun speakQuick(spoken: String, onDone: (() -> Unit)? = null, onStarted: (() -> Unit)? = null) {
         val f = quickFile(spoken)
         val live = try { currentEngine() == "live" } catch (_: Exception) { false }
         val pcm = if (live && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
@@ -302,12 +302,48 @@ class Speaker(context: Context, private val prefs: Prefs) {
         setSpeaking(true)
         job = scope.launch {
             if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
-            val played = playPcm24k(pcm)
+            val played = playPcm24k(pcm) { onStarted?.invoke() }
             log("latency: quick line ${if (played) "local" else "local failed"} finished after ${System.currentTimeMillis() - t0}ms")
             if (!played && isActive) { setSpeaking(false); speakImpl(spoken, onDone, force = true); return@launch }
             setSpeaking(false)
             onDone?.invoke()
         }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
+    }
+
+    /** ۲.۳۲.۲: صدای ذخیره‌شده‌ی این جمله‌ی کوتاه برای گوینده‌ی فعلی هست (پخش محلی فوری)؟ */
+    fun quickCached(spoken: String): Boolean = try {
+        currentEngine() == "live" && quickFile(spoken).let { it.exists() && it.length() >= AckAudio.MIN_BYTES / 2 }
+    } catch (_: Throwable) { false }
+
+    fun anyQuickCached(lines: List<String>): Boolean = lines.any { quickCached(it) }
+
+    @Volatile private var prefetching = false
+
+    /**
+     * ۲.۳۲.۲: صدای جمله‌های کوتاه ثابت (سلام‌ها) بی‌صدا از Live گرفته و ذخیره می‌شود تا اولین بار هم فوری پخش شود. فقط وقتی ولورا
+     * حرف نمی‌زند و گفت‌وگویی باز نیست ([idle]); یکی‌یکی و اگر در این بین حرفی شروع شد، می‌ایستد. تا ۲.۳۲.۱ اولین سلام هر جمله با
+     * Live گفته می‌شد (۰٫۷ ثانیه تا اولین صدا، ۲–۲٫۸ ثانیه تا پایان).
+     */
+    fun prefetchQuick(lines: List<String>, idle: () -> Boolean) {
+        if (prefetching) return
+        val todo = lines.filter { !quickCached(it) }
+        if (todo.isEmpty() || try { currentEngine() != "live" } catch (_: Throwable) { true }) return
+        prefetching = true
+        scope.launch(Dispatchers.IO) {
+            var made = 0
+            try {
+                for (line in todo) {
+                    if (!idle() || isSpeaking) break
+                    val f = quickFile(line)
+                    val dir = SafeSpeechText.clean(line) ?: StageDirections.Result(line, emptyList(), false)
+                    val text = Expressive.LIVE.render(spokenForm(clean(dir.text)), Tone.NEUTRAL)
+                    val cap = java.io.ByteArrayOutputStream()
+                    val ok = try { live.speak(text, capture = cap, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                    if (!ok) break
+                    saveCached(f, cap.toByteArray()); made++
+                }
+            } finally { prefetching = false; if (made > 0) log("quick: $made greeting(s) prepared in background for instant playback") }
+        }
     }
 
     /**

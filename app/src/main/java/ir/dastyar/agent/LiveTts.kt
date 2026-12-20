@@ -90,7 +90,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
      * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
      */
-    suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null): Boolean {
+    suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Boolean {
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
         lastFailHard = false
@@ -105,7 +105,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 kotlinx.coroutines.currentCoroutineContext().let { if (it[kotlinx.coroutines.Job]?.isActive == false) throw kotlinx.coroutines.CancellationException("speak cancelled") }
                 val left = deadline - System.currentTimeMillis()
                 if (left < 1200) { log("live budget used up"); return false }
-                val r = try { speakWith(m, text, deadline, capture) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
+                val r = try { speakWith(m, text, deadline, capture, silent) } catch (e: kotlinx.coroutines.CancellationException) { stop(); throw e } catch (e: Exception) {
                     val msg = e.message ?: ""
                     log("live $m try$attempt error: ${msg.take(160)}")
                     // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن — ولی نه وسط گفت‌وگویی که همین مدل با languageCode
@@ -206,7 +206,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     }
 
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
-    private suspend fun speakWith(model: String, text: String, deadline: Long, capture: java.io.ByteArrayOutputStream? = null): Int {
+    /** [silent] (۲.۳۲.۲): فقط ساختن صدا برای ذخیره (سلام‌ها پیش از اولین استفاده)، بی پخش و بی مرجع پژواک */
+    private suspend fun speakWith(model: String, text: String, deadline: Long, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Int {
         val t0 = System.currentTimeMillis()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
@@ -261,9 +262,11 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                 // ۲.۲۴: PCM همین جمله مرجع حذف پژواک گفت‌وگوی هم‌زمان است (TtsEchoReference)
                 val refFeed = TtsRefFeeder(24000)
                 for (c in chunks) {
+                    if (silent) { if (capture != null && capture.size() + c.size <= AckAudio.MAX_BYTES) capture.write(c); played += c.size; continue }
                     if (t == null) {
                         log("live $model first audio in ${System.currentTimeMillis() - t0}ms")
                         SpeechLatency.firstAudio(System.currentTimeMillis())?.let { log(it) }
+                        StageTiming.app.firstAudio()?.let { log(it) }
                         val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                         t = AudioTrack.Builder()
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())

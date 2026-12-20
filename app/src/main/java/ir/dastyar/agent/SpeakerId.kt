@@ -68,23 +68,27 @@ object SherpaSpeaker {
         } catch (t: Throwable) { AudioDiag.log("security", "CAM++ model failed to load: ${t.javaClass.simpleName} ${t.message?.take(80) ?: ""}"); null }
     }
 
+    /** ۲.۳۲.۲: مدل را از پیش بار کن (اولین سنجش لحظه‌ی بیدارباش در ۲.۳۲.۱ ۱٫۴ ثانیه طول کشید) */
+    fun warm(ctx: Context) { try { extractor(ctx) } catch (_: Throwable) {} }
+
     /** بردار صدای بخش گفتارِ یک ضبط ۱۶ کیلوهرتزی ([SpeechSpan]); frames = قاب‌های گفتار */
     @Synchronized fun embed(ctx: Context, pcm: ShortArray): SpeakerEmbedder.Emb {
         val t0 = System.currentTimeMillis()
         val e = extractor(ctx) ?: return SpeakerEmbedder.Emb(null, 0, false, 0)
-        val span = SpeechSpan.analyze(pcm)
-        if (span.speechFrames < MIN_SPEECH_FRAMES || span.end - span.start < 16000 / 4) return SpeakerEmbedder.Emb(null, span.speechFrames, true, System.currentTimeMillis() - t0)
-        val f = FloatArray(span.end - span.start) { pcm[span.start + it] / 32768f }
+        // ۲.۳۲.۲: فقط قاب‌های گفتار (SpeechSpan.voiced)، نه کل بازه با مکث‌ها و صداهای بینش
+        val vo = SpeechSpan.voiced(pcm)
+        if (vo.frames < MIN_SPEECH_FRAMES || vo.pcm.size < 16000 / 4) return SpeakerEmbedder.Emb(null, vo.frames, true, System.currentTimeMillis() - t0)
+        val f = FloatArray(vo.pcm.size) { vo.pcm[it] / 32768f }
         return try {
             val st = e.createStream()
             try {
                 st.acceptWaveform(f, 16000); st.inputFinished()
-                if (!e.isReady(st)) SpeakerEmbedder.Emb(null, span.speechFrames, true, System.currentTimeMillis() - t0)
-                else SpeakerEmbedder.Emb(e.compute(st), span.speechFrames, true, System.currentTimeMillis() - t0)
+                if (!e.isReady(st)) SpeakerEmbedder.Emb(null, vo.frames, true, System.currentTimeMillis() - t0)
+                else SpeakerEmbedder.Emb(e.compute(st), vo.frames, true, System.currentTimeMillis() - t0)
             } finally { try { st.release() } catch (_: Throwable) {} }
         } catch (t: Throwable) {
             AudioDiag.log("security", "CAM++ embed failed: ${t.javaClass.simpleName}")
-            SpeakerEmbedder.Emb(null, span.speechFrames, true, System.currentTimeMillis() - t0)
+            SpeakerEmbedder.Emb(null, vo.frames, true, System.currentTimeMillis() - t0)
         }
     }
 
@@ -268,7 +272,9 @@ object Headphones {
 class VoiceSecurityHub(private val ctx: Context) {
     private val prefs get() = DastyarApp.app.prefs
 
-    class TurnCheck(val ev: VoiceTrust.Evidence, val print: ReplayGuard.Print?, val vector: FloatArray?, val guestScore: Double = Double.NaN)
+    class TurnCheck(val ev: VoiceTrust.Evidence, val print: ReplayGuard.Print?, val vector: FloatArray?, val guestScore: Double = Double.NaN,
+                    /** ۲.۳۲.۲: امتیاز روی صدای آلوده یا بی بخش تمیزِ کافی ([ClipAudit]) — هرگز «صدای دیگر» */
+                    val contaminated: Boolean = false, val clipWhy: String = "")
 
     // ───── ۲.۳۲ قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای (OwnerLock.kt)
     /** اجازه‌ی مهمان؛ بردار صدای مهمان فقط در حافظه‌ی همین اجرا */
@@ -323,10 +329,11 @@ class VoiceSecurityHub(private val ctx: Context) {
             newSession = newSession, sessionSpeaker = sessionSpeaker,
             replay = ev?.replay == VoiceTrust.Replay.DUPLICATE, hasSpeech = hasSpeech,
             guestAccept = p?.params?.guestAccept ?: OwnerGate.GUEST_ACCEPT, guestAcceptShort = p?.params?.guestAcceptShort ?: OwnerGate.GUEST_ACCEPT_SHORT,
-            guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio))
+            guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio,
+            contaminated = c?.contaminated == true))
         if (on) AudioDiag.log("owner-lock", "$where: ${d.who} (${d.reason}) score=${f2(ev?.score ?: Double.NaN)} frames=${ev?.frames ?: 0} " +
             "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} guest=${guest.phase}${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}" +
-            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}")
+            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""}${if (d.pending) " pending-verify" else ""}")
         when (d.who) {
             OwnerGate.Who.CAPTURE_GUEST -> {
                 guest.capture(c?.vector)
@@ -389,15 +396,15 @@ class VoiceSecurityHub(private val ctx: Context) {
      * لحظه‌ی شنیدن کلمه‌ی بیدارباش (پیش از بوق و گوی): true یعنی صدا آشکارا مال کس دیگری است → بی‌صدا نادیده.
      * روی رشته‌ی جدا صدا زده می‌شود (حلقه‌ی بیدارباش ادامه دارد).
      */
-    fun wakeHitIgnored(pcm: ByteArray): Boolean {
+    fun wakeHitIgnored(pcm: ByteArray, contaminated: Boolean = false): Boolean {
         if (!lockOn()) return false
         val t0 = System.currentTimeMillis()
         val c = try { quickCheck(pcm) } catch (_: Throwable) { null } ?: return false
         val vp = SpeakerVerify.decode(prefs.voiceprint)
         val cal = SpeakerVerify.calibrate(vp)
-        val ign = OwnerGate.wakeHitIgnored(true, c.ev.score, c.ev.frames, cal.reject, guest.awaiting(), guest.active(), c.guestScore, vp.params.guestReject)
+        val ign = OwnerGate.wakeHitIgnored(true, c.ev.score, c.ev.frames, cal.reject, guest.awaiting(), guest.active(), c.guestScore, vp.params.guestReject, contaminated)
         AudioDiag.log("owner-lock", "wake hit: ${if (ign) "IGNORED (other voice, no beep)" else "continue"} score=${f2(c.ev.score)} frames=${c.ev.frames} reject=${f2(cal.reject)} " +
-            "guest=${guest.phase}${if (!c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""} (${pcm.size / 32}ms audio, ${System.currentTimeMillis() - t0}ms)")
+            "guest=${guest.phase}${if (!c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}${if (contaminated) " audio=playback (never rejected)" else ""} (${pcm.size / 32}ms audio, ${System.currentTimeMillis() - t0}ms)")
         return ign
     }
 
@@ -430,15 +437,17 @@ class VoiceSecurityHub(private val ctx: Context) {
     fun beginTask() { unlockDeclined = false }
 
     /** شروع بررسی یک نوبت صوتی (null اگر هر دو بررسی خاموش‌اند) */
-    fun check(scope: CoroutineScope, pcm: ByteArray, wakeTurn: Boolean): Deferred<TurnCheck>? {
+    fun check(scope: CoroutineScope, pcm: ByteArray, wakeTurn: Boolean, clip: ClipAudit.Clip = ClipAudit.CLEAN): Deferred<TurnCheck>? {
         if (!enabled() || pcm.size < 3200) return null
         // لحظه‌ی بیدار شدن (پیش از مکث پخش‌ها) تا ۲۰ ثانیه برای همه‌ی نوبت‌ها؛ نوبت‌های دیگر: همین حالا
         val deviceSpeech = prefs.antiReplay && (WakeEvidence.recentDeviceSpeech() || (!wakeTurn && WakeEvidence.deviceSpeechNow(ctx)))
-        return scope.async(Dispatchers.Default) { compute(pcm, deviceSpeech) }
+        return scope.async(Dispatchers.Default) { compute(pcm, deviceSpeech, clip) }
     }
 
-    private fun compute(pcm: ByteArray, deviceSpeech: Boolean): TurnCheck {
+    private fun compute(pcm: ByteArray, deviceSpeech: Boolean, clip: ClipAudit.Clip = ClipAudit.CLEAN): TurnCheck {
         val s = ReplayGuard.pcm16(pcm)
+        // ۲.۳۲.۲: بردار صدا فقط از بخش تمیز (بعد از توقف پخش؛ هیچ‌چیز از حرفِ وسط صدای خود ولورا)
+        val clean = if (clip.whole) ShortArray(0) else if (clip.cleanFromBytes > 0) s.copyOfRange((clip.cleanFromBytes / 2).coerceAtMost(s.size), s.size) else s
         var replay = if (deviceSpeech) VoiceTrust.Replay.DEVICE_SPEECH else VoiceTrust.Replay.NONE
         var replayScore = Double.NaN
         var print: ReplayGuard.Print? = null
@@ -454,7 +463,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         var ms = 0L
         if (speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
-            val e = SpeakerEmbedder.embedFor(ctx, s, p.engine)
+            val e = if (clean.size >= 1600) SpeakerEmbedder.embedFor(ctx, clean, p.engine) else SpeakerEmbedder.Emb(null, 0, SpeakerEmbedder.engineReady(ctx, p.engine), 0)
             ms = e.ms
             verdict = when {
                 !e.available -> SpeakerVerify.Verdict.UNAVAILABLE
@@ -469,7 +478,9 @@ class VoiceSecurityHub(private val ctx: Context) {
             "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         val gs = guest.score(vec)
         if (!gs.isNaN()) AudioDiag.log("owner-lock", "guest score ${f2(gs)} (guest left ${guest.remainingMs() / 1000}s)")
-        return TurnCheck(ev, print, vec, gs)
+        val dirty = clip.whole || (clip.partial && frames < ClipAudit.MIN_CLEAN_FRAMES)
+        if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms, $frames speech frames)"}${if (dirty) " → contaminated (never 'other voice')" else ""}")
+        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why)
     }
 
     /** نتیجه‌ی بررسی (حداکثر [timeoutMs]؛ دیر شد = نامطمئن، نه رد) */
@@ -494,7 +505,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
         if (ev === c.ev) return c
         AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
-        return TurnCheck(ev, c.print, c.vector)
+        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy)
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */
@@ -506,9 +517,9 @@ class VoiceSecurityHub(private val ctx: Context) {
         val v = c.vector
         if (v != null && speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
-            if (SpeakerVerify.shouldAdapt(c.ev.score, c.ev.frames, p, unlocked = !locked(), guestActive = guest.active() || guest.awaiting())) {
+            if (SpeakerVerify.shouldAdapt(c.ev.score, c.ev.frames, p, unlocked = !locked(), guestActive = guest.active() || guest.awaiting(), clean = !c.contaminated && c.clipWhy.isEmpty())) {
                 prefs.voiceprint = SpeakerVerify.encode(SpeakerVerify.adapt(p, v))
-                AudioDiag.log("security", "voiceprint adapted (${p.adapted.size + 1} adaptive samples, score ${"%.2f".format(java.util.Locale.US, c.ev.score)})")
+                AudioDiag.log("security", "voiceprint adapted from a clean runtime turn (${minOf(p.adapted.size + 1, SpeakerVerify.ADAPT_MAX)} adaptive samples, score ${"%.2f".format(java.util.Locale.US, c.ev.score)}, ${c.ev.frames} frames)")
             }
         }
     }

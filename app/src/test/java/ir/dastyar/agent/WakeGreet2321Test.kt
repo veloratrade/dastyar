@@ -120,8 +120,8 @@ class WakeGreet2321Test {
     @Test fun ownerUnsureInsideOwnSessionAccepted() {
         // لاگ ۱۳:۳۰:۵۰: «too short to verify» speaker=UNSURE score=-0.03 frames=51 → حالا پذیرفته
         assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.OWNER).who)
-        // گفت‌وگوی تازه: همچنان نادیده
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.UNSURE, -0.03, 51, newSession = true, prev = null).who)
+        // گفت‌وگوی تازه: ۲.۳۲.۲ پذیرفته با تأیید در نوبت تمیز بعدی (تا ۲.۳۲.۱ نادیده)
+        assertTrue(gate(VD.UNSURE, -0.03, 51, newSession = true, prev = null).pending)
         // گفت‌وگوی مهمان: ادامه‌ی صاحب گوشی حساب نمی‌شود
         assertEquals(OwnerGate.Who.IGNORE, gate(VD.UNSURE, -0.03, 51, newSession = false, prev = OwnerGate.Who.GUEST).who)
         // مهمان فعال و شبیه‌تر به مهمان: نه
@@ -134,10 +134,11 @@ class WakeGreet2321Test {
         // روی آهنگ با ERLE ضعیف: بردار بی‌اعتبار → در گفت‌وگوی صاحب گوشی پذیرفته، حتی ۱ ثانیه‌ی «رد»
         assertEquals(OwnerGate.Who.OWNER, gate(VD.REJECTED, 0.05, 100, false, OwnerGate.Who.OWNER, unreliable = true).who)
         assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER, unreliable = true).who)
-        // گفتار بلند (≥ ۱٫۵ ثانیه) و آشکارا دیگر: نه
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER, unreliable = true).who)
-        // بدون پخش، همان نوبت بلند نامطمئن: مثل قبل نادیده
-        assertEquals(OwnerGate.Who.IGNORE, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER).who)
+        // ۲.۳۲.۲: روی پخش هیچ امتیازی «آشکارا دیگر» نیست (صدای آلوده)
+        assertEquals(OwnerGate.Who.OWNER, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER, unreliable = true).who)
+        // بدون پخش: نامطمئن وسط گفت‌وگو پذیرفته؛ رد تمیز با ۲ ثانیه گفتار نه
+        assertEquals(OwnerGate.Who.OWNER, gate(VD.UNSURE, 0.31, 120, false, OwnerGate.Who.OWNER).who)
+        assertEquals(OwnerGate.Who.IGNORE, gate(VD.REJECTED, 0.02, 200, false, OwnerGate.Who.OWNER).who)
     }
 
     // ───────── ۵) نمایه‌ی ناسازگار

@@ -142,7 +142,9 @@ class VoiceEnrollActivity : AppCompatActivity() {
         WakeWordService.awaitMicReleased(1500)
         val min = android.media.AudioRecord.getMinBufferSize(16000, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
         // ۲.۲۷.۱: بدون AGC، مثل ضبط نوبت‌ها (capture: … agc=false) تا اثر صدا در همان مسیر ساخته شود
-        val mic = MicSession.open(sources, 16000, maxOf(min, 6400), agc = effects, ns = effects) ?: return@withContext null
+        // ۲.۳۲.۲: مسیر گفت‌وگو دقیقاً مثل ضبط نوبت‌ها (لاگ: «capture: VOICE_RECOGNITION aec=true ns=true agc=false»)؛ تا ۲.۳۲.۱ این‌جا AGC هم روشن
+        // می‌شد و نمونه‌ی ثبت با مسیر واقعی فرق داشت
+        val mic = MicSession.open(sources, 16000, maxOf(min, 6400), agc = false, ns = effects) ?: return@withContext null
         // ۲.۲۷.۱: پیش از release (بعد از آن جلوه‌ها همیشه «false» خوانده می‌شدند: «enroll capture … aec=false ns=false»)
         val micDesc = mic.describe()
         val out = java.io.ByteArrayOutputStream()

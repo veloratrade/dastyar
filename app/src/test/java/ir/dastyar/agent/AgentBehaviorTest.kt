@@ -206,7 +206,7 @@ class AgentBehaviorTest {
         val wc = WakeCapture.forWake(100.0, commandInline = true, music = false, learnedPause = 0)
         var end = -1
         repeat(30) { if (end < 0 && wc.feed(100.0)) end = wc.capMs }
-        assertEquals(700, end)
+        assertEquals(600, end)   // ۲.۳۲.۲: ۷۰۰ → ۶۰۰
     }
 
     @Test fun wakeVerify_musicNotSilentlyDropped() {

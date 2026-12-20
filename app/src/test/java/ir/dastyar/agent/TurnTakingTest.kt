@@ -78,19 +78,19 @@ class TurnTakingTest {
         // کاربر یک بار ۶۰۰ms مکث کرد و ادامه داد → صبر ≥ ۸۵۰
         assertTrue("end at $endAt", endAt in 850..900)
 
-        // جمله‌ی روان و بلند بدون مکث: حدود ۷۵۰
+        // جمله‌ی روان و بلند بدون مکث: ۲.۳۲.۲ حدود ۶۰۰ (قبلاً ۷۵۰)
         val f = EndOfSpeech()
         repeat(100) { f.feed(true) }
         var end2 = -1
         for (k in 0 until 100) if (f.feed(false)) { end2 = k * 20 + 20; break }
-        assertEquals(760, end2)
+        assertEquals(600, end2)
 
-        // کسی که مکث‌های بلند (۱۱۰۰ms) می‌کند: سقف ۱۴۰۰
+        // کسی که مکث‌های بلند (۱۱۰۰ms) می‌کند: سقف ۱۲۰۰ (۲.۳۲.۲؛ قبلاً ۱۴۰۰)
         val g = EndOfSpeech()
         repeat(40) { g.feed(true) }; repeat(55) { g.feed(false) }; repeat(10) { g.feed(true) }
-        assertEquals(1350, g.needed())
+        assertEquals(1200, g.needed())
         val h = EndOfSpeech(prior = 2000)
-        assertEquals(1400, h.needed())
+        assertEquals(1200, h.needed())
     }
 
     @Test fun learnedPauseCarriesToNextTurn() {

@@ -47,6 +47,20 @@ object WakeGreeting {
             .ifEmpty { SHORT.filter { it.id != lastId } }
         return pool[Math.floorMod(rnd, pool.size)]
     }
+
+    /**
+     * ۲.۳۲.۲: فقط از میان جمله‌هایی که صدایشان روی گوشی ذخیره است ([available]، شناسه‌ها) — پخش محلی فوری. null اگر هیچ‌کدام.
+     * همان قاعده‌ها (نه تکرار، کوتاه وقتی تازه صدا زده، «سلام» بعد از نیم ساعت)؛ اگر قاعده‌ها چیزی باقی نگذاشت، هر جمله‌ی ذخیره‌شده‌ی غیرتکراری.
+     */
+    fun pick(lastId: Int, lastAt: Long, now: Long, rnd: Int, available: Set<Int>): Line? {
+        val cached = ALL.filter { it.id in available }
+        if (cached.isEmpty()) return null
+        val gap = if (lastAt <= 0L) Long.MAX_VALUE else now - lastAt
+        val pool = cached.filter { (gap >= RECENT_MS || it in SHORT) && it.id != lastId && (it.id != HELLO_ID || gap >= HELLO_GAP_MS) }
+            .ifEmpty { cached.filter { it.id != lastId && it.id != HELLO_ID } }
+            .ifEmpty { cached }
+        return pool[Math.floorMod(rnd, pool.size)]
+    }
 }
 
 /** بعد از بیدار شدن: سلام و گوش دادن، اجرای دستور، یا بستن بی‌صدا. */

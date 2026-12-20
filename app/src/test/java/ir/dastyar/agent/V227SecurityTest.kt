@@ -72,7 +72,7 @@ class V227SecurityTest {
         val q = SpeakerVerify.decode(SpeakerVerify.encode(p))
         assertEquals(2, q.enrolled.size); assertEquals(owner[5], q.enrolled[0][5], 1e-4f)
         var a = q
-        repeat(9) { a = SpeakerVerify.adapt(a, vec(10L + it, owner, 0.5)) }
+        repeat(SpeakerVerify.ADAPT_MAX + 1) { a = SpeakerVerify.adapt(a, vec(10L + it, owner, 0.5)) }
         assertEquals(SpeakerVerify.ADAPT_MAX, a.adapted.size)
         assertEquals(2, SpeakerVerify.decode(SpeakerVerify.encode(a)).enrolled.size)
         assertTrue(SpeakerVerify.decode("").isEmpty)

@@ -87,6 +87,8 @@ class AgentService : AccessibilityService() {
             })
         }
         optional("log") { AudioDiag.log("a11y", "service connected (${BuildConfig.VERSION_NAME})") }
+        // ۲.۳۲.۲: صدای سلام‌ها از پیش (اولین «سارا» هم فوری جواب بگیرد)
+        optional("greeting cache") { main.postDelayed({ prefetchGreetings() }, 15_000) }
     }
 
     /** ۲.۳۰.۲: زیرسیستم اختیاری؛ شکستش فقط ثبت می‌شود */
@@ -338,7 +340,7 @@ class AgentService : AccessibilityService() {
 
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false, wakeNameOnly: Boolean = false,
-                          ask: ShortcutAsk.Ask? = null, wakeStrong: Boolean = false): Boolean {
+                          ask: ShortcutAsk.Ask? = null, wakeStrong: Boolean = false, wakeFast: Boolean = false, wakeClip: ClipAudit.Clip = ClipAudit.CLEAN): Boolean {
         if (sessionActive) return true
         if (EnrollGuard.active()) { speaker.log("session: refused (voice enrollment screen is open)"); MediaFocus.release(this); return false }
         // ۲.۲۷.۱: لاگ ۲.۲۷.۰: درخواستِ صف‌شده‌ی ۱۷:۰۷:۵۲ (گفت‌وگوی قبلی) ساعت ۱۷:۰۹:۵۶ وسط گفت‌وگوی تازه‌ی «آهنگ بذار» اجرا شد
@@ -353,6 +355,7 @@ class AgentService : AccessibilityService() {
         }
         sessionActive = true
         sessionSpeaker = null
+        sessionPending = false
         shortcutAsk = ask
         sttConfirmPending = null
         endAfterReply = false
@@ -375,6 +378,10 @@ class AgentService : AccessibilityService() {
         // ۲.۳۲.۱: موتور تشخیص صدا، مدل، نمایه و آستانه‌ها در «عیب‌یابی صدا» (یک خط در هر گفت‌وگو)
         if (prefs.speakerVerify) try { speaker.log("owner-lock: ${security.engineLine()}") } catch (_: Throwable) {}
         val health = try { security.profileHealth() } catch (_: Throwable) { ProfileHealth.Status.OK }
+        if (fromWake) try {
+            val pl = FastWake.plan(if (wakeFast) FastWake.Path.BARE_NOW else FastWake.Path.CAPTURE, speaker.anyQuickCached(WakeGreeting.ALL.map { it.spoken }), wakeNameOnly, wakeStrong, security.lockOn())
+            AudioDiag.log("wake", "plan: serial=${pl.serial.joinToString("→") { it.name.lowercase() }} parallel=${pl.parallel.joinToString(",") { it.name.lowercase() }.ifBlank { "none" }}")
+        } catch (_: Throwable) {}
         sessionJob = scope.launch {
             var turns = 0
             // ۲.۳۲.۱: اسم تنها → سلام کوتاه و گوش دادن صبورانه (GreetFlow / WakeGreeting)
@@ -385,15 +392,27 @@ class AgentService : AccessibilityService() {
             var namePcmForGate: ByteArray? = null
             suspend fun greet(why: String) {
                 val now = System.currentTimeMillis()
-                val line = WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt())
-                lastGreetId = line.id; lastGreetAt = now
+                // ۲.۳۲.۲: فقط جمله‌هایی که صدایشان ذخیره است (پخش محلی فوری)؛ اگر هیچ‌کدام هنوز نیست: بی سلام گفتاری (بوق زده شد)،
+                // همین حالا گوش می‌دهد و صدای سلام‌ها در پس‌زمینه ساخته می‌شود. تا ۲.۳۲.۱ سلام اول هر جمله با Live (۲–۲٫۸ ثانیه).
+                val cachedIds = WakeGreeting.ALL.filter { speaker.quickCached(it.spoken) }.map { it.id }.toSet()
+                val line = WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt(), cachedIds)
                 greeted = true; greetListen = true
                 TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
+                if (line == null) {
+                    setVoice("listening", "گوش می‌دم…")
+                    speaker.log("wake: bare name ($why) → no greeting audio cached yet: listening now ${WakeGreeting.LISTEN_MS}ms (greetings prepared in background)")
+                    prefetchGreetings()
+                    // بوق هنوز پخش می‌شود؟ ضبط بعد از آن (وگرنه بوق «شروع حرف» حساب می‌شود)
+                    val beepLeft = Sounds.wakeEndsAt - System.currentTimeMillis()
+                    if (beepLeft > 0) delay(minOf(beepLeft + 80, 1200L))
+                    return
+                }
+                lastGreetId = line.id; lastGreetAt = now
                 setVoice("listening", line.shown)
-                speaker.log("wake: bare name ($why) → greeting «${line.shown}», then listening ${WakeGreeting.LISTEN_MS}ms")
+                speaker.log("wake: bare name ($why) → greeting «${line.shown}» (cached), then listening ${WakeGreeting.LISTEN_MS}ms")
                 if (!inPhoneCall()) {
                     val t0 = System.currentTimeMillis()
-                    speaker.speakQuick(line.spoken)
+                    speaker.speakQuick(line.spoken, onStarted = { StageTiming.app.greetingAudio()?.let { speaker.log(it) } })
                     awaitSpeechEnd(false)
                     speaker.log("latency: greeting done in ${System.currentTimeMillis() - t0}ms")
                     // نمایه‌ی صدای ناسازگار: یک جمله‌ی روشن برای ثبت دوباره (هر ۱۲ ساعت یک بار)
@@ -405,7 +424,7 @@ class AgentService : AccessibilityService() {
                         onReply(shown, spoken); awaitSpeechEnd(false)
                     }
                 }
-                delay(150)
+                delay(60)
                 setVoice("listening", "گوش می‌دم…")
             }
             // پیشنهاد ادامه‌ی کار نیمه‌کاره (فقط یک بار برای هر کار)
@@ -475,6 +494,7 @@ class AgentService : AccessibilityService() {
                         )
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) else try {
                         liveTranscriptBegin()
+                        StageTiming.app.listening()?.let { speaker.log(it) }
                         try { AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
@@ -507,6 +527,7 @@ class AgentService : AccessibilityService() {
                     }
                     val afterGreeting = greetListen
                     greetListen = false
+                    if (heard != null && pre == null && queuedText == null) StageTiming.app.captureEnded(heard.endSilenceMs)
                     if (heard == null && afterGreeting) speaker.log("session: nothing said ${WakeGreeting.LISTEN_MS / 1000}s after the greeting → closing gently")
                     if (heard == null && mediaFollowUp) {
                         // کسی حرفی نزد: موزیک با صدای کامل ادامه دارد؛ گفت‌وگو بی‌صدا بسته و بیدارباش روی پخش آماده است
@@ -528,12 +549,19 @@ class AgentService : AccessibilityService() {
                     // (کوتاه است؛ نوبت دستورِ بعدش بررسی می‌شود)
                     val wakeTurn = turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm
                     val nameOnlyTurn = wakeTurn && wakeNameOnly && queuedText == null
+                    // ۲.۳۲.۲: صدای اسم فقط وقتی تمیز بود به دستور چسبانده می‌شود (اسمِ روی آهنگ نه: ۱۴:۰۳:۱۲ → 0.09)
+                    val nameClean = !wakeMusic && !wakeClip.whole && !wakeClip.partial
                     val gatePcm = namePcmForGate?.takeIf { !wakeTurn && sessionSpeaker == null && queuedText == null }?.let { n ->
                         namePcmForGate = null
-                        AudioDiag.log("owner-lock", "first command after a bare-name wake: voice check on name + command (${n.size / 32}+${heard.pcm.size / 32}ms)")
-                        n + heard.pcm
+                        if (!ClipAudit.joinName(nameClean)) { AudioDiag.log("owner-lock", "first command after a bare-name wake: name was said over playback → voice check on the command only (${heard.pcm.size / 32}ms)"); null }
+                        else {
+                            AudioDiag.log("owner-lock", "first command after a bare-name wake: voice check on name + command (${n.size / 32}+${heard.pcm.size / 32}ms)")
+                            n + heard.pcm
+                        }
                     } ?: heard.pcm
-                    val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, gatePcm, wakeTurn) else null
+                    // ۲.۳۲.۲: بخش آلوده‌ی صدا (حرف وسط صدای ولورا، آهنگِ پیش‌صدای بیدارباش، پخش‌کننده‌ی ولورا پیش از مکث) سنجیده نمی‌شود
+                    val clip = if (wakeTurn) wakeClip else if (gatePcm !== heard.pcm) ClipAudit.CLEAN else ClipAudit.forTurn(heard.pcm.size, heard.bargeIn, heard.ownAudioMs)
+                    val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, gatePcm, wakeTurn, clip) else null
                     var secResult: VoiceSecurityHub.TurnCheck? = null
                     var secDone = false
                     lastGate = null
@@ -564,6 +592,9 @@ class AgentService : AccessibilityService() {
                             lastGate = d
                             if (d.answer) {
                                 sessionSpeaker = if (d.guest) OwnerGate.Who.GUEST else OwnerGate.Who.OWNER
+                                // ۲.۳۲.۲: شروع با صدای کوتاه/آلوده: پذیرفته، تأیید با نوبت تمیزِ بعدی
+                                if (d.pending && !sessionPending) { sessionPending = true; speaker.log("owner-lock: ${d.reason}") }
+                                else if (sessionPending && c?.ev?.speaker == SpeakerVerify.Verdict.VERIFIED) { sessionPending = false; speaker.log("owner-lock: owner verified on a clean turn (score ${"%.2f".format(java.util.Locale.US, c.ev.score)})") }
                                 gateDone = false; return false
                             }
                             speaker.log("owner-lock: turn ignored (${d.reason}) ${c?.ev?.describe() ?: "no check"}")
@@ -584,7 +615,10 @@ class AgentService : AccessibilityService() {
                     // همین حالا نوبت دستور شروع می‌شود و رونویسیِ اسم (تأیید مرحله‌ی دوم) هم‌زمان انجام می‌شود.
                     if (turns == 0 && fromWake && wakeNameOnly && firstPcm != null && heard.pcm === firstPcm && queuedText == null) {
                         val namePcm: ByteArray = firstPcm
-                        nameCheck = if (prefs.wakeVerify) async {
+                        // ۲.۳۲.۲: مرحله‌ی ۱ مطمئن (اسم بهترین حدس نتیجه‌ی نهایی Vosk) → رونویسی ابری اسم لازم نیست (GreetFlow.nameOnlyRejects
+                        // با strong هرگز رد نمی‌کند؛ فقط ۱٫۸–۴٫۶ ثانیه و سهمیه می‌سوزاند)
+                        if (wakeStrong) AudioDiag.log("wake", "name only, stage-1 confident → cloud name check skipped")
+                        nameCheck = if (prefs.wakeVerify && !wakeStrong) async {
                             try { gemini.transcribe(AudioCapture.wavForStt(namePcm), prefs.wakePhrase) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                         } else null
                         AudioDiag.log("wake", "name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (${namePcm.size / 32}ms)")
@@ -640,6 +674,7 @@ class AgentService : AccessibilityService() {
                     var rawText = stt.text
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
+                    if (queuedText == null) StageTiming.app.sttDone()?.let { speaker.log(it) }
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
                     // ۲.۳۲.۱: نوبت بیدارباشی که فقط اسم است (یا رونویسی خالی): برای بردار صدا خیلی کوتاه است؛ قفل آن را نمی‌سنجد (لحظه‌ی اسم
                     // پیش از بوق سنجیده شد و نوبت دستورِ بعدی با «اسم + دستور» کامل سنجیده می‌شود). تا ۲.۳۲.۰ «too short to verify» → بستن بی‌صدا.
@@ -930,12 +965,21 @@ class AgentService : AccessibilityService() {
             } finally {
                 nameCheck?.cancel()
                 finishSession()
+                // ۲.۳۲.۲: صدای سلام‌ها برای دفعه‌ی بعد (بی‌صدا، فقط وقتی کاری در جریان نیست)
+                main.postDelayed({ prefetchGreetings() }, 4000)
             }
         }
         return true
     }
 
     @Volatile private var endAfterReply = false
+    /** ۲.۳۲.۲: گفت‌وگو با صدای کوتاه/آلوده شروع شد و صاحب گوشی هنوز روی صدای تمیز تأیید نشده (OwnerGate.Decision.pending) */
+    @Volatile private var sessionPending = false
+
+    /** ۲.۳۲.۲: صدای سلام‌های بعد از اسم تنها بی‌صدا ساخته و ذخیره شود (پخش محلی فوری از اولین بار) */
+    fun prefetchGreetings() {
+        try { speaker.prefetchQuick(WakeGreeting.ALL.map { it.spoken }) { !sessionActive && !isRunning && !speaker.isSpeaking } } catch (_: Throwable) {}
+    }
     /** ۲.۳۲: گوینده‌ی پذیرفته‌شده‌ی آخرین نوبت این گفت‌وگو (OWNER/GUEST؛ null = هنوز کسی پذیرفته نشده) */
     @Volatile private var sessionSpeaker: OwnerGate.Who? = null
     /** ۲.۳۲: تصمیم قفل برای نوبت فعلی */

@@ -48,8 +48,8 @@ class WakeV225Test {
         assertEquals(750, WakeEos.endSilence(0, commandInline = true, music = true, learnedPause = 0, capMs = 1500, finalHit = true))
         // مکث‌های بلندِ قبلی این پایان را از ۷۰۰ بیشتر نمی‌کند
         assertEquals(700, WakeEos.endSilence(0, commandInline = true, music = false, learnedPause = 1200, capMs = 1200, finalHit = true))
-        // بدون نتیجه‌ی نهایی همان ۷۰۰ قبلی
-        assertEquals(700, WakeEos.endSilence(0, commandInline = true, music = false, learnedPause = 0, capMs = 1200))
+        // بدون نتیجه‌ی نهایی: ۲.۳۲.۲ → ۶۰۰ (قبلاً ۷۰۰)
+        assertEquals(600, WakeEos.endSilence(0, commandInline = true, music = false, learnedPause = 0, capMs = 1200))
     }
 
     @Test fun wakeBeepIsNotCountedAsSpeechAfterFinalHit() {
@@ -70,7 +70,7 @@ class WakeV225Test {
         var t = 0
         while (!wc.feed(if (t < 300) 2000.0 else 80.0, 100)) t += 100
         val afterSpeech = wc.capMs - 300
-        assertTrue("ended ${afterSpeech}ms after speech", afterSpeech in 700..900)
+        assertTrue("ended ${afterSpeech}ms after speech", afterSpeech in 600..900)   // ۲.۳۲.۲: ۶۰۰
     }
 
     @Test fun nameOnlyEndsWithGrace() {

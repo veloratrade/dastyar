@@ -276,6 +276,8 @@ class WakeWordService : Service() {
                 AudioDiag.micSource = mic.describe()
                 wlog("wake: listening (${mic.describe()}, playback=${MediaFocus.playbackActive(this@WakeWordService)}, ownAec=$ownMode)")
                 AudioDiag.log("wake", "listening ${mic.describe()} ownAec=$ownMode")
+                // ۲.۳۲.۲: مدل CAM++ از پیش (اولین سنجش لحظه‌ی بیدارباش در ۲.۳۲.۱: ۱۴۱۶ میلی‌ثانیه)
+                try { if (AgentService.instance?.security?.lockOn() == true) thread(name = "spk-warm") { SherpaSpeaker.warm(this@WakeWordService) } } catch (_: Throwable) {}
                 // «ولورا، آهنگ فلان رو پخش کن» در یک نفس: صدای همین جمله (از پایان جمله‌ی قبلی) نگه داشته می‌شود و یک‌جا فرستاده می‌شود.
                 // تشخیص فقط روی «نتیجه‌ی نهایی» هر جمله است (نه حدس‌های ناتمام که مدام عوض می‌شوند).
                 val utter = ArrayDeque<ByteArray>()      // قاب‌های جمله‌ی فعلی (حداکثر ۱۵ ثانیه)
@@ -295,6 +297,7 @@ class WakeWordService : Service() {
                 var preRollMs = 0; var preRollAvailMs = 0; var preRollWhy = ""
                 val afterFinals = ArrayList<String>()
                 var hitFinal = false; var hitInline = false; var hitStrong = false
+                var hitPreRollBytes = 0
                 // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
                 var pgate: PlaybackWakeGate? = null
                 val firstFrames = pendingFirst; pendingFirst = null
@@ -419,6 +422,18 @@ class WakeWordService : Service() {
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
                             if (!final) { try { r.reset() } catch (_: Throwable) {}; voskSinceReset = 0L; voskSinceFinal = 0L }
                             afterFinals.clear()
+                            StageTiming.app.hit()
+                            hitPreRollBytes = cap.size()
+                            // ۲.۳۲.۲: اسم تنها با نتیجه‌ی نهایی مطمئن (بهترین حدس، بی کلمه‌ی بعدش، بی پخش): همین حالا سلام و گوش دادن —
+                            // نه ۱٫۶–۳ ثانیه انتظار برای دستور، نه رونویسی ابری اسم (FastWake). قفل صدا اسم تنها را رد نمی‌کند (کوتاه است).
+                            if (FastWake.decide(final, hitStrong, nameOnlyUtt && !inline, music, forced) == FastWake.Path.BARE_NOW) {
+                                val pcmBare = cap.toByteArray()
+                                val vt = wakeText
+                                AudioDiag.log("wake", "bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (${pcmBare.size / 32}ms)")
+                                loopRun = false
+                                main.post { onWakeStart(false, bare = true); onWakeDone(pcmBare, vt, false, nameOnly = true, strong = true, fast = true) }
+                                break
+                            }
                             // ۲.۳۲: قفل صدای صاحب گوشی — پیش از بوق و گوی، صدای لحظه‌ی بیدارباش سنجیده می‌شود (روی رشته‌ی جدا؛
                             // حلقه همچنان دستور را ضبط می‌کند). صدای آشکارا دیگر: بی‌صدا نادیده و حلقه از نو.
                             val sec = try { AgentService.instance?.security } catch (_: Throwable) { null }
@@ -427,7 +442,8 @@ class WakeWordService : Service() {
                                 val m0 = music
                                 hitIgnored = false; hitCheckPending = true
                                 Thread {
-                                    val ign = try { sec.wakeHitIgnored(hitPcm) } catch (_: Throwable) { false }
+                                    // ۲.۳۲.۲: روی پخش، بافر بیدارباش آهنگ دارد → هرگز «صدای دیگر» (لاگ ۲.۳۲.۱: صاحب گوشی 0.06–0.15 → بی‌بوق نادیده)
+                                    val ign = try { sec.wakeHitIgnored(hitPcm, contaminated = m0) } catch (_: Throwable) { false }
                                     if (ign) hitIgnored = true else main.post { onWakeStart(m0) }
                                     hitCheckPending = false
                                 }.apply { name = "wake-owner-check" }.start()
@@ -472,7 +488,9 @@ class WakeWordService : Service() {
                             val wm = wakeMusic
                             val w = wc
                             // فقط اسم (نه حرفی بعدش، نه کلمه‌ای در همان نفس): نوبت دستور بی‌معطلِ رونویسی شروع می‌شود (AgentService)
-                            val nameOnly = w != null && w.nameOnly && !hitInline && after.isBlank()
+                            // ۲.۳۲.۲: پژواک بوق/ته آهنگ (۲۰۰–۳۰۰ میلی‌ثانیه) دیگر «شروع دستور» نیست وقتی Vosk بعد از اسم کلمه‌ای نشنید (FastWake)
+                            val nameOnly = w != null && FastWake.nameOnlyAfterCapture(w.nameOnly, hitInline, after.isNotBlank(), w.voicedMs, w.startedByWords)
+                            val clip = ClipAudit.forWake(pcm.size, hitPreRollBytes, wakeMusic)
                             AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms [$preRollWhy], after hit ${w?.capMs ?: 0}ms) " +
                                 "end=${w?.endReason} endSilence=${w?.endSilenceNow()}ms voiced=${w?.voicedMs}ms thr=${w?.thr?.toInt()} final=$hitFinal inline=$hitInline " +
                                 "nameOnly=$nameOnly strong=$hitStrong, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
@@ -486,7 +504,9 @@ class WakeWordService : Service() {
                                 break
                             }
                             val strong = hitStrong
-                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong) }
+                            StageTiming.app.captureEnded(if (w?.endReason == "silence") w.endSilenceNow().toLong() else 0L)
+                            if (clip.whole || clip.partial) AudioDiag.log("wake", "wake clip under playback: voice check uses only audio after the pause (${clip.cleanFromBytes / 32}ms of ${pcm.size / 32}ms skipped)")
+                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip) }
                             break
                         }
                     }
@@ -545,7 +565,7 @@ class WakeWordService : Service() {
         return WakeMatcher.spot(alts, prefs.wakePhrase, WakeArm.sensitivity(prefs.wakeSensitivity, playbackNow)) && System.currentTimeMillis() - lastTrigger > 2500
     }
 
-    private fun onWakeStart(music: Boolean = false) {
+    private fun onWakeStart(music: Boolean = false, bare: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
         // ۲.۲۷ (#12): خود گوشی همین حالا گفتار از بلندگو پخش می‌کند؟ (پیش از آن‌که پخش‌ها برای گوش دادن مکث کنند)
         if (prefs.antiReplay) WakeEvidence.noteWake(this) else WakeEvidence.deviceSpeechAt = 0L
@@ -558,14 +578,18 @@ class WakeWordService : Service() {
         try { DastyarApp.app.speaker.prewarm() } catch (_: Exception) {}
         // ۲.۲۵.۲: اتصال HTTP مدل هم (رونویسی و مسیر سریع بی ساخت اتصال تازه)
         try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
-        beep()
+        // ۲.۳۲.۲: اسم تنها با سلام ذخیره‌شده: سلام خودش بازخورد فوری است (بوق + سلام پشت هم کند و شلوغ)
+        val cached = bare && try { DastyarApp.app.speaker.anyQuickCached(WakeGreeting.ALL.map { it.spoken }) } catch (_: Throwable) { false }
+        if (!bare || FastWake.beepOnBare(cached)) beep()
         // ۲.۲۹.۳: فقط وقتی صفحه‌ی اصلی جلو نیست گوی شناور؛ داخل اپ نشان سربرگ اُرب می‌شود (یک گوی برای هر بیدار شدن)
         val svc = AgentService.instance
         if (svc != null && svc.showOverlay()) svc.overlay.showListening("")
         else AgentService.listeners.toList().forEach { try { it.onWake() } catch (_: Throwable) {} }
+        StageTiming.app.feedback(if (bare && cached) "orb, cached greeting next" else "beep + orb")?.let { wlog(it) }
     }
 
-    private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false) {
+    private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false,
+                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN) {
         listening = false
         loopThread = null
         val agent = AgentService.instance
@@ -578,7 +602,8 @@ class WakeWordService : Service() {
             main.postDelayed({ resumeListening() }, 5000)
             return
         }
-        val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong)
+        val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong,
+            wakeFast = fast, wakeClip = clip)
         if (!started) {
             // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
             // نه این‌که ۱۵ ثانیه کر بماند

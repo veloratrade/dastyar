@@ -126,9 +126,10 @@ class BargeStats(private val everyFrames: Int = 100) {
  * (یا در نوبت‌های قبل) مکث کرده و بعد ادامه داده، صبر به اندازه‌ی مکث‌های خودش بیشتر می‌شود (تا [capMs]) تا وسط حرفش قطع نشود.
  */
 class EndOfSpeech(
-    private val shortMs: Int = 900,
-    private val flowingMs: Int = 750,
-    private val capMs: Int = 1400,
+    // ۲.۳۲.۲: ۹۰۰/۷۵۰/۱۴۰۰ → ۷۰۰/۶۰۰/۱۲۰۰ (لاگ ۲.۳۲.۱: کاربر «کند گوش می‌ده»؛ مکث‌های خود کاربر همچنان با learnedPause بلندترش می‌کند)
+    private val shortMs: Int = 700,
+    private val flowingMs: Int = 600,
+    private val capMs: Int = 1200,
     private val prior: Int = 0
 ) {
     var speechMs = 0
