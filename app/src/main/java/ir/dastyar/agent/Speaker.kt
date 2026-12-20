@@ -283,8 +283,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     /** ۲.۳۲.۱: فایل صدای ذخیره‌شده‌ی یک جمله‌ی کوتاه ثابت (سلام بعد از اسم) برای همین گوینده */
+    /**
+     * ۲.۳۲.۵ (بازبینی ریشه‌ای): کلید فایل صدای ذخیره‌شده شکلِ گفتاری نهایی را هم دارد (واژه‌نامه‌ی تلفظ، «گفت‌وگوی طبیعی»). تا ۲.۳۲.۴ فقط
+     * متن خام بود ⇒ بعد از اصلاح تلفظ («ولورا رو وِلورا بخون») سلام‌های ذخیره‌شده تا ابد با تلفظ قدیمی پخش می‌شدند.
+     */
     private fun quickFile(spoken: String): java.io.File =
-        java.io.File(java.io.File(appContext.filesDir, "quick"), AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" + Integer.toHexString(spoken.hashCode()) + ".pcm")
+        java.io.File(java.io.File(appContext.filesDir, "quick"), AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
+            Integer.toHexString(QuickKey.of(spoken, try { spokenForm(clean(SafeSpeechText.forSpeech(spoken))) } catch (_: Throwable) { spoken })) + ".pcm")
 
     /**
      * ۲.۳۲.۱: جمله‌ی کوتاه ثابت (مثل «جانم؟») بی‌معطلی: اگر صدایش قبلاً از Live گرفته شده، محلی پخش می‌شود (~۵۰ میلی‌ثانیه، بدون شبکه)؛
@@ -342,26 +347,38 @@ class Speaker(context: Context, private val prefs: Prefs) {
      * حرف نمی‌زند و گفت‌وگویی باز نیست ([idle]); یکی‌یکی و اگر در این بین حرفی شروع شد، می‌ایستد. تا ۲.۳۲.۱ اولین سلام هر جمله با
      * Live گفته می‌شد (۰٫۷ ثانیه تا اولین صدا، ۲–۲٫۸ ثانیه تا پایان).
      */
-    fun prefetchQuick(lines: List<String>, idle: () -> Boolean) {
+    fun prefetchQuick(lines: List<String>, idle: () -> Boolean, onDeferred: () -> Unit = {}) {
         if (prefetching) return
         val todo = lines.filter { !quickCached(it) }
         if (todo.isEmpty() || try { currentEngine() != "live" } catch (_: Throwable) { true }) return
         prefetching = true
         scope.launch(Dispatchers.IO) {
             var made = 0
+            var deferred = false
             try {
                 for (line in todo) {
-                    if (!idle() || isSpeaking) break
+                    if (!idle() || isSpeaking) { deferred = true; break }
                     val f = quickFile(line)
                     val text = Expressive.LIVE.render(spokenForm(clean(SafeSpeechText.forSpeech(line))), Tone.NEUTRAL)
                     val cap = java.io.ByteArrayOutputStream()
                     val ok = try { live.speak(text, capture = cap, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                    val complete = ok && live.lastComplete
+                    // ۲.۳۲.۵: بیدارباش/گفت‌وگو وسط ساختن شروع شد (لاگ ۲.۳۲.۴، ۱۵:۵۵:۰۲ و ۱۵:۵۵:۱۵ «Socket closed»): ادامه نده، بعداً دوباره
+                    if (!complete && PrefetchDefer.next(complete, idle() && !isSpeaking) == PrefetchDefer.Next.DEFER) {
+                        log("quick: background greeting audio deferred (a wake/turn started); retry after the session")
+                        deferred = true
+                        break
+                    }
                     if (!ok) break
                     // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود
                     if (!live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
                     saveCached(f, cap.toByteArray()); made++
                 }
-            } finally { prefetching = false; if (made > 0) log("quick: $made greeting(s) prepared in background for instant playback") }
+            } finally {
+                prefetching = false
+                if (made > 0) log("quick: $made greeting(s) prepared in background for instant playback")
+                if (deferred) try { onDeferred() } catch (_: Throwable) {}
+            }
         }
     }
 
@@ -506,7 +523,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
         applyLanguage()
         pickSystemVoice()
         // ۲.۳۰: صدای گوشی خنده ندارد؛ فقط زیر و بمی/سرعت کمی با لحن (همان صدای قفل‌شده)
-        try { tts.setPitch(tone.pitch); tts.setSpeechRate(profile().rate * tone.rate) } catch (_: Exception) {}
+        // ۲.۳۲.۵: سطح خنده فقط روی لحن شاد/خندان (صدای گوشی خنده‌ی واقعی ندارد؛ فقط کمی زیرتر و سریع‌تر)
+        val lg = if (tone == Tone.AMUSED || tone == Tone.CHEERFUL) Expressive.currentLaugh else Laugh.NONE
+        try { tts.setPitch(tone.pitch * lg.pitch); tts.setSpeechRate(profile().rate * tone.rate * lg.rate) } catch (_: Exception) {}
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
         // ۲.۳۲.۴: آخرین لایه پیش از صدای گوشی (متن از Expressive.PLAIN آمده؛ این‌جا دوباره، تا هیچ مسیری بی‌پاک‌سازی نماند)

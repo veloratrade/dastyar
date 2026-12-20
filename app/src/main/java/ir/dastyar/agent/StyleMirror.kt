@@ -89,13 +89,28 @@ object StyleMirror {
     private val addressTerms = listOf("جون", "جان", "عزیزم", "خانم", "خانوم", "عزیز", "گلم")
     private val politeCues = listOf("لطفاً", "لطفا", "مرسی", "ممنون", "متشکرم", "سپاس", "قربونت", "خواهش")
 
+    private fun isL(ch: Char) = ch.isLetter() || ch == '\u200c'
+    /** [cue] به‌صورت کلمه/عبارت کامل در [t] هست؟ (پیش و پس از آن حرف یا نیم‌فاصله نیست) */
+    fun hasWord(t: String, cue: String): Boolean {
+        val c = cue.trim()
+        if (c.isEmpty()) return false
+        var i = t.indexOf(c)
+        while (i >= 0) {
+            val before = t.getOrNull(i - 1); val after = t.getOrNull(i + c.length)
+            if ((before == null || !isL(before)) && (after == null || !isL(after))) return true
+            i = t.indexOf(c, i + 1)
+        }
+        return false
+    }
+
     /** ویژگی‌های یک جمله‌ی کاربر؛ null برای جمله‌ی خیلی کوتاه («آره»، «نه») که چیزی درباره‌ی سبک نمی‌گوید */
     fun features(text: String, wakeName: String = WakeName.phrase): Features? {
         val t = " " + text.trim().replace(Regex("\\s+"), " ") + " "
         val ws = t.trim().split(' ').filter { it.isNotBlank() }
         if (ws.size < 2) return null
-        val c = colloquialCues.count { t.contains(it) }
-        val f = formalCues.count { t.contains(it) }
+        // ۲.۳۲.۵ (بازبینی ریشه‌ای): کلمه‌ی کامل، نه زیررشته — «را » در «سارا »/«چرا »/«برا » رسمی شمرده می‌شد و «اره» در «دوباره»
+        val c = colloquialCues.count { hasWord(t, it) }
+        val f = formalCues.count { hasWord(t, it) }
         val coll = if (c + f == 0) 0.5 else c.toDouble() / (c + f)
         val latin = ws.count { w -> w.any { it in 'A'..'Z' || it in 'a'..'z' } && !w.equals(wakeName, true) }
         val slang = SLANG.filter { t.contains(" $it") || t.contains("$it ") }

@@ -114,7 +114,8 @@ class TriedLog(private val max: Int = 20) {
 
 /** تأیید دوم بیدارباش (رونویسی آنلاین باید اسم را داشته باشد) وقتی متن اسم را نداشت. */
 object WakeVerify {
-    enum class Decision { ACCEPT, ASK_AGAIN, REJECT }
+    /** ۲.۳۲.۵: [MISSING_START] = رونویسی با دستور Vosk جور است ولی اولِ دستور را ندارد (فقط دنباله را شنیده) → اجرا نمی‌شود */
+    enum class Decision { ACCEPT, ASK_AGAIN, REJECT, MISSING_START }
 
     /**
      * بیرون از موزیک: رد (بیدار شدن بی‌جا). وسط موزیک: رونویسی اسم را زیر آهنگ اغلب نمی‌نویسد، پس اگر حرفی شنیده شد اجرا می‌شود،
@@ -141,7 +142,53 @@ object WakeVerify {
         if (after.isEmpty()) return Decision.REJECT
         val heard = WakeMatcher.tokens(transcript)
         if (heard.isEmpty()) return Decision.ASK_AGAIN
-        val shared = after.distinct().count { w -> heard.any { it == w || (w.length >= 3 && it.length >= 3 && (it.startsWith(w) || w.startsWith(it))) } }
-        return if (shared >= MIN_SHARED) Decision.ACCEPT else Decision.REJECT
+        val shared = after.distinct().count { w -> heard.any { same(it, w) } }
+        if (shared < MIN_SHARED) return Decision.REJECT
+        // ۲.۳۲.۵ (لاگ ۲.۳۲.۴، ۱۵:۵۸:۰۶): «اینا تایپ کرده بود…» با دنباله‌ی Vosk «…آهنگ رو قطع کن برو توی تلگرام درحالی‌که اینو تایپ
+        // کرده…» جور بود و پذیرفته شد؛ دستور اول جمله گم شده بود و متن ناقص اجرا شد. شباهت دنباله کافی نیست: اولِ دستور هم باید باشد.
+        return if (coversStart(transcript, voskAfterName)) Decision.ACCEPT else Decision.MISSING_START
     }
+
+    private fun same(a: String, b: String) = a == b || (a.length >= 3 && b.length >= 3 && (a.startsWith(b) || b.startsWith(a)))
+
+    /** کلمه‌های دستوری که در هر جمله‌ای هستند و نشانه‌ی «همان دستور» نیستند */
+    private val FUNCTION_WORDS = setOf("رو", "را", "و", "که", "به", "از", "با", "در", "تو", "توی", "این", "اون", "یه", "یک", "کن", "بکن", "هم", "دیگه", "من", "اینو", "اونو")
+
+    /** چند کلمه‌ی اول دستور Vosk که دست‌کم یکی‌شان باید در رونویسی باشد */
+    const val PREFIX_WORDS = 3
+    /** اولین کلمه‌ی مشترک نباید دیرتر از این سهم دستور Vosk باشد */
+    const val MAX_SKIPPED_SHARE = 0.25
+
+    /**
+     * رونویسی اولِ دستور Vosk ([voskAfterName]) را دارد؟ دست‌کم یکی از [PREFIX_WORDS] کلمه‌ی اول (کلمه‌های ≥ ۲ حرف) در رونویسی باشد
+     * و اولین کلمه‌ی Vosk که در رونویسی پیدا می‌شود بیش از [MAX_SKIPPED_SHARE] دستور را جا نینداخته باشد. دستور ۱–۲ کلمه‌ای همیشه true.
+     */
+    fun coversStart(transcript: String, voskAfterName: String): Boolean {
+        val after = WakeMatcher.tokens(voskAfterName).filter { it.length >= 2 && it !in FUNCTION_WORDS }
+        if (after.size <= 2) return true
+        val heard = WakeMatcher.tokens(transcript).filter { it !in FUNCTION_WORDS }
+        if (heard.isEmpty()) return false
+        val first = after.indexOfFirst { w -> heard.any { same(it, w) } }
+        if (first < 0) return false
+        val head = after.take(PREFIX_WORDS)
+        val headSeen = head.any { w -> heard.any { same(it, w) } }
+        return headSeen && first <= maxOf(1, (after.size * MAX_SKIPPED_SHARE).toInt())
+    }
+
+    /** ۲.۳۲.۵: بعد از [Decision.MISSING_START] چه کنیم */
+    enum class Recover { USE_RETRANSCRIPT, LOCAL_FAST_INTENT, ASK }
+
+    /**
+     * [retranscript] رونویسی دوباره‌ی کل صدای ضبط‌شده (null = نشد). اگر اولِ دستور را دارد همان؛ وگرنه فقط وقتی متن Vosk یک فرمان
+     * سریع و بی‌خطر پخش است ([safeFastIntent]، مثل «آهنگ رو قطع کن») همان محلی اجرا می‌شود؛ وگرنه یک سؤال کوتاه (هیچ کار ناقصی اجرا نمی‌شود).
+     */
+    fun recover(retranscript: String?, voskAfterName: String, safeFastIntent: Boolean): Recover = when {
+        retranscript != null && retranscript.isNotBlank() && coversStart(retranscript, voskAfterName) -> Recover.USE_RETRANSCRIPT
+        safeFastIntent -> Recover.LOCAL_FAST_INTENT
+        else -> Recover.ASK
+    }
+
+    /** سؤال کوتاه وقتی اولِ دستور شنیده نشد (متن، گفتار) */
+    const val ASK_SHOWN = "اولِ حرفت رو درست نشنیدم؛ یه بار دیگه بگو؟"
+    const val ASK_SPOKEN = "اَوَّلِ حَرفِت رو دُرُست نَشنیدَم؛ یه بار دیگه بِگو؟"
 }

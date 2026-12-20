@@ -65,9 +65,10 @@ object SttPolicy {
      * ۲.۳۲.۴: زمان درخواست دوم. در شروع سرد (کمتر از [SttLatency.MIN_SAMPLES] نمونه) زودتر، ۱٫۵ ثانیه: اولین اتصال بعد از بیکاری
      * ممکن است مرده باشد و درخواست دوم (روی اتصال تازه) تنها راه جواب گرفتن است.
      */
-    fun hedgeAfter(lat: SttLatency, primary: String, audioMs: Long): Long {
+    fun hedgeAfter(lat: SttLatency, primary: String, audioMs: Long, now: Long = System.currentTimeMillis()): Long {
         val byAudio = hedgeMs(audioMs)
-        return if (lat.typical(primary) == null) minOf(COLD_HEDGE_MS, byAudio) else lat.hedgeMs(primary, byAudio)
+        // ۲.۳۲.۵: زود فقط در شروع سرد واقعی (هیچ نمونه‌ای، حتی ذخیره‌شده) یا تا ۱۰ دقیقه بعد از یک بی‌جوابی؛ وگرنه از زمان‌های واقعی اخیر
+        return if (lat.typical(primary) == null || lat.recentTimeout(now)) minOf(COLD_HEDGE_MS, byAudio) else lat.hedgeMs(primary, byAudio, audioMs)
     }
 
     /** ۲.۳۰.۲: مدل پشتیبان سوم، فقط وقتی هر دو مدل [plan] شکست خوردند (مثلاً هر دو 429) */

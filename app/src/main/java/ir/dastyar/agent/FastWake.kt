@@ -130,19 +130,36 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
 class SttLatency(private val alpha: Double = 0.35) {
     private val ewma = HashMap<String, Double>()
     private val count = HashMap<String, Int>()
+    /** ۲.۳۲.۵: آخرین [AdaptiveHedge.WINDOW] نمونه‌ی (زمان، طول صدا) هر مدل، برای صدک ۷۵ */
+    private val window = HashMap<String, ArrayDeque<Pair<Long, Long>>>()
+    /** ۲.۳۲.۵: آخرین مهلت/بی‌جوابی (درخواست دوم تا ۱۰ دقیقه زود) */
+    @Volatile var lastTimeoutAt = 0L
+        private set
+    /** آخرین جواب موفق (هر مدل) — برای خالی کردن استخر اتصال بعد از بیکاری طولانی */
+    @Volatile var lastOkAt = 0L
+        private set
+    /** تغییر کرد (برای ذخیره) */
+    @Volatile var dirty = false
 
-    @Synchronized fun record(model: String, ms: Long) {
+    @Synchronized fun record(model: String, ms: Long, audioMs: Long = 0L) {
         if (ms <= 0) return
         val old = ewma[model]
         ewma[model] = if (old == null) ms.toDouble() else old * (1 - alpha) + ms * alpha
         count[model] = (count[model] ?: 0) + 1
+        val w = window.getOrPut(model) { ArrayDeque() }
+        w.addLast(ms to audioMs.coerceAtLeast(0)); while (w.size > AdaptiveHedge.WINDOW) w.removeFirst()
+        lastOkAt = System.currentTimeMillis()
+        dirty = true
     }
 
     /** مدل کند ولی نه شکست‌خورده: درخواست دومی که دیرتر رسید هم زمانِ «حداقل» را ثبت می‌کند */
-    @Synchronized fun recordLoss(model: String, atLeastMs: Long) {
-        val old = ewma[model] ?: return record(model, atLeastMs)
-        if (atLeastMs > old) record(model, atLeastMs)
+    @Synchronized fun recordLoss(model: String, atLeastMs: Long, audioMs: Long = 0L) {
+        val old = ewma[model] ?: return record(model, atLeastMs, audioMs)
+        if (atLeastMs > old) record(model, atLeastMs, audioMs)
     }
+
+    @Synchronized fun markTimeout(now: Long = System.currentTimeMillis()) { lastTimeoutAt = now }
+    fun recentTimeout(now: Long = System.currentTimeMillis()): Boolean = lastTimeoutAt > 0 && now - lastTimeoutAt < AdaptiveHedge.AFTER_TIMEOUT_MS
 
     @Synchronized fun typical(model: String): Double? = if ((count[model] ?: 0) >= MIN_SAMPLES) ewma[model] else null
 
@@ -154,16 +171,59 @@ class SttLatency(private val alpha: Double = 0.35) {
         return if (b < a * 0.8) listOf(plan[1], plan[0]) + plan.drop(2) else plan
     }
 
-    /** زمان درخواست دوم برای [primary]؛ [fallback] وقتی نمونه کم است */
-    @Synchronized fun hedgeMs(primary: String, fallback: Long): Long {
-        val t = typical(primary) ?: return fallback
-        return (t * 1.4).toLong().coerceIn(HEDGE_MIN_MS, HEDGE_MAX_MS)
+    /**
+     * زمان درخواست دوم برای [primary]؛ [fallback] وقتی نمونه کم است. ۲.۳۲.۵: صدک ۷۵ زمان‌های اخیر همان مدل (با طول صدا) × ۱٫۴،
+     * بین [min] و [max] (۲ تا ۴٫۲ ثانیه برای رونویسی). تا ۲.۳۲.۴: ۱٫۴ × میانگین نمایی، کف ۱٫۶.
+     */
+    @Synchronized fun hedgeMs(primary: String, fallback: Long, audioMs: Long = 0L, min: Long = HEDGE_MIN_MS, max: Long = HEDGE_MAX_MS): Long {
+        if ((count[primary] ?: 0) < MIN_SAMPLES) return fallback
+        val w = window[primary]?.toList().orEmpty()
+        if (w.isEmpty()) return ((ewma[primary] ?: return fallback) * AdaptiveHedge.MARGIN).toLong().coerceIn(min, max)
+        // نمونه‌های بی طول صدا (مسیر سریع) با طول همین درخواست هم‌وزن‌اند
+        val samples = w.map { (ms, a) -> ms to (if (a > 0) a else audioMs) }
+        return AdaptiveHedge.hedgeMs(samples, audioMs, min, max, fallback)
+    }
+
+    /** ذخیره (JSON کوچک: فقط زمان‌ها، بی متن و بی صدا) */
+    @Synchronized fun dump(): String {
+        val o = org.json.JSONObject()
+        for ((m, w) in window) {
+            val a = org.json.JSONArray()
+            w.forEach { (ms, au) -> a.put(org.json.JSONArray().put(ms).put(au)) }
+            o.put(m, a)
+        }
+        dirty = false
+        return o.toString()
+    }
+
+    @Synchronized fun load(json: String?) {
+        if (json.isNullOrBlank()) return
+        try {
+            val o = org.json.JSONObject(json)
+            for (m in o.keys()) {
+                val a = o.optJSONArray(m) ?: continue
+                for (i in 0 until a.length()) {
+                    val p = a.optJSONArray(i) ?: continue
+                    val ms = p.optLong(0); val au = p.optLong(1)
+                    if (ms > 0 && ms < 60_000) {
+                        val old = ewma[m]
+                        ewma[m] = if (old == null) ms.toDouble() else old * (1 - alpha) + ms * alpha
+                        count[m] = (count[m] ?: 0) + 1
+                        val w = window.getOrPut(m) { ArrayDeque() }
+                        w.addLast(ms to au); while (w.size > AdaptiveHedge.WINDOW) w.removeFirst()
+                    }
+                }
+            }
+        } catch (_: Exception) {}
     }
 
     companion object {
         const val MIN_SAMPLES = 3
-        const val HEDGE_MIN_MS = 1600L
-        const val HEDGE_MAX_MS = 3500L
+        const val HEDGE_MIN_MS = 2000L
+        const val HEDGE_MAX_MS = 4200L
+        /** مسیر سریع (جواب مدل): کف ۲٫۵ و سقف ۶ ثانیه */
+        const val QUICK_MIN_MS = 2500L
+        const val QUICK_MAX_MS = 6000L
         val stt = SttLatency()
         /** مدل مسیر سریع (جواب) */
         val quick = SttLatency()

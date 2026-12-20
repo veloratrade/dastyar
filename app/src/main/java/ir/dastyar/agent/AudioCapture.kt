@@ -178,6 +178,8 @@ object AudioCapture {
         // ۲.۳۲.۲: تا کجای صدای ضبط‌شده پخش‌کننده‌ی ولورا هنوز صدا داشت (بایت)
         var ownUntil = 0
         var warmHeldLogged = false
+        // ۲.۳۲.۵: مکث آهنگ خود ولورا بعد از شواهد کافی گفتار
+        var pauseGate: OwnEchoPause.Gate? = null
         AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
@@ -224,10 +226,13 @@ object AudioCapture {
                     // ۲.۳۲.۴: روی آهنگ خود ولورا تا حذف پژواک آماده نشده، فقط صدای آشکارا بلندتر از آهنگ شروع حرف است
                     // (لاگ ۲.۳۲.۳، ۱۵:۰۴:۴۶: ۶۴۰ میلی‌ثانیه بعد از شروع ضبط، ERLE=0 و تأخیر قفل‌نشده؛ ته آهنگ «شروع حرف» شد، آهنگ مکث کرد و رونویسی خالی بود)
                     val warmPlayback = ownPlayingAtStart && aec != null && LocalPlayer.isPlaying()
-                    val onsetOk = loud && AecWarmup.onsetAllowed(rms, gate.threshold(), warmPlayback, aec?.converged == true)
+                    val onsetOk = loud && AecWarmup.onsetAllowed(rms, gate.threshold(), warmPlayback, aec?.onsetReady == true)
                     if (loud && !onsetOk && !warmHeldLogged) { warmHeldLogged = true; AudioDiag.log("turn", "onset held: own AEC not converged yet (rms=${rms.toInt()} < ${(gate.threshold() * AecWarmup.FACTOR).toInt()}) — music echo, not speech") }
                     if (onset.feed(onsetOk)) {
-                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it); tap(it) }; pre.clear()
+                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100)
+                        // ۲.۳۲.۵: روی آهنگ خود ولورا، مکث فقط بعد از شواهد گفتار (OwnEchoPause)، نه با اولین قاب بلند
+                        if (ownPlayingAtStart && LocalPlayer.isPlaying()) pauseGate = OwnEchoPause.Gate() else onSpeechStart()
+                        pre.forEach { out.write(it); tap(it) }; pre.clear()
                         if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                         for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
                         onsetRms = onsetLoud.filter { it > 0 }.let { if (it.isEmpty()) rms else it.average() }
@@ -248,6 +253,12 @@ object AudioCapture {
                         AudioDiag.log("turn", "own playback paused mid-speech → end-of-speech threshold ${pausedThr.toInt()} (was ${gate.threshold().toInt()}, onset rms=${onsetRms.toInt()})")
                     }
                     val loudNow = if (pausedThr > 0) rms > pausedThr else loud
+                    pauseGate?.let { pg ->
+                        if (!pg.fired && pg.feed(OwnEchoPause.voicedEvidence(loudNow, BargeVad.zcr(buf, n), rms, rawRms), 20)) {
+                            AudioDiag.log("turn", "speech evidence ${pg.evidenceMs}ms over own playback → pausing it now")
+                            onSpeechStart()
+                        }
+                    }
                     // SNR فقط با قاب‌های پیش از مکث پخش (نسبت به کف آهنگ معنی دارد)
                     if (loudNow) { silenceMs = 0; speechMs += 20; voicedMs += 20; if (pausedThr == 0.0) { voicedSum += rms; voicedN++ } } else silenceMs += 20
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
@@ -271,6 +282,7 @@ object AudioCapture {
             }
             AudioDiag.vad = "—"
         }
+        pauseGate?.takeIf { !it.fired }?.let { AudioDiag.log("turn", "own playback NOT paused: only ${it.evidenceMs}ms speech evidence (< ${OwnEchoPause.PAUSE_VOICED_MS}ms) — likely its own echo") }
         val snr = if (voicedN > 0 && gate.floor > 0) (voicedSum / voicedN) / gate.floor else 0.0
         val erle = if (aec != null && aec.used) aec.erleDb else Double.NaN
         AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
@@ -706,7 +718,8 @@ object MicField {
  * است و ته آهنگ از آن رد می‌شود؛ فقط صدایی [FACTOR] برابر آستانه (حرف نزدیک به گوشی ≈ ۴–۷ برابر) شروع حرف حساب می‌شود.
  */
 object AecWarmup {
-    const val FACTOR = 2.5
+    /** ۲.۳۲.۵: ۲٫۵ → ۳ (لاگ ۲.۳۲.۴، ۱۵:۵۴:۵۱: پژواک rms=3160 با آستانه‌ی 1118 = ۲٫۸ برابر، «شروع حرف» شد) */
+    const val FACTOR = 3.0
     const val CONVERGED_ERLE_DB = 3.0
     fun onsetAllowed(rms: Double, threshold: Double, ownPlayback: Boolean, aecConverged: Boolean): Boolean =
         !ownPlayback || aecConverged || rms >= threshold * FACTOR

@@ -42,7 +42,16 @@ data class ModelTurn(
  *   {baseUrl}/v1beta/models/{model}:generateContent
  */
 class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
+    init {
+        // ۲.۳۲.۵: زمان‌های ذخیره‌شده یک بار در هر اجرای برنامه
+        if (!latencyLoaded) {
+            latencyLoaded = true
+            try { prefs.latencyState.takeIf { it.isNotBlank() }?.let { org.json.JSONObject(it).let { o -> SttLatency.stt.load(o.optString("stt")); SttLatency.quick.load(o.optString("quick")) } } } catch (_: Throwable) {}
+        }
+    }
+
     companion object {
+        @Volatile private var latencyLoaded = false
         /**
          * ۲.۲۵.۲: یک کلاینت (و یک استخر اتصال) برای همه‌ی GeminiClient ها، با اتصال‌های زنده‌ی ۵ دقیقه‌ای؛
          * گرم کردن اتصال ([prewarm]) در لحظه‌ی بیدارباش TLS/اتصال را پیش از رونویسی و مسیر سریع آماده می‌کند.
@@ -259,7 +268,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val a = async { safe().also { if (it is Outcome.Ok) SttLatency.quick.record(model, System.currentTimeMillis() - t0) } }
         // ۲.۳۲.۲: درخواست دوم به همان مدل بعد از ۱٫۴ برابر زمان معمولش (۲٫۵ تا ۳٫۵ ثانیه)؛ مدلی که همیشه ۳ ثانیه است با ۲٫۵ ثانیه‌ی ثابت
         // در هر نوبت دو برابر هزینه داشت بی‌آن‌که زودتر جواب بدهد (لاگ ۲.۳۲.۱: «hedged» و کل ۳٫۴ ثانیه)
-        val hedgeAt = SttLatency.quick.hedgeMs(model, QUICK_HEDGE_MS).coerceAtLeast(QUICK_HEDGE_MS)
+        // ۲.۳۲.۵: صدک ۷۵ زمان‌های اخیر همین مدل × ۱٫۴ (۲٫۵ تا ۶ ثانیه)؛ لاگ ۲.۳۲.۴: مدل ۳–۴ ثانیه، درخواست دوم در ۲٫۵ ثانیه هر بار
+        val hedgeAt = if (SttLatency.quick.recentTimeout()) QUICK_HEDGE_MS
+            else SttLatency.quick.hedgeMs(model, QUICK_HEDGE_MS, 0L, SttLatency.QUICK_MIN_MS, SttLatency.QUICK_MAX_MS)
         val early = withTimeoutOrNull(hedgeAt) { a.await() }
         if (early != null) return@coroutineScope early
         // 429 همین مدل در این فاصله: درخواست دوم به همان مدل فقط سهمیه را بیشتر می‌سوزاند
@@ -268,7 +279,10 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val b = async { safe() }
         val first = kotlinx.coroutines.selects.select<Pair<Int, Outcome>> { a.onAwait { 0 to it }; b.onAwait { 1 to it } }
         val result = if (first.second is Outcome.Ok) first.second else (if (first.first == 0) b else a).await()
+        // درخواست دوم برد: مدل اول دست‌کم این‌قدر طول کشید (تا دفعه‌ی بعد درخواست دوم دیرتر برود)
+        if (first.first == 1 && first.second is Outcome.Ok) SttLatency.quick.recordLoss(model, System.currentTimeMillis() - t0)
         a.cancel(); b.cancel()
+        persistLatency()
         result
     }
 
@@ -470,7 +484,13 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val failures = java.util.concurrent.atomic.AtomicInteger()
         // ۲.۳۲.۲: درخواست دوم بعد از ۱٫۴ برابر زمان معمول همان مدل (نه ۲٫۲ ثانیه‌ی ثابت برای همه)
         // ۲.۳۲.۴: در شروع سرد زودتر (SttPolicy.hedgeAfter) و روی اتصال تازه (FRESH_HTTP)
-        val hedgeAfter = SttPolicy.hedgeAfter(SttLatency.stt, plan[0], (wav.size - 44).coerceAtLeast(0) / 32L)
+        val audioMs = (wav.size - 44).coerceAtLeast(0) / 32L
+        val hedgeAfter = SttPolicy.hedgeAfter(SttLatency.stt, plan[0], audioMs)
+        // ۲.۳۲.۵: بعد از بیکاری بیش از عمر اتصال‌ها، استخر از اول خالی (اتصال تازه برای درخواست اول، بی درخواست دوم زودهنگام)
+        if (AdaptiveHedge.shouldEvictPool(maxOf(SttLatency.stt.lastOkAt, SttLatency.quick.lastOkAt), System.currentTimeMillis())) {
+            dropStaleConnections(); logThinking("stt: idle > ${AdaptiveHedge.IDLE_EVICT_MS / 1000}s → fresh connection for the first request")
+        }
+        if (hedgeAfter > SttPolicy.COLD_HEDGE_MS) try { AudioDiag.log("stt", "hedge after ${hedgeAfter}ms (adaptive, ${audioMs}ms audio)") } catch (_: Throwable) {}
         val tStart = System.currentTimeMillis()
         coroutineScope {
             val jobs = all.mapIndexed { i, m ->
@@ -487,11 +507,11 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                     try {
                         val t0 = System.currentTimeMillis()
                         val t = transcribeWith(key, m, audio, prompt, structured, client = if (i > 0) FRESH_HTTP else http)
-                        SttLatency.stt.record(m, System.currentTimeMillis() - t0)
+                        SttLatency.stt.record(m, System.currentTimeMillis() - t0, audioMs)
                         if (done.complete(t)) {
                             lastSttPath = "gemini:$m" + if (i > 0) "+hedge(${hedgeAfter}ms)" else ""
                             // درخواست دوم برد: مدل اول دست‌کم تا الان طول کشید (زمانش برای انتخاب بعدی)
-                            if (i > 0) SttLatency.stt.recordLoss(plan[0], System.currentTimeMillis() - tStart)
+                            if (i > 0) SttLatency.stt.recordLoss(plan[0], System.currentTimeMillis() - tStart, audioMs)
                         }
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         if (i == 0) primaryFailed.complete(Unit)
@@ -508,10 +528,17 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             try {
                 withTimeoutOrNull(limit) { done.await() } ?: run {
                     dropStaleConnections()
+                    SttLatency.stt.markTimeout()
                     throw GeminiException("تشخیص گفتار: پاسخی در ${limit / 1000} ثانیه نیامد (اتصال کند)")
                 }
-            } finally { jobs.forEach { it.cancel() } }
+            } finally { jobs.forEach { it.cancel() }; persistLatency() }
         }
+    }
+
+    /** ۲.۳۲.۵: زمان‌های رونویسی/جواب بعد از بسته شدن برنامه هم بمانند (وگرنه هر باز شدن = «شروع سرد» و درخواست دوم در ۱٫۵ ثانیه) */
+    private fun persistLatency() {
+        if (!SttLatency.stt.dirty && !SttLatency.quick.dirty) return
+        try { prefs.latencyState = org.json.JSONObject().put("stt", SttLatency.stt.dump()).put("quick", SttLatency.quick.dump()).toString() } catch (_: Throwable) {}
     }
 
     /** یک درخواست رونویسی روی [model] با زنجیره‌ی فکرِ کمینه؛ یک تلاش دوباره برای قطعی لحظه‌ای. */

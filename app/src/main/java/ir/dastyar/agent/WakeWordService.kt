@@ -184,6 +184,7 @@ class WakeWordService : Service() {
     private fun screenOn() = getSystemService(PowerManager::class.java).isInteractive
 
     private fun resumeListening() {
+        hitInProgress = false
         val r = rec ?: return
         // ۲.۲۷.۱: صفحه‌ی ثبت صدا باز است (EnrollGuard): جمله‌های ثبت با اسم بیدارباش‌اند و نباید گفت‌وگو شروع کنند
         if (EnrollGuard.active()) { if (lastArm != null) { lastArm = null; AudioDiag.log("wake", "not listening: voice enrollment in progress") }; return }
@@ -298,6 +299,7 @@ class WakeWordService : Service() {
                 val afterFinals = ArrayList<String>()
                 var hitFinal = false; var hitInline = false; var hitStrong = false
                 var hitPreRollBytes = 0
+                var hitFullPre: ByteArray? = null
                 // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
                 var pgate: PlaybackWakeGate? = null
                 val firstFrames = pendingFirst; pendingFirst = null
@@ -383,6 +385,7 @@ class WakeWordService : Service() {
                         }
                         if (hit) {
                             capturing = true
+                            hitInProgress = true
                             // پخش‌کننده‌ی ولورا همین لحظه کامل مکث می‌کند تا دستور بعد از اسم شنیده شود
                             val paused = LocalPlayer.holdForListening()
                             wlog("wake: hit (${if (final) "final" else "partial"})${if (music) " under playback" else ""}${if (paused) "; Velora player paused" else ""}")
@@ -398,15 +401,22 @@ class WakeWordService : Service() {
                                 else WakeLead.keepFrames(all.map { WakeLead.rms(it) }, noise, music, WakeArm.leadFrames(true) + 3)
                             // ۲.۲۵.۲: با زمان کلمه‌های Vosk فقط از ~۳۰۰ میلی‌ثانیه پیش از شروع اسم (فقط کوتاه‌تر می‌شود)
                             val nameSec = if (final) WakeLead.nameStartSec(json, prefs.wakePhrase) else null
+                            // ۲.۳۲.۵: اسم + دستور در همان نفس: پیش‌صدا تا شروع اسم/جمله، نه برش کوتاه انرژی (لاگ ۱۵:۵۷:۵۰: ۱۵۰۰ از ۶۰۰۰)
+                            val inlineHit = !music && WakeMatcher.hasWordsAfterWake(altsHit, prefs.wakePhrase)
                             val byName = nameSec?.let { sec ->
                                 val st = (sec * 16000).toLong()
-                                WakeLead.keepFromName(st, fedAtFrame, all.size, keepN) ?: WakeLead.keepFromName(st, sinceResetAtFrame, all.size, keepN)
+                                if (inlineHit) WakeLead.keepFromNameInline(st, fedAtFrame, all.size) ?: WakeLead.keepFromNameInline(st, sinceResetAtFrame, all.size)
+                                    ?: WakeLead.keepFromNameInline(st, sinceFinalAtFrame, all.size)
+                                else WakeLead.keepFromName(st, fedAtFrame, all.size, keepN) ?: WakeLead.keepFromName(st, sinceResetAtFrame, all.size, keepN)
                                     ?: WakeLead.keepFromName(st, sinceFinalAtFrame, all.size, keepN)
                             }
-                            val keepFinal = byName ?: keepN
+                            val inlineCut = if (byName == null && inlineHit) WakeLead.keepFramesInline(all.map { WakeLead.rms(it) }, noise, keepN) else null
+                            val keepFinal = byName ?: inlineCut ?: keepN
                             all.takeLast(keepFinal).forEach { cap.write(it) }
+                            // ۲.۳۲.۵: کل پیش‌صدای موجود هم نگه داشته می‌شود تا اگر رونویسی اول دستور را نداشت یک بار کامل رونویسی شود (WakeVerify.MISSING_START)
+                            hitFullPre = if (inlineHit && all.size > keepFinal) java.io.ByteArrayOutputStream().also { o -> all.forEach { o.write(it) } }.toByteArray() else null
                             preRollMs = keepFinal * 100; preRollAvailMs = all.size * 100
-                            preRollWhy = if (byName != null) "vosk name start ${"%.2f".format(nameSec)}s, was ${keepN * 100}ms" else if (nameSec != null) "vosk times did not match, energy cut" else "energy cut"
+                            preRollWhy = (if (byName != null) "vosk name start ${"%.2f".format(nameSec)}s, was ${keepN * 100}ms" else if (inlineCut != null) "${if (nameSec != null) "vosk times did not match, " else ""}inline: cut at utterance start (was ${keepN * 100}ms)" else if (nameSec != null) "vosk times did not match, energy cut" else "energy cut") + if (inlineHit) ", inline" else ""
                             
                             hitFinal = final
                             val alts = WakeMatcher.parseAlternatives(json)
@@ -517,7 +527,9 @@ class WakeWordService : Service() {
                             val strong = hitStrong
                             StageTiming.app.captureEnded(if (w?.endReason == "silence") w.endSilenceNow().toLong() else 0L)
                             if (clip.whole || clip.partial) AudioDiag.log("wake", "wake clip under playback: voice check uses only audio after the pause (${clip.cleanFromBytes / 32}ms of ${pcm.size / 32}ms skipped)")
-                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip) }
+                            val fullPre = hitFullPre
+                            val fullPcm = if (fullPre != null && !nameOnly && pcm.size >= hitPreRollBytes) fullPre + pcm.copyOfRange(hitPreRollBytes, pcm.size) else null
+                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip, fullPcm = fullPcm) }
                             break
                         }
                     }
@@ -603,7 +615,8 @@ class WakeWordService : Service() {
     }
 
     private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false,
-                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN) {
+                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN, fullPcm: ByteArray? = null) {
+        hitInProgress = false
         listening = false
         loopThread = null
         val agent = AgentService.instance
@@ -617,7 +630,7 @@ class WakeWordService : Service() {
             return
         }
         val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong,
-            wakeFast = fast, wakeClip = clip)
+            wakeFast = fast, wakeClip = clip, wakeFullPcm = fullPcm)
         if (!started) {
             // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
             // نه این‌که ۱۵ ثانیه کر بماند
@@ -652,6 +665,9 @@ class WakeWordService : Service() {
         private const val WATCHDOG_MS = 5000L
         @Volatile private var running: WakeWordService? = null
         val isRunning get() = running != null
+
+        /** ۲.۳۲.۵: بیدارباش خورده و دستور در حال ضبط است (هنوز گفت‌وگو شروع نشده): ساختن صدای سلام‌ها در پس‌زمینه صبر کند */
+        @Volatile var hitInProgress = false
 
         /** میکروفون حلقه‌ی بیدارباش الان باز است؟ */
         @Volatile var micOpen = false

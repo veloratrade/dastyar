@@ -1,0 +1,36 @@
+2026-12-20 12:21:28 [main]
+java.lang.ExceptionInInitializerError
+	at ir.dastyar.agent.AgentService.onReply(AgentService.kt:1581)
+	at ir.dastyar.agent.AgentService.onReply$default(AgentService.kt:1579)
+	at ir.dastyar.agent.AgentRunner.runInner(AgentRunner.kt:414)
+	at ir.dastyar.agent.AgentRunner.access$runInner(AgentRunner.kt:13)
+	at ir.dastyar.agent.AgentRunner$runInner$1.invokeSuspend(AgentRunner.kt:18)
+	at kotlin.coroutines.jvm.internal.BaseContinuationImpl.resumeWith(ContinuationImpl.kt:33)
+	at kotlinx.coroutines.DispatchedTaskKt.resume(DispatchedTask.kt:235)
+	at kotlinx.coroutines.DispatchedTaskKt.dispatch(DispatchedTask.kt:168)
+	at kotlinx.coroutines.CancellableContinuationImpl.dispatchResume(CancellableContinuationImpl.kt:474)
+	at kotlinx.coroutines.CancellableContinuationImpl.resumeImpl(CancellableContinuationImpl.kt:508)
+	at kotlinx.coroutines.CancellableContinuationImpl.resumeImpl$default(CancellableContinuationImpl.kt:497)
+	at kotlinx.coroutines.CancellableContinuationImpl.resumeUndispatched(CancellableContinuationImpl.kt:595)
+	at kotlinx.coroutines.android.HandlerContext$scheduleResumeAfterDelay$$inlined$Runnable$1.run(Runnable.kt:19)
+	at android.os.Handler.handleCallback(Handler.java:1095)
+	at android.os.Handler.dispatchMessageImpl(Handler.java:135)
+	at android.os.Handler.dispatchMessage(Handler.java:125)
+	at android.os.Looper.loopOnce(Looper.java:321)
+	at android.os.Looper.loop(Looper.java:422)
+	at android.app.ActivityThread.main(ActivityThread.java:10616)
+	at java.lang.reflect.Method.invoke(Native Method)
+	at com.android.internal.os.RuntimeInit$MethodAndArgsCaller.run(RuntimeInit.java:635)
+	at com.android.internal.os.ZygoteInit.main(ZygoteInit.java:982)
+	Suppressed: kotlinx.coroutines.internal.DiagnosticCoroutineContextException: [StandaloneCoroutine{Cancelling}@b869146, Dispatchers.Main]
+Caused by: java.util.regex.PatternSyntaxException: Syntax error in regexp pattern near index 19
+\{([^{}\n]{1,70})}
+	at com.android.icu.util.regex.PatternNative.compileImpl(Native Method)
+	at com.android.icu.util.regex.PatternNative.<init>(PatternNative.java:53)
+	at com.android.icu.util.regex.PatternNative.create(PatternNative.java:49)
+	at java.util.regex.Pattern.compile(Pattern.java:3666)
+	at java.util.regex.Pattern.<init>(Pattern.java:1552)
+	at java.util.regex.Pattern.compile(Pattern.java:915)
+	at kotlin.text.Regex.<init>(Regex.kt:88)
+	at ir.dastyar.agent.StageDirections.<clinit>(SpeechClean.kt:31)
+	... 22 more

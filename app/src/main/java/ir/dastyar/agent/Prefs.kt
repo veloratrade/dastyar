@@ -300,6 +300,16 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pron_dict", v).apply()
 
     /** ۲.۳۰: گفت‌وگوی طبیعی (حافظه‌ی ساختاری، تلفظ، لحن هم‌حال با یک صدای ثابت). پیش‌فرض روشن؛ کلید خاموش برای اطمینان. */
+    /** ۲.۳۲.۵: زمان‌های اخیر رونویسی/جواب هر مدل (فقط عدد؛ برای زمان درخواست دوم) */
+    var latencyState: String
+        get() = sp.getString("latency_v1", "") ?: ""
+        set(v) = sp.edit().putString("latency_v1", v).apply()
+
+    /** ۲.۳۲.۵: پایه‌ی سرعت/بلندی حرف زدن صاحب گوشی (VoiceBaseline؛ فقط دو عدد) */
+    var voiceBaseline: String
+        get() = sp.getString("voice_baseline_v1", "") ?: ""
+        set(v) = sp.edit().putString("voice_baseline_v1", v).apply()
+
     var naturalTalk: Boolean
         get() = sp.getBoolean("natural_talk", true)
         set(v) = sp.edit().putBoolean("natural_talk", v).apply()

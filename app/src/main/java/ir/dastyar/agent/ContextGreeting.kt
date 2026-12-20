@@ -29,7 +29,17 @@ object ContextGreeting {
         val playerActive: Boolean = false,
         /** ۲.۳۲.۴: کاربر خودش رسمی حرف می‌زند (StyleProfile.formal): سلام هم رسمی‌تر */
         val formal: Boolean = false,
+        /** ۲.۳۲.۵: اسم بیدارباش (لاگ ۲.۳۲.۴: «باز کاری با سارا داری؟» وقتی «سارا» خود ولوراست) — هرگز «شخص» سلام نیست */
+        val wakeName: String = "",
     )
+
+    /** [person] همان اسم دستیار است؟ (اسم دلخواه، «ولورا»، املاهای دیگر) */
+    fun isAssistant(person: String, wakeName: String): Boolean {
+        val p = WakeMatcher.tokens(person).joinToString("")
+        if (p.isEmpty()) return false
+        val names = (WakeMatcher.aliases(wakeName.ifBlank { WakeMatcher.DEFAULT_PHRASE }) + listOf("ولورا", "Velora", wakeName)).filter { it.isNotBlank() }
+        return names.any { WakeMatcher.tokens(it).joinToString("").equals(p, ignoreCase = true) }
+    }
 
     /** گونه‌ی رسمی هر تکه (متن، گفتار) */
     private val formalSwaps = listOf(
@@ -90,8 +100,8 @@ object ContextGreeting {
         val part = partOf(c.hour)
         val song = short(c.song)?.takeIf { !c.playerActive && c.songAt > 0 && c.now - c.songAt in 0..SONG_FRESH_MS }
         if (song != null) out.add(Cand(k(Kind.SONG, song), Kind.SONG, "جانم؟ دوباره «$song» بذارم؟", "جانَم؟ دوبارِه «$song» بِذارَم؟", asks = true))
-        val person = short(c.person)?.takeIf { c.personAt > 0 && c.now - c.personAt in 0..PERSON_FRESH_MS }
-        if (person != null) out.add(Cand(k(Kind.PERSON, person), Kind.PERSON, "بله؟ باز کاری با $person داری؟", "بَله؟ باز کاری با $person داری؟", asks = true))
+        val person = short(c.person)?.takeIf { c.personAt > 0 && c.now - c.personAt in 0..PERSON_FRESH_MS && !isAssistant(it, c.wakeName) }
+        if (person != null) out.add(Cand(k(Kind.PERSON, person), Kind.PERSON, "جانم؟ اگه با $person کاری داری بگو.", "جانَم؟ اَگه با $person کاری داری بِگو."))
         val topic = short(c.topic)?.takeIf { c.topicAt > 0 && c.now - c.topicAt in 0..TOPIC_FRESH_MS }
         if (topic != null) out.add(Cand(k(Kind.TOPIC, topic), Kind.TOPIC, "جانم؟ درباره‌ی $topic بگو.", "جانَم؟ دَرباره‌یِ $topic بِگو."))
         if (gap >= RETURN_GAP_MS) out.add(
