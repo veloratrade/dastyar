@@ -240,6 +240,14 @@ Reports: `docs/reports/audit-2.29.3.md`, `docs/reports/critic-review-release.md`
   lzhiyong aapt2 in ~1 min; same URLs as above).
 
 
+### Pitfalls learned in 2.32.3 (audit)
+- **A joined clip inherits the worst of its parts.** Name + command was audited as CLEAN whenever the name was clean, even when the command
+  was a barge-in over Velora's greeting. Audit every part (`ClipAudit.joinName(nameClean, command)`) before concatenating audio for a voiceprint.
+- **A background check with a timeout needs a single owner of the decision.** The wake-hit voice check could finish after the loop's 2 s
+  wait and post a beep mid-session. Use a claim token (`HitCheckToken`): first finisher decides, the loser only logs.
+- **Local toolchain:** with `GRADLE_USER_HOME` moved (e.g. `/tmp/tc/gh`), copy `gradle.properties` (aapt2 override) there too, or
+  `processDebugResources` fails with «aapt2: Syntax error: Unterminated quoted string» (x86 aapt2 from Maven run on aarch64).
+
 ### Pitfalls learned in 2.32.1 (wake greeting)
 - **Every path that ends a voice session must be audited, not just the obvious one.** The "wakes then shuts off" report had four separate
   silent `break`s: stage-2 name reject, owner-lock gate on a bare-name wake turn, owner-lock on the short first command, empty name transcript.

@@ -551,16 +551,18 @@ class AgentService : AccessibilityService() {
                     val nameOnlyTurn = wakeTurn && wakeNameOnly && queuedText == null
                     // ۲.۳۲.۲: صدای اسم فقط وقتی تمیز بود به دستور چسبانده می‌شود (اسمِ روی آهنگ نه: ۱۴:۰۳:۱۲ → 0.09)
                     val nameClean = !wakeMusic && !wakeClip.whole && !wakeClip.partial
+                    // ۲.۳۲.۳: خود دستور هم باید تمیز باشد (وسط سلام/جواب ولورا یا روی پخش‌کننده‌اش نه)؛ وگرنه فقط دستور با ClipAudit خودش
+                    val cmdClip = if (wakeTurn) ClipAudit.CLEAN else ClipAudit.forTurn(heard.pcm.size, heard.bargeIn, heard.ownAudioMs)
                     val gatePcm = namePcmForGate?.takeIf { !wakeTurn && sessionSpeaker == null && queuedText == null }?.let { n ->
                         namePcmForGate = null
-                        if (!ClipAudit.joinName(nameClean)) { AudioDiag.log("owner-lock", "first command after a bare-name wake: name was said over playback → voice check on the command only (${heard.pcm.size / 32}ms)"); null }
+                        if (!ClipAudit.joinName(nameClean, cmdClip)) { AudioDiag.log("owner-lock", "first command after a bare-name wake: ${if (!nameClean) "name was said over playback" else "command overlaps Velora's own audio (${cmdClip.why})"} → voice check on the command only (${heard.pcm.size / 32}ms)"); null }
                         else {
                             AudioDiag.log("owner-lock", "first command after a bare-name wake: voice check on name + command (${n.size / 32}+${heard.pcm.size / 32}ms)")
                             n + heard.pcm
                         }
                     } ?: heard.pcm
                     // ۲.۳۲.۲: بخش آلوده‌ی صدا (حرف وسط صدای ولورا، آهنگِ پیش‌صدای بیدارباش، پخش‌کننده‌ی ولورا پیش از مکث) سنجیده نمی‌شود
-                    val clip = if (wakeTurn) wakeClip else if (gatePcm !== heard.pcm) ClipAudit.CLEAN else ClipAudit.forTurn(heard.pcm.size, heard.bargeIn, heard.ownAudioMs)
+                    val clip = if (wakeTurn) wakeClip else if (gatePcm !== heard.pcm) ClipAudit.CLEAN else cmdClip
                     val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, gatePcm, wakeTurn, clip) else null
                     var secResult: VoiceSecurityHub.TurnCheck? = null
                     var secDone = false

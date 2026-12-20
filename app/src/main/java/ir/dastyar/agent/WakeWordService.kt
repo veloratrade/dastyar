@@ -441,11 +441,13 @@ class WakeWordService : Service() {
                                 val hitPcm = cap.toByteArray()
                                 val m0 = music
                                 hitIgnored = false; hitCheckPending = true
+                                val token = HitCheckToken(); hitToken = token; hitMusic = m0
                                 Thread {
                                     // ۲.۳۲.۲: روی پخش، بافر بیدارباش آهنگ دارد → هرگز «صدای دیگر» (لاگ ۲.۳۲.۱: صاحب گوشی 0.06–0.15 → بی‌بوق نادیده)
                                     val ign = try { sec.wakeHitIgnored(hitPcm, contaminated = m0) } catch (_: Throwable) { false }
-                                    if (ign) hitIgnored = true else main.post { onWakeStart(m0) }
-                                    hitCheckPending = false
+                                    // ۲.۳۲.۳: اگر حلقه بعد از مهلت خودش تصمیم گرفته، نتیجه‌ی دیررس دور ریخته می‌شود (نه بوق وسط گفت‌وگو، نه hitIgnored کهنه)
+                                    if (token.claim()) { if (ign) hitIgnored = true else main.post { onWakeStart(m0) }; hitCheckPending = false }
+                                    else AudioDiag.log("owner-lock", "wake hit check finished after the capture moved on → result dropped (ignored=$ign)")
                                 }.apply { name = "wake-owner-check" }.start()
                             } else main.post { onWakeStart(music) }
                         } else if (final) {
@@ -497,6 +499,15 @@ class WakeWordService : Service() {
                             // ۲.۳۲: نتیجه‌ی سنجش لحظه‌ی بیدارباش هنوز نیامده؟ (دستور کوتاه) تا ۲ ثانیه صبر
                             var waited = 0
                             while (hitCheckPending && waited < 2000) { Thread.sleep(20); waited += 20 }
+                            // ۲.۳۲.۳: سنجش هنوز تمام نشده: حلقه تصمیم می‌گیرد (نامطمئن ≠ رد) و بازخورد بیدارباش (بوق، گوی، مکث آهنگ) را خودش می‌دهد
+                            val pendingTok = hitToken
+                            if (hitCheckPending && pendingTok != null && pendingTok.claim()) {
+                                hitCheckPending = false
+                                AudioDiag.log("owner-lock", "wake hit check not ready after ${waited}ms → treated as unsure (not ignored); wake feedback now")
+                                val m1 = hitMusic
+                                main.post { onWakeStart(m1) }
+                            }
+                            hitToken = null
                             if (hitIgnored) {
                                 hitIgnored = false
                                 AudioDiag.log("wake", "hit ignored by owner-lock (command already captured, dropped) → listening again")
@@ -531,6 +542,9 @@ class WakeWordService : Service() {
     /** ۲.۳۲: سنجش صدای لحظه‌ی بیدارباش (قفل صدای صاحب گوشی) در جریان / نتیجه: نادیده */
     @Volatile private var hitCheckPending = false
     @Volatile private var hitIgnored = false
+    /** ۲.۳۲.۳: یک تصمیم برای هر بیدارباش ([HitCheckToken]) و حالت پخش همان لحظه */
+    @Volatile private var hitToken: HitCheckToken? = null
+    @Volatile private var hitMusic = false
 
     /** صدای ۱ ثانیه‌ی آزمایش منبع (به حلقه داده می‌شود تا از دست نرود) */
     @Volatile private var pendingFirst: List<ShortArray>? = null

@@ -198,7 +198,9 @@ object OwnerGate {
                 return Decision(Who.GUEST, "guest short follow-up")
         }
         // «به این صدا جواب بده»: صدای بعدیِ متفاوت (نه صاحب گوشیِ تأییدشده)
-        if (i.guestAwaiting && i.hasSpeech && i.verdict != SpeakerVerify.Verdict.VERIFIED) return Decision(Who.CAPTURE_GUEST, "next different voice")
+        // ۲.۳۲.۳: نه روی صدای آلوده (حرف وسط جواب ولورا، اسم روی آهنگ): بردارش مال ولورا/آهنگ است یا اصلاً نیست و مهمان ۵ دقیقه
+        // با صدای غلط/بی صدا «گرفته» می‌شد (بعد هیچ نوبتش شناخته نمی‌شد). منتظر نوبت تمیزِ بعدی می‌ماند.
+        if (i.guestAwaiting && i.hasSpeech && !i.contaminated && i.verdict != SpeakerVerify.Verdict.VERIFIED) return Decision(Who.CAPTURE_GUEST, "next different voice")
         val guestCloser = i.guestActive && !i.guestScore.isNaN() && (s.isNaN() || i.guestScore >= s)
         val other = clearlyOther(i)
         // ۲.۳۲.۲ (سیاست امن): در گفت‌وگویی که صاحب گوشی شروع کرده، هیچ نوبتی «صدای دیگر» نیست مگر روی صدای تمیز، با دست‌کم
