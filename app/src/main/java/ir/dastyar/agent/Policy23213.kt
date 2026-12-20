@@ -55,7 +55,7 @@ object CardTransfer {
     /** درخواست این کار انتقال پول است؟ */
     fun isTask(requests: List<String>): Boolean = requests.any { taskRe.containsMatchIn(n(it)) }
 
-    private val labelRe = Regex("^(?:نام\\s+)?(?:دارنده|صاحب)\\s+(?:کارت|حساب)(?:\\s+مقصد)?\\s*[:：]?\\s*(.*)$")
+    private val labelRe = Regex("^(?:نام(?:\\s*ی)?\\s+)?(?:دارنده|صاحب)(?:\\s*ی)?\\s+(?:کارت|حساب)(?:\\s+مقصد)?\\s*[:：]?\\s*(.*)$")
     private val receiverRe = Regex("^(?:نام\\s+)?(?:گیرنده|مقصد)\\s*[:：]\\s*(.*)$")
     private val toNameRe = Regex("(?:^|\\s)(?:به\\s+نام|بنام)\\s*[:：]?\\s*(.+)$")
     private val latinRe = Regex("^(?:card\\s*holder|holder\\s*name|recipient|beneficiary)(?:\\s*name)?\\s*[:：]?\\s*(.*)$", RegexOption.IGNORE_CASE)
@@ -256,7 +256,8 @@ object RiskTarget {
 
     /** اسم هدف برای سؤال هویت */
     fun name(desc: String, label: String): String {
-        val d = verbs.replace(desc, " ").replace(Regex("[«»\"]"), " ").replace(Regex("\\s+"), " ").trim()
+        val d = verbs.replace(desc.replace('\u200c', ' '), " ").replace(Regex("[«»\"]"), " ").split(Regex("\\s+"))
+            .filter { it.isNotBlank() && it != "ی" && it != "برنامه" && it != "اپ" }.joinToString(" ").trim()
         return d.ifBlank { label.replace(Regex("\\s+"), " ").trim() }.take(60)
     }
 }

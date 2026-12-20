@@ -1,3 +1,18 @@
+# Velora — Handoff (2026-12-21, main = 2.32.11; PR #23 = 2.32.12 vc102; PR #24 = 2.32.13 vc103)
+
+> **۲.۳۲.۱۳ (vc103، شاخه‌ی `fix/v2.32.13` بر پایه‌ی ۲.۳۲.۱۲) — merge فقط با تأیید صریح صاحب پروژه.** تصمیم‌های صاحب پروژه: فهرست ALWAYS_ASK برداشته شد؛
+> حداکثر یک سؤال برای هر اقدام (بی زنجیره)، برای پرداخت/حذف/نصب/تنظیم امنیتی فقط «[X]، همینه؟»؛ §36 کارت به کارت: تنها سؤال = خواندن اسم دارنده‌ی کارت مقصد
+> «[اسم]، همینه؟ برای ایشون کارت به کارت کنم؟»؛ پنج پیشنهاد تأییدشده (§37–§40 + صدای ازپیش‌ساخته‌ی «ادامه بدم؟»)؛ رفع‌های لاگ ۲.۳۲.۱۲ (§41–§43).
+> جزئیات: `docs/specs/device-2.32.12-fixes.md`. **روی گوشی آزموده نشده.**
+
+| 2.32.13 | where |
+|---|---|
+| §28 rewrite | `Policy23212.kt` `ConfirmPolicy` (`decide`, `ask`, `IDENTITY_ONLY`, `remembersYes`, `identityQuestion`); `ConfirmScope.markAnswered/answered`; `ActionExecutor.confirm` |
+| §36–§44 | `Policy23213.kt`; callers `ActionExecutor.transferStep/confirm`, `Overlay.askConfirmation(failSpoken)`, `SpeakerId.sessionOwnerEvidence`, `AgentService` (confirmSessionVerified, askOnceAll, orb hint, turnVoskAlts, turnPlainLater, prewarm), `AgentRunner` (localMissing, local call names), `CommActions.askSim`, `WakeWordService` (n-best), `GeminiClient.FRESH_HTTP`, `MainActivity.orbTouched`, `Prefs.orbHintSaid` |
+| Tests | `Policy23213Test` (18 tests, full §28 grid 8 risks × 32 rows) |
+
+---
+
 # Velora — Handoff (2026-12-21, main = 2.32.11; branch fix/v2.32.12 / PR = 2.32.12 vc102)
 
 > **۲.۳۲.۱۲ (vc102، شاخه‌ی `fix/v2.32.12`) — merge فقط با تأیید صریح صاحب پروژه.** از لاگ‌های گوشی ۲.۳۲.۱۱: §28 یک قانون تأیید برای همه‌ی ابزارها

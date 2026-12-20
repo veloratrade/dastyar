@@ -1,8 +1,9 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-State: main = 2.32.11 (vc101). **2.32.12 (vc102)** on branch `fix/v2.32.12` (PR, not merged): fixes from the 2.32.11 device logs + owner-approved
-§28 one confirmation policy for every tool, §29 voice-only confirmation (manual confirm UI removed), §30 orb touch. See `docs/specs/device-2.32.11-fixes.md`. NOT device-tested.
-Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skills/README.md, docs/specs/device-2.32.10-fixes.md, docs/specs/evidence/.
+State: main = 2.32.11 (vc101). **2.32.12 (vc102)** = PR #23 (`fix/v2.32.12`, not merged). **2.32.13 (vc103)** = PR #24 (`fix/v2.32.13`, based on 2.32.12, not merged):
+§28 rewritten (ALWAYS_ASK removed, at most one question per action, identity-only «[X]، همینه؟» for payment/delete/install/security), §36 card-to-card spoken holder-name check,
+§37–§44 (the five approved proposals + fixes from the 2.32.12 app log). See `docs/specs/device-2.32.12-fixes.md`. NOT device-tested.
+Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§44), skills/README.md, docs/specs/device-2.32.12-fixes.md, docs/specs/evidence/.
 
 ## Owner standing rules
 - General rules with ONE decision point; table-driven tests; regexes pass icu_regex_check; no UI/layout change unless asked.
@@ -13,23 +14,15 @@ Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skill
 - Speak only result / necessary question / honest failure. No thinking filler (text or speech). Second person, verbatim.
 - Never say «انجام شد» unless the tool really succeeded (§18).
 - No hardcoded assistant name: identity = each user's configured wake word; owner name from that user's memory (§27).
-- Every tool (calls, SMS, messengers, share…): direct when intent/target/params certain + voice ≥ tier bar; else ONE spoken combined question (§28, owner-approved 2026-12-21). Confirmation is voice only — no buttons/cards/notification confirms (§29).
+- Every tool (calls, SMS, messengers, share, payment, delete, install, security settings): direct when intent/target/params certain + voice ≥ tier bar; else ONE spoken question (§28). At most one question per action, never a chain; for payment/delete/install/security the question is identity-only «[X]، همینه؟» and a yes runs it at once (owner, 2026-12-21). Card-to-card: the only question is the spoken holder-name check (§36). Confirmation is voice only — no buttons/cards/notification confirms (§29).
 - Orb: short tap = dock (work continues); long press 550 ms = stop (§30).
 - No audio stored (embeddings only). No separate companion app. Music: device player unless user names YouTube/Spotify.
 - Each report ends with «پیشنهادها» (3–5, why/effort/risk); implement only after owner picks.
 
-## Device test checklist for 2.32.12 (owner to run, send «کپی گزارش صدا»)
-2.32.11 results (log 00:41–00:52): items 3 and 6 FAIL (fixed in 2.32.12: §28, §30–§35), items 1, 2, 4, 5, 7, 8, 9 not exercised — repeat them.
-Extra for 2.32.12: orb short tap / long press / palm; Telegram message with no «بفرستم؟»; answer «ادامه بدم؟» with a new command.
-1. Other app's music, talk 2 min without the name → no beep/greeting (§26).
-2. Name only over music → short delay then greeting; «آهنگ بعدی».
-3. «به [contact] زنگ بزن» → no «زنگ بزنم؟»; at most one SIM question; «دو»/mangled «سیستم کارت دو» works.
-4. «نه، به [contact] زنگ بزن» → call, not alarm.
-5. «اسمت چیه؟» / «اسم من چیه؟», then change wake name and ask again.
-6. «به [contact] پیام بده سلام» → sent without «بفرستم؟», text on screen.
-7. Velora's own music + talking → duck once, no pumping (§24).
-8. Locked screen: «این صفحه رو بخون» → «اول قفل گوشی رو باز کن» once.
-9. Soft voice over own music → wake works (sim 33%→75% at −28 dBFS).
+## Device test checklist for 2.32.13 (owner to run, send «کپی گزارش صدا» — the FULL diag, the short app log has no transcripts)
+2.32.12 results (app log 01:38–01:47): call with no «زنگ بزنم؟» PASS (lines 29–49) but the SIM was asked twice (31, 40) — fixed (§41); Telegram, orb, continue-offer not exercised/visible.
+See `docs/specs/device-2.32.12-fixes.md` §5 for the steps (repeat call twice, not-found contact, uninstall identity question, card-to-card name check, orb hint, offer speed).
+Still to repeat from earlier lists: other app's music + talk (no wake), name only over music, «نه، به X زنگ بزن», identity questions, Velora's own music duck, locked screen read, soft voice over own music.
 
 ## Open bugs / unproven
 - Locked-screen STT took 8.5 s (cause unproven; need diag at that moment).
@@ -37,27 +30,18 @@ Extra for 2.32.12: orb short tap / long press / palm; Telegram message with no �
 - Weak real wake may stay silent 1–4 s until cloud name check.
 - Sensitive-tier FRR/FAR are simulation estimates (owner FRR ~6%, similar-voice FAR ~2.5%).
 - Latency: end-of-speech→audio 6–10 s in 2.32.11 (contacts resolve 2.7–4.6 s, heavy model for a quick question's answer, cold STT after idle — addressed in 2.32.12, unmeasured). «wake→first audio» now excludes the user's own silence.
-- Confirm voice gate «task not started by a verified owner turn» refused real owner answers (log 2.32.11 lines 365, 391); §28 avoids the question when certain, the gate itself is unchanged.
+- Confirm voice gate «task not started by a verified owner turn» (2.32.11 lines 365, 391): 2.32.13 §37 uses this conversation's owner evidence — unmeasured on device.
+- 2.32.12 app log: STT 5–7.5 s on several turns (67, 82, 153) and end-of-speech→first audio 11–12.5 s; hedge second request 1.2–3.9 s (cold pool hypothesis, §43). Heavy model 429/day.
+- 2.32.12 app log 72/138: two model actions blocked by §8 (no transcripts in the app log — cause unknown).
 - Missed wake at 2.32.11 line 436: not proven (no name-like guess).
 
 ## Proposals (not implemented; owner chooses)
-1. Spoken weather answer instead of opening a page — low effort/risk.
-2. Streaming STT while speaking (near-instant replies) — high effort, medium risk.
-3. Hear «آره» during the question (barge-in confirm) — medium effort, echo risk.
-4. Second voice enrollment (4 short phrases at usual distance/tone) — low effort, small enrollment-screen change.
-5. «چی گفتی؟ / تکرار کن» replays last answer without a model call — low.
-6. Two-channel AEC for dual-speaker phones — high effort, best ERLE gain.
-7. Optional call-log permission to learn per-contact SIM — low effort, privacy risk.
-8. Soft confirmation tone when music ducks — low.
-9. Real similar-voice calibration with several Persian voices — medium, safe.
-10. Streaming STT on lock screen — high.
-11. Log the source of every music start (Velora / notification / other app) — low.
-12. Per-contact default SIM shown in settings — low.
-13. Separate wake threshold over other apps' playback — medium; may lower real wakes.
-14. «Message sent» card with a short undo (delay send) — medium.
+Implemented in 2.32.13 (owner-approved): yes/no gate evidence (§37), local not-found question (§38), prerendered offer audio, Vosk n-best contact (§39), one-time orb hint (§40).
+Open: 1 spoken weather answer · 2 streaming STT · 3 barge-in «آره» · 4 second voice enrollment · 5 «چی گفتی؟» replay · 6 two-channel AEC · 7 call-log SIM learning ·
+8 soft duck tone · 9 similar-voice calibration · 10 lock-screen streaming STT · 11 music-start source log · 12 per-contact SIM in settings · 13 separate wake threshold over playback ·
+14 «message sent» undo card · new in the 2.32.13 report (see PR #24).
 
 ## Pending decisions with owner
-- §28 kept exceptions: should payment / delete / install / security-setting actions also run with no question when certain? (now: one spoken question)
 - Owner lock off: no voice is measured, so §28 still asks one question for calls/messages. Keep?
 - Should Velora's own player controls («بعدی», «قطع کن») skip voice verification?
 - Next latency step: streaming STT, or a gate before STT?

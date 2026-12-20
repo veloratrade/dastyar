@@ -331,7 +331,11 @@ class ActionExecutor(private val service: AgentService) {
             AudioDiag.log("confirm", "policy ${d.name} risk=${effRisk.name.lowercase()} ask=${ask.name.lowercase()} answeredOnce=${pin.answeredOnce} gaps=${ConfirmPolicy.gaps(pin).joinToString(",") { it.name.lowercase() }.ifBlank { "none" }}" +
                 (transfer?.let { " transfer(name=${if (it.nameOnScreen != null) "on screen" else if (it.nameSeen != null) "seen" else "none"} commit=${it.commit} card=${it.cardFilled})" } ?: ""))
             when (d) {
-                ConfirmPolicy.D.RUN -> { if (transfer == null) ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(ConfirmScope.Key(effRisk, pkg, target), uses = it) }; return true }
+                ConfirmPolicy.D.RUN -> {
+                    if (transfer == null) ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(ConfirmScope.Key(effRisk, pkg, target), uses = it) }
+                    else lastRisk = risk   // لمس عادیِ مسیر بانک در گزارش اقدام‌ها «پرداخت» نیست
+                    return true
+                }
                 ConfirmPolicy.D.REFUSE -> { refusal = CardTransfer.REFUSE_RESULT; return false }
                 else -> {}
             }
