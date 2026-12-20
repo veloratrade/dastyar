@@ -1,7 +1,7 @@
 # Velora policy rules (from 2.32.7)
 
 > **قانون صاحب پروژه (اجباری):** رفتار با «قانون کلی و یک نقطه‌ی تصمیم» درست می‌شود، نه وصله‌ی تک‌جمله‌ای. هر استثنای تازه فقط با شاهد
-> از لاگ و فقط داخل جدول قانون همین سند. تست‌ها جدولی‌اند (قانون × ورودی): `Policy2327Test`، `Policy2328Test`، `Policy2329Test` (۲.۳۲.۹: §7–§11)، `Policy23210Test` (§12–§17)، `Policy23211Test` (۲.۳۲.۱۱: §18–§27).
+> از لاگ و فقط داخل جدول قانون همین سند. تست‌ها جدولی‌اند (قانون × ورودی): `Policy2327Test`، `Policy2328Test`، `Policy2329Test` (۲.۳۲.۹: §7–§11)، `Policy23210Test` (§12–§17)، `Policy23211Test` (۲.۳۲.۱۱: §18–§27)، `Policy23212Test` (۲.۳۲.۱۲: §28–§35).
 
 Each rule has exactly one decision function. Callers ask it; they do not re-implement it.
 
@@ -302,3 +302,57 @@ The «over music the name is not needed» shortcut applies to strong hits only.
   target (`isSelf` in `CallIntent` and `ActionExecutor`), never a song or third person.
 - «اسمت چیه؟» / «اسم من چیه؟» answered locally (`Identity.question/answer`); smart-call disclosure and Live call prompt use the same name.
 
+
+---
+**2.32.12** — rules §28–§35 (`Policy23212.kt`, tests `Policy23212Test`). Evidence: `docs/specs/evidence/device-2.32.11-{full-diag,app-log}.txt` (line numbers below are from `device-2.32.11-full-diag.txt`).
+
+## 28. One confirmation policy for every tool — `ConfirmPolicy.decide` (owner-approved 2026-12-21)
+Every tool that used to ask («زنگ بزنم؟»، «بفرستم؟»، «بفرستمش؟») asks this one function: intent + target + parameters certain **and** voice ≥ the tool's
+tier bar ⇒ run with no question. Anything uncertain or missing ⇒ **one** spoken combined question for exactly those gaps (`gaps`: TARGET, PARAMS, CHANNEL, VOICE).
+- Calls (`CallConfirm.decide` maps onto it; only-SIM gap ⇒ the SIM question, never «زنگ بزنم؟»), SMS/WhatsApp (`CommActions.sendMessage`), smart call,
+  share_file, and taps/typing in messenger apps (`ActionExecutor.confirm` with `MessageCertainty`: recipient + text from the user's own words in this task,
+  the draft equals that text, the recipient's name is on the chat screen).
+- Voice: `VoiceSecurityHub.voiceOkFor/voiceOkNow` = the §16 sensitive tier (`OwnerGate.forAction`) for this conversation; typed by the owner = yes.
+- **Kept exceptions (pending owner decision):** PAYMENT, DELETE, INSTALL, SETTINGS_SECURITY always ask one spoken question (`ConfirmPolicy.ALWAYS_ASK`).
+  A new number outside the contacts is not a certain target (one question). Owner lock off ⇒ no voice measured ⇒ one question (unchanged).
+- Prompts (`Tools.kt`) tell the model never to ask «بفرستم؟/زنگ بزنم؟» itself.
+- Log: `[confirm] policy RUN|ASK_ONE risk=… gaps=…`, `[call] stage=plan …`, `[message] stage=plan …`.
+- Evidence: lines 245–278 and 350–392 (Telegram «سلام، خوبی؟» to the named contact: three spoken confirmations, never sent).
+
+## 29. Voice-only confirmation — `VoiceConfirm.decide` (owner, 2026-12-21)
+No manual confirmation anywhere: the confirm chips on the floating card, the in-app bottom sheet (`confirmSheet`), the surfaced floating card and the
+service's confirm notification to the activity are removed. The remaining §28 question is spoken and answered by voice (`listenYesNo`, ≤ `ATTEMPTS`);
+no clear answer ⇒ not done, said at once; total wait ≤ `MAX_WAIT_MS` (30 s, was 90 s for a tap). Scheduled-task notification actions («زنگ بزن» after a
+blocked scheduled call, «لغو کار») are not confirmations and stay.
+
+## 30. Orb touch — `OrbTouch.decide` (owner-approved 2026-12-21)
+In-app orb (the header logo that comes down when Velora is called): short tap ⇒ the orb goes back up as the logo, speech/task continue (`orbDocked`);
+long press ≥ `LONG_MS` (550 ms) ⇒ orb dismissed and speech/task stopped, light haptic; palm (touchMajor > 120 dp or size > 0.45) and multi-touch ⇒ ignored.
+A touch on the backdrop outside the orb no longer ends the conversation (it docked the orb only; the touch still reaches the control under it).
+Tapping the header logo while docked brings the orb back. Voice «قطع کن» unchanged. Evidence: five `endVoiceSession(userStopped=true) … scrimTap` (lines 69, 149, 197, 204, 282).
+
+## 31. A full command is never a «yes» — `AnswerKind.decide`
+An answer to a yes/no question (continue offer, «درست شنیدم؟») that is itself a complete command (`ActionSafety.isAction`, `CallIntent`, `MessageSlots`)
+is a new request unless it is the very action asked about. Evidence: lines 448/468–477 («به سمانه زنگ بزن» after «ادامه بدم؟» ⇒ «ادامه بده» ran, because «بزن» is a yes-word).
+
+## 32. Voice evidence belongs to one conversation — `SessionEvidence.usable`
+`VoiceSecurityHub.beginSession()` (every `startVoiceSession`) clears the session best score, session vectors and the sensitive-ALLOW memo. Evidence:
+line 183 `place_call ALLOW (sensitive: 0.68 ≥ bar 0.65)` in a new conversation whose own turn scored 0.60 (line 170); 0.68 came from line 107 (previous conversation, ended at 149–150).
+
+## 33. The asking model answers its own question — `ContinueModel.light`
+A question asked by the quick route (or a light step) continues on the light model; the screen tools still escalate (`ModelRoute.staysLight`).
+Evidence: line 126 (quick question) → 176/182 (answer went to the heavy task model, 6.2 s).
+
+## 34. Contact from every transcript of the turn — `TurnNames.pick`
+The executed transcript decides; if its name reaches no contact, the other transcripts of the same audio (final live transcript, plain re-transcription)
+are tried; exactly one contact ⇒ used as **uncertain** (§28 one question «به سمانه؟»). A call whose two transcripts differ only in the name is not read back
+(«درست شنیدم؟ «بچه ها یه دونه زنگ بزن»», line 57). Evidence: lines 105–126 (STT «بسام همونه» not found, live «به سمانه زنگ بزن» line 109).
+
+## 35. Contact index once per change — `ContactCache.fresh`
+Contacts read once per change (ContentObserver) or `TTL_MS`, prewarmed at session start; `ContactMatch.base`/`FaText.norm` no longer compile regexes per call.
+`[call] resolve … read=…ms (cached) rank=…ms`. Evidence: place_call → resolve 2.7 s (lines 115→118) and 4.6 s (183→186) with 817 contacts; split between read and rank is a hypothesis until the new log line is seen.
+
+### Diagnostics only (2.32.12)
+- `LatencyMark`: the end of the user's command always starts the reply timer (`wake→first audio 15361ms`, line 63, included 4.96 s of the user's silence, line 39).
+- `StageTiming.newSession`: no stale end-of-speech from the previous conversation (line 293: 10928 ms measured from line 264).
+- Every conversation prewarms the STT connection (line 206–218: button session after 7 min idle ⇒ cold connection, 5.4 s STT for 1.1 s audio).

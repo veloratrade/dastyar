@@ -114,11 +114,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             override fun stop() = stopTask("main header stop button")
             override fun emblem() = orbTapped()
             override fun orbTap() = orbTapped()
-            override fun scrimTap() {
-                // لمس بیرون اُرب = پایان گفت‌وگوی صوتی (همان ✕ قدیمی)؛ ۲.۲۹.۳: همان لمس به دکمه‌ی زیر پرده هم می‌رسد
-                if (app.speaker.isSpeaking) app.speaker.stop()
-                AgentService.instance?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript()
-            }
+            // ۲.۳۲.۱۲ §30: لمس پرده دیگر گفت‌وگو را نمی‌بندد (لاگ ۲.۳۲.۱۱: پنج بستن ناخواسته از scrimTap)؛ همه‌ی لمس‌ها از orbGesture
+            override fun scrimTap() {}
+            override fun orbGesture(downMs: Long, pointers: Int, touchMajorDp: Float, size: Float, inOrb: Boolean) = orbTouched(downMs, pointers, touchMajorDp, size, inOrb)
             override fun weather() { runTask("هوای الان ${prefs.weatherCity} چطوره؟") }
             override fun weatherLong() = askWeatherCity()
             // ۲.۲۹.۳: کارت آهنگ هنگام پخش هم کاری می‌کند؛ دیسک پخش‌کننده‌ی مکث‌شده‌ی اپ دیگر را ادامه می‌دهد (MusicTap)
@@ -263,8 +261,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         app.speaker.speakingListeners.remove(speakListener)
         voice.cancel()
         homePage.removeCallbacks(widgetTick)
-        // تأیید هنوز باز است و کاربر از صفحه بیرون رفت: دکمه‌ها روی کارت شناور
-        if (prompt != null) AgentService.instance?.overlay?.surfaceConfirmation()
+        // ۲.۳۲.۱۲ §29: تأیید دستی نیست (فقط صدا)؛ کارت شناور تأیید هم نیست
     }
 
     @Deprecated("Deprecated in Java")
@@ -353,8 +350,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         main.setStatus(label, if (color == UiKit.SUCCESS) VeloraSpec.TEXT.getValue("status").color else if (color == UiKit.PRIMARY2) main.accentColor else UiKit.c(color))
         // اُرب: گفت‌وگوی صوتی در جریان است ← نشان به وسط؛ تمام شد ← برمی‌گردد به سربرگ
         // ۲.۲۹.۳: بیرون فقط وقتی نوبتی در جریان است؛ نوبت تمام شد و فقط منتظر حرف بعدی است ← برگشت به سربرگ (OrbPresence)
-        if (state == "idle" || state == "error") awaitingFollowUp = false
-        val out = OrbPresence.out(state, awaitingFollowUp)
+        if (state == "idle" || state == "error") { awaitingFollowUp = false; orbDocked = false }
+        val out = OrbPresence.out(state, awaitingFollowUp) && !orbDocked
         main.orb.mode = when (state) { "speaking" -> VeloraOrbLayer.Mode.SPEAKING; "thinking" -> VeloraOrbLayer.Mode.THINKING; else -> VeloraOrbLayer.Mode.LISTENING }
         main.orb.status = when (state) {
             "listening" -> "گوش می‌دم…"; "thinking" -> WaitText.THINKING; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
@@ -419,13 +416,6 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         TaskKind.FILE -> R.drawable.ic_copy
         TaskKind.LIGHT -> R.drawable.ic_sparkle
         TaskKind.TASK -> R.drawable.ic_touch
-    }
-
-    private fun riskIcon(r: SafetyGuard.Risk): Int = when (r) {
-        SafetyGuard.Risk.SEND_MESSAGE, SafetyGuard.Risk.SHARE_FILE -> R.drawable.ic_chat
-        SafetyGuard.Risk.CALL -> R.drawable.ic_phone
-        SafetyGuard.Risk.SETTINGS_SECURITY -> R.drawable.ic_shield
-        else -> R.drawable.ic_warning
     }
 
     private fun renderCards() {
@@ -514,25 +504,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         return card
     }
 
-    /** ۲.۲۶ (#8): کارت تأیید پایین صفحه (bottom sheet) با مخاطب/پیش‌نمایش و دکمه‌های تأیید (طلایی)، ویرایش، لغو. */
-    private fun renderSheet() {
-        val p = prompt
-        if (p == null) { hideSheet(); return }
-        if (sheetFor == p.id && sheetLayer.visibility == View.VISIBLE) return
-        sheetFor = p.id
-        sheetLayer.removeAllViews()
-        val dim = View(this).apply { setBackgroundColor(UiKit.c("#99000000")); isClickable = true; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
-        sheetLayer.addView(dim, FrameLayout.LayoutParams(-1, -1))
-        val sheet = confirmSheet(p)
-        sheetLayer.addView(sheet, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM))
-        sheetLayer.visibility = View.VISIBLE
-        if (!reduced) {
-            dim.alpha = 0f; dim.animate().alpha(1f).setDuration(220).start()
-            sheet.translationY = dp(420).toFloat()
-            sheet.animate().translationY(0f).setDuration(380).setInterpolator(android.view.animation.OvershootInterpolator(0.8f)).start()
-        }
-        sheet.announceForAccessibility(p.title.ifBlank { "تأیید لازم است" })
-    }
+    /** ۲.۳۲.۱۲ §29: کارت تأیید پایین صفحه برداشته شد (صاحب پروژه: تأیید فقط با صدا)؛ اگر لایه‌ای باز مانده بود بسته می‌شود */
+    private fun renderSheet() { hideSheet() }
 
     private fun hideSheet() {
         if (!::sheetLayer.isInitialized || sheetLayer.visibility != View.VISIBLE) return
@@ -542,73 +515,6 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         sheetLayer.getChildAt(0)?.animate()?.alpha(0f)?.setDuration(200)?.start()
         sheet.animate().translationY(sheet.height.toFloat().coerceAtLeast(dp(300).toFloat())).setDuration(240)
             .withEndAction { if (sheetFor == -1L) { sheetLayer.visibility = View.GONE; sheetLayer.removeAllViews() } }.start()
-    }
-
-    private fun confirmSheet(p: ConfirmPrompt): View {
-        val ctx = this
-        val card = UiKit.column(this).apply {
-            background = GradientDrawable().apply {
-                setColor(UiKit.c("#F2141318"))
-                val r = dp(30).toFloat(); cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
-                setStroke(dp(1), UiKit.c("#2EFFFFFF"))
-            }
-            elevation = dp(16).toFloat()
-            setPadding(dp(20), dp(10), dp(20), dp(22))
-            isClickable = true
-        }
-        card.addView(View(this).apply { background = UiKit.rounded("#55FFFFFF", 2, ctx) },
-            LinearLayout.LayoutParams(dp(40), dp(4)).apply { gravity = Gravity.CENTER_HORIZONTAL; bottomMargin = dp(14) })
-        val title = p.title.ifBlank { p.risk.fa.ifBlank { "تأیید لازم است" } }
-        // مخاطب (آواتار حرف اول) یا آیکون اقدام
-        val contact = if (p.risk == SafetyGuard.Risk.SEND_MESSAGE || p.risk == SafetyGuard.Risk.CALL) ConfirmSheet.contactOf(title) else null
-        val head = UiKit.row(this)
-        if (contact != null) head.addView(UiKit.text(this, ConfirmSheet.initial(contact), 20f, UiKit.ON_PRIMARY, true).apply {
-            gravity = Gravity.CENTER
-            background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(UiKit.c(UiKit.PRIMARY2), UiKit.c(UiKit.GOLD_DARK))).apply { shape = GradientDrawable.OVAL }
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }, LinearLayout.LayoutParams(dp(46), dp(46)).apply { marginEnd = dp(12) })
-        else head.addView(UiKit.tile(this, riskIcon(p.risk), 46).apply { (layoutParams as LinearLayout.LayoutParams).marginEnd = dp(12) })
-        val hc = UiKit.column(this).apply { layoutParams = LinearLayout.LayoutParams(0, -2, 1f) }
-        hc.addView(UiKit.text(this, contact ?: title, 17f, UiKit.TEXT, true).apply { maxLines = 2 })
-        hc.addView(UiKit.text(this, if (contact != null) title else p.risk.fa, 12f, UiKit.MUTED).apply { maxLines = 2; visibility = if (text.isNullOrBlank()) View.GONE else View.VISIBLE })
-        head.addView(hc)
-        card.addView(head)
-        if (p.detail.isNotBlank()) card.addView(UiKit.text(this, p.detail.take(400), 15f).apply {
-            background = IosHome.glass(ctx, 18)
-            setPadding(dp(14), dp(12), dp(14), dp(12)); setLineSpacing(0f, 1.4f); maxLines = 8
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) }
-        })
-        var answered = false
-        fun answer(ok: Boolean, edit: Boolean = false) {
-            if (answered) return
-            answered = true
-            val done = AgentService.instance?.overlay?.answerConfirmation(p.id, ok) == true
-            if (!done) Toast.makeText(this, "این تأیید دیگه معتبر نیست", Toast.LENGTH_SHORT).show()
-            if (ok) homeOrb.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-            val request = board.active?.request.orEmpty()
-            prompt = null; board.waitingConfirm(false); renderHome()
-            if (edit) {
-                val t = ConfirmSheet.editPrefill(p.risk, p.detail, request)
-                if (t.isNotBlank()) {
-                    homeInput.setText(t); homeInput.setSelection(if (t.endsWith("»")) t.length - 1 else t.length); homeInput.requestFocus()
-                    getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.showSoftInput(homeInput, 0)
-                }
-            }
-        }
-        val labels = ConfirmSheet.buttons(p.risk).let { if (ConfirmLabels.isSchedule(p.title)) listOf(ConfirmLabels.SCHEDULE) + it.drop(1) else it }
-        card.addView(UiKit.primaryButton(this, labels[0]) { answer(true) }.apply {
-            layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) }
-        })
-        val row = UiKit.row(this).apply { layoutParams = LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(4) } }
-        row.addView(UiKit.secondaryButton(this, labels[1]) { answer(false, edit = true) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { marginEnd = dp(8); topMargin = dp(8) }
-        })
-        row.addView(UiKit.secondaryButton(this, labels[2]) { answer(false) }.apply {
-            layoutParams = LinearLayout.LayoutParams(0, -2, 1f).apply { topMargin = dp(8) }
-        })
-        card.addView(row)
-        card.addView(UiKit.text(this, if (ConfirmLabels.isSchedule(p.title)) "بدون تأیید تو هیچ تماسی زمان‌بندی نمی‌شه" else ConfirmLabels.footer(p.risk), 11f, "#8C8577").apply { gravity = Gravity.CENTER; setPadding(0, dp(10), 0, 0) })
-        return card
     }
 
     private fun doneCard(c: TaskBoard.Card, now: Long): View {
@@ -688,7 +594,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun shortcut(s: HomeWidgets.Shortcut) {
         val ask = ShortcutAsk.of(s)
         val svc = readyForVoice() ?: return
-        liveHeard = ""; awaitingFollowUp = false
+        liveHeard = ""; awaitingFollowUp = false; orbDocked = false
         liveStatusText = ask.question
         setStatus("listening")
         renderTranscript()
@@ -823,7 +729,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private fun startVoice() {
         val svc = readyForVoice() ?: return
-        liveHeard = ""; awaitingFollowUp = false
+        liveHeard = ""; awaitingFollowUp = false; orbDocked = false
         setStatus("listening")
         renderTranscript()
         if (!svc.sessionActive && !svc.startVoiceSession()) {
@@ -833,7 +739,32 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     /** تپ روی گوی (OrbTap): حرف می‌زند ← قطع؛ فکر می‌کند و کاری در جریان است ← توقف کار؛ گفت‌وگو باز ← پایان؛ بیکار ← شروع. */
+    /** ۲.۳۲.۱۲ §30: کاربر اُرب را با لمس کوتاه به جای نشان فرستاد؛ گفت‌وگو/کار ادامه دارد (تا پایان گفت‌وگو یا شروع تازه) */
+    private var orbDocked = false
+
+    private fun orbTouched(downMs: Long, pointers: Int, touchMajorDp: Float, size: Float, inOrb: Boolean) {
+        val svc = AgentService.instance
+        val active = svc?.sessionActive == true || running || app.speaker.isSpeaking
+        val d = OrbTouch.decide(OrbTouch.In(downMs, pointers, touchMajorDp, size, sessionOrTask = active, orbOut = main.orb.isOut))
+        AudioDiag.log("session", "orb touch ${if (inOrb) "orb" else "backdrop"} ${downMs}ms pointers=$pointers major=${"%.0f".format(java.util.Locale.US, touchMajorDp)}dp size=${"%.2f".format(java.util.Locale.US, size)} active=$active → ${d.name.lowercase()}")
+        when (d) {
+            OrbTouch.D.IGNORE -> {}
+            OrbTouch.D.DOCK -> { orbDocked = true; setStatus(voiceState, haptics = false) }
+            OrbTouch.D.STOP -> {
+                if (!inOrb) return
+                homeOrb.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                if (app.speaker.isSpeaking) app.speaker.stop()
+                orbDocked = false
+                if (running) stopTask("orb long-press") else { svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
+            }
+            OrbTouch.D.START -> if (inOrb) startVoice()
+        }
+    }
+
     private fun orbTapped() {
+        // ۲.۳۲.۱۲ §30: نشان سربرگ وسط گفت‌وگو/کار (اُرب جمع‌شده) ⇒ اُرب برمی‌گردد پایین؛ هرگز توقف با لمس کوتاه
+        val svcA = AgentService.instance
+        if (orbDocked && (svcA?.sessionActive == true || running)) { orbDocked = false; setStatus(voiceState, haptics = false); return }
         val svc = AgentService.instance
         when (OrbTap.decide(app.speaker.isSpeaking, svc?.sessionActive == true, voiceState, running)) {
             OrbTap.Action.STOP_SPEAKING -> app.speaker.stop()
@@ -897,14 +828,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         runOnUiThread { board.action(tool, desc, result, app); renderCards(); renderTranscript() }
     }
 
-    override fun onConfirm(prompt: ConfirmPrompt?) {
-        runOnUiThread {
-            this.prompt = prompt
-            board.waitingConfirm(prompt != null)
-            if (prompt != null) { showPage(0); homeOrb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY) }
-            renderHome()
-        }
-    }
+    /** ۲.۳۲.۱۲ §29: تأیید دستی نیست؛ سرویس دیگر کارت تأیید نمی‌فرستد */
+    override fun onConfirm(prompt: ConfirmPrompt?) {}
 
     override fun onRunning(running: Boolean) {
         runOnUiThread {
@@ -934,7 +859,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     override fun onPartialTranscript(text: String) { runOnUiThread { if (voiceState == "listening" && text.isNotBlank()) { liveHeard = text; renderTranscript() } } }
 
     /** ۲.۲۹.۳: بیدارباش داخل اپ ← نشان سربرگ همین لحظه اُرب می‌شود (گوی شناور نشان داده نمی‌شود) */
-    override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; setStatus("listening"); renderTranscript() } }
+    override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; orbDocked = false; setStatus("listening"); renderTranscript() } }
 
     override fun onLevel(level: Float) { runOnUiThread { main.wave.push(level); main.orb.level = level; edgeGlow.set(voiceState, level) } }
 

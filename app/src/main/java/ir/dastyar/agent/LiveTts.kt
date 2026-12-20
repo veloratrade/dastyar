@@ -428,7 +428,9 @@ object SpeechLatency {
 
     /** شروع شمارش؛ «wake» بر «turn» مقدم است (اگر همین الان بیدار شد، پایان حرف همان را عوض نمی‌کند). */
     fun mark(what: String, now: Long = System.currentTimeMillis()) {
-        if (what == "turn" && label == "wake" && now - at < 20_000) return
+        // ۲.۳۲.۱۲ (LatencyMark): پایان دستور کاربر همیشه شروع شمارش جواب است. لاگ ۲.۳۲.۱۱ خط ۶۳ و ۱۳۲: «wake→first audio 15361/10811ms»
+        // سکوتِ فکر کردن کاربر بعد از سلام (شروع حرف ۴۹۶۰ms بعد از گوش دادن، خط ۳۹) را هم حساب می‌کرد.
+        if (!LatencyMark.replaces(label, what)) return
         at = now; label = what
     }
 

@@ -491,6 +491,19 @@ class VoiceSecurityHub(private val ctx: Context) {
     @Volatile private var sessionBest = Double.NaN
     @Volatile private var sessionBestAt = 0L
     private val SESSION_BEST_MS = 120_000L
+    /** ۲.۳۲.۱۲ §32 (SessionEvidence): شناسه‌ی گفت‌وگوی صوتی جاری و گفت‌وگویی که sessionBest از آن است */
+    @Volatile private var sessionId = 0L
+    @Volatile private var sessionBestSession = -1L
+    /** شروع هر گفت‌وگوی صوتی (بیدارباش، دکمه، میان‌بر): شواهد صدای گفت‌وگوی قبلی برای کار حساس کنار می‌رود */
+    fun beginSession() {
+        sessionId++
+        sessionBest = Double.NaN; sessionBestAt = 0L; sessionBestSession = -1L
+        synchronized(sessionVecs) { sessionVecs.clear() }
+        sensitiveOkTool = null; sensitiveOkAt = 0L
+        AudioDiag.log("owner-lock", "session ${sessionId}: voice evidence of the previous conversation cleared")
+    }
+    private fun sessionBestNow(now: Long): Double =
+        if (SessionEvidence.usable(sessionBestAt, sessionBestSession, sessionId, now, SESSION_BEST_MS)) sessionBest else Double.NaN
     /** ۲.۳۲.۱۰ (تنظیم): بردار نوبت جاری و نوبت‌های VERIFIED تمیز همین گفت‌وگو (فقط در حافظه؛ برای «شواهد ترکیبی») */
     @Volatile private var turnVec: FloatArray? = null
     private val sessionVecs = ArrayDeque<Pair<Long, FloatArray>>()
@@ -622,7 +635,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (ownerAccepted && v != null && c.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !c.contaminated && c.clipWhy.isEmpty())
             synchronized(sessionVecs) { sessionVecs.addLast(System.currentTimeMillis() to v); while (sessionVecs.size > 4) sessionVecs.removeFirst() }
         if (ownerAccepted && c.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !c.ev.score.isNaN()) {
-            if (sessionBest.isNaN() || System.currentTimeMillis() - sessionBestAt > SESSION_BEST_MS || c.ev.score > sessionBest) { sessionBest = c.ev.score; sessionBestAt = System.currentTimeMillis() }
+            if (sessionBestNow(System.currentTimeMillis()).isNaN() || c.ev.score > sessionBest) { sessionBest = c.ev.score; sessionBestAt = System.currentTimeMillis(); sessionBestSession = sessionId }
             if (!c.contaminated && c.clipWhy.isEmpty() && c.ev.frames >= SpeakerVerify.MIN_FRAMES) noteOwnerScore(c.ev.score)
         }
         if (ownerAccepted && speakerOn() && !c.contaminated && c.ev.frames >= SpeakerVerify.MIN_FRAMES && !c.ev.score.isNaN()) synchronized(ownerScores) {
@@ -682,7 +695,30 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (current.typed) return true
         if (!lockOn()) return false
         val p = SpeakerVerify.decode(prefs.voiceprint)
-        if (!p.isEmpty && SensitiveBar.applies(p.engine)) return sensitiveOkTool == tool && System.currentTimeMillis() - sensitiveOkAt < 60_000L
+        if (!p.isEmpty && SensitiveBar.applies(p.engine)) return (sensitiveOkTool == tool && System.currentTimeMillis() - sensitiveOkAt < 60_000L) || sensitiveVoiceNow(p)
+        return current.speaker == SpeakerVerify.Verdict.VERIFIED
+    }
+
+    /**
+     * ۲.۳۲.۱۲ §28: صدای همین گفت‌وگو الان از مرز کار حساس می‌گذرد؟ (همان OwnerGate.forAction، بی «یه بار دیگه بگو»). برای تپ «ارسال»
+     * در پیام‌رسان که مدل risk نگذاشته بود و پله‌ی حساس پیش از آن اجرا نشد (لاگ ۲.۳۲.۱۱ خط ۳۴۵–۳۵۸).
+     */
+    private fun sensitiveVoiceNow(p: SpeakerVerify.Profile): Boolean {
+        if (current.guest || current.scheduled) return false
+        val acc = SpeakerVerify.acceptThreshold(p)
+        val bar = SensitiveBar.bar(ownerHistory(), acc)
+        val cont = VoiceCombine.mean(listOf(prevVerifiedVec(), turnVec))?.let { SpeakerVerify.score(it, p) } ?: Double.NaN
+        val d = OwnerGate.forAction(OwnerGate.ActionIn(lockOn(), current.typed, RiskTier.T.SENSITIVE, current.score, sessionBestNow(System.currentTimeMillis()), bar, acc, continuity = cont))
+        return d.first == OwnerGate.ActionD.ALLOW
+    }
+
+    /** ۲.۳۲.۱۲ §28: صدای کافی برای هر ابزار حساسِ همین کار (تپ ارسال، اشتراک) */
+    fun voiceOkNow(): Boolean {
+        if (current.guest) return false
+        if (current.typed) return true
+        if (!lockOn()) return false
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (!p.isEmpty && SensitiveBar.applies(p.engine)) return (sensitiveOkTool != null && System.currentTimeMillis() - sensitiveOkAt < 120_000L) || sensitiveVoiceNow(p)
         return current.speaker == SpeakerVerify.Verdict.VERIFIED
     }
 
@@ -727,7 +763,7 @@ class VoiceSecurityHub(private val ctx: Context) {
             if (risk == RiskTier.T.SENSITIVE && !p.isEmpty && SensitiveBar.applies(p.engine)) {
                 val acc = SpeakerVerify.acceptThreshold(p)
                 val bar = SensitiveBar.bar(ownerHistory(), acc)
-                val sb = if (System.currentTimeMillis() - sessionBestAt < SESSION_BEST_MS) sessionBest else Double.NaN
+                val sb = sessionBestNow(System.currentTimeMillis())
                 val cur = turnVec
                 val cont = VoiceCombine.mean(listOf(prevVerifiedVec(), cur))?.let { SpeakerVerify.score(it, p) } ?: Double.NaN
                 val base = OwnerGate.ActionIn(lockOn(), current.typed, risk, current.score, sb, bar, acc, continuity = cont)
@@ -738,7 +774,7 @@ class VoiceSecurityHub(private val ctx: Context) {
                     val r = try { AgentService.instance?.secondUtterance() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
                     val comb = VoiceCombine.mean(listOf(cur, r?.vector))?.let { SpeakerVerify.score(it, p) } ?: Double.NaN
                     d = OwnerGate.forAction(base.copy(second = r?.score ?: Double.NaN, combined = comb, secondCancelled = r?.cancelled == true))
-                    if (d.first == OwnerGate.ActionD.ALLOW) { sessionBest = maxOf(if (sb.isNaN()) 0.0 else sb, bar); sessionBestAt = System.currentTimeMillis() }
+                    if (d.first == OwnerGate.ActionD.ALLOW) { sessionBest = maxOf(if (sb.isNaN()) 0.0 else sb, bar); sessionBestAt = System.currentTimeMillis(); sessionBestSession = sessionId }
                 }
                 if (d.first == OwnerGate.ActionD.ALLOW) { sensitiveOkTool = tool; sensitiveOkAt = System.currentTimeMillis() }
                 AgentService.instance?.speaker?.log("owner-lock: tier=sensitive tool=$tool ${d.first.name} (${d.second}) bar=${"%.2f".format(java.util.Locale.US, bar)} accept=${"%.2f".format(java.util.Locale.US, acc)} history=${ownerHistory().size}")

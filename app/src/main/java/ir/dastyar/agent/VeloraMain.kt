@@ -36,6 +36,8 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         open fun emblem() {}
         open fun orbTap() {}
         open fun scrimTap() {}
+        /** ۲.۳۲.۱۲ §30: لمس اُرب (inOrb) یا پرده‌ی پشتش؛ تصمیم با OrbTouch.decide */
+        open fun orbGesture(downMs: Long, pointers: Int, touchMajorDp: Float, size: Float, inOrb: Boolean) {}
         open fun weather() {}
         open fun weatherLong() {}
         open fun music() {}
@@ -295,6 +297,9 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         root.addView(inputLayer, FrameLayout.LayoutParams(-1, -1))
         root.layoutDirection = View.LAYOUT_DIRECTION_RTL
         orb.onOrbTap = { cb.orbTap() }; orb.onScrimTap = { cb.scrimTap() }
+        // ۲.۳۲.۱۲ §30: لمس اُرب/پرده با مدت و اندازه (OrbTouch)
+        orb.onOrbGesture = { ms, ptr, major, size -> cb.orbGesture(ms, ptr, major, size, inOrb = true) }
+        orb.onScrimGesture = { ptr, major, size -> cb.orbGesture(0L, ptr, major, size, inOrb = false) }
         orb.onProgress = { k ->
             // وضعیت سربرگ در ۱۲۰ms اول محو می‌شود؛ پشت اُرب: عکسِ محوشده‌ی محتوا (۱۲dp) زیر پرده‌ی تیره‌ی ۷۲٪
             val a = (1f - orb.t * VeloraSpec.ORB_ENTER_MS / 120f).coerceIn(0f, 1f)

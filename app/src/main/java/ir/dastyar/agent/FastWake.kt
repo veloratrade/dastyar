@@ -88,6 +88,9 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
 
     fun hit() { hitAt = now(); feedbackLogged = false; greetLogged = false; listenLogged = false }
 
+    /** ۲.۳۲.۱۲: شروع گفت‌وگو ⇒ پایان حرفِ گفت‌وگوی قبلی کنار می‌رود (لاگ ۲.۳۲.۱۱ خط ۲۹۳: «end-of-speech→first audio 10928ms» برای پیشنهاد ادامه، از نوبت خط ۲۶۴) */
+    fun newSession() { speechEndAt = 0L; sttDoneAt = 0L; endSilenceMs = 0L }
+
     /**
      * ۲.۳۲.۴: اولین دستور واقعیِ این بیدارباش شنیده شد ⇒ خط‌های «hit→…» برای این بیدارباش تمام است. لاگ ۲.۳۲.۳: «hit→listening 15600ms»
      * (۱۵:۰۴:۲۸) و «hit→greeting audio 23854ms» (۱۵:۰۴:۳۷، اسمِ دوباره وسط گفت‌وگو) از بیدارباشِ ۱۵:۰۴:۱۳ حساب شده بودند.

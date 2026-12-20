@@ -1,6 +1,7 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-State: main = merge 503a1f1 (PR #22, versions 2.32.9–2.32.11, vc101), merged on owner's explicit approval. NOT device-tested.
+State: main = 2.32.11 (vc101). **2.32.12 (vc102)** on branch `fix/v2.32.12` (PR, not merged): fixes from the 2.32.11 device logs + owner-approved
+§28 one confirmation policy for every tool, §29 voice-only confirmation (manual confirm UI removed), §30 orb touch. See `docs/specs/device-2.32.11-fixes.md`. NOT device-tested.
 Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skills/README.md, docs/specs/device-2.32.10-fixes.md, docs/specs/evidence/.
 
 ## Owner standing rules
@@ -12,11 +13,14 @@ Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skill
 - Speak only result / necessary question / honest failure. No thinking filler (text or speech). Second person, verbatim.
 - Never say «انجام شد» unless the tool really succeeded (§18).
 - No hardcoded assistant name: identity = each user's configured wake word; owner name from that user's memory (§27).
-- Calls/messages: direct when contact certain + SIM known + voice ≥ sensitive bar; else ONE combined question (owner-approved).
+- Every tool (calls, SMS, messengers, share…): direct when intent/target/params certain + voice ≥ tier bar; else ONE spoken combined question (§28, owner-approved 2026-12-21). Confirmation is voice only — no buttons/cards/notification confirms (§29).
+- Orb: short tap = dock (work continues); long press 550 ms = stop (§30).
 - No audio stored (embeddings only). No separate companion app. Music: device player unless user names YouTube/Spotify.
 - Each report ends with «پیشنهادها» (3–5, why/effort/risk); implement only after owner picks.
 
-## Device test checklist for 2.32.11 (owner to run, send «کپی گزارش صدا»)
+## Device test checklist for 2.32.12 (owner to run, send «کپی گزارش صدا»)
+2.32.11 results (log 00:41–00:52): items 3 and 6 FAIL (fixed in 2.32.12: §28, §30–§35), items 1, 2, 4, 5, 7, 8, 9 not exercised — repeat them.
+Extra for 2.32.12: orb short tap / long press / palm; Telegram message with no «بفرستم؟»; answer «ادامه بدم؟» with a new command.
 1. Other app's music, talk 2 min without the name → no beep/greeting (§26).
 2. Name only over music → short delay then greeting; «آهنگ بعدی».
 3. «به [contact] زنگ بزن» → no «زنگ بزنم؟»; at most one SIM question; «دو»/mangled «سیستم کارت دو» works.
@@ -32,7 +36,9 @@ Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skill
 - Telegram silent stop: never seen in logs; §15 rule added from code review only.
 - Weak real wake may stay silent 1–4 s until cloud name check.
 - Sensitive-tier FRR/FAR are simulation estimates (owner FRR ~6%, similar-voice FAR ~2.5%).
-- Latency: wake→first audio up to 10 s; end-of-speech→audio 3–10 s.
+- Latency: end-of-speech→audio 6–10 s in 2.32.11 (contacts resolve 2.7–4.6 s, heavy model for a quick question's answer, cold STT after idle — addressed in 2.32.12, unmeasured). «wake→first audio» now excludes the user's own silence.
+- Confirm voice gate «task not started by a verified owner turn» refused real owner answers (log 2.32.11 lines 365, 391); §28 avoids the question when certain, the gate itself is unchanged.
+- Missed wake at 2.32.11 line 436: not proven (no name-like guess).
 
 ## Proposals (not implemented; owner chooses)
 1. Spoken weather answer instead of opening a page — low effort/risk.
@@ -51,6 +57,8 @@ Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§27), skill
 14. «Message sent» card with a short undo (delay send) — medium.
 
 ## Pending decisions with owner
+- §28 kept exceptions: should payment / delete / install / security-setting actions also run with no question when certain? (now: one spoken question)
+- Owner lock off: no voice is measured, so §28 still asks one question for calls/messages. Keep?
 - Should Velora's own player controls («بعدی», «قطع کن») skip voice verification?
 - Next latency step: streaming STT, or a gate before STT?
 - If the speaker model is missing on device: lock open or closed?

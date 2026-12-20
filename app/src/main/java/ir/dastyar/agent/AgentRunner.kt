@@ -239,6 +239,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val pendingRequestSnap: String? = if (continuing) taskRequest else null
         if (!continuing) taskRequest = request
         val agreementTask = service.takeAgreementTask()
+        // ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای قطعیت پیام/اشتراک (کار ادامه‌داده‌شده، جواب سؤال همین کار)
+        service.actions.noteTaskText(agreementTask)
+        if (continuing) { service.actions.noteTaskText(request); service.actions.noteTaskText(pendingRequestSnap) }
 
         // ۲.۳۰: اصلاح تلفظ («ولورا رو وِلورا بخون») بی فراخوانی مدل؛ در واژه‌نامه‌ی تلفظ ذخیره می‌شود (فقط متن گفتاری عوض می‌شود)
         if (!continuing && prefs.naturalTalk && !service.security.current.guest) PronunciationLearn.parse(request)?.let { (w, sp) ->
@@ -481,7 +484,16 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         }
 
         // تماس: انتخاب ابزار بدون مدل («زنگ بزن به … و بپرس …» → smart_call، «به … زنگ بزن» → place_call)
-        if (!continuing && pick == null) (ana?.immediate?.let { it to Offer("") } ?: localCall(request))?.let { (ci, offered) ->
+        if (!continuing && pick == null) (ana?.immediate?.let { it to Offer("") } ?: localCall(request))?.let { (ci0, offered) ->
+            // ۲.۳۲.۱۲ §34 (TurnNames): اسم مخاطب از همه‌ی رونویسی‌های همین نوبت؛ اسم رونویسی اجرا به مخاطبی نرسید ⇒ رونویسی دیگر (نامطمئن)
+            var ci = ci0
+            val alts = service.turnAlternates.mapNotNull { CallIntent.parse(it)?.who }.filter { FaText.norm(it) != FaText.norm(ci0.who) }.distinct()
+            if (alts.isNotEmpty()) try {
+                val prim = service.actions.comm.probe(ci0.who)
+                val pk = TurnNames.pick(prim, if (prim.hit == TurnNames.Hit.NONE) alts.map { service.actions.comm.probe(it) } else emptyList())
+                AudioDiag.log("call", "turn names: primary=${prim.hit.name.lowercase()} alternates=${alts.size} → ${if (pk.who != ci0.who) "other transcript" else "primary"} (${pk.why})")
+                if (pk.who != ci0.who) { ci = ci0.copy(who = pk.who); service.actions.comm.nextUncertain = true }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) {}
             if (offered.prevRequest.isNotEmpty()) {
                 // «آره» به پیشنهاد تماسِ جواب قبلی: همان یک تأیید تماس است و درخواست اصلی، دستور تماسِ این کار
                 service.actions.calls.newTask(offered.prevRequest)
@@ -743,7 +755,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     }
                     "ask_user" -> {
                         pending = contents; pendingCall = call; pendingAt = System.currentTimeMillis(); pendingHead = head
-                        pendingLight = light
+                        // ۲.۳۲.۱۲ §33 (ContinueModel): سؤالِ مدل سبک (مسیر سریع یا light) با همان مدل سبک جواب می‌گیرد
+                        pendingLight = ContinueModel.light(askedInQuick = quick, askedLight = light)
                         val q = StepLabels.clean(call.args.optString("question"))
                         val qs = call.args.optString("speech")
                         val repeat = spoken.alreadySaid(qs.ifBlank { q }) || spoken.alreadySaid(q)

@@ -1,3 +1,18 @@
+# Velora — Handoff (2026-12-21, main = 2.32.11; branch fix/v2.32.12 / PR = 2.32.12 vc102)
+
+> **۲.۳۲.۱۲ (vc102، شاخه‌ی `fix/v2.32.12`) — merge فقط با تأیید صریح صاحب پروژه.** از لاگ‌های گوشی ۲.۳۲.۱۱: §28 یک قانون تأیید برای همه‌ی ابزارها
+> (قطعی + صدای کافی ⇒ بی سؤال؛ وگرنه یک سؤال گفتاری؛ پرداخت/حذف/نصب/تنظیم امنیتی فعلاً یک سؤال)، §29 تأیید فقط با صدا (همه‌ی دکمه/کارت‌های تأیید
+> برداشته شد)، §30 لمس اُرب (کوتاه = برگشت به نشان، طولانی = توقف، کف دست نادیده)، §31 دستور کامل «آره» نیست، §32 شواهد صدا فقط همین گفت‌وگو،
+> §33 جواب سؤال مدل سبک با همان مدل، §34 اسم مخاطب از همه‌ی رونویسی‌های نوبت، §35 کش مخاطبین. جزئیات: `docs/specs/device-2.32.11-fixes.md`.
+> **روی گوشی آزموده نشده.**
+
+| 2.32.12 | where |
+|---|---|
+| §28–§35 | `Policy23212.kt`; callers `CallConfirm.decide`, `CommActions` (sendMessage, smartCall, probe, contactsSnapshot), `ActionExecutor.confirm/shareFile`, `SpeakerId.kt` (`beginSession`, `voiceOkNow`), `Overlay.askConfirmation`, `MainActivity.orbTouched`, `VeloraOrbLayer.onTouchEvent`, `AgentService` (startVoiceSession, offer answer, turnAlternates), `AgentRunner` (local call names, ask_user light), `Tools.kt` |
+| Tests | `Policy23212Test` (12 table tests) |
+
+---
+
 # Velora — Handoff for the next agent (2026-12-21, main = 2.32.8; branch hark-2.32.9 / PR #22 = 2.32.9 + 2.32.10 + 2.32.11)
 
 > **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۱ (vc101)** روی شاخه‌ی `hark-2.32.9` (PR #22) — **merge فقط با تأیید صریح صاحب پروژه.**

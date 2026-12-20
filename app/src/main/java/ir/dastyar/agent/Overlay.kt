@@ -120,10 +120,8 @@ class Overlay(private val service: AgentService) {
         texts.addView(title); texts.addView(status)
         // دکمه‌ی ✕ زیر گوی برداشته شد (فقط حباب زیرنویس می‌ماند)؛ توقف: لمس طولانی گوی، «پایان گفت‌وگو» در اعلان، یا «بسه/تمومش کن»
         row.addView(texts)
-        confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(10), 0, 0); visibility = View.GONE }
-        // تأیید با صداست؛ اگر صدایی شنیده نشد یا کار از داخل اپ (تایپ) بود، این دو دکمه هم ظاهر می‌شوند
-        confirmRow.addView(chip("انجام بده", "#D4AF37", "#1A1405") { confirmDeferred?.complete(true) })
-        confirmRow.addView(chip("نه", "#2A251C") { confirmDeferred?.complete(false) })
+        // ۲.۳۲.۱۲ §29: دکمه‌های «انجام بده/نه» برداشته شد؛ تأیید فقط با صدا (ردیف خالی و همیشه پنهان)
+        confirmRow = LinearLayout(service).apply { orientation = LinearLayout.HORIZONTAL; visibility = View.GONE }
         card.addView(row); card.addView(confirmRow)
         val col = LinearLayout(service).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
         col.addView(card, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
@@ -275,78 +273,46 @@ class Overlay(private val service: AgentService) {
         root?.postDelayed(hideRunnable, 5000)
     }
 
-    /** تأیید کاربر برای اقدام حساس؛ ۹۰ ثانیه بی‌پاسخ = رد. */
-    /** @param ownerOnly ۲.۳۲: فقط جواب صوتی صاحب گوشی پذیرفته است (کار حساسِ مهمان) */
+    /**
+     * ۲.۳۲.۱۲ §29 (VoiceConfirm): تأیید فقط با صدا. هیچ دکمه/کارت/اعلانی برای تأیید نیست (صاحب پروژه، ۲۰۲۶-۱۲-۲۱: «با دست تأیید نمی‌کنم»).
+     * همان یک سؤال ترکیبی گفته می‌شود و جواب صوتی شنیده می‌شود؛ جواب روشن نیامد ⇒ کار انجام نمی‌شود و همان لحظه گفته می‌شود
+     * (هیچ جریانی منتظر لمسی که نمی‌آید نمی‌ماند).
+     * @param ownerOnly ۲.۳۲: فقط جواب صوتی صاحب گوشی پذیرفته است (کار حساسِ مهمان)
+     */
     suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = "", ownerOnly: Boolean = false): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
-        val prompt = ConfirmPrompt(++confirmId, risk, desc.ifBlank { text.lineSequence().drop(1).firstOrNull().orEmpty() }, detail, text)
-        currentPrompt = prompt
-        // صفحه‌ی ولورا جلوست: کارت تأیید داخل اپ (همان تأیید یک‌بارمصرف؛ کارت شناور تکراری نشان داده نمی‌شود)
-        val inAppCard = service.confirmInApp()
-        service.notifyConfirm(prompt)
         val fa = service.prefs.language.startsWith("fa")
         val question = spoken ?: if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?"
-        val fromApp = service.currentFromApp
-        // گوی و صدا؛ اگر کار از داخل اپ (تایپ) بود، دکمه‌ها از همان اول هم هستند
-        if (!inAppCard) {
-            ui {
-                orbMode = OrbView.Mode.LISTENING; showCard()
-                // دکمه‌های آره/نه از همان اول (نه بعد از سه بار پرسیدن با صدا)
-                title.text = "تأیید لازم است"
-                status.text = text
-                confirmRow.visibility = View.VISIBLE
-            }
-            setTouchable(true)
-        }
+        AudioDiag.log("confirm", "voice-only question (risk=${risk.name.lowercase()}): «${question.take(80)}»")
+        // متن سؤال فقط برای دیدن (بی دکمه)
+        service.notifyStep(text.lineSequence().drop(1).joinToString(" ").ifBlank { text }.take(160))
         DastyarApp.app.speaker.speak(question)
         val voiceJob = service.listenYesNo(question, ownerOnly) { ans ->
             if (d.isCompleted) return@listenYesNo
-            if (ans != null) d.complete(ans)
-            else {
-                // صدایی نشنیدم (جای شلوغ، وسط تماس، میکروفون در دسترس نیست): دکمه‌ها را نشان بده و منتظر بمان
-                if (!service.confirmInApp()) ui {
-                    title.text = "تأیید لازم است"; status.text = text
-                    confirmRow.visibility = View.VISIBLE
-                }
-                setTouchable(true)
-                // ۲.۳۲.۹: «نشنیدم» فقط وقتی واقعاً چیزی ضبط نشد؛ صدای نامطمئن ⇒ همان علت (دوم‌شخص)
-                if (fa) DastyarApp.app.speaker.speak(if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else "جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
+            when (VoiceConfirm.decide(ans, VoiceConfirm.ATTEMPTS)) {
+                VoiceConfirm.D.YES -> d.complete(true)
+                VoiceConfirm.D.NO -> d.complete(false)
+                else -> d.complete(false)
             }
         }
-        val got = withTimeoutOrNull(90_000) { d.await() }
+        val got = withTimeoutOrNull(VoiceConfirm.MAX_WAIT_MS) { d.await() }
         val result = got ?: false
         d.complete(false)   // اگر هنوز باز است، ببند تا پاسخ دیرِ گوش دادن کاری نکند
         voiceJob.cancel()
         confirmDeferred = null
-        currentPrompt = null
-        service.notifyConfirm(null)
-        ui { confirmRow.visibility = View.GONE; title.text = ""; status.text = "" }
-        if (!result && fa) DastyarApp.app.speaker.speak(if (got == null) "جَوابی نَگِرِفتَم، فِعلاً اَنجامِش نَدادَم. هَر وَقت خواستی بِگو." else "باشه، اَنجامِش نِمی‌دَم.")
+        AudioDiag.log("confirm", "voice-only answer → ${if (got == null) "no answer" else if (result) "yes" else "no/unclear"}")
+        if (!result && fa) DastyarApp.app.speaker.speak(when {
+            got == null || service.confirmVoiceUnsure -> if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else VoiceConfirm.GIVE_UP_SPOKEN
+            else -> "باشه، اَنجامِش نِمی‌دَم."
+        })
         return result
     }
 
     fun cancelConfirmation() { confirmDeferred?.complete(false) }
 
-    /** تأییدی که الان منتظر جواب است (برای کارت داخل اپ وقتی صفحه دوباره باز می‌شود). */
-    fun pendingPrompt(): ConfirmPrompt? = if (confirmDeferred?.isActive == true) currentPrompt else null
-
-    /** کاربر از صفحه‌ی ولورا بیرون رفت ولی تأیید هنوز باز است: دکمه‌ها روی کارت شناور هم بیایند. */
-    fun surfaceConfirmation() {
-        val p = pendingPrompt() ?: return
-        ui {
-            orbMode = OrbView.Mode.LISTENING; showCard()
-            title.text = "تأیید لازم است"; status.text = p.text
-            confirmRow.visibility = View.VISIBLE
-        }
-        setTouchable(true)
-    }
-
-    /** جواب کارت تأیید داخل اپ؛ فقط برای همان تأییدی که نشان داده شده (شناسه)، یک بار. */
-    fun answerConfirmation(id: Long, ok: Boolean): Boolean {
-        if (currentPrompt?.id != id) return false
-        return confirmDeferred?.complete(ok) == true
-    }
+    /** ۲.۳۲.۱۲ §29: تأیید دستی نیست؛ کارت تأیید هرگز نشان داده نمی‌شود */
+    fun pendingPrompt(): ConfirmPrompt? = null
 
     fun setTouchable(touchable: Boolean) = service.runOnMain {
         val r = root ?: return@runOnMain

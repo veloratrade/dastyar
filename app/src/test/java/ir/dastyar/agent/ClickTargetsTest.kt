@@ -80,6 +80,8 @@ class ClickTargetsTest {
         override fun emblem() { calls += "emblem" }
         override fun orbTap() { calls += "orbTap" }
         override fun scrimTap() { calls += "scrimTap" }
+        // ۲.۳۲.۱۲ §30: لمس اُرب/پرده با مدت و اندازه (تصمیم در OrbTouch)
+        override fun orbGesture(downMs: Long, pointers: Int, touchMajorDp: Float, size: Float, inOrb: Boolean) { calls += if (inOrb) "orbGesture" else "scrimGesture" }
         override fun weather() { calls += "weather" }
         override fun weatherLong() { calls += "weatherLong" }
         override fun music() { calls += "music" }
@@ -150,22 +152,22 @@ class ClickTargetsTest {
         once(cb, "a11y") { tapView(m.root, m.a11yBanner) }
     }
 
-    /** ریشه‌ی «دکمه‌ها کار نمی‌کنند»: وقتی اُرب بیرون است، لمس روی دکمه هم گفت‌وگو را می‌بندد و هم به خود دکمه می‌رسد. */
+    /** ریشه‌ی «دکمه‌ها کار نمی‌کنند»: وقتی اُرب بیرون است، لمس روی دکمه به خود دکمه می‌رسد؛ ۲.۳۲.۱۲ §30: پرده فقط اُرب را برمی‌گرداند (گفت‌وگو بسته نمی‌شود). */
     @Test fun orbOut_tapOnControlEndsSessionAndStillReachesControl() {
         val a = activity(); val cb = Rec(); val m = main(a, cb)
         m.orb.setProgressForTest(1f)
         cb.calls.clear(); tapView(m.root, m.settingsBtn)
-        assertEquals(listOf("scrimTap", "settings"), cb.calls)
+        assertEquals(listOf("scrimGesture", "settings"), cb.calls)
         cb.calls.clear(); tapView(m.root, m.chatBtn)
-        assertEquals(listOf("scrimTap", "chat"), cb.calls)
+        assertEquals(listOf("scrimGesture", "chat"), cb.calls)
         val call = findByDesc(m.root) { it == HomeWidgets.Shortcut.CALL.fa }!!
         cb.calls.clear(); tapView(m.root, call)
-        assertEquals(listOf("scrimTap", "shortcut:CALL"), cb.calls)
-        // روی خود اُرب: فقط orbTap
+        assertEquals(listOf("scrimGesture", "shortcut:CALL"), cb.calls)
+        // روی خود اُرب: فقط یک لمس اُرب (مدت/اندازه به OrbTouch)
         val f = m.fit!!
         val cx = f.w / 2f; val cy = f.top + (f.inputTop - f.top) * VeloraSpec.ORB_LISTEN_CY_FRAC
         cb.calls.clear(); tap(m.root, cx, cy)
-        assertEquals(listOf("orbTap"), cb.calls)
+        assertEquals(listOf("orbGesture"), cb.calls)
         // نوار ورودی زنده می‌ماند
         once(cb, "mic") { tapView(m.root, m.mic) }
     }
