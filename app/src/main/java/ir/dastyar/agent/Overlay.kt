@@ -310,7 +310,8 @@ class Overlay(private val service: AgentService) {
                     confirmRow.visibility = View.VISIBLE
                 }
                 setTouchable(true)
-                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
+                // ۲.۳۲.۹: «نشنیدم» فقط وقتی واقعاً چیزی ضبط نشد؛ صدای نامطمئن ⇒ همان علت (دوم‌شخص)
+                if (fa) DastyarApp.app.speaker.speak(if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else "جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
             }
         }
         val got = withTimeoutOrNull(90_000) { d.await() }

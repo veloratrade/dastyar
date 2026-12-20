@@ -109,6 +109,8 @@ object SelfLine {
         val t = text.trim()
         if (t.isBlank()) return "empty"
         if (markers.containsMatchIn(t)) return "R1 marker/quote"
+        // ۲.۳۲.۹ R5: خطاب به کاربر (دوم‌شخص) — «صدامو نشناختم» (اول‌شخص درباره‌ی صدای کاربر) هرگز
+        if (PersonCheck.wrongPerson(t)) return "R5 first person about the user"
         val free = slots.firstOrNull { it.kind == SlotKind.FREE || words(VoiceText.normFa(it.value)).size > 2 }
         if (free != null) return "R3 memory/tool text in the line"
         val names = slots.filter { it.kind == SlotKind.NAME }.flatMap { words(VoiceText.normFa(it.value)) }.toSet()

@@ -206,7 +206,14 @@ class Speaker(context: Context, private val prefs: Prefs) {
         // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
         // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
         // ۲.۳۲.۴: پاک‌کننده‌ی نهایی (SpeechGuard): توضیح صحنه + تگ + یادداشت برنامه + جمله‌ی دستورالعمل ابزار + نشانه/شکلک
-        val dir = SafeSpeechText.forSpeechResult(text)
+        // ۲.۳۲.۹ §10 (FillerRule): تنها جای تصمیم گفتار — بندهای «دارم فکر می‌کنم/بذار ببینم/صبر کن…» از هر منبعی (مدل، say، Live، متن ثابت)
+        // گفته نمی‌شوند؛ «یه لحظه»ی خود WaitSpeech تنها استثناست.
+        val unfilled = if (WaitSpeech.isOwnAck(text)) text else FillerRule.strip(text)
+        if (unfilled != text.trim()) {
+            AudioDiag.log("voice", "filler not spoken: «${text.take(60)}» → «${unfilled.take(60)}»")
+            if (unfilled.isBlank()) { log("speak: filler only, nothing spoken"); onDone?.invoke(); return }
+        }
+        val dir = SafeSpeechText.forSpeechResult(unfilled)
         if (dir.removed.isNotEmpty()) AudioDiag.log("voice", "not spoken (${dir.removed.size}): " + dir.removed.take(4).joinToString(" | ") { "«${it.take(60)}»" })
         val t = clean(dir.text)
         val spoken = spokenForm(t)
@@ -240,7 +247,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 val cap = if (t == clean(WorkNarrator.ACK) || cacheFile != null) java.io.ByteArrayOutputStream() else null
                 // ۲.۳۰.۱: فقط متن (با اِعرابِ تعمیرشده)؛ لحن هیچ‌وقت به شکل متن به Live نمی‌رود (Live خودش از معنی انتخاب می‌کند)
                 ok = try { live.speak(Expressive.LIVE.render(if (cap != null && cacheFile == null) t else spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
-                if (ok && cap != null) { if (cacheFile != null) saveCached(cacheFile, cap.toByteArray()) else saveAck(cap.toByteArray()) }
+                // ۲.۳۲.۹ §9: صدایی که کلمه‌به‌کلمه همان متن نبود (رونوشت خروجی Live) هرگز ذخیره نمی‌شود — وگرنه تا ابد همان پخش می‌شد
+                if (ok && cap != null && live.lastVerbatim.result != VerbatimCheck.Result.DEVIATED) { if (cacheFile != null) saveCached(cacheFile, cap.toByteArray()) else saveAck(cap.toByteArray()) }
+                else if (ok && cap != null) log("quick: not cached — Live did not read it verbatim (${live.lastVerbatim.why})")
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
             }
@@ -288,7 +297,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
      * متن خام بود ⇒ بعد از اصلاح تلفظ («ولورا رو وِلورا بخون») سلام‌های ذخیره‌شده تا ابد با تلفظ قدیمی پخش می‌شدند.
      */
     private fun quickFile(spoken: String): java.io.File =
-        java.io.File(java.io.File(appContext.filesDir, "quick"), AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
+        // ۲.۳۲.۹: «v9_» — صداهای ذخیره‌شده‌ی پیش از بررسی کلمه‌به‌کلمه (مثلاً «صدامو نشناختم») دیگر پخش نمی‌شوند؛ از نو و سنجیده ساخته می‌شوند
+        java.io.File(java.io.File(appContext.filesDir, "quick"), "v9_" + AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
             Integer.toHexString(QuickKey.of(spoken, try { spokenForm(clean(SafeSpeechText.forSpeech(spoken))) } catch (_: Throwable) { spoken })) + ".pcm")
 
     /**
@@ -372,7 +382,17 @@ class Speaker(context: Context, private val prefs: Prefs) {
                     if (!ok) break
                     // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود
                     if (!live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
-                    saveCached(f, cap.toByteArray()); made++
+                    // ۲.۳۲.۹ §9: فقط صدای کلمه‌به‌کلمه (رونوشت خروجی Live)؛ یک بار دوباره با دستورالعمل سخت‌گیرانه، وگرنه ذخیره نمی‌شود
+                    var pcm = cap.toByteArray()
+                    if (live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
+                        log("quick: «${line.take(30)}» read differently (${live.lastVerbatim.why}) → once more, strict")
+                        live.forceStrict()
+                        val cap2 = java.io.ByteArrayOutputStream()
+                        val ok2 = try { live.speak(text, capture = cap2, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                        if (!ok2 || !live.lastComplete || live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) { log("quick: «${line.take(30)}» not cached (not verbatim)"); continue }
+                        pcm = cap2.toByteArray()
+                    }
+                    saveCached(f, pcm); made++
                 }
             } finally {
                 prefetching = false
@@ -387,15 +407,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
      * وگرنه مثل جمله‌ی عادی با Live (و صدایش برای دفعه‌ی بعد نگه داشته می‌شود).
      */
     fun speakAck() {
-        // ۲.۳۲.۴: با «گفت‌وگوی طبیعی» هر بار همان «یه لحظه، دارم فکر می‌کنم…» نه؛ فقط از میان جمله‌هایی که صدایشان ذخیره است
-        if (prefs.naturalTalk) {
-            val cachedAlts = Vary.ACKS.drop(1).filter { quickCached(it) }
-            if (cachedAlts.isNotEmpty()) {
-                val opts = listOf(WorkNarrator.ACK) + cachedAlts
-                val pick = Vary.app.pick("ack", opts, true, (Math.random() * 1000).toInt())
-                if (pick != WorkNarrator.ACK) { speakQuick(pick); return }
-            }
-        }
+        // ۲.۳۲.۹ §10: فقط «یه لحظه» (بی جمله‌های جایگزین)؛ صدای ذخیره‌شده با نام تازه (صدای قدیمیِ «دارم فکر می‌کنم» پخش نمی‌شود)
         val f = ackFile()
         val pcm = if (currentEngine() == "live" && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
         if (pcm == null || pcm.size < AckAudio.MIN_BYTES) { speak(WorkNarrator.ACK); return }

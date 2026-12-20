@@ -1,0 +1,959 @@
+Velora 2.32.8 (98) — audio diagnostics
+device: samsung SM-A266B, Android 17 (SDK 37)
+wake: enabled=true sensitivity=100 screenOff=true ownAec=true listenVolume=100%
+platform effects: AEC=true NS=true
+now: mic=VOICE_RECOGNITION aec=true ns=false agc=false owner=wake aec=false delay=54.2ms ERLE=7.7dB vad=— lastWake=no result lastStt=9 نویسه از 2000ms صدا (gemini:gemini-3.5-flash-lite)
+security: ownerLock(speakerVerify)=true enrolled=true engine=campplus-zh-en-v1 v2 samples=8+6 model=true antiReplay=true lockStrict=true accept=0.45 reject=0.33 loo=0.85±0.04 guest=IDLE
+player: active=true playing=false engine=codec+AudioTrack held=false
+accessibility: state=RUNNING enabledInSettings=true bound=true restrictedSettings=unknown
+crashes: 0 (fatal 0)
+----
+20:10:30.749 [a11y] service connected (2.32.8)
+20:10:30.759 [schedule] rearm reason=APP_START armed=0 orphans=0 exact=true
+20:10:30.764 [schedule] rearm reason=BOOT armed=0 orphans=0 exact=true
+20:10:33.360 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:10:33.531 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:10:33.531 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:10:39.355 [wake] final: name not in 1 guesses (top score 133.29, closest word distance 5) [voiced -32.2 dBFS, peak -16.2 dBFS, clipped 0.00%] guesses «درسته»
+20:10:41.243 [wake] final: name not in 7 guesses (top score 41.82, closest word distance 3) [voiced -26.2 dBFS, peak -14.3 dBFS, clipped 0.00%] guesses «یه یا نه» | «یه یه» | «یزدی» | «یا نه» | «یزد یا نه»
+20:10:46.417 [wake] final: name not in 7 guesses (top score 119.83, closest word distance 3) [voiced -30.2 dBFS, peak -16.7 dBFS, clipped 0.00%] guesses «داده بودم» | «لازم نیست» | «ماده بیست و نه» | «داده بودند» | «ماده بیست و نه نه»
+20:10:47.203 [app] live gemini-4-live ready in 1072ms
+20:10:49.642 [app] live gemini-4-live voice=Leda → 81120 bytes in 3511ms 
+20:10:49.643 [app] quick: cached 1690ms (ack_Leda_784d2c2.pcm)
+20:10:50.401 [wake] final: name not in 7 guesses (top score 89.80, closest word distance 3) [voiced -29.1 dBFS, peak -14.4 dBFS, clipped 0.00%] guesses «اینجا جمع باشه» | «اینجا مسجد باشه» | «از چند باشه» | «جمع باشه» | «از چندین باشه»
+20:10:50.708 [app] live gemini-4-live ready in 1035ms
+20:10:54.090 [wake] final: name not in 7 guesses (top score 85.57, closest word distance 1) [voiced -33.0 dBFS, peak -18.4 dBFS, clipped 0.00%] guesses «میرم سر ببوس» | «میرم به صحرا دوست دارم» | «میرم سر دوست دارم» | «میرم به صحرا گوش» | «میرم به صحرا دوست داره»
+20:10:55.146 [app] live gemini-4-live voice=Leda → 180480 bytes in 5473ms 
+20:10:55.148 [app] quick: cached 3760ms (ack_Leda_3de98ce7.pcm)
+20:10:56.191 [app] live gemini-4-live ready in 1001ms
+20:10:57.899 [wake] final: name not in 5 guesses (top score 83.18, closest word distance 4) [voiced -33.3 dBFS, peak -18.4 dBFS, clipped 0.00%] guesses «دیدار برگشت» | «وقتی برگردی» | «من دیدار برگشت» | «وقتی برگردیم» | «برگرد»
+20:11:00.829 [app] live gemini-4-live voice=Leda → 191042 bytes in 5640ms 
+20:11:00.830 [app] quick: cached 3980ms (ack_Leda_17c7e76c.pcm)
+20:11:00.830 [app] quick: 3 greeting(s) prepared in background for instant playback
+20:11:01.726 [wake] final: name not in 7 guesses (top score 86.57, closest word distance 3) [voiced -37.7 dBFS, peak -23.6 dBFS, clipped 0.00%] guesses «دوشاخ بیندازیم» | «دوشاخ میندازه» | «دوشاخ بیندازید» | «جا به جا بیندازیم» | «دوشاخ میندازی»
+20:11:01.727 [wake] vosk input gain 0.0 → 8.2dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:11:05.188 [wake] final: name not in 7 guesses (top score 74.53, closest word distance 2) [voiced -42.6 dBFS, peak -31.4 dBFS, clipped 0.00%, vosk gain +8.2dB] guesses «با وجود دارد این از آسمان باز بودن» | «با وجود دارد این آن رسما و و نه» | «بازی در نیار از آسمان باز بودن» | «بازی در غرب استان فارس و نه» | «در غرب استان فارس و نه»
+20:11:18.620 [wake] final: name not in 7 guesses (top score 366.66, closest word distance 2) [voiced -41.5 dBFS, peak -27.1 dBFS, clipped 0.00%, vosk gain +8.2dB] guesses «گوشت ورزش کار نیاز دارم که او در وزن موت» | «گوشت ورزش کار نیاز دارم که او در وزن موت» | «گوشت ورزش کار نیاز دارم که او در وزن موت» | «گوشت ورزش کار نیاز دارم که و ایده‌ها و ض» | «گوشت ورزش کار نیاز دارم که او در وزن موت»
+20:11:32.118 [wake] final: name not in 7 guesses (top score 349.04, closest word distance 2) [voiced -39.8 dBFS, peak -24.3 dBFS, clipped 0.00%, vosk gain +8.2dB] guesses «هر بار صحبت‌هایی نگو قراضه عزیزم و آسایش» | «چهار بار صحبت‌هایی نگو قراضه عزیزم و آسا» | «هر بار صحبت‌هایی نگو قراضه عزیزم و آسایش» | «چهار بار صحبت‌هایی نگو قراضه عزیزم و آسا» | «هر بار صحبت‌هایی نگو قراضه عزیزم و آسایش»
+20:11:32.119 [wake] vosk input gain 8.2 → 9.3dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:11:35.431 [wake] final: name not in 7 guesses (top score 64.32, closest word distance 2) [voiced -34.9 dBFS, peak -18.4 dBFS, clipped 0.00%, vosk gain +9.3dB] guesses «خورشید از ماه رمضان خوش‌زبان یه بار» | «قرص ماه رمضان خوش‌زبان یه بار» | «مرد و زن خوش‌زبان یه بار» | «خورشید و ماه رمضان خوش‌زبان یه بار» | «سوار شدن اوضاع خوش‌زبان یه بار»
+20:11:35.431 [wake] vosk input gain 9.3 → 10.9dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:11:45.506 [wake] final: name not in 7 guesses (top score 311.64, closest word distance 2) [voiced -30.6 dBFS, peak -16.0 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «البته خارجش واقعا قابل آموزش صحیح هستی ب» | «البته خارجش موقع مقابل آن چه سطحی هستی ب» | «البته خارجش واقعا قابل آموزش صحیح هستی ب» | «البته خارجش واقعا قابل آن چه سطحی هستی ب» | «البته خارجش واقعا قابل آموزش صحیح هستی ب»
+20:11:53.789 [wake] final: name not in 7 guesses (top score 232.74, closest word distance 2) [voiced -26.3 dBFS, peak -10.3 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «الان هم در غزه در اینجا بود که اونا و هر» | «الان هم در غزه در اینجا بود که اونا و هر» | «الان هم در غزه حاضر در اینجا بود که اونا» | «الان هم در غزه حاضر در اینجا بود که اونا» | «الان هم در غزه را در اینجا بود که اونا و»
+20:11:57.883 [wake] final: name not in 7 guesses (top score 124.60, closest word distance 3) [voiced -33.4 dBFS, peak -19.2 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «هستند و باید اعصاب خورد کن» | «هستند و باید اعصاب خرد کن» | «هستند و کند اعصاب خورد کن» | «هستند و کند اعصاب خرد کن» | «اکبر تو باید اعصاب خورد کن»
+20:11:59.662 [wake] final: name not in 1 guesses (top score 35.21, closest word distance 4) [voiced -37.1 dBFS, peak -25.9 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «نه»
+20:12:11.073 [wake] final: name not in 7 guesses (top score 347.91, closest word distance 2) [voiced -40.6 dBFS, peak -26.0 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «سوار بر گنج در قبول بکنی که برگرده به عن» | «که بر بر گنج در قبول بکنی که برگرده به ع» | «سوار بر گنج در قبول بکنی که برگرده به عن» | «سوار بر گنج در قبول بکنی که برگرده به عن» | «که بر بر گنج در قبول بکنی که برگرده به ع»
+20:12:14.572 [wake] final: name not in 7 guesses (top score 90.94, closest word distance 2) [voiced -34.9 dBFS, peak -22.3 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «و ماه قبل زودرس مفصل رانت زد» | «اما اسم زودرس مفصل رانت زد» | «و ماه قبل زودرس مفصل رانت و» | «اما اسم زودرس مفصل رانت و» | «و ماه قبل زودرس مفصل»
+20:12:16.230 [wake] final: name not in 7 guesses (top score 28.50, closest word distance 3) [voiced -37.1 dBFS, peak -26.4 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «یه» | «یه یه» | «این یه» | «نه» | «از یه»
+20:12:17.890 [wake] final: name not in 4 guesses (top score 34.16, closest word distance 3) [voiced -38.3 dBFS, peak -25.4 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «باشه» | «باشه باشه» | «ماشین» | «باشی»
+20:12:20.627 [wake] final: name not in 2 guesses (top score 78.16, closest word distance 3) [voiced -38.6 dBFS, peak -24.7 dBFS, clipped 0.00%, vosk gain +10.9dB] guesses «ارتباطات» | «وزارت ارتباطات»
+20:12:20.628 [wake] vosk input gain 10.9 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:12:25.738 [wake] final: name not in 7 guesses (top score 125.16, closest word distance 2) [voiced -38.3 dBFS, peak -16.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «ساز و سیصد سالشه» | «ساز است که شانزده سالشه» | «ساز و سپس که شانزده سالشه» | «سه سال است که شانزده سالشه» | «ساز است که شانزده سالش است»
+20:12:29.662 [wake] final: name not in 7 guesses (top score 102.47, closest word distance 2) [voiced -34.1 dBFS, peak -14.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شصت ساعت هشت» | «شصت سبز» | «شصت سبز شهر» | «شخص ثبت رسمی» | «شخص سبز»
+20:12:44.978 [wake] final: name not in 7 guesses (top score 464.63, closest word distance 3) [voiced -42.7 dBFS, peak -19.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مسدود شود متصل کردم و حساب پس‌انداز مثل » | «مسدود شود متصل کردم و حساب پس‌انداز خواب» | «مسدود شود متصل کردم و حساب پس‌انداز مثل » | «مسدود شود متصل کردم و حساب پس‌انداز خواب» | «مسدود شود متصل کردم و حساب پس‌انداز مثل »
+20:12:47.643 [wake] final: name not in 2 guesses (top score 71.79, closest word distance 3) [voiced -45.2 dBFS, peak -27.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شرکت دانش بنیان داد» | «شرکت دانش بنیان»
+20:12:54.479 [wake] final: name not in 7 guesses (top score 192.99, closest word distance 3) [voiced -39.9 dBFS, peak -22.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «به سمت است و ممکن است نیاز ازم خواستین ا» | «به سمت است و ممکن است نیاز زمین‌شناسی اس» | «به سمت است و ممکن است نیاز زندگیش خواستی» | «به سمت است و ممکن است سیاست ازم خواستین » | «اسانس و ممکن است نیاز ازم خواستین استفاد»
+20:12:59.799 [wake] final: name not in 7 guesses (top score 142.16, closest word distance 2) [voiced -32.1 dBFS, peak -5.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «زد و با در ظرف چند روز پیش حفظه» | «ازت و بر سر ظرف چند روز پیش حفظه» | «زد و با بیشتر ظرف چند روز پیش حفظه» | «ازت و با در ظرف چند روز پیش حفظه» | «و با در ظرف چند روز پیش حفظه»
+20:13:05.628 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+20:13:07.394 [wake] final: name not in 7 guesses (top score 192.42, closest word distance 2) [voiced -41.3 dBFS, peak -24.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آن طور و و هزینه‌ی خب حالا مقاتله» | «آن طور و و هزینه‌ی خب حالا او قول داده» | «آن طور و و هزینه‌ی خب حالا موبایل» | «و همینطور و و هزینه‌ی خب حالا مقاتله» | «آن طور و و هزینه‌ی خب حالا و قول داده»
+20:13:11.847 [wake] final: name not in 7 guesses (top score 129.85, closest word distance 2) [voiced -40.5 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اگزینوس بخور داستان روی ساخت» | «اگزینوس بخور داشتم روی ساخت» | «باش اگزینوس بخور داستان روی ساخت» | «اگزینوس با خوردن داروی ساخت» | «باش اگزینوس بخور داشتم روی ساخت»
+20:13:12.745 [wake] final: name not in 1 guesses (top score 30.00, closest word distance 4) [voiced -40.8 dBFS, peak -29.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «میشه»
+20:13:20.303 [app] route: quick (chat/question (4 words))
+20:13:20.303 [turn] route quick (chat/question (4 words)) text=«هوای الان تهران چطوره؟»
+20:13:22.471 [app] latency: step 1 quick gemini-3.5-flash-lite model=2149ms screen=5ms total=2183ms
+20:13:22.515 [action] open_url → [تأییدشده] صفحه باز شد.
+20:13:22.584 [turn] reply «صفحه باز شد.» (success=true)
+20:13:22.692 [voice] tone neutral (model=none, mood=none, userText=false)
+20:13:22.705 [app] speak: 12 chars
+20:13:23.989 [app] live gemini-4-live ready in 1182ms
+20:13:24.583 [app] live gemini-4-live first audio in 1776ms
+20:13:26.330 [app] live gemini-4-live voice=Leda → 80640 bytes in 3524ms 
+20:13:33.401 [wake] final: name not in 7 guesses (top score 614.02, closest word distance 2) [voiced -16.5 dBFS, peak 0.0 dBFS, clipped 0.10%, vosk gain +12.0dB] guesses «هاست به نام و میکشیش اشاره مستقیمی به سر» | «هاست به نام و میکشیش اشاره مستقیمی به سر» | «هاست به نام و میکشیش اشاره مستقیمی به سر» | «هاست به نام و میکشیش اشاره مستقیمی به سر» | «هاست به نام و میکشیش اشاره مستقیمی به سر»
+20:13:36.429 [wake] final: name not in 7 guesses (top score 78.78, closest word distance 2) [voiced -42.8 dBFS, peak -28.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «به کاربردی در زمینه» | «به کاربر بیشتر زدی» | «کاربرد سازد» | «به کاربرد سازد» | «کاربردی در زمینه»
+20:13:42.751 [wake] final: name not in 7 guesses (top score 173.05, closest word distance 3) [voiced -40.7 dBFS, peak -25.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و ما باید کنترل خنثی ش در میخوای زیاد و » | «و ما باید کنترل خنثی ش در بخار زیاد و بخ» | «و ما باید کنترل خنثی ش در میخوای زیاد و » | «و ما باید کنترل خنثی ش در بخار زیاد و بخ» | «و ما باید کنترل خنثی ش در میخوای زیاد و »
+20:13:46.687 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+20:13:47.463 [app] speak: 34 chars
+20:13:47.912 [app] live gemini-4-live ready in 441ms (prewarmed)
+20:13:48.513 [app] live gemini-4-live first audio in 1043ms
+20:13:51.137 [app] live gemini-4-live voice=Leda → 122402 bytes in 3666ms 
+20:13:51.447 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:13:51.510 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:13:51.530 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:13:51.543 [session] orb tap → end conversation (voice=listening running=false)
+20:13:51.544 [session] endVoiceSession(userStopped=true) from MainActivity.orbTapped:841
+20:13:51.568 [turn] capture end: cancelled, 0ms audio, voiced=0ms snr=0.0 rawSnr=0.0
+20:13:51.614 [session] ended: stage=listen turns=0 cancelled=true quiet=false
+20:13:52.130 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:13:52.142 [app] live transcript ready in 702ms
+20:13:52.245 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+20:13:52.256 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:13:52.256 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:13:57.501 [wake] final: name not in 7 guesses (top score 128.09, closest word distance 2) [voiced -30.9 dBFS, peak -13.9 dBFS, clipped 0.00%] guesses «چی می‌شد» | «چی میشه» | «آن را چی میشه» | «و آن را چی میشه» | «آن را»
+20:14:02.517 [wake] final: name not in 7 guesses (top score 146.77, closest word distance 3) [voiced -42.2 dBFS, peak -28.6 dBFS, clipped 0.00%] guesses «داشته باشیم» | «داشته باشه» | «داشته باشید» | «باشیم» | «داشته باشد»
+20:14:07.377 [wake] final: name not in 7 guesses (top score 108.98, closest word distance 2) [voiced -37.1 dBFS, peak -26.0 dBFS, clipped 0.00%] guesses «جان خود را جویا می‌شویم» | «مواجه می‌شویم» | «خونه رو می‌شویم» | «خونه رو می‌شوید» | «خود را جویا می‌شویم»
+20:14:07.377 [wake] vosk input gain 0.0 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:14:09.694 [wake] final: name not in 7 guesses (top score 57.88, closest word distance 2) [voiced -40.6 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «داد تا اشاره شد» | «دعایشان ارسال میشه» | «هایشان ارسال میشه» | «یافته‌هایشان ارسال میشه» | «دعایشان شد»
+20:14:12.916 [wake] final: name not in 7 guesses (top score 79.78, closest word distance 3) [voiced -39.7 dBFS, peak -27.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «فرسوده شده است» | «افسرده‌اش است» | «فرسوده است» | «فرسوده شهر است» | «افسرده است»
+20:14:27.751 [wake] final: name not in 7 guesses (top score 390.56, closest word distance 3) [voiced -34.9 dBFS, peak -7.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «در شبانه‌روز سراسر سواحل درخواست خود آدی» | «دکتر آن روز رخ نداد و فرانسوی سواحل درخو» | «دکتر نیاز آذری سراسر سواحل درخواست خود آ» | «در شبانه‌روز سراسر سواحل درخواست خود آدی» | «دکتر آن روز رخ نداد و فرانسوی سواحل درخو»
+20:14:27.937 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+20:14:28.599 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:14:28.704 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:14:28.750 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:14:29.306 [app] live transcript ready in 714ms
+20:14:32.615 [turn] speech onset at 3820ms (noise=28 thr=150 rms=259 prior=0)
+20:14:46.048 [turn] capture end: silence, 13740ms audio, voiced=4540ms snr=10.1 rawSnr=8.8
+20:14:46.840 [security] turn check: speaker=REJECTED score=0.14 frames=277 replay=NONE replayScore=0.24 lowBand=2.4dB (13740ms audio, spk compute 399ms, thr=0.45 reject<0.33)
+20:14:49.666 [gain] stt gain +18.0dB (voiced -39.8 → -22.7 dBFS)
+20:14:49.674 [stt] hedge after 4200ms (adaptive, 12 samples of gemini-3.5-flash-lite, 13740ms audio)
+20:14:52.910 [stt] context: confidence=0.94 uncertain=کوپکافه→کوپکافه(0.50) structured=true vocab=76 turns=6
+20:14:52.912 [app] latency: stt 6765ms (13740ms audio) path=gemini:gemini-3.5-flash-lite
+20:14:52.913 [app] timing: end-of-speech→stt 7766ms (end-of-speech wait 960ms)
+20:14:52.913 [stt] path=gemini:gemini-3.5-flash-lite chars=142 audio=13740ms text=«خب زمانبندیش حتماً مهم هست به خاطر اینکه یک چنین اقدامی اگر فرض بگیریم حتماً با …»
+20:14:53.081 [owner-lock] first turn: IGNORE (other voice) score=0.14 frames=277 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=rejected sessionVerified=false
+20:14:53.082 [app] owner-lock: IGNORE (other voice) score=0.14 frames=277 audio=13740ms clean=yes lowBand=2.4dB
+20:14:53.082 [app] owner-lock: turn ignored (other voice) speaker=REJECTED score=0.14 frames=277 replay=NONE replayScore=0.24
+20:14:53.117 [session] ended: stage=after-stt turns=0 cancelled=false quiet=true
+20:14:53.842 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:14:54.060 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:14:54.060 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:14:55.533 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+20:14:56.185 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:14:56.247 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:14:56.276 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:14:56.760 [turn] speech onset at 440ms (noise=52 thr=150 rms=851 prior=26)
+20:14:56.923 [app] live transcript ready in 741ms
+20:14:57.083 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+20:15:02.022 [turn] capture end: silence, 5560ms audio, voiced=1800ms snr=13.7 rawSnr=0.0
+20:15:02.143 [gain] stt gain +11.1dB (voiced -31.1 → -20.9 dBFS)
+20:15:02.150 [stt] hedge after 4200ms (adaptive, 13 samples of gemini-3.5-flash-lite, 5560ms audio)
+20:15:02.462 [security] turn check: speaker=REJECTED score=-0.03 frames=172 replay=NONE replayScore=0.29 lowBand=10.4dB (5560ms audio, spk compute 121ms, thr=0.45 reject<0.33)
+20:15:03.989 [stt] context: confidence=0.83 uncertain= structured=true vocab=76 turns=6
+20:15:03.991 [app] latency: stt 1859ms (5560ms audio) path=gemini:gemini-3.5-flash-lite
+20:15:03.991 [app] timing: end-of-speech→stt 2872ms (end-of-speech wait 980ms)
+20:15:03.991 [stt] path=gemini:gemini-3.5-flash-lite chars=39 audio=5560ms text=«نیست که در شرایطی که جنگ مستقیم هم باشه»
+20:15:04.137 [owner-lock] first turn: REPEAT (unsure → ask to repeat once) score=-0.03 frames=172 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=unsure sessionVerified=false
+20:15:04.137 [app] owner-lock: REPEAT (unsure → ask to repeat once) score=-0.03 frames=172 audio=5560ms clean=yes lowBand=10.4dB
+20:15:04.137 [app] owner-lock: turn ignored (unsure → ask to repeat once) speaker=REJECTED score=-0.03 frames=172 replay=NONE replayScore=0.29
+20:15:08.112 [app] latency: quick line local finished after 3944ms
+20:15:08.160 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+20:15:08.231 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:15:08.263 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:15:08.524 [turn] speech onset at 240ms (noise=65 thr=170 rms=505 prior=32)
+20:15:08.895 [app] live transcript ready in 739ms
+20:15:17.149 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+20:15:17.160 [turn] capture end: cancelled, 8880ms audio, voiced=6140ms snr=10.3 rawSnr=0.0
+20:15:17.199 [session] ended: stage=listen turns=1 cancelled=true quiet=false
+20:15:17.889 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:15:18.021 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:15:18.021 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:15:18.631 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+5 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+20:15:19.309 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:15:19.394 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:15:19.422 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:15:19.991 [app] live transcript ready in 690ms
+20:15:20.301 [turn] speech onset at 840ms (noise=57 thr=150 rms=214 prior=40)
+20:15:22.118 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+20:15:28.601 [turn] capture end: silence, 8600ms audio, voiced=4300ms snr=10.2 rawSnr=3.5
+20:15:28.724 [gain] stt gain +11.8dB (voiced -31.8 → -20.0 dBFS)
+20:15:28.731 [stt] hedge after 4200ms (adaptive, 14 samples of gemini-3.5-flash-lite, 8600ms audio)
+20:15:29.112 [security] turn check: speaker=VERIFIED score=0.66 frames=269 replay=NONE replayScore=0.37 lowBand=-4.2dB (8600ms audio, spk compute 182ms, thr=0.45 reject<0.33)
+20:15:32.934 [app] stt: no answer from gemini-3.5-flash-lite after 4203ms → second request gemini-3.1-flash-lite (fresh connection)
+20:15:34.516 [stt] context: confidence=0.83 uncertain=سارس→سارا(0.80), سدامش→صدامش(0.80) structured=true vocab=76 turns=6
+20:15:34.517 [app] latency: stt 5807ms (8600ms audio) path=gemini:gemini-3.5-flash-lite
+20:15:34.517 [app] timing: end-of-speech→stt 6810ms (end-of-speech wait 960ms)
+20:15:34.517 [stt] path=gemini:gemini-3.5-flash-lite chars=18 audio=8600ms text=«سارا صدامش قشنگ تر»
+20:15:34.660 [owner-lock] first turn: OWNER (owner verified) score=0.66 frames=269 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+20:15:34.660 [app] owner-lock: OWNER (owner verified) score=0.66 frames=269 audio=8600ms clean=yes lowBand=-4.2dB
+20:15:34.740 [security] voiceprint adapted from a clean runtime turn (6 adaptive samples, score 0.66, 269 frames)
+20:15:34.807 [mood] read none (none, signals=0, voice=slow/normal 0.7w/s -32dBFS)
+20:15:34.834 [duplex] mic open while working (task=true)
+20:15:34.894 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (0/2))
+20:15:34.962 [app] route: quick (short (3 words))
+20:15:34.962 [turn] route quick (short (3 words)) text=«صدامش قشنگ تر»
+20:15:36.826 [app] latency: step 1 quick gemini-3.5-flash-lite model=1857ms screen=5ms total=1878ms
+20:15:36.850 [action] media_control (action=volume_up) → [تأییدشده] صدا تنظیم شد.
+20:15:36.885 [turn] reply «صدا تنظیم شد.» (success=true)
+20:15:36.996 [barge-vad] onset hold: Velora's own sound (earcon until +618ms, ref=-1, speaking 32829ms) → no barge-in yet
+20:15:36.997 [voice] tone neutral (model=none, mood=none, userText=false)
+20:15:37.012 [app] speak: 13 chars
+20:15:37.016 [barge-vad] stats mic p50=73 p90=164 max=265 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=104 echoRatio=1.00
+20:15:37.084 [app] live gemini-4-live ready in 1ms (prewarmed)
+20:15:37.780 [app] live gemini-4-live first audio in 697ms
+20:15:37.780 [app] latency: turn→first audio 9071ms
+20:15:37.780 [app] timing: end-of-speech→first audio 10073ms (stt→first audio 3263ms)
+20:15:37.816 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+20:15:39.019 [barge-vad] stats mic p50=878 p90=9073 max=15349 ref p50=11662 thr p50=4118 coupling=0.20 floor=0 ERLE=1.6dB raw=6286 echoRatio=0.86
+20:15:39.472 [app] live gemini-4-live voice=Leda → 79682 bytes in 2388ms 
+20:15:39.482 [barge-vad] end: assistant stopped speaking, frames=223 maxMic=15349 maxMic/thr=31.32 onsets=0 cancels=0
+20:15:39.581 [barge-vad] AEC own: effective ERLE 1.4dB (NLMS 1.4dB, input coupling 0.19, echo frames=75, decided by feature=48 energy=30 frames)
+20:15:40.164 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:15:40.219 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:15:40.247 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:15:40.845 [app] live transcript ready in 688ms
+20:15:42.323 [turn] speech onset at 2040ms (noise=98 thr=256 rms=1718 prior=51)
+20:15:44.718 [turn] capture end: silence, 2700ms audio, voiced=720ms snr=13.6 rawSnr=13.1
+20:15:44.845 [gain] stt gain +11.5dB (voiced -31.5 → -20.0 dBFS)
+20:15:44.862 [stt] hedge after 4200ms (adaptive, 15 samples of gemini-3.5-flash-lite, 2700ms audio)
+20:15:45.142 [security] turn check: speaker=VERIFIED score=0.58 frames=68 replay=NONE lowBand=-8.3dB (2700ms audio, spk compute 67ms, thr=0.45 reject<0.33)
+20:15:47.026 [stt] context: confidence=0.99 uncertain= structured=true vocab=76 turns=6
+20:15:47.027 [app] latency: stt 2189ms (2700ms audio) path=gemini:gemini-3.5-flash-lite
+20:15:47.027 [app] timing: end-of-speech→stt 3171ms (end-of-speech wait 940ms)
+20:15:47.027 [stt] path=gemini:gemini-3.5-flash-lite chars=4 audio=2700ms text=«سارا»
+20:15:47.061 [owner-lock] turn is only the name «سارا» → not gated (nothing to execute); the next command is checked
+20:15:47.139 [app] wake: bare name (name again mid-conversation) → greeting «سلام، بفرمایید.» (cached), then listening 8000ms
+20:15:49.039 [app] latency: quick line local finished after 1884ms
+20:15:49.078 [app] latency: greeting done in 1937ms
+20:15:49.150 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+20:15:49.234 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:15:49.280 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:15:49.841 [app] live transcript ready in 697ms
+20:15:50.016 [turn] speech onset at 720ms (noise=67 thr=176 rms=1501 prior=63)
+20:15:52.833 [turn] capture end: silence, 3120ms audio, voiced=1240ms snr=12.8 rawSnr=12.4
+20:15:52.952 [gain] stt gain +11.2dB (voiced -31.2 → -20.0 dBFS)
+20:15:52.968 [stt] hedge after 4200ms (adaptive, 16 samples of gemini-3.5-flash-lite, 3120ms audio)
+20:15:53.236 [security] turn check: speaker=VERIFIED score=0.62 frames=89 replay=NONE lowBand=-3.5dB (3120ms audio, spk compute 65ms, thr=0.45 reject<0.33)
+20:15:55.742 [stt] context: confidence=0.94 uncertain= structured=true vocab=76 turns=6
+20:15:55.743 [app] latency: stt 2799ms (3120ms audio) path=gemini:gemini-3.5-flash-lite
+20:15:55.744 [app] timing: end-of-speech→stt 3597ms (end-of-speech wait 760ms)
+20:15:55.744 [stt] path=gemini:gemini-3.5-flash-lite chars=14 audio=3120ms text=«صدامش قشنگ‌تره»
+20:15:55.898 [owner-lock] turn 3: OWNER (owner verified) score=0.62 frames=89 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+20:15:55.899 [app] owner-lock: OWNER (owner verified) score=0.62 frames=89 audio=3120ms clean=yes lowBand=-3.5dB
+20:15:56.054 [duplex] mic open while working (task=true)
+20:15:56.091 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (1/2))
+20:15:56.194 [app] route: quick (short (3 words))
+20:15:56.194 [turn] route quick (short (3 words)) text=«صدامش قشنگ‌تره»
+20:15:57.519 [app] latency: step 1 quick gemini-3.5-flash-lite model=1315ms screen=8ms total=1340ms
+20:15:57.569 [action] media_control (action=volume_up) → [تأییدشده] صدا تنظیم شد.
+20:15:57.610 [turn] reply «صدا تنظیم شد.» (success=true)
+20:15:57.708 [voice] tone neutral (model=none, mood=none, userText=false)
+20:15:57.718 [barge-vad] onset hold: Velora's own sound (earcon until +608ms, ref=-1, speaking 10563ms) → no barge-in yet
+20:15:57.723 [app] speak: 13 chars
+20:15:57.807 [app] live gemini-4-live ready in 0ms (prewarmed)
+20:15:58.198 [barge-vad] stats mic p50=170 p90=8547 max=15215 ref p50=-1 thr p50=574 coupling=0.60 floor=0 raw=6088 echoRatio=1.00
+20:15:58.373 [app] live gemini-4-live first audio in 565ms
+20:15:58.373 [app] latency: turn→first audio 5429ms
+20:15:58.374 [app] timing: end-of-speech→first audio 6228ms (stt→first audio 2631ms)
+20:15:58.418 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+20:16:00.208 [barge-vad] stats mic p50=1724 p90=5841 max=18342 ref p50=9941 thr p50=2933 coupling=0.49 floor=0 ERLE=0.5dB raw=87 echoRatio=1.50
+20:16:00.328 [app] live gemini-4-live voice=Leda → 92160 bytes in 2520ms 
+20:16:00.339 [barge-vad] end: assistant stopped speaking, frames=207 maxMic=18342 maxMic/thr=26.50 onsets=0 cancels=0
+20:16:00.437 [barge-vad] AEC own: effective ERLE 0.5dB (NLMS 0.5dB, input coupling 0.21, echo frames=73, decided by feature=57 energy=32 frames)
+20:16:01.016 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+20:16:01.097 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:16:01.135 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:16:01.730 [app] live transcript ready in 720ms
+20:16:01.842 [turn] speech onset at 680ms (noise=87 thr=226 rms=306 prior=65)
+20:16:12.579 [turn] capture end: silence, 11040ms audio, voiced=3080ms snr=4.1 rawSnr=3.2
+20:16:12.710 [gain] stt gain +18.0dB (voiced -40.0 → -22.5 dBFS)
+20:16:12.729 [stt] hedge after 4200ms (adaptive, 17 samples of gemini-3.5-flash-lite, 11040ms audio)
+20:16:13.084 [security] turn check: speaker=REJECTED score=0.17 frames=153 replay=NONE lowBand=-2.1dB (11040ms audio, spk compute 154ms, thr=0.45 reject<0.33)
+20:16:16.932 [app] stt: no answer from gemini-3.5-flash-lite after 4203ms → second request gemini-3.1-flash-lite (fresh connection)
+20:16:17.418 [stt] context: confidence=0.82 uncertain=کلثوم چهرازاد→کلثوم چهرازاد(0.50) structured=true vocab=76 turns=6
+20:16:17.419 [app] latency: stt 4724ms (11040ms audio) path=gemini:gemini-3.5-flash-lite
+20:16:17.419 [app] timing: end-of-speech→stt 5658ms (end-of-speech wait 900ms)
+20:16:17.419 [stt] path=gemini:gemini-3.5-flash-lite chars=180 audio=11040ms text=«امروز دادگاه دوم پرونده کلثوم چهرازاد با حضور وکلای گاسپنتر، رضای بیژن‌نیا، ولی‌…»
+20:16:17.567 [owner-lock] turn 4: REPEAT (unsure → ask to repeat once) score=0.17 frames=153 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=unsure sessionVerified=true
+20:16:17.568 [app] owner-lock: REPEAT (unsure → ask to repeat once) score=0.17 frames=153 audio=11040ms clean=yes lowBand=-2.1dB
+20:16:17.568 [app] owner-lock: turn ignored (unsure → ask to repeat once) speaker=REJECTED score=0.17 frames=153 replay=NONE
+20:16:21.506 [app] latency: quick line local finished after 3905ms
+20:16:21.609 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+20:16:21.653 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+20:16:21.670 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+20:16:22.241 [turn] speech onset at 540ms (noise=87 thr=227 rms=260 prior=81)
+20:16:22.273 [app] live transcript ready in 671ms
+20:16:28.769 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=listening, queue=0, request=«صدامش قشنگ‌تره»)
+20:16:28.771 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:322
+20:16:28.781 [turn] capture end: cancelled, 6840ms audio, voiced=1900ms snr=3.6 rawSnr=4.4
+20:16:28.847 [session] ended: stage=listen turns=4 cancelled=true quiet=false
+20:16:29.575 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:16:29.701 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:16:29.701 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:16:33.243 [wake] final: name not in 7 guesses (top score 106.63, closest word distance 2) [voiced -33.1 dBFS, peak -20.2 dBFS, clipped 0.00%] guesses «خب اون درمان رو» | «خب زندگی مان رو» | «خب زندگی مان را» | «خب من درمان رو» | «خب زندگی آنان را»
+20:16:36.579 [wake] final: name not in 5 guesses (top score 80.98, closest word distance 4) [voiced -40.9 dBFS, peak -26.5 dBFS, clipped 0.00%] guesses «خوب» | «خب» | «خوبه» | «خون» | «»
+20:16:36.580 [wake] vosk input gain 0.0 → 9.1dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:16:48.269 [wake] final: name not in 7 guesses (top score 327.34, closest word distance 2) [voiced -34.6 dBFS, peak -15.4 dBFS, clipped 0.00%, vosk gain +9.1dB] guesses «خونه‌ام شده تا اینجا مشکلی برای رو می‌کش» | «خونه‌ام شده تا اینجا مشکلی برای رو می‌کش» | «خونه‌ام شده را اینجوری مشتری برای رو می‌» | «خونه‌ام شده تا اینجا مشکلی برای رو می‌کش» | «خونه‌ام شده را اینجوری مثل بقیه رو می‌کش»
+20:16:48.269 [wake] vosk input gain 9.1 → 10.6dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:16:53.541 [wake] final: name not in 7 guesses (top score 161.60, closest word distance 2) [voiced -38.8 dBFS, peak -26.1 dBFS, clipped 0.00%, vosk gain +10.6dB] guesses «خبر دار نتایج آزمایشات جلوی قم با یه بار» | «خبر دار نتایج آزمایشا رو جلوی قم با یه ب» | «خبر داد نتایج آزمایشات جلوی قم با یه بار» | «خبر دار نتایج آزمایشات جلیقه و یه بار شو» | «خبر دار نتایج آزمایشات جلوی رو با یه بار»
+20:17:02.923 [wake] final: name not in 7 guesses (top score 230.98, closest word distance 3) [voiced -38.3 dBFS, peak -13.3 dBFS, clipped 0.00%, vosk gain +10.6dB] guesses «من حرف پرداخته‌شده است و آزادی یخورده فر» | «من حرف پرداخت‌شده است و آزادی یخورده فرم» | «من حرف پرداخته‌شده است و آزادی یخورده فر» | «من حرف پرداخت‌شده است و آزادی یخورده فرم» | «من حرف پرداخته‌شده است و آزادی یخورده فر»
+20:17:02.923 [wake] vosk input gain 10.6 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:17:13.968 [wake] final: name not in 7 guesses (top score 315.79, closest word distance 2) [voiced -38.2 dBFS, peak -25.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سه جمله با من شد تو فصل تو این اوضاع کمی» | «سه جمله با من شد تو فصل تو این اوضاع کمی» | «سه جمله با من شد تو فصل تو این اوضاع کمی» | «سه جمله با مثل تو خشگل تو این اوضاع کمی » | «تو جمله با من شد تو فصل تو این اوضاع کمی»
+20:17:15.989 [wake] final: name not in 2 guesses (top score 51.75, closest word distance 4) [voiced -43.9 dBFS, peak -31.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مختلف و» | «مختلف و و»
+20:17:19.208 [wake] final: name not in 7 guesses (top score 84.24, closest word distance 3) [voiced -45.0 dBFS, peak -31.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شناسایی محل به ما بده» | «شناسایی محل به ما داده» | «شناسایی محل» | «شناسایی محل بده» | «شناسایی کنند»
+20:17:29.414 [wake] final: name not in 7 guesses (top score 308.58, closest word distance 2) [voiced -42.8 dBFS, peak -28.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «این دوباره سلامتیش دست بلند نکن رسانی بع» | «این دوباره سلامتیش دست بلند نکن سال بعد » | «این دوباره یک علامت سی دست بلند نکن رسان» | «این دوباره سلامتیش دست بلند نکن رسانی بع» | «این دوباره یک علامت سی دست بلند نکن سال »
+20:17:39.872 [wake] final: name not in 7 guesses (top score 344.21, closest word distance 2) [voiced -42.4 dBFS, peak -27.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اصولی بکنم پی پی گیری بدونم پیشینه بکنم » | «واسه چی بخونم پی پی گیری بدونم پیشینه بک» | «اصولی بکنم پی پی گیری بدونم پیشینه بکنم » | «اصولی بکنم پی پی گیری بدونم پیشینه بکنم » | «واسه چی بخونم پی پی گیری بدونم پیشینه بک»
+20:17:43.645 [wake] final: name not in 7 guesses (top score 108.01, closest word distance 2) [voiced -42.3 dBFS, peak -31.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جان خودشان آشنا بشی البته بودی» | «یالا خودشون آشنا بشی البته بودی» | «جان خودشان آشنا بشی البته بعدی» | «جون خودشون آشنا بشی البته بودی» | «جان خودشان آشنا بشی الان بودی»
+20:17:48.485 [wake] final: name not in 7 guesses (top score 123.76, closest word distance 3) [voiced -42.9 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «رخداد بدون هشدار قبلی اومد» | «رخداد هشدار حوصله یک اومد» | «رخداد هشدار حصول یک اومد» | «رخداد هشدار حوزه یک اومد» | «رخداد هشدار حسن یک اومد»
+20:17:55.705 [wake] final: name not in 7 guesses (top score 213.10, closest word distance 2) [voiced -41.1 dBFS, peak -27.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «استان کره ماست و سوزان روشن و بعد بعدی ا» | «و ثابت کردن ماست و سوزان روشن و بعد بعدی» | «استاد کردن ماست و سوزان روشن و بعد بعدی » | «استان کره ماست و سوزان روشن و بعد و بلیط» | «استان کره ماست و سوزان روشن و بعد و بلیط»
+20:17:58.813 [wake] final: name not in 7 guesses (top score 74.23, closest word distance 3) [voiced -42.5 dBFS, peak -29.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جین سو کوئن ببین یک نیست» | «جین سو کوئن ببین یک» | «جین سو کوئن ببین یه» | «جین سو کوئن ببین یک میخونه» | «جین سو کوئن نیست»
+20:18:01.661 [wake] final: name not in 4 guesses (top score 68.33, closest word distance 3) [voiced -44.6 dBFS, peak -30.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نخبه» | «آشنا نیستم نخبه» | «موسی نخبه» | «سه نقطه»
+20:18:10.269 [wake] final: name not in 7 guesses (top score 245.67, closest word distance 2) [voiced -43.3 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سه بار صنعتی آیا آماده سازی و آزمایش یک » | «سه بار صنعتی آیا آماده سازی و آزمایشی هس» | «و صدا صنعتی آیا آماده سازی و آزمایش یک ا» | «سه بار صنعتی آیا آماده سازی برای آزمایش » | «و صدا صنعتی آیا آماده سازی و آزمایشی هست»
+20:18:13.198 [wake] final: name not in 7 guesses (top score 90.25, closest word distance 3) [voiced -41.1 dBFS, peak -27.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «یا فرزان یکی ازون» | «یا فرزند یکی ازون» | «بیا فرزان یکی ازون» | «بیا فرزند یکی ازون» | «یا فرضا یکی ازون»
+20:18:15.613 [wake] final: name not in 7 guesses (top score 66.20, closest word distance 2) [voiced -43.5 dBFS, peak -31.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شکل یک چیزی برام میشه» | «شکل یک چیزی برا میشه» | «شکل یه چیزی برات میشه» | «شکل یک چیزی برات میشه» | «یک چیزی برام میشه»
+20:18:17.323 [wake] final: name not in 7 guesses (top score 47.96, closest word distance 2) [voiced -46.2 dBFS, peak -32.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «واسه چیزی میشه» | «واسه چیز میشه» | «واسه چی میشه» | «واقع چیزی میشه» | «واسه چیزو میشه»
+20:18:19.336 [wake] final: name not in 2 guesses (top score 74.01, closest word distance 3) [voiced -39.3 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اگر این باشه نیست» | «اگر این باشه»
+20:18:25.227 [wake] final: name not in 7 guesses (top score 156.84, closest word distance 3) [voiced -42.9 dBFS, peak -30.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «درسته یا خرد در پشت صحنه اشغال بگی فسفر » | «درسته یا خرد در پشت صحنه اشغال بگی فسفر» | «درسته یا خرد در پشت صحنه اشباع بگی فسفر » | «درسته یا خرد در پشت صحنه اشباع بگی فسفر» | «درسته یا خرد در پشت صحنه بگی فسفر ید»
+20:18:30.759 [wake] final: name not in 7 guesses (top score 185.32, closest word distance 3) [voiced -43.1 dBFS, peak -29.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اوه و اسیر موشکی و مسیر آزمایش انفجار هس» | «اوه و اسیر موشک یا مسیح آزمایش انفجار هس» | «ما و اسیر موشکی و مسیر آزمایش انفجار هست» | «اوه و اسیر موشکی و مسیر آزمایش انفجار هس» | «ما و اسیر موشک یا مسیح آزمایش انفجار هست»
+20:18:39.777 [wake] final: name not in 7 guesses (top score 238.10, closest word distance 3) [voiced -42.6 dBFS, peak -28.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و نه نه به اخبار گوش نکنی داخل سیاست آب » | «و نه نه به آن گوش نکنی داخل سیاست آب می‌» | «نه نه به اخبار گوش نکنی داخل سیاست آب می» | «و نه نه به اخبار گوش نکنی داخل سیاست آب » | «و نه نه به اخبار گوش نکنی داخل سیاست آب »
+20:18:44.163 [wake] final: name not in 6 guesses (top score 138.93, closest word distance 3) [voiced -42.6 dBFS, peak -31.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مرد سالاری به آمریکا نه» | «مرد سالاری به آمریکا» | «مرد سالاری به آمریکایی نه» | «مرد سالاری به آمریکایی» | «مرد سالاری به امریکا نه»
+20:18:52.613 [wake] final: name not in 7 guesses (top score 255.04, closest word distance 2) [voiced -43.3 dBFS, peak -30.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «با اعتراضات آشوب‌های داخلی که موازی سواد» | «با اعتراضات آشوب‌های داخلی که مردها ثواب» | «با اعتراض آشوب‌های داخلی که موازی سواد ر» | «با اعتراضات آشوب‌های داخلی که موازی سواد» | «با اعتراضات آشوب‌های داخلی که موازی سواد»
+20:18:57.655 [wake] final: name not in 7 guesses (top score 152.42, closest word distance 2) [voiced -42.3 dBFS, peak -29.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «وهمین طور ناخواسته یا خواسته برام خیلی م» | «وهمین طور ناخواسته یا خواسته برام خیلی» | «وهمین طور ناخواسته یا خواسته برام خیلی م» | «وهمین طور ناخواسته یا خواسته برام خیلی م» | «وهمین طور ناخواسته یا خواسته برام خیلی و»
+20:19:05.528 [wake] final: name not in 7 guesses (top score 210.71, closest word distance 2) [voiced -42.9 dBFS, peak -26.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سلام بر طبق دستورالعمل اصولی را قبل از ا» | «سلام بر طبق دستورالعمل اصولی را قبل از ا» | «الان بر طبق دستورالعمل اصولی را قبل از ا» | «سلام بر طبق دستورالعمل اصولی را قبل از ا» | «الان بر طبق دستورالعمل اصولی را قبل از ا»
+20:19:09.391 [wake] final: name not in 7 guesses (top score 114.27, closest word distance 3) [voiced -30.5 dBFS, peak -19.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «عمل باقی‌مانده اینترنت رو حفظ کن» | «عمل باقیمانده اینترنت رو حفظ کن» | «عمل باقی‌مانده جمله درستش کن» | «عمل باقیمانده جمله درستش کن» | «عمل باقی نمونده اینترنت رو حفظ کن»
+20:19:23.554 [wake] final: name not in 7 guesses (top score 411.54, closest word distance 2) [voiced -40.5 dBFS, peak -21.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اینجا بیشتر علم خرد شده و حسابی ضعیف‌تر » | «اینجا بیشتر هلن خرد شده و حسابی ضعیف‌تر » | «اینجا بیشتر علم خرد شده و حسابی ضعیف‌تر » | «اینجا بیشتر علمی خرد شده و حسابی ضعیف‌تر» | «اینجا بیشتر علم خرد شده و حسابی زنگ زد و»
+20:19:41.816 [wake] final: name not in 7 guesses (top score 498.01, closest word distance 2) [voiced -42.5 dBFS, peak -20.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آن سازمان ما بالا ببره سیاست زور و فشار » | «آن ساخت انواع بالا ببره سیاست زور و فشار» | «آن سازمان ما بالا ببره سیاست زور و فشار » | «آن ساخت انواع بالا ببره سیاست زور و فشار» | «آن سازمان ما بالا ببره سیاست زور وقتی شب»
+20:19:57.958 [wake] final: name not in 7 guesses (top score 694.49, closest word distance 1) [voiced -27.6 dBFS, peak -14.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آن زارع گوش بده کانتینر دور جدیدی از به » | «آن زارع گوش بده کانتینر دور جدیدی از به » | «آن زارع گوش بده کانتینر و جدیدی از به چه» | «آن زارع گوش بده کانتینر و جدیدی از به چه» | «آن زارع گوش بده کانتینر دور جدیدی از به »
+20:20:00.562 [wake] final: name not in 7 guesses (top score 71.61, closest word distance 3) [voiced -42.6 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نظر منجر به زنگ می‌زنی» | «نظر منجر به زنگ بزنی» | «نظر منجر به زر می‌زنی» | «نظر من ضربه زد» | «نظر منجر به ضربه زدی»
+20:20:03.003 [wake] final: name not in 7 guesses (top score 51.22, closest word distance 3) [voiced -46.3 dBFS, peak -32.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آمار واسطه عزت برسه» | «آورد واسطه عزت برسه» | «عنوان واسطه عزت برسه» | «مامان واسطه عزت برسه» | «آمار واسطه عزت و عربستان»
+20:20:06.116 [wake] final: name not in 7 guesses (top score 77.66, closest word distance 2) [voiced -44.0 dBFS, peak -27.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بررسی اثر مادر رفته است» | «بررسی اثر ما در رفته است» | «از آنها در رفته است» | «بررسی اثر مادر رسیده است» | «اثر مادر رفته است»
+20:20:08.809 [wake] final: name not in 7 guesses (top score 69.95, closest word distance 3) [voiced -41.3 dBFS, peak -30.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «دست‌کم در و» | «دست‌کم درباره و» | «دو قدم بردارد و» | «دهندگان درباره و» | «دهندگان در و»
+20:20:10.802 [wake] final: name not in 2 guesses (top score 41.48, closest word distance 3) [voiced -41.4 dBFS, peak -29.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «از» | «از نه»
+20:20:12.493 [wake] final: name not in 2 guesses (top score 37.71, closest word distance 3) [voiced -43.1 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آقای موسوی» | «موسوی»
+20:20:15.530 [wake] final: name not in 7 guesses (top score 69.58, closest word distance 3) [voiced -44.4 dBFS, peak -31.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «الان جواب می‌دهد» | «الان دوازده هزار» | «الان جواب میدم» | «بعد از دوازده هزار» | «علائم زوال بودند»
+20:20:30.184 [wake] final: name not in 7 guesses (top score 442.57, closest word distance 2) [voiced -40.4 dBFS, peak -19.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «من تا الان در واقع زیر ساختهای اصلی ما س» | «من تا الان در واقع زیرساخت‌های هستی با م» | «من تا الان در واقع زیر ساختهای اصلی ما س» | «من تا الان در واقع زیرساخت‌های هستی با م» | «من تا الان در واقع زیرساخت‌های هستی با م»
+20:20:31.679 [wake] final: name not in 1 guesses (top score 43.14, closest word distance 4) [voiced -42.0 dBFS, peak -26.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «احساس می‌شود»
+20:20:42.223 [wake] final: name not in 7 guesses (top score 335.21, closest word distance 2) [voiced -42.9 dBFS, peak -26.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اما الان با این پدیده دیگری را محاصره اق» | «اما الان با این پدیده دیگری را محاصره اق» | «اما الان با این پدیده دیگری را محاصره اق» | «اما الان با این پدیده دیگری را محاصره اق» | «اما الان با این پدیده دیگری را محاصره اق»
+20:20:49.105 [wake] final: name not in 7 guesses (top score 194.37, closest word distance 3) [voiced -32.9 dBFS, peak 0.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آزاد قبلی و بعدی شایسته ستایش و است برمی» | «آزاد قبلی و بعدی شایسته ستایش و است برمی» | «آزاد قبلی و بعدی شایسته ستایش و است برمی» | «آزاده قبلی و بعدی شایسته ستایش و است برم» | «آزاده قبلی و بعدی شایسته ستایش و است برم»
+20:20:57.057 [wake] final: name not in 7 guesses (top score 275.38, closest word distance 2) [voiced -43.3 dBFS, peak -27.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «که دولت چرا منتظر تصویر بیشتره محاصره اق» | «که دولت چرا منتظر تاثیر بیشتری محاصره اق» | «که دولت چرا منتظر تاثیر بیشتری به محاصره» | «که صورت چرا منتظر تصویر بیشتره محاصره اق» | «که صورت چرا منتظر تاثیر بیشتری محاصره اق»
+20:21:14.698 [wake] final: name not in 7 guesses (top score 565.20, closest word distance 2) [voiced -39.6 dBFS, peak -16.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اومدن آثار باستانی است و بوی صابون خوبیس» | «اومدن آثار باستانی است و بوی صابون خوبیس» | «اومدن آثار باستانی است و بوی صابون خوبیس» | «اومدن آثار باستانی است و بوی صابون خوبیس» | «اومدن آثار باستانی است و بوی صابون خوبی »
+20:21:21.843 [wake] final: name not in 7 guesses (top score 206.09, closest word distance 3) [voiced -39.9 dBFS, peak -13.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «توماس اقتصادی موریسون و شده در دیوار می‌» | «توماس اقتصادی موریسون و شده در دیوار می‌» | «توماس اقتصادی موریسون و شده در دیوار می‌» | «توماس اقتصادی موریسون و شده در دیوار می‌» | «توماس اقتصادی موریسون و شده در دیوار می‌»
+20:21:21.975 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+20:21:24.615 [wake] final: name not in 7 guesses (top score 92.28, closest word distance 2) [voiced -41.5 dBFS, peak -29.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «احساس خفگی می‌شناسم» | «احساس خفگی داد می‌شناسم» | «احساس خفگی در می‌شناسم» | «احساس خفگی دو می‌شناسم» | «احساس خفگی دارید می‌شناسم»
+20:21:34.738 [wake] final: name not in 7 guesses (top score 354.69, closest word distance 2) [voiced -41.5 dBFS, peak -29.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «دوران این اتفاق به نظر من یک رخداد جدید » | «دوران این اتفاق به نظر من یک رخداد جدید » | «دوران این اتفاق بنظر من یک رخداد جدید و » | «دوران این اتفاق به نظر من یک رخداد جدید » | «دوران این اتفاق بنظر من یک رخداد جدید قص»
+20:21:47.353 [wake] final: name not in 7 guesses (top score 314.57, closest word distance 2) [voiced -43.1 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «علامت‌های کارمندان دولت جدید به زودی جدی» | «علامت‌های کارمندان دولت جدید به سود جدید» | «علامت‌های کارمندان دولت جدید به زودی جدی» | «علامت‌های کارمندان دولت جدید بسازه چیزای» | «علامت‌های کارمندان دولت جدید به سود جدید»
+20:21:52.507 [wake] final: name not in 4 guesses (top score 139.43, closest word distance 3) [voiced -38.4 dBFS, peak -16.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «ما در» | «ما» | «مادر» | «مادرم»
+20:21:55.642 [wake] final: name not in 7 guesses (top score 66.74, closest word distance 2) [voiced -40.2 dBFS, peak -20.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «تو داری آمریکا» | «تو داری آمریکا است» | «تو داری آمریکا ضربه» | «تو داری آمریکا هستم» | «داری آمریکا»
+20:21:57.421 [wake] final: name not in 7 guesses (top score 38.50, closest word distance 3) [voiced -42.9 dBFS, peak -28.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بحث سلامت باد» | «مغز سلامت باد» | «تبصره بیست عوامل» | «پس از سلامت باد» | «تبصره سلامت باد»
+20:22:03.727 [wake] final: name not in 7 guesses (top score 150.32, closest word distance 2) [voiced -40.2 dBFS, peak -24.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اتوبوس توسط سال نود و سه» | «بازم بیست و سه سال نود و سه» | «سپس سال نود و سه» | «بیست و سه سال نود و سه» | «بازم توسط سال نود و سه»
+20:22:10.894 [wake] final: name not in 7 guesses (top score 183.63, closest word distance 2) [voiced -33.3 dBFS, peak -6.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «موسسه سال دو هزار و نهصد و نود و چهار اس» | «موسسه سال دو هزار و نهصد و نود و چهار اس» | «موسسه سال دو هزار و نهصد و نود و چهار اس» | «موسسه سال دو هزار و نهصد و نود و چهار اس» | «موسسه سال دو هزار و نهصد و نود و چهار سا»
+20:22:15.369 [wake] final: name not in 7 guesses (top score 102.11, closest word distance 3) [voiced -44.0 dBFS, peak -30.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «هستند و زحمات خالصانه علی» | «هستند و سهامی خاص سهامی خاص» | «سهامی خاص سهامی خاص» | «هستند و زحمات خالصانه» | «در زحمات خالصانه علی»
+20:22:20.872 [wake] final: name not in 7 guesses (top score 139.40, closest word distance 2) [voiced -37.7 dBFS, peak -12.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آزاد و او به شما یاد خواهیم بود» | «آزاد و به شما یاد خواهیم بود» | «آزاد و و به شما یاد خواهیم بود» | «آزاد او به شما یاد خواهیم بود» | «بابا زد و او به شما یاد خواهیم بود»
+20:22:28.113 [wake] final: name not in 7 guesses (top score 196.23, closest word distance 2) [voiced -43.9 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «خصوص اما بگذار سالهاست اونها برنامه ابوم» | «است اما بگذار سالهاست اونها برنامه ابومن» | «او می‌خواست اما بگذار سالهاست اونها برنا» | «می‌خواست اما بگذار سالهاست اونها برنامه » | «اما بگذار سالهاست اونها برنامه ابومنصور »
+20:22:30.870 [wake] final: name not in 7 guesses (top score 77.86, closest word distance 3) [voiced -41.4 dBFS, peak -26.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و درمان‌های آذربایجان» | «و درماه‌های آذربایجان» | «و درمان آذربایجان» | «و در ماه‌های آذربایجان» | «و درمان آن آذربایجان»
+20:22:38.374 [wake] final: name not in 4 guesses (top score 62.59, closest word distance 3) [voiced -39.0 dBFS, peak -23.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و» | «اون» | «اوه» | «»
+20:22:48.054 [wake] final: name not in 3 guesses (top score 134.35, closest word distance 3) [voiced -26.1 dBFS, peak -1.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «این طرفه» | «از این طرفه» | «اینطور که»
+20:22:51.914 [app] wake: playback started (stage-1 sensitivity 100)
+20:22:51.918 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:22:53.930 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:22:54.691 [wake] final: name not in 7 guesses (top score 225.60, closest word distance 2) [voiced -17.9 dBFS, peak 0.0 dBFS, clipped 0.02%, vosk gain +12.0dB] guesses «چی چی» | «چیکار داری چی» | «چیکار داری چی شده» | «چیکار کنیم چی» | «اگرچه»
+20:23:07.902 [app] wake: playback started (stage-1 sensitivity 100)
+20:23:07.903 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:23:10.902 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:23:11.386 [wake] final: name not in 7 guesses (top score 220.70, closest word distance 3) [voiced -18.3 dBFS, peak 0.0 dBFS, clipped 0.02%, vosk gain +12.0dB] guesses «چی کانتینر چهل فوتی در» | «چه کانتینر چهل فوتی در» | «چی کانتینر چهل و دو» | «چه کانتینر چهل و دو» | «که کانتینر چهل فوتی در»
+20:23:16.328 [wake] final: no result
+20:24:11.814 [wake] final: no result
+20:24:16.886 [wake] final: no result
+20:25:12.355 [wake] final: no result
+20:25:17.320 [wake] final: no result
+20:25:22.424 [wake] final: no result
+20:26:07.900 [wake] final: name not in 2 guesses (top score 156.25, closest word distance 3) [voiced -36.2 dBFS, peak -18.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «» | «است»
+20:26:17.862 [wake] final: no result
+20:26:22.902 [wake] final: no result
+20:26:35.909 [app] wake: playback started (stage-1 sensitivity 100)
+20:26:35.909 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:26:37.303 [wake] energy onset over playback (level=5584 floor=1650) → fresh segment
+20:26:38.280 [wake] final (energy-gated): name not in 2 guesses (top score 60.47, closest word distance 2) (playback) [voiced -18.5 dBFS, peak 0.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «چرا که در نظر» | «چرا که درنظر»
+20:26:38.280 [wake] vosk input gain 12.0 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:26:39.069 [wake] energy onset over playback (level=4984 floor=1650) → fresh segment
+20:26:39.637 [wake] final (energy-gated): name not in 2 guesses (top score 62.76, closest word distance 4) (playback) [voiced -16.7 dBFS, peak -1.5 dBFS, clipped 0.00%] guesses «فلز فلزی بلند» | «فلز فلزی بله»
+20:26:41.689 [wake] energy onset over playback (level=2933 floor=1007) → fresh segment
+20:26:43.865 [wake] final (energy-gated): name not in 7 guesses (top score 188.86, closest word distance 2) (playback) [voiced -14.6 dBFS, peak 0.0 dBFS, clipped 0.07%] guesses «کانکس کانتینر چهل فوتی در نظر بگیر» | «کان کانتینر چهل فوتی در نظر بگیر» | «کن کانتینر چهل فوتی در نظر بگیر» | «کانکس کانتینر چهل فوتی را در نظر بگیر» | «کانکس کانتینر چهل فوتی رو در نظر بگیر»
+20:26:44.283 [wake] energy onset over playback (level=2710 floor=1010) → fresh segment
+20:26:46.329 [wake] final (energy-gated): name not in 3 guesses (top score 118.21, closest word distance 3) (playback) [voiced -13.5 dBFS, peak 0.0 dBFS, clipped 0.12%] guesses «جعبه‌های فلزی بلند» | «جان جعبه‌های فلزی بلند» | «جعبه‌ی فلزی بلند»
+20:26:47.218 [wake] energy onset over playback (level=3445 floor=287) → fresh segment
+20:26:49.950 [wake] final (energy-gated): name not in 7 guesses (top score 218.93, closest word distance 2) (playback) [voiced -16.7 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «یه کانتینر چهل فوتی در نظر بگیر همون» | «یک کانتینر چهل فوتی در نظر بگیر همون» | «یه کانتینر چهل فوتی را در نظر بگیر همون» | «یه یه کانتینر چهل فوتی در نظر بگیر همون» | «یه کانتینر چهل فوتی رو در نظر بگیر همون»
+20:26:50.178 [wake] energy onset over playback (level=3409 floor=287) → fresh segment
+20:26:52.143 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:26:52.706 [wake] final: name not in 1 guesses (top score 139.86, closest word distance 4) [voiced -15.7 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «جعبه‌های فلزی بلند»
+20:27:11.141 [app] wake: playback started (stage-1 sensitivity 100)
+20:27:11.141 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:27:14.659 [wake] energy onset over playback (level=3778 floor=1864) → fresh segment
+20:27:15.220 [wake] final (energy-gated): name not in 1 guesses (top score 68.28, closest word distance 4) (playback) [voiced -19.8 dBFS, peak -0.0 dBFS, clipped 0.00%] guesses «فلز فلزی بلند»
+20:27:16.973 [wake] energy onset over playback (level=1780 floor=530) → fresh segment
+20:27:19.798 [wake] final (energy-gated): name not in 7 guesses (top score 184.52, closest word distance 2) (playback) [voiced -13.1 dBFS, peak 0.0 dBFS, clipped 0.19%] guesses «کانتینر چهل فوت رو در نظر بگیر همون» | «کانتینر چهل فوتی در نظر بگیر همون» | «کانتینر چهل فوت را در نظر بگیر همون» | «کانتینر چهل فوت رو در نظر بگیر» | «کانتینر چهل فوتی در نظر بگیر»
+20:27:20.012 [wake] energy onset over playback (level=6218 floor=530) → fresh segment
+20:27:21.830 [wake] final (energy-gated): name not in 2 guesses (top score 101.19, closest word distance 3) (playback) [voiced -10.5 dBFS, peak 0.0 dBFS, clipped 0.53%] guesses «جعبه فلزی بلند» | «جعبه‌های فلزی بلند»
+20:27:22.583 [wake] energy onset over playback (level=4297 floor=279) → fresh segment
+20:27:25.349 [wake] final (energy-gated): name not in 7 guesses (top score 178.27, closest word distance 3) (playback) [voiced -16.4 dBFS, peak 0.0 dBFS, clipped 0.03%] guesses «چی کانتینر چهل فوتی در نظر بگیر هم» | «چی کانتینر چهل فوتی در نظر بگیر» | «چه کانتینر چهل فوتی در نظر بگیر هم» | «چه کانتینر چهل فوتی در نظر بگیر» | «یه کانتینر چهل فوتی در نظر بگیر هم»
+20:27:25.769 [wake] energy onset over playback (level=2592 floor=242) → fresh segment
+20:27:28.139 [wake] final (energy-gated): name not in 1 guesses (top score 135.24, closest word distance 4) (playback) [voiced -11.2 dBFS, peak 0.0 dBFS, clipped 0.42%] guesses «جعبه‌های فلزی بلند»
+20:27:28.141 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:27:37.489 [wake] final: name not in 7 guesses (top score 97.24, closest word distance 3) [voiced -35.8 dBFS, peak -15.3 dBFS, clipped 0.00%] guesses «روز بعد از» | «بعد از» | «روز بعد از اون» | «روز بعد از این» | «بعد از اون»
+20:27:42.147 [wake] final: name not in 7 guesses (top score 123.32, closest word distance 2) [voiced -38.7 dBFS, peak -20.7 dBFS, clipped 0.00%] guesses «برمیگرده به خودکشی» | «بر میگرده به خودکشی» | «داره برمیگرده به خودکشی» | «بر می‌گرده به خودکشی» | «و برمیگرده به خودکشی»
+20:27:48.640 [wake] final: name not in 7 guesses (top score 221.25, closest word distance 3) [voiced -38.3 dBFS, peak -21.4 dBFS, clipped 0.00%] guesses «عضو خانواده است چون خیر و فرستاده اعضای » | «عضو خانواده است چون خیر با فرستاده اعضای» | «عضو خانواده است چون خیر فرستاده اعضای خا» | «عضو خانواده است چون خیر و فرستاده برای خ» | «عضو خانواده است چون خیر و فرستاده اعضای »
+20:27:52.943 [wake] final: name not in 7 guesses (top score 107.43, closest word distance 3) [voiced -40.4 dBFS, peak -24.9 dBFS, clipped 0.00%] guesses «جاسوسی قوم برگزیده ماندگاری بچه‌ها» | «جاسوسی و برگزیده ماندگاری بچه‌ها» | «جاسوسی دوره و زمونه‌ی بریم بچه‌ها» | «جاسوسی و برق زنده موندی بریم بچه‌ها» | «جاسوسی و و زنده موندی بریم بچه‌ها»
+20:27:59.482 [wake] final: name not in 7 guesses (top score 176.27, closest word distance 3) [voiced -39.4 dBFS, peak -20.9 dBFS, clipped 0.00%] guesses «خودش خائن آمریکا و دولت آمریکا بخصوص هم » | «خودش خائن آمریکا و دولت آمریکا به خصوص ه» | «خودش خائن آمریکا و دولت آمریکا بر بخصوص » | «خودش خائن آمریکا و دولت آمریکا به‌خصوص ه» | «خودش خائن امریکا و دولت آمریکا بخصوص هم »
+20:27:59.482 [wake] vosk input gain 0.0 → 11.8dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:28:03.326 [wake] final: name not in 7 guesses (top score 86.44, closest word distance 3) [voiced -29.9 dBFS, peak -5.3 dBFS, clipped 0.00%, vosk gain +11.8dB] guesses «آقای مستقل چیز و از نیروی» | «آقای مستقل چیزو از نیروی» | «آقای مستقل و چیز و از نیروی» | «آقای مستقل و چیزو از نیروی» | «آقای مستقل چیز رو از نیروی»
+20:28:11.902 [wake] final: name not in 7 guesses (top score 243.00, closest word distance 3) [voiced -34.3 dBFS, peak -11.5 dBFS, clipped 0.00%, vosk gain +11.8dB] guesses «دوش بوسیله سوسن مثل هنوز به تبلت ندادن و» | «دوش بوسیله سوسن مثل هنوز تبلت ندادن و در» | «دوش بوسیله سوسن نیست و هنوز به تبلت نداد» | «دوش بوسیله سوسن مثل هنوز به تبلت ندادن و» | «دوش بوسیله سوسن نیست و هنوز تبلت ندادن و»
+20:28:14.161 [wake] final: name not in 7 guesses (top score 36.01, closest word distance 2) [voiced -34.8 dBFS, peak -16.5 dBFS, clipped 0.00%, vosk gain +11.8dB] guesses «و به سر می‌برد» | «و به سر می‌برند» | «و به سر برد» | «به سر می‌برد» | «من دوست دارم»
+20:28:14.407 [app] wake: playback started (stage-1 sensitivity 100)
+20:28:14.407 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:28:16.041 [wake] energy onset over playback (level=1117 floor=468) → fresh segment
+20:28:19.282 [wake] final (energy-gated): name not in 7 guesses (top score 65.71, closest word distance 3) (playback) [voiced -20.9 dBFS, peak -0.3 dBFS, clipped 0.00%, vosk gain +11.8dB] guesses «است» | «اسم» | «» | «شش» | «خشم»
+20:28:19.282 [wake] vosk input gain 11.8 → 10.8dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:28:20.663 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:28:30.659 [app] wake: playback started (stage-1 sensitivity 100)
+20:28:30.659 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:28:31.941 [wake] final: name not in 7 guesses (top score 41.07, closest word distance 3) (playback) [voiced -28.1 dBFS, peak -1.3 dBFS, clipped 0.00%, vosk gain +10.8dB] guesses «نظام» | «نیست» | «نظارت» | «نظام است» | «نظامی است»
+20:28:32.018 [wake] energy onset over playback (level=1572 floor=708) → fresh segment
+20:28:33.722 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:28:40.941 [wake] final: name not in 7 guesses (top score 234.32, closest word distance 2) [voiced -26.1 dBFS, peak 0.0 dBFS, clipped 0.00%, vosk gain +10.8dB] guesses «تازه سوال و جنگ رو میخوام لاف‌زن از آغاز» | «تازه سوال و جنگ رو می‌خوام لاف‌زن از آغا» | «تازه سال و جنگ رو میخوام لاف‌زن از آغاز » | «تازه سوال و جنگ رو میخوام لاف‌زن از آغاز» | «تازه سال و جنگ رو می‌خوام لاف‌زن از آغاز»
+20:28:40.941 [wake] vosk input gain 10.8 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:28:42.974 [wake] final: name not in 7 guesses (top score 36.63, closest word distance 3) [voiced -38.5 dBFS, peak -14.4 dBFS, clipped 0.00%] guesses «ایسنا باشه» | «نیست عزیزم باشه» | «نیست عزیزم» | «ایسنا باش» | «ایسنا»
+20:28:49.156 [wake] final: name not in 7 guesses (top score 135.60, closest word distance 2) [voiced -35.5 dBFS, peak -14.2 dBFS, clipped 0.00%] guesses «سزاوار است بدم و در آخر میرم بالا» | «سزاوار است انجام بدم و در آخر میرم بالا» | «سازی که می‌زنی بستان بزن و در آخر میرم ب» | «سازگار می‌کنی نیستم بدم و در آخر میرم با» | «سازگار می‌کند است بدم و در آخر میرم بالا»
+20:29:10.013 [wake] final: name not in 7 guesses (top score 600.92, closest word distance 3) [voiced -38.4 dBFS, peak -17.1 dBFS, clipped 0.00%] guesses «اسامی بزرگ است چهارده خوش باشید ابتدا چه» | «اسامی بزرگ است چهارده خوش باشید ابتدا چه» | «اسامی بزرگ است چهارده خوش باشید ابتدا چه» | «اسامی بزرگ است چهارده خوش باشید ابتدا چه» | «اسامی بزرگی است چهارده خوش باشید ابتدا چ»
+20:29:10.014 [wake] vosk input gain 0.0 → 10.3dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:29:15.360 [wake] final: name not in 7 guesses (top score 147.21, closest word distance 2) [voiced -43.1 dBFS, peak -27.4 dBFS, clipped 0.00%, vosk gain +10.3dB] guesses «سپاسگزارم از در یعنی اصلا قرار نبود» | «سپاسگزارم از قبل ولی اصلا قرار نبود» | «سپاسگزارم از سریالی اصلا قرار نبود» | «سپاسگزارم از داری علی اصلا قرار نبود» | «سپاسگزارم از در ولی اصلا قرار نبود»
+20:29:35.718 [wake] final: name not in 7 guesses (top score 675.52, closest word distance 3) [voiced -40.1 dBFS, peak -8.9 dBFS, clipped 0.00%, vosk gain +10.3dB] guesses «ما همزمان با تداوم و سه دقیقه دیگه سه نس» | «ما همزمان با تداوم و سه دقیقه دیگه سه نس» | «ما همزمان با تداوم و سه دقیقه دیگه سه نس» | «ما همزمان با تداوم و سه دقیقه دیگه سه نس» | «ما همزمان با تداوم و سه دقیقه دیگه سه نس»
+20:29:35.719 [wake] vosk input gain 10.3 → 11.5dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:29:43.615 [wake] final: name not in 7 guesses (top score 269.12, closest word distance 2) [voiced -43.6 dBFS, peak -29.4 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «وقتی‌که امکان خروج از منطقه رو نداره دست» | «وقتی‌که امکان خروج از منطقه رو نداره دست» | «وقتی‌که امکان خروج از منطقه رو نداره بست» | «وقتی‌که امکان خروج از منطقه رو نداره بست» | «وقتی‌که امکان خروج از منطقه رو نداره دست»
+20:29:49.109 [wake] final: name not in 7 guesses (top score 168.28, closest word distance 2) [voiced -43.4 dBFS, peak -29.2 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «بر اساس جایگزین برای صادرات نفت استفاده » | «بر اساس را جایگزین برای صادرات نفت استفا» | «بر اساس جایگزین برای صادرات نفت استفاده » | «بر اساس را جایگزین برای صادرات نفت استفا» | «بر اساس جایگزین برای صادرات نفت استفاده »
+20:29:50.797 [wake] final: name not in 4 guesses (top score 28.19, closest word distance 4) [voiced -44.4 dBFS, peak -34.3 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «درسته» | «بشه» | «برسه» | «گرفته»
+20:29:52.347 [wake] final: name not in 2 guesses (top score 32.63, closest word distance 3) [voiced -40.4 dBFS, peak -28.7 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «نه» | «بیا اینجا»
+20:30:12.980 [wake] final: name not in 7 guesses (top score 574.94, closest word distance 2) [voiced -40.7 dBFS, peak -22.4 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «خیلی ساده از گزینه‌های دیگه‌ای که صدای ب» | «خیلی ساده از گزینه‌های دیگه‌ای که فضای م» | «خیلی ساده از گزینه‌های دیگه‌ای که در مسی» | «خیلی ساده از گزینه‌های دیگه‌ای که صدای ب» | «خیلی ساده از گزینه‌های دیگه‌ای که فضای م»
+20:30:17.613 [wake] final: name not in 7 guesses (top score 132.08, closest word distance 2) [voiced -37.0 dBFS, peak -16.7 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «ظرفیت اسمی ست‌های لباس در روز عروسی در م» | «ظرفیت اسمی سپری شدن اوضاع شدم و» | «ظرفیت اسمی سپری شدن اوضاع شد اما» | «ظرفیت اسمی سلول‌های نوشیدن و خوردن شدم و» | «ظرفیت اسمی سلول‌های نوشیدن روزانه شدم و»
+20:30:38.029 [wake] final: name not in 7 guesses (top score 563.04, closest word distance 3) [voiced -39.6 dBFS, peak -18.7 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «فقط یک مونالیزا مثل اثر از این است که بر» | «فقط یک مونالیزا مثل اثر از این وقتی‌که ب» | «فقط یک مونالیزا مثل اثر این است که بر جا» | «فقط یک مونالیزا مثل اثر از این است که بر» | «فقط یک مونالیزا مثل اثر از این است که بر»
+20:30:55.655 [wake] final: name not in 7 guesses (top score 593.29, closest word distance 2) [voiced -39.7 dBFS, peak -17.0 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «گزینه دیگری که پزشکی آن دسته سر زده تبدی» | «گزینه دیگری که پزشکی آن دسته سر زده تبدی» | «گزینه دیگری که پزشکی آن دسته سر زده تبدی» | «گزینه دیگری که پزشکی آن دسته سر زده تبدی» | «گزینه دیگری که پزشکی آن دسته سر زده تبدی»
+20:30:58.587 [wake] final: name not in 1 guesses (top score 66.70, closest word distance 3) [voiced -42.2 dBFS, peak -26.6 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «سیصد هزار بشکه»
+20:31:04.225 [wake] final: name not in 7 guesses (top score 155.44, closest word distance 2) [voiced -42.6 dBFS, peak -27.2 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «عباس آخوندی ظرف چهار ساعت نیاز داخل آب ش» | «عباس آخوندی ظرف چهار سبز نیاز داخل آب شد» | «عباس آخوندی ظرف چهار صرف نیاز داخل آب شد» | «عباس آخوندی یه ظرف چهار ساعت نیاز داخل آ» | «عباس آخوندی یه ظرف چهار سبز نیاز داخل آب»
+20:31:05.957 [wake] final: name not in 7 guesses (top score 32.13, closest word distance 3) [voiced -32.1 dBFS, peak -15.4 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «لازم است» | «لو در شد» | «اینا در شد» | «لازم شد» | «ایران در شد»
+20:31:09.002 [wake] final: name not in 7 guesses (top score 67.08, closest word distance 4) [voiced -43.1 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «دیگه هشتصد» | «میگه هشتصد» | «میده هشتصد» | «که هشتصد» | «ده هشتصد»
+20:31:11.915 [wake] final: name not in 7 guesses (top score 66.85, closest word distance 2) [voiced -44.9 dBFS, peak -30.8 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «صادر کرد بحث اصلی» | «صادر کرد بحث است» | «صادر کرد بحث اصلی هاست» | «صادر کرد بحث اصلی داستان» | «صادر کرد بحث اصلی آن»
+20:31:24.628 [wake] final: name not in 7 guesses (top score 361.57, closest word distance 2) [voiced -43.5 dBFS, peak -25.8 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «پس از سه تازه‌ترین گزارش سازمان اطلاعات » | «از پس از سه تازه‌ترین گزارش سازمان اطلاع» | «پس از سه تازه‌ترین گزارش سازمان اطلاعات » | «از پس از سه تازه‌ترین گزارش سازمان اطلاع» | «پس از سه تازه‌ترین گزارش سازمان اطلاعات »
+20:31:31.980 [wake] final: name not in 7 guesses (top score 208.49, closest word distance 2) [voiced -39.3 dBFS, peak -17.5 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «بعدش از ارکان اصلی سایت خود سال در خلیج‌» | «بعد از ارکان اصلی سایت خود سال در خلیج‌ف» | «بعدش از اهداف اصلی سایت خود سال در خلیج‌» | «صفحه اصلی سایت خود سال در خلیج‌فارس تبدی» | «اصل و ریشه از ارکان اصلی سایت خود سال در»
+20:31:34.510 [wake] final: name not in 3 guesses (top score 48.96, closest word distance 3) [voiced -28.8 dBFS, peak -0.8 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «رخ‌داده است» | «دست داده است» | «بعد از»
+20:31:36.273 [wake] final: name not in 3 guesses (top score 36.21, closest word distance 3) [voiced -41.2 dBFS, peak -19.5 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «تومان» | «شماره» | «تو مالزی»
+20:31:39.962 [wake] final: name not in 7 guesses (top score 94.11, closest word distance 3) [voiced -41.9 dBFS, peak -25.9 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «ایستگاه اصلی یه خورده نصب کم است» | «ایستگاه اصلی خونه به خونه ست» | «ایستگاه اصلی خونه نصب کم است» | «ایستگاه اصلی خوبه نصب کم است» | «ایستگاه اصلی یه خورده است و کم است»
+20:31:43.423 [wake] final: name not in 7 guesses (top score 110.46, closest word distance 2) [voiced -42.6 dBFS, peak -28.3 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «خواندن از نسل سانس» | «خواندن از نسل سبز» | «خواندن از نفس سانس» | «خواندن از نفس سبز» | «خواندن از نقشه سانس»
+20:31:48.351 [wake] final: name not in 3 guesses (top score 116.92, closest word distance 4) [voiced -46.8 dBFS, peak -35.1 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «بود» | «» | «خود»
+20:31:53.520 [wake] final: no result
+20:31:58.739 [wake] final: name not in 4 guesses (top score 127.96, closest word distance 3) [voiced -44.4 dBFS, peak -32.0 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «بود» | «من» | «ما» | «خود»
+20:32:19.267 [wake] final: name not in 7 guesses (top score 579.86, closest word distance 2) [voiced -42.4 dBFS, peak -24.7 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «خون داده‌های سازمان عملیات تازه رسیده اس» | «خون داده‌های سازمان عملیات تازه رسیده اس» | «خون داده‌های سازمان عملیات تازه رسیده اس» | «خون داده‌های سازمان عملیات تازه رسیده اس» | «خون داده‌های سازمان عملیات تازه رسیده اس»
+20:32:21.033 [wake] final: name not in 7 guesses (top score 47.02, closest word distance 3) [voiced -38.5 dBFS, peak -9.0 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «خصوص اماده ست» | «خصوص آماده‌ست» | «خصوص آمادست» | «خصوص آماده ست» | «در خصوص اماده ست»
+20:32:31.013 [wake] final: name not in 7 guesses (top score 314.59, closest word distance 2) [voiced -42.0 dBFS, peak -28.5 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «جدید فعال است از قابل طرح درس هات اوضاع » | «جدید فعال است از قابل طرح درس هات اوضاع » | «جدید فعال است از قابل طرح داستانت اوضاع » | «جدید فعال است از قابل طرح درس هات اوضاع » | «جدید فعال است از قابل طرح درس هات اوضاع »
+20:32:34.103 [wake] final: name not in 7 guesses (top score 91.59, closest word distance 2) [voiced -43.3 dBFS, peak -27.9 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «و سیصد و هفتاد کشتی در خوبم» | «و سیصد و هفتاد کشتی در آن وقت است» | «اصل یکصد و هفتاد کشتی در خوبم» | «آسیب زده است دادگستری در خوبم» | «و سیصد و هفتاد کستیل در خوبم»
+20:32:41.236 [wake] final: name not in 7 guesses (top score 205.65, closest word distance 2) [voiced -41.1 dBFS, peak -22.2 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «اما اجرای آثار در می‌برم از نبوده اساس ت» | «آقا اجرای آثار در می‌برم از نبوده اساس ت» | «اما اجرای آثار در می‌برم از نبوده اساس ت» | «اما اجرای آسایی در می‌برم از نبوده اساس » | «اما اجرای آثاری در می‌برم از نبوده اساس »
+20:32:46.087 [wake] final: name not in 7 guesses (top score 158.58, closest word distance 2) [voiced -40.9 dBFS, peak -22.8 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «از هسته زمین خوردن دور دوم آستریچ از زیب» | «از هسته زمین خوردن دور دوم آثاری از زیبا» | «از هسته زمین خوردن دور دوم آثارش از زیبا» | «از هسته زمین خوردن دور دوم آسایش از زیبا» | «از هسته زمین خوردن دور دوم آستریچ از سیم»
+20:32:53.592 [wake] final: name not in 7 guesses (top score 202.92, closest word distance 2) [voiced -42.8 dBFS, peak -27.9 dBFS, clipped 0.00%, vosk gain +11.5dB] guesses «آتش‌نشانی م دلار در روز رسیده و معضل اسا» | «آتش‌نشانی م دلار در روز رسیده و این معضل» | «آتش‌نشانی دلار در روز رسیده و معضل اساسی» | «آتش‌نشانی دلار در روز رسیده و این معضل ا» | «آتش‌نشانی واقع دلار در روز رسیده و معضل »
+20:32:58.305 [wake] final: no result
+20:33:23.588 [wake] final: name in guess #1/7, score gap 0.00 [voiced -41.6 dBFS, peak -11.8 dBFS, clipped 0.00%, vosk gain +11.5dB]
+20:33:23.590 [app] wake: hit (final)
+20:33:23.590 [wake] HIT (final) music=false ownPaused=false off
+20:33:23.590 [wake] command threshold from the long-term floor 93 (last 3s p25 125 was speech)
+20:33:24.766 [owner-lock] wake hit: continue score=0.09 frames=115 reject=0.33 guest=IDLE (10000ms audio, 1090ms)
+20:33:24.886 [wake] command capture done: 11100ms (pre-roll 10000ms of 15300ms [vosk times did not match, inline: cut at utterance start (was 5000ms), inline], after hit 1100ms) end=words-idle endSilence=700ms voiced=0ms thr=300 final=true inline=true nameOnly=false strong=true, inline words after name=true
+20:33:25.525 [app] timing: hit→feedback 1910ms (beep + orb)
+20:33:25.716 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+6 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+20:33:25.791 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+20:33:25.985 [gain] stt gain +18.0dB (voiced -42.2 → -24.3 dBFS)
+20:33:26.003 [stt] hedge after 4200ms (adaptive, 18 samples of gemini-3.5-flash-lite, 11100ms audio)
+20:33:26.525 [security] turn check: speaker=REJECTED score=0.09 frames=120 replay=NONE lowBand=-13.4dB (11100ms audio, spk compute 207ms, thr=0.45 reject<0.33)
+20:33:27.628 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=thinking, queue=0, request=«صدامش قشنگ‌تره»)
+20:33:27.629 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:322
+20:33:27.648 [session] ended without any reply: stage=stt turns=0 cancelled=true quiet=false (endVoiceSession(userStopped=true) from AgentService.stopAgent:322)
+20:33:28.419 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:33:28.550 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:33:28.551 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:33:33.867 [wake] final: name not in 2 guesses (top score 145.32, closest word distance 3) [voiced -31.8 dBFS, peak -7.4 dBFS, clipped 0.00%] guesses «» | «است»
+20:33:40.703 [wake] final: name not in 4 guesses (top score 44.73, closest word distance 3) [voiced -41.4 dBFS, peak -30.1 dBFS, clipped 0.00%] guesses «از» | «از باشه» | «از بشه» | «»
+20:33:40.805 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+20:33:56.419 [wake] final: name not in 5 guesses (top score 149.75, closest word distance 3) [voiced -39.9 dBFS, peak -27.7 dBFS, clipped 0.00%] guesses «سه دقیقه داشت» | «سه دقیقه باشد» | «سه دهه داشت» | «سه دقیقه باشه» | «سه دهه گذشته»
+20:33:56.419 [wake] vosk input gain 0.0 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:34:01.238 [wake] final: name not in 7 guesses (top score 125.56, closest word distance 2) [voiced -40.9 dBFS, peak -27.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آزارشان که اومدین از ادامه داره و اخبار » | «گزارش‌هایی که اومدین از ادامه داره و اخب» | «آزارشان که اومدن از ادامه داره و اخبار ا» | «گذاشتن که اومدین از ادامه داره و اخبار ا» | «باشن که اومدین از ادامه داره و اخبار ایر»
+20:34:03.188 [wake] final: name not in 4 guesses (top score 34.79, closest word distance 3) [voiced -35.7 dBFS, peak -12.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «صحبت کنم» | «آوردی» | «صحبت کند» | «صحبت کنند»
+20:34:04.948 [wake] final: name not in 7 guesses (top score 34.57, closest word distance 2) [voiced -37.3 dBFS, peak -19.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بعد از» | «بله است» | «آره است» | «حالا» | «حالا است»
+20:34:13.348 [wake] final: name not in 7 guesses (top score 244.76, closest word distance 2) [voiced -37.1 dBFS, peak -5.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بخش عمده‌ای از عذرخواهی که و آشکار ساز آ» | «بخش عمده‌ای از عذرخواهی که به آشکار ساز » | «بخش عمده‌ای از عذرخواهی که و آشکار ساز آ» | «بخش عمده‌ای از عذرخواهی که و آشکار ساز آ» | «بخش عمده‌ای از عذرخواهی که و آشکار ساز آ»
+20:34:21.423 [wake] final: name not in 7 guesses (top score 222.39, closest word distance 3) [voiced -39.0 dBFS, peak -24.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نمونه خون به زودی اقتصادی شان توانایی ای» | «نمونه خون به زودی اقتصادی شما توانایی ای» | «نمونه خون به زودی اقتصادی شان و توانایی » | «نمونه خون به زودی اقتصادی شان و تعامل ای» | «نمونه خون به زودی اقتصادی شان تعامل ایرا»
+20:34:41.723 [wake] final: name not in 7 guesses (top score 632.96, closest word distance 2) [voiced -38.5 dBFS, peak -19.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و یا از آخریش باشه خدا عقل داد از آن باز» | «و یا آذوقه آخریش باشه خدا عقل داد از آن » | «و یا از آخریش باشه خدا عقل داد از آن باز» | «و یا آذوقه آخریش باشه خدا عقل داد از آن » | «و یا از آخریش باشه خدا عقل داد از آن باز»
+20:34:43.782 [wake] final: name not in 2 guesses (top score 44.73, closest word distance 3) [voiced -40.7 dBFS, peak -25.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اوضاع شش» | «گذاشت»
+20:34:44.568 [app] audio mode → 3 (own capture 76270ms, attributed to Velora=false)
+20:34:44.571 [app] call monitor: in call=true (line=IDLE, mode=3)
+20:36:45.938 [app] audio mode → 0 (own capture off, attributed to Velora=false)
+20:36:47.753 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+20:36:47.861 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+20:36:47.861 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+20:36:52.843 [wake] final: name not in 4 guesses (top score 163.00, closest word distance 3) [voiced -40.2 dBFS, peak -24.1 dBFS, clipped 0.00%] guesses «بشه» | «» | «چهار» | «بشی»
+20:36:57.796 [wake] final: no result
+20:37:02.905 [wake] final: name not in 7 guesses (top score 157.01, closest word distance 3) [voiced -42.3 dBFS, peak -23.1 dBFS, clipped 0.00%] guesses «باشه» | «می‌شود» | «باشه باشه» | «بشه» | «»
+20:37:02.906 [wake] vosk input gain 0.0 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:37:05.714 [wake] final: name not in 7 guesses (top score 63.51, closest word distance 2) [voiced -42.5 dBFS, peak -26.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اجازه بده پس چرا داشت» | «اجازه بده اصولا چرا داشت» | «اجازه بده اصول شروع شد» | «ریاست بده پس چرا داشت» | «اجازه بده اصول چرا داشت»
+20:37:09.682 [wake] final: name not in 2 guesses (top score 154.76, closest word distance 2) [voiced -40.7 dBFS, peak -24.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «در واقع اخیر براساس گزارش‌های خوبه» | «در واقع اخیر براساس گزارش‌ها خوبه»
+20:37:15.836 [wake] final: name not in 7 guesses (top score 175.30, closest word distance 2) [voiced -41.4 dBFS, peak -24.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «برو سر چرا بهش بگم به ما دستور داده‌شده » | «برو سر چرا بهشون بگم به ما دستور داده‌شد» | «برو سراغ چرا بهش بگم به ما دستور داده‌شد» | «برو سر چرا بهش بگم به ما دستور داده‌شده » | «برو سر چرا بهش بگم به ما دستور داده‌شده »
+20:37:19.240 [wake] final: name not in 7 guesses (top score 119.50, closest word distance 4) [voiced -40.7 dBFS, peak -26.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «دوشنبه شده تهدید شدن» | «دوشنبه شده تهدید شدم» | «دوشنبه شده وقتی شدن» | «دوشنبه شده وقتی شدم» | «دوستم نشده تهدید شدن»
+20:37:20.964 [wake] final: name not in 2 guesses (top score 37.20, closest word distance 2) [voiced -40.7 dBFS, peak -29.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و واقعا» | «و و»
+20:37:23.274 [wake] final: name not in 7 guesses (top score 58.76, closest word distance 2) [voiced -42.3 dBFS, peak -30.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «زاویتز از آیا» | «لذا اجازه از آیا» | «حساب اجازه از آیا» | «ثابت از اعضای» | «زاویتز اعضای»
+20:37:26.510 [wake] final: name not in 7 guesses (top score 75.52, closest word distance 2) [voiced -42.5 dBFS, peak -28.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «او را جلو بیاورید انسانی و او» | «و را جلو بیاورید انسانی و او» | «او را جلو بیاورید انسان یا او» | «او را جلو بیاورید انسانی او» | «و را جلو بیاورید انسان یا او»
+20:37:42.029 [wake] final: name not in 7 guesses (top score 521.98, closest word distance 2) [voiced -41.1 dBFS, peak -20.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بعد از آن بیدار باش برو تلقی شد که واقعا» | «بعد از آن بیدار باش برو تلقی شد که واقعا» | «بعد از آن بیدار باش برو تلقی شد که واقعا» | «بعد از آن بیدار باش برو تلقی شد واقعا چه» | «بعد از آن بیدار باش برو تلقی شد که واقعا»
+20:37:44.059 [wake] final: name not in 7 guesses (top score 55.93, closest word distance 2) [voiced -41.2 dBFS, peak -28.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «تصاویر را بردم» | «تصاویر رو بردن» | «حسابی را بردم» | «حسابی آن را بردم» | «تصاویر را عبادت»
+20:37:45.983 [wake] final: name not in 7 guesses (top score 32.14, closest word distance 3) [voiced -40.9 dBFS, peak -26.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «خب رابطه با» | «خب رابطه» | «خب» | «با رابطه با» | «با رابطه»
+20:37:50.584 [wake] final: name not in 7 guesses (top score 135.38, closest word distance 3) [voiced -42.5 dBFS, peak -22.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اشتباه هستش پیشگیری از نمایندگان» | «اشتباه است پیشگیری از نمایندگان» | «اشتباه هستید پیشگیری از نمایندگان» | «اشتباه اصلی پیشگیری از نمایندگان» | «اشتباه هستش و پیشگیری از نمایندگان»
+20:38:09.680 [wake] final: name not in 7 guesses (top score 548.98, closest word distance 2) [voiced -42.5 dBFS, peak -24.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «در کلیسای اسرائیل بوده و نیستم باکس ورزش» | «در کلیسای اسرائیل بوده و نیستم باکس ورزش» | «در کلیسای اسرائیل بوده و نیستم باکس ورزش» | «در کلیسای اسرائیل بوده و نیستم باکس ورزش» | «در کلیسای اسرائیل بوده و نیستم باکس ورزش»
+20:38:11.428 [wake] final: name not in 7 guesses (top score 50.36, closest word distance 2) [voiced -40.7 dBFS, peak -27.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بخرم را باشه» | «خبرها باشه» | «باشه» | «خراب باشه» | «پسرم را باشه»
+20:38:16.829 [wake] final: name not in 7 guesses (top score 164.41, closest word distance 3) [voiced -42.9 dBFS, peak -29.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بسیار بسیار خوب باشه برای اهداف پدرمون ر» | «بسیار بسیار خوب باشی برای اهداف پدرمون ر» | «بسیار بسیار خوب باشه برای اهداف کرد پدر » | «بسیار بسیار خوب باشی برای اهداف کرد پدر » | «بسیار بسیار خوب باشه برای اهداف کرد پدر »
+20:38:25.637 [wake] final: name not in 7 guesses (top score 271.54, closest word distance 3) [voiced -42.8 dBFS, peak -18.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «دو قدم شکاف در جامعه اسرائیل در و شد پنج» | «دو قدم شکاف در جامعه اسرائیل در و شد پنج» | «دادن شکاف در جامعه اسرائیل در و شد پنج د» | «دادن شکاف در جامعه اسرائیل در و شد پنج د» | «دو قدم شکافته عذابه اسرائیلی در و شد پنج»
+20:38:26.704 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+20:38:27.865 [wake] final: name not in 6 guesses (top score 52.29, closest word distance 4) [voiced -37.6 dBFS, peak -22.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «برگردید» | «گردید» | «برگردی» | «برگرده» | «کرده»
+20:38:33.893 [wake] final: name not in 7 guesses (top score 176.68, closest word distance 2) [voiced -39.2 dBFS, peak -20.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نه ایجاد شکاف و روستایی با یه جا صبر کن» | «نه ایجاد شکاف و روستایی با یه روزی از شه» | «نه ایجاد شکاف و روستایی با یه گرشا» | «نه ایجاد شکاف و روستایی با یه گروه گل شب» | «نه ایجاد شکاف و روستایی با یه روز یا شب»
+20:38:43.296 [wake] final: name not in 7 guesses (top score 278.58, closest word distance 2) [voiced -44.5 dBFS, peak -29.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «کشوری سپاسگزار آزادراه ساوه رضا واقعا تو» | «کشوری سپاسگزار آزادراه ساوه رضا واقعا تو» | «کشوری سپاسگزار آزادراه ساوه رضا واقعا تو» | «کشوری سپاسگزار آزادراه ساوه رضا واقعا تو» | «کشوری سپاسگزار آزادراه ساوه رضا واقعا سر»
+20:39:03.567 [wake] final: name not in 7 guesses (top score 641.02, closest word distance 3) [voiced -45.1 dBFS, peak -28.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «خودم خبرهای مربوط به آن اضافه کنید و مسئ» | «خودم خبرهای مربوط به آن اضافه کنید و مسئ» | «خودم خبرهای مربوط به آن اضافه کنید و مسئ» | «خودم خبرهای مربوط به آن اضافه کنید و مسئ» | «خودم خبرهای مربوط به آن اضافه کنید و مسئ»
+20:39:06.659 [wake] final: name not in 7 guesses (top score 75.38, closest word distance 3) [voiced -42.3 dBFS, peak -25.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بازار سهام ایبیس» | «بازار سهام غافلگیر» | «بازار سهام غافلگیر کرد» | «بازار سهام غافلگیری» | «بازار سهام»
+20:39:10.296 [wake] final: name not in 7 guesses (top score 85.50, closest word distance 4) [voiced -40.8 dBFS, peak -21.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «پس بریم برسه» | «پس بریم بریزه» | «پس بریزه» | «پس بریم بده» | «پس بهم بریزه»
+20:39:25.922 [wake] final: name not in 7 guesses (top score 458.21, closest word distance 2) [voiced -40.3 dBFS, peak -13.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «داستان از لیست آدرس از نیازها و دوازده ب» | «داستان سر از لیست آدرس از نیازها و دوازد» | «داستان از لیست آدرس از نیازها و دوازده ب» | «داستان از لیست آدرس از نیازها و دوازده ب» | «داستان از لیست آدرس از نیازها و دوازده ب»
+20:39:27.549 [wake] final: name not in 7 guesses (top score 27.28, closest word distance 2) [voiced -41.7 dBFS, peak -24.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «این شده» | «این شدن» | «جدا» | «این شدم» | «این شورا»
+20:39:31.206 [wake] final: name not in 7 guesses (top score 81.87, closest word distance 2) [voiced -40.6 dBFS, peak -29.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «لذا سر به سر ثبات کارخونه‌ای» | «لذا سر به سر صبح کارخونه‌ای» | «ظهر امروز صبح کارخونه‌ای» | «سر به سر ثبات کارخونه‌ای» | «ظهر امروز صبح یه این»
+20:39:35.727 [wake] final: name not in 7 guesses (top score 110.96, closest word distance 3) [voiced -40.4 dBFS, peak -20.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و برای اساس میزان ایمانه و بازی کنی» | «و برای اساس میزان ایمانه بازی کنی» | «و برای اساس میزان ایمانه و بازی کنیم» | «و برای اساس میزان ایمانه بازی کنیم» | «برای اساس میزان ایمانه و بازی کنی»
+20:39:37.459 [wake] final: name not in 7 guesses (top score 31.40, closest word distance 3) [voiced -41.1 dBFS, peak -22.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و» | «و آموزشی» | «اون» | «اون آموزشی» | «وی افزود»
+20:39:41.964 [wake] final: name not in 7 guesses (top score 138.69, closest word distance 2) [voiced -42.1 dBFS, peak -26.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سوزوندی شصت هزار و هشتصد و بازار میشه» | «سوزوندی شصت هزار و هشتصد و بازار چی» | «سوزوندی شصت هزار و هشتصد و بازار چین» | «سوزوندی شصت هزار و هشتصد و بازار میشی» | «خصوص رنگی شصت هزار و هشتصد و بازار میشه»
+20:39:43.322 [wake] final: name not in 2 guesses (top score 30.03, closest word distance 4) [voiced -42.5 dBFS, peak -29.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اینجا» | «تو»
+20:39:50.730 [wake] final: name not in 7 guesses (top score 188.96, closest word distance 2) [voiced -38.2 dBFS, peak -14.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «روز بعد از اینهمه و اون زائد ترکیبی و سی» | «روز بعد از اینهمه و اون ایجاد ترکیبی و س» | «روز بعد از اینهمه و و زائد ترکیبی و سی و» | «روزگار در پی این حمله و اون زائد ترکیبی » | «روز بعد از اینهمه و و ایجاد ترکیبی و سی »
+20:39:52.345 [wake] final: name not in 7 guesses (top score 40.73, closest word distance 2) [voiced -42.5 dBFS, peak -29.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «تحول داره» | «تقبل داره» | «کنم ولی داره» | «را قبول دارد» | «را قبول داره»
+20:39:55.226 [wake] final: name not in 7 guesses (top score 56.49, closest word distance 3) [voiced -35.9 dBFS, peak -18.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «که سازمان» | «سازمان» | «و که سازمان» | «داد که سازمان» | «بود سازمان»
+20:40:00.681 [wake] final: name not in 7 guesses (top score 102.86, closest word distance 3) [voiced -24.5 dBFS, peak -0.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «چی می‌خواهی» | «چی می‌خواهی این و» | «چی می‌خواهی و» | «چی میخواد» | «چی می‌خواهی بگویی»
+20:40:03.367 [app] audio mode → 3 (own capture 195672ms, attributed to Velora=false)
+20:40:06.356 [wake] final: name not in 7 guesses (top score 189.70, closest word distance 2) [voiced -25.0 dBFS, peak -10.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سردار آزمون رو ببین نه گوش بده» | «سردار آزمون شیر و ببر نه گوش بده» | «سردار آزمون ببین نه گوش بده» | «اینکه سردار آزمون رو ببین نه گوش بده» | «اینجا را ببین نه گوش بده»
+20:40:10.954 [wake] final: name not in 7 guesses (top score 223.08, closest word distance 2) [voiced -22.7 dBFS, peak -9.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اما میخوام خودم یه بردار و برو» | «میخوام خودم یه بردار و برو» | «اون میخوام خودم یه بردار و برو» | «اما میخوام خودم یه برنامه را خب» | «اما میخوام خودم یه بردار برو برو»
+20:40:12.528 [wake] final: name not in 4 guesses (top score 92.21, closest word distance 5) [voiced -25.9 dBFS, peak -11.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بشنوه» | «بشنویم» | «بشنوی» | «بشنوید»
+20:40:12.528 [wake] vosk input gain 12.0 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:40:19.368 [wake] final: name not in 1 guesses (top score 399.98, closest word distance 3) [voiced -22.2 dBFS, peak -8.3 dBFS, clipped 0.00%] guesses «مثل همین برنامه‌ها یعنی من یه شبیه‌سازی »
+20:40:22.439 [wake] final: name not in 7 guesses (top score 205.98, closest word distance 3) [voiced -22.8 dBFS, peak -10.4 dBFS, clipped 0.00%] guesses «بدونم از یک برنامه چند اوکلند بسازم» | «بدونم از یک برنامه چند دکلن بسازم» | «بدونم از یک برنامه چند و کل اون بسازم» | «بدونم از یک برنامه چند تا کنون بسازم» | «میدونم از یک برنامه چند اوکلند بسازم»
+20:40:26.800 [wake] final: name not in 4 guesses (top score 203.49, closest word distance 3) [voiced -35.2 dBFS, peak -19.0 dBFS, clipped 0.00%] guesses «زیبا و» | «زیبا و کرد» | «زیبا و با» | «زیبا»
+20:40:32.130 [wake] final: name not in 7 guesses (top score 184.17, closest word distance 2) [voiced -28.2 dBFS, peak -13.5 dBFS, clipped 0.00%] guesses «روزگار غریبی و خود سیماست و پیغام بده» | «روزگار غریبی و خود سیماست و بهم بده» | «و به کار برید و خود سیماست و پیغام بده» | «روزگار غریبی و خود سیماست و بهت بده» | «روزگار غریبی و خود سیماست و پیغام داده»
+20:40:35.222 [wake] final: name not in 7 guesses (top score 98.37, closest word distance 3) [voiced -26.5 dBFS, peak -15.8 dBFS, clipped 0.00%] guesses «و تو گفتی موضوع میتونه» | «و تو گفتی موضوع می‌تونه» | «و گفتی موضوع میتونه» | «و گفتی موضوع می‌تونه» | «به گفته او بزرگ»
+20:40:37.895 [wake] final: name not in 7 guesses (top score 68.93, closest word distance 3) [voiced -28.0 dBFS, peak -17.0 dBFS, clipped 0.00%] guesses «بکشید و او دهد» | «بکشید و دهد» | «بکشید و و دهد» | «بکشید و او مردی است» | «بکشید و او»
+20:40:39.484 [wake] final: name not in 2 guesses (top score 69.84, closest word distance 2) [voiced -24.0 dBFS, peak -11.5 dBFS, clipped 0.00%] guesses «آره شد» | «آره»
+20:40:45.231 [wake] final: name not in 7 guesses (top score 169.74, closest word distance 3) [voiced -28.0 dBFS, peak -15.6 dBFS, clipped 0.00%] guesses «یا است که به تقاضا کنید آنگاه او» | «یه است که به تقاضا کنید آنگاه او» | «یا است که به تقاضا کنید آنگاه و» | «یه است که به تقاضا کنید آنگاه و» | «یا است که به به تقاضا کنید آنگاه او»
+20:40:55.458 [wake] final: name not in 7 guesses (top score 293.70, closest word distance 2) [voiced -28.7 dBFS, peak -12.7 dBFS, clipped 0.00%] guesses «به کمک می‌کند از طرف دیگر وزارت علوم غری» | «به کمک می‌کند از طرف دیگر وزارت علوم غری» | «به کمک می‌کند از طرف دیگر وزارت علوم غری» | «به کمک می‌کند از طرف دیگر وزارت علوم غری» | «به کمک می‌کند از طرف دیگر وزارت علوم غری»
+20:41:03.724 [wake] final: name not in 7 guesses (top score 232.00, closest word distance 2) [voiced -28.0 dBFS, peak -14.6 dBFS, clipped 0.00%] guesses «ساعت چهار را فعال و آب رویداد بیست درصدی» | «ساعت چهار را فعال و آب رویداد بیست درصدی» | «ساعت چهار را فعال و آب رویداد بیست درصدی» | «ساعت چهار را فعال و آب رویداد بیست درصدی» | «ساعت چهار را فعال و آب رویداد بیست سه پو»
+20:41:05.557 [wake] final: name not in 4 guesses (top score 46.42, closest word distance 3) [voiced -29.4 dBFS, peak -17.8 dBFS, clipped 0.00%] guesses «بیا تو بشین» | «بیا بشین» | «بشی» | «اپوزیسیون بشی»
+20:41:07.567 [wake] final: name not in 4 guesses (top score 80.07, closest word distance 3) [voiced -35.0 dBFS, peak -20.1 dBFS, clipped 0.00%] guesses «خب» | «صبح» | «میخوام» | «»
+20:41:12.790 [wake] final: name not in 4 guesses (top score 335.35, closest word distance 2) [voiced -23.2 dBFS, peak -6.5 dBFS, clipped 0.00%] guesses «خب ببین چند تا رو میدونم که اعلام کنم» | «خب ببین چند تا رو میدونم که اون کنم» | «خب ببین چند تا رو میدونم ک ن کنم» | «خب ببین چند تا رو میدونم که رو کنم»
+20:41:22.961 [wake] final: name not in 7 guesses (top score 461.58, closest word distance 2) [voiced -28.9 dBFS, peak -10.4 dBFS, clipped 0.00%] guesses «آدمی را به اثبات گس عنوان کوتاه به سمت چ» | «آدم را به اثبات گس عنوان کوتاه به سمت چپ» | «آدمی را به اثبات گس عنوان کوتاه به سمت چ» | «آدمی را اثبات گس عنوان کوتاه به سمت چپ و» | «آدم را به اثبات گس عنوان کوتاه به سمت چپ»
+20:41:34.458 [wake] final: name not in 7 guesses (top score 368.64, closest word distance 2) [voiced -28.6 dBFS, peak -13.2 dBFS, clipped 0.00%] guesses «و ساعت و اون فرانسه در آگست بودید و تو ک» | «و ساعت و اون فرانسه در آگست بودید و تو ک» | «و ساعت و اون فرانسه در آگست بودید و تو ک» | «و ساعت و اون فرانسه در آگست بودید و تو ک» | «و ساعت و اون فرانسه در آگست بودید و تو ک»
+20:41:42.999 [wake] final: name not in 7 guesses (top score 252.03, closest word distance 2) [voiced -28.5 dBFS, peak -12.8 dBFS, clipped 0.00%] guesses «سابقه کار افتاده است و هم آزاد میشن مطمئ» | «سابقه کار افتاده است و هم آزاد میشن مطمئ» | «تبلیغات گسترده است و هم آزاد میشن مطمئن » | «میخوای از دست تو و بابا هم آزاد میشن مطم» | «می‌خواستم از تو و بابا هم آزاد میشن مطمئ»
+20:41:47.445 [wake] final: name not in 7 guesses (top score 177.95, closest word distance 2) [voiced -28.8 dBFS, peak -14.9 dBFS, clipped 0.00%] guesses «ثابت و سه سیصد ساله ناپایدار شد» | «سال بدین و سه سیصد ساله ناپایدار شد» | «سال بدون و سه سیصد ساله ناپایدار شد» | «سال بدید و سه سیصد ساله ناپایدار شد» | «ثابت و سه سیصد سال ناپایدار شد»
+20:42:07.663 [wake] final: name not in 7 guesses (top score 721.71, closest word distance 2) [voiced -25.3 dBFS, peak -8.2 dBFS, clipped 0.00%] guesses «این صداش درود بر شما و می‌گذریم چرا به د» | «این صداش درود بر شما و می‌گذریم چرا به د» | «این صداش درود بر شما و می‌گذریم چرا به د» | «این صداش درود بر شما و می‌گذریم چرا به د» | «این صداش درود بر شما و می‌گذریم چرا به د»
+20:42:09.634 [wake] final: name not in 4 guesses (top score 57.95, closest word distance 4) [voiced -37.4 dBFS, peak -19.3 dBFS, clipped 0.00%] guesses «چی» | «چی بخوریم» | «چی شد» | «»
+20:42:17.431 [wake] final: name not in 7 guesses (top score 256.12, closest word distance 3) [voiced -26.6 dBFS, peak -14.7 dBFS, clipped 0.00%] guesses «سپس و بی هیچ دست به هیچ عذری نداره اسم ب» | «سپس و بی هیچ دست به هیچ عذری نداره اسم ب» | «سپس و بی هیچ دست به هیچ عذری نداره اسم ب» | «سپس خوبی نیست است به هیچ عذری نداره اسم » | «سپس و بی هیچ دست به هیچ و دیگه نیاره اسم»
+20:42:28.803 [wake] final: name not in 7 guesses (top score 374.56, closest word distance 3) [voiced -27.0 dBFS, peak -14.3 dBFS, clipped 0.00%] guesses «موتور در دسترسه در طبقه به اثبات در کجا » | «موتور در دسترسه در طبقه به اثبات درکجا ا» | «موتور در دسترسه در طبقه به اثبات در کجا » | «موتور در دسترسه در طبقه به اثبات درکجا ا» | «موتور در دسترسه در طبقه به اثبات در کجا »
+20:42:37.486 [wake] final: name not in 7 guesses (top score 320.27, closest word distance 3) [voiced -24.4 dBFS, peak -10.7 dBFS, clipped 0.00%] guesses «حدس و این مسئله رو ترک باهاش مواجه است د» | «عکسا این مسئله رو ترک باهاش مواجه است در» | «حدس و این مسئله رو ترک باهاش مواجه است د» | «عکسا این مسئله رو ترک باهاش مواجه است در» | «حدس و این مسئله رو ترک باهاش مواجه است د»
+20:42:58.742 [wake] final: name not in 7 guesses (top score 668.02, closest word distance 2) [voiced -27.1 dBFS, peak -13.8 dBFS, clipped 0.00%] guesses «سه امتیاز عقب این کشتی باری باشه پس پنج » | «است و یکی از افراد این کشتی باری باشه پس» | «سه امتیاز عقب این کشتی باری باشه پس پنج » | «است و یکی از افراد این کشتی باری باشه پس» | «سه امتیاز عقب این کشتی باری باشه پس پنج »
+20:43:07.373 [wake] final: name not in 7 guesses (top score 400.44, closest word distance 2) [voiced -24.3 dBFS, peak -8.8 dBFS, clipped 0.00%] guesses «خیلی زیادن استخر در مقایسه با سال‌های گذ» | «خیلی زیادن استخر در مقایسه با سال گذشته » | «خیلی زیادن استخر در مقایسه با سال‌های گذ» | «خیلی زیادن استخر در مقایسه با سال گذشته » | «خیلی زیادن استخر در مقایسه با سال‌های گذ»
+20:43:11.033 [wake] final: name not in 4 guesses (top score 150.64, closest word distance 3) [voiced -31.8 dBFS, peak -17.0 dBFS, clipped 0.00%] guesses «این از تصویب شد» | «ای از تصویب شد» | «از تصویب شد» | «کی از تصویب شد»
+20:43:12.798 [wake] final: name not in 7 guesses (top score 33.17, closest word distance 3) [voiced -23.3 dBFS, peak -13.9 dBFS, clipped 0.00%] guesses «از دروغگویی» | «از رو گم کردی» | «از بگم» | «از رو با و» | «از دروغ میگی»
+20:43:16.088 [app] wake: playback started (stage-1 sensitivity 100)
+20:43:16.088 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+20:43:19.201 [wake] final: name not in 7 guesses (top score 202.75, closest word distance 3) (playback) [voiced -28.7 dBFS, peak -16.1 dBFS, clipped 0.00%] guesses «مسئله مسئله اینه که در صورتش می‌شود بگم » | «مسئله مسئله اینه که در صورتش می‌شود بگم » | «مسئله مسئله اینه که در صورتش می‌شود بگم » | «مسئله نیز مسئله اینه که در صورتش می‌شود » | «مسئله نیز مسئله اینه که در صورتش می‌شود »
+20:43:19.950 [wake] energy onset over playback (level=1881 floor=492) → fresh segment
+20:43:20.472 [wake] final (energy-gated): name not in 3 guesses (top score 25.74, closest word distance 3) (playback) [voiced -25.8 dBFS, peak -16.2 dBFS, clipped 0.00%] guesses «» | «اون» | «و»
+20:43:22.519 [wake] energy onset over playback (level=894 floor=167) → fresh segment
+20:43:23.502 [app] wake: playback stopped (stage-1 sensitivity 100)
+20:43:26.049 [wake] final: name not in 7 guesses (top score 142.05, closest word distance 2) [voiced -30.6 dBFS, peak -15.1 dBFS, clipped 0.00%] guesses «پلاکشم جاش» | «کوچک جاش» | «پلاکشم جاشه» | «پلاکشم جشن» | «چرا کوچک جاش»
+20:43:34.847 [wake] final: name not in 7 guesses (top score 367.20, closest word distance 2) [voiced -29.4 dBFS, peak -15.6 dBFS, clipped 0.00%] guesses «احساسم مثل موتور میخوام آن آسان آب روزنا» | «احساسم مثل موتور خانه آسان آب روزنامه‌نگ» | «احساسم مثل موتور میخوام آسان آب روزنامه‌» | «احساسم مثل موتور میخوام آن آسان آب روزنا» | «احساسم مثل موتور میخوام از آثار آب روزنا»
+20:43:40.400 [wake] final: name not in 7 guesses (top score 175.54, closest word distance 2) [voiced -26.1 dBFS, peak -13.0 dBFS, clipped 0.00%] guesses «اما چی زواره و سنتور و یا پروسه پرواز ده» | «اما چی زواره و سنتور و یا پروسه پرواز ده» | «اما چی زواره و سنتور و یا برسیم انقدر ده» | «اما چی زواره و سنتور و یا پروسه پرواز ده» | «اما چی زواره و سنتور و یا پنسی پرواز دهی»
+20:43:43.349 [wake] final: name not in 7 guesses (top score 107.28, closest word distance 2) [voiced -26.4 dBFS, peak -11.9 dBFS, clipped 0.00%] guesses «سه تا ضربه به امر» | «سه تا فربه به امر» | «سه تا ضربه به امر نه» | «سه تا فربه به امر نه» | «سه تا فربه امر»
+20:44:00.609 [wake] final: name not in 2 guesses (top score 306.14, closest word distance 3) [voiced -24.9 dBFS, peak -9.0 dBFS, clipped 0.00%] guesses «ببین من یه پرام بده» | «ببین من یه پیغام بده»
+20:44:05.557 [wake] final: no result
+20:44:11.043 [app] audio mode → 0 (own capture 443352ms, attributed to Velora=false)
+20:44:25.893 [wake] final: name not in 7 guesses (top score 95.39, closest word distance 4) [voiced -42.8 dBFS, peak -30.7 dBFS, clipped 0.00%] guesses «نه به زندگی» | «بزن بریم» | «به زندگی» | «میشه به زندگی» | «زندگی»
+20:44:30.888 [wake] final: name not in 7 guesses (top score 106.21, closest word distance 3) [voiced -42.5 dBFS, peak -29.1 dBFS, clipped 0.00%] guesses «من بود» | «» | «من» | «بود» | «است»
+20:44:35.835 [wake] final: no result
+20:44:56.129 [wake] final: name not in 5 guesses (top score 122.38, closest word distance 3) [voiced -49.3 dBFS, peak -34.0 dBFS, clipped 0.00%] guesses «می‌کند» | «مرد» | «» | «می‌دهند» | «می‌کرد»
+20:45:11.141 [wake] final: name not in 2 guesses (top score 132.49, closest word distance 4) [voiced -44.0 dBFS, peak -32.4 dBFS, clipped 0.00%] guesses «» | «نه»
+20:45:21.394 [wake] final: name not in 7 guesses (top score 115.98, closest word distance 2) [voiced -40.7 dBFS, peak -19.7 dBFS, clipped 0.00%] guesses «نه» | «اسماعیل» | «سعی نکنید» | «من باید» | «شاید»
+20:45:21.395 [wake] vosk input gain 0.0 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:45:23.482 [wake] final: name not in 7 guesses (top score 39.95, closest word distance 2) [voiced -40.1 dBFS, peak -20.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «داشته باشم» | «صبر داشته باشید» | «صبور باش باشه» | «بیست و شش» | «داشته باشد»
+20:45:31.040 [wake] final: name not in 7 guesses (top score 183.79, closest word distance 2) [voiced -43.1 dBFS, peak -24.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «آن چه جور صورت میگیره ویزای لیبی سومالی » | «چه جور صورت میگیره ویزای لیبی سومالی سود» | «آن چه جور صورت می‌گیره ویزای لیبی سومالی» | «آن چه جوری صورت میگیره ویزای لیبی سومالی» | «چی جوری صورت میگیره ویزای لیبی سومالی سو»
+20:45:33.103 [wake] final: name not in 7 guesses (top score 54.57, closest word distance 2) [voiced -37.7 dBFS, peak -21.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سمند سی و نه» | «سمند سی» | «وی سمند سی و نه» | «وی سمند سی» | «سمند س»
+20:45:35.579 [wake] final: name not in 4 guesses (top score 57.79, closest word distance 3) [voiced -41.8 dBFS, peak -25.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «میشی سمند» | «میشی بودی سمند» | «جوشی سمند» | «گوشی سمند»
+20:45:40.537 [wake] final: name not in 7 guesses (top score 110.42, closest word distance 2) [voiced -44.8 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جماهیر شوروی و جور شدن این چیه» | «جماهیر شوروی و جاری شدن این چیه» | «شور و هیجان شدن این چیه» | «جماهیر شوروی و جرم شدن این چیه» | «شور و هیجان و شدن این چیه»
+20:45:42.287 [wake] final: name not in 3 guesses (top score 47.42, closest word distance 3) [voiced -46.3 dBFS, peak -32.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «درونش» | «ورزش» | «آروم باش»
+20:45:46.306 [wake] final: name not in 7 guesses (top score 107.08, closest word distance 3) [voiced -42.8 dBFS, peak -22.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «کشته میشن جودا» | «من کشته میشن جودا» | «من گوش این شهر جودا» | «من کشته می‌شوم جودا» | «گوش این شهر جودا»
+20:46:06.696 [wake] final: name not in 7 guesses (top score 714.75, closest word distance 2) [voiced -41.6 dBFS, peak -23.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سال‌ها است مشهور بودن ماجرا خبر بد هستی » | «سال‌ها است مشهور بودن ماجرا خبر بد هستی » | «وی سالها از مشهور بودن ماجرا خبر بد هستی» | «وی سالها از مشهور بودن ماجرا خبر بد هستی» | «سال‌ها است مشهور بودن ماجرا خبر بد هستی »
+20:46:16.683 [wake] final: name not in 7 guesses (top score 323.88, closest word distance 2) [voiced -36.5 dBFS, peak -7.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «من کارشناس ارشد در حوزه فناوری‌های دانش‌» | «من کارشناس ارشد در حوزه فناوری‌های دانش‌» | «من کارشناس ارشد در حوزه فناوری‌های دانش‌» | «من کارشناس ارشد در حوزه فناوری‌های دانش‌» | «من کارشناس ارشد در حوزه فناوری‌های دانش‌»
+20:46:20.822 [wake] final: name not in 1 guesses (top score 75.29, closest word distance 7) [voiced -38.5 dBFS, peak -18.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «همینطور»
+20:46:35.006 [wake] final: name not in 7 guesses (top score 448.42, closest word distance 3) [voiced -40.3 dBFS, peak -17.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «این روی سرور هدف مرد یاد کرد و و سنگ گزا» | «این روی سرور هدف مرد یاد کرد موسوی گزارش» | «این روی سرور هدف مرد یاد کرد و و سنگ گزا» | «این روی سرور هدف مرد یاد کرد موسوی گزارش» | «این روی سرور هدف مرد یاد کرد و و سنگ گزا»
+20:46:45.742 [wake] final: name not in 7 guesses (top score 280.14, closest word distance 2) [voiced -42.3 dBFS, peak -29.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «او به من بوده که بابت اینکه دشمن دشمن نف» | «او به من بود که بابت اینکه دشمن دشمن نفر» | «او به من بوده که بابت اینکه دشمن دشمن نف» | «او به من بوده که بابت اینکه دشمن دشمن نف» | «او به من بود که بابت اینکه دشمن دشمن نفر»
+20:46:50.230 [wake] final: name not in 2 guesses (top score 177.92, closest word distance 4) [voiced -42.2 dBFS, peak -30.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «احتمال زیاد هنوز مطمئن نیستیم راننده‌ی» | «احتمال زیاد هنوز مطمئن نیستیم راننده»
+20:46:56.784 [wake] final: name not in 7 guesses (top score 189.23, closest word distance 3) [voiced -41.9 dBFS, peak -13.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «این کارشناس بوده که و هفت در این حادثه ب» | «این کارشناس بوده که او هم در این حادثه ب» | «این کارشناس بوده که و هفت در این حادثه م» | «این کارشناس خوبه که و هفت در این حادثه ب» | «این کارشناس بوده که و هفت در این حادثه آ»
+20:47:03.788 [wake] final: name not in 7 guesses (top score 220.01, closest word distance 3) [voiced -40.9 dBFS, peak -27.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «میل مجموعه حوادثی که در گزارشی شروع بشه » | «میل مجموعه حوادثی که در گزارشی شروع بشه » | «میل مجموعه حوادثی که گزارش شروع بشه میشی» | «میل مجموعه حوادثی که گزارش شروع بشه میشی» | «میل مجموعه حوادثی که گزارش ایسنا آشنا می»
+20:47:12.358 [wake] final: name not in 7 guesses (top score 272.60, closest word distance 3) [voiced -41.5 dBFS, peak -28.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سمت و سوی که بیش از این آدرس قربانی حادث» | «سمت و سوی چی میشه از این آدرس قربانی حاد» | «سمت و سوی که بیش از این آدرس قربانی حادث» | «سمت و سوی که بیش از این آدرس قربانی حادث» | «سمت و سوی که میشه از این آدرس قربانی حاد»
+20:47:18.983 [wake] final: name not in 7 guesses (top score 218.63, closest word distance 2) [voiced -42.3 dBFS, peak -28.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «من آوردی سازی مشکوک نیست بلکه میشه و قطع» | «من آوردی سازی مشکوک نیست بلکه میشه با قط» | «من آمادگی سازی مشکوک نیست بلکه میشه و قط» | «من آمادگی سازی مشکوک نیست بلکه میشه با ق» | «من آوردی سازی مشکوک نیست بلکه میشه با قط»
+20:47:24.557 [wake] final: name not in 7 guesses (top score 167.32, closest word distance 2) [voiced -43.0 dBFS, peak -27.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جانت رو یاد کرد اما یه چیز دیگه پوششی به» | «جانت رو یاد کرد اما یه چیز دیگه پوششی به» | «جانت رو یاد کرد اما اینکه چه فردی که پوش» | «جانت رو یاد کرد اما اینکه چه فردی که پوش» | «مترو یاد کرد اما یه چیز دیگه پوششی به چی»
+20:47:38.517 [wake] final: name not in 7 guesses (top score 459.08, closest word distance 2) [voiced -42.9 dBFS, peak -23.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «منتشر نشد و و قصد و نیت برای کردن پرداخت» | «منتشر نشد و به قصد و نیت برای کردن پرداخ» | «منتشر نشد و و قصد و نیت برای کردن پرداخت» | «منتشر نشد و من قصد و نیت برای کردن پرداخ» | «منتشر نشد و به قصد و نیت برای کردن پرداخ»
+20:47:43.472 [wake] final: name not in 7 guesses (top score 87.42, closest word distance 3) [voiced -31.4 dBFS, peak -6.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «باقی‌مانده» | «ما» | «» | «بله» | «ولی»
+20:47:45.591 [wake] final: name not in 5 guesses (top score 59.58, closest word distance 3) [voiced -39.4 dBFS, peak -28.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «امنیتی قرار گیری بود» | «امنیتی قرار گیرید بود» | «امنیتی قرار گیریم بود» | «امنیتی قرارگیری بود» | «امنیتی قرار گیرید»
+20:47:49.370 [wake] final: name not in 7 guesses (top score 61.19, closest word distance 3) [voiced -43.5 dBFS, peak -32.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «در حال من سیگارش می‌شدم» | «در حال من سیگارش شدم» | «در حال من سیگار شدم» | «در حال من سیگارش رو شدم» | «در حال من سیگارش ایشونم»
+20:47:54.121 [wake] final: name not in 7 guesses (top score 122.39, closest word distance 3) [voiced -39.2 dBFS, peak -26.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «حضور بشی مجموعه نشان دهند» | «حضور داشت مجموعه نشان دهند» | «حضور داشتید مجموعه نشان دهند» | «حضور داشتی مجموعه نشان دهند» | «حضور داشته مجموعه نشان دهند»
+20:48:08.830 [wake] final: name not in 7 guesses (top score 343.52, closest word distance 2) [voiced -39.8 dBFS, peak -14.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «یکی از کارشناسان ارشد بودی علاقه‌مند میش» | «یکی از کارشناسان ارشد بودی تمام مشکلات ب» | «یکی از کارشناسان ارشد بودی علاقه‌مند میش» | «یکی از کارشناسان ارشد بودی علاقه‌مند میش» | «یکی از کارشناسان ارشد اندوزی علاقه‌مند م»
+20:48:24.467 [wake] final: name not in 7 guesses (top score 484.29, closest word distance 3) [voiced -43.9 dBFS, peak -25.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شما سنی است و دیگران هم در این مورد گزار» | «شما سنی است و دیگران هم در این مورد گزار» | «شما سنی است و دیگران هم در این مورد گزار» | «شما سنی است و دیگران هم در این مورد گزار» | «شما سنی است و دیگران هم در این مورد گزار»
+20:48:27.349 [wake] final: name not in 7 guesses (top score 82.61, closest word distance 3) [voiced -44.0 dBFS, peak -29.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «توسط رسانه‌های به میشه» | «توسط سازمان به میشه» | «توسط مثال‌هایی به میشه» | «توسط رسانه‌های به میشیم» | «توسط و مثال‌هایی به میشه»
+20:48:33.125 [wake] final: name not in 3 guesses (top score 116.28, closest word distance 3) [voiced -37.3 dBFS, peak -13.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «یخچال بوش» | «یخچال بوش مثل» | «یخچال بوش است»
+20:48:53.538 [wake] final: name not in 7 guesses (top score 699.62, closest word distance 2) [voiced -30.4 dBFS, peak -0.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سعید ایزدی بر اوبرای موقعیتی خودش اذعان » | «سعید ایزدی بر اوبرای ماه‌های اخیر خودش ا» | «سعید ایزدی بر اوبرای موقعیتی خودش اذعان » | «سعید ایزدی بر اوبرای ماه‌های اخیر خودش ا» | «سعید ایزدی بر اوبرای موقعیتی خودش اذعان »
+20:49:13.864 [wake] final: name not in 7 guesses (top score 856.80, closest word distance 2) [voiced -33.0 dBFS, peak -16.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «یک‌میلیون و هشتصد هزار بشکه در روز تقریب» | «یک‌میلیون و هشتصد هزار بشکه در روز تقریب» | «یک‌میلیون و هشتصد هزار بشکه در روز تقریب» | «یک‌میلیون و هشتصد هزار بشکه در روز تقریب» | «یک‌میلیون و هشتصد هزار بشکه در روز تقریب»
+20:49:34.022 [wake] final: name not in 7 guesses (top score 909.02, closest word distance 2) [voiced -35.1 dBFS, peak -21.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «لخته خون به حدی پایین آوردن جهت الان برا» | «لخته خون به حدی پایین آوردن جهت الان برا» | «لخته خون به حدی پایین آوردن جهت الان برا» | «لخته خون به حدی پایین آوردن جهت الان برا» | «لخته خون به حدی پایین آوردن جهت الان برا»
+20:49:39.861 [wake] final: name not in 7 guesses (top score 261.11, closest word distance 2) [voiced -32.3 dBFS, peak -19.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و و صادرات فرآورده‌های نفتی و پتروشیمی ه» | «برو صادرات فرآورده‌های نفتی و پتروشیمی ه» | «موضوع صادرات فرآورده‌های نفتی و پتروشیمی» | «و و صادرات فرآورده‌های نفتی و بیهوشی هم » | «و و صادرات فرآورده‌های نفتی و پتروشیمی ه»
+20:50:00.278 [wake] final: name not in 7 guesses (top score 879.19, closest word distance 2) [voiced -34.0 dBFS, peak -18.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «چیزی که گزارش‌های رسانه‌ای اش و میده وال» | «چیزی که گزارش‌های رسانه‌ای اش و میده وال» | «چیزی که گزارش‌های رسانه‌ای اش و میده وال» | «چیزی که گزارش‌های رسانه‌ای اش و میده وال» | «چیزی که گزارش‌های رسانه‌ای اش و میده وال»
+20:50:00.280 [wake] vosk input gain 12.0 → 10.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:50:20.591 [wake] final: name not in 7 guesses (top score 860.43, closest word distance 2) [voiced -36.5 dBFS, peak -22.8 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «یه بخششم همچنان از مسیر امارات و روسیه ا» | «یه بخششم همچنان از مسیر امارات و روسیه ا» | «یه بخش ایشان همچنان از مسیر امارات و روس» | «یه بخش ایشان همچنان از مسیر امارات و روس» | «یه بخششم همچنان از مسیر امارات و روسیه ا»
+20:50:40.742 [wake] final: name not in 7 guesses (top score 898.57, closest word distance 2) [voiced -33.8 dBFS, peak -18.8 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «بله فرآورده بکنیم و بعد راه‌های جایگزین » | «بله فرآورده بکنیم و بعد راه‌های جایگزین » | «بله فرآورده بکنیم و بعد راه‌های جایگزین » | «بله فرآورده بکنیم و بعد راه‌های جایگزین » | «بله فرآورده بکنیم و بعد راه‌های جایگزین »
+20:51:01.075 [wake] final: name not in 7 guesses (top score 867.58, closest word distance 2) [voiced -36.9 dBFS, peak -15.4 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «تفنگ اعزامی که تحویل شده بودم از به نظر » | «آه و اعزامی که تحویل شده بودم از به نظر » | «تفنگ اعزامی که تحویل شده بودم از به نظر » | «تفنگ اعزامی که تحویل شده بودم از به نظر » | «تفنگ اعزامی که تحویل شده بودم از به نظر »
+20:51:05.896 [wake] final: name not in 7 guesses (top score 108.61, closest word distance 3) [voiced -34.0 dBFS, peak -19.0 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «دوست عزیزی» | «» | «پسر» | «لیسانس» | «جدی»
+20:51:09.875 [wake] final: name not in 2 guesses (top score 97.46, closest word distance 4) [voiced -29.3 dBFS, peak -14.1 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «هیس هیس هیس» | «هیس هیس»
+20:51:14.937 [wake] final: name not in 2 guesses (top score 116.36, closest word distance 4) [voiced -35.4 dBFS, peak -18.5 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «» | «چی»
+20:51:19.785 [wake] final: name not in 6 guesses (top score 117.06, closest word distance 4) [voiced -38.2 dBFS, peak -24.4 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «اینجاست» | «هیچی» | «هیچ» | «اینجاس» | «»
+20:51:24.881 [wake] final: name not in 2 guesses (top score 116.11, closest word distance 4) [voiced -31.6 dBFS, peak -13.8 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «سیزده» | «»
+20:51:27.821 [wake] final: name not in 7 guesses (top score 73.01, closest word distance 3) [voiced -32.4 dBFS, peak -15.2 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «پس میرسه» | «اوج می‌رسی» | «میرسه» | «اوج می‌رسیم» | «سپس میرسه»
+20:51:33.028 [wake] final: name not in 7 guesses (top score 117.78, closest word distance 3) [voiced -34.9 dBFS, peak -16.6 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «عیسی» | «» | «وی» | «بیست» | «چی»
+20:51:38.096 [wake] final: name not in 2 guesses (top score 111.68, closest word distance 4) [voiced -31.1 dBFS, peak -13.8 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «» | «نیست»
+20:51:38.096 [wake] vosk input gain 10.0 → 8.4dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:51:43.092 [wake] final: name not in 2 guesses (top score 114.10, closest word distance 4) [voiced -33.2 dBFS, peak -16.6 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «» | «نه»
+20:51:46.178 [wake] final: name not in 3 guesses (top score 66.55, closest word distance 4) [voiced -34.0 dBFS, peak -19.6 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «من» | «نه» | «»
+20:51:51.311 [wake] final: name not in 3 guesses (top score 121.72, closest word distance 3) [voiced -35.1 dBFS, peak -16.8 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «» | «سه» | «سوئیس»
+20:51:57.466 [wake] final: name not in 4 guesses (top score 159.17, closest word distance 4) [voiced -33.2 dBFS, peak -15.8 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «بیست» | «میثم» | «بیستم» | «می‌زنی»
+20:52:02.616 [wake] final: name not in 4 guesses (top score 119.56, closest word distance 4) [voiced -33.7 dBFS, peak -14.3 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «» | «و» | «بله» | «تو»
+20:52:03.999 [wake] final: name not in 6 guesses (top score 27.35, closest word distance 3) [voiced -33.3 dBFS, peak -17.9 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «هیچ» | «هیچ است» | «» | «است» | «پس»
+20:52:06.424 [wake] final: name not in 7 guesses (top score 54.19, closest word distance 3) [voiced -32.1 dBFS, peak -16.4 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «زمان» | «سامانه» | «آسمان» | «آسمون» | «اون»
+20:52:10.765 [wake] final: name not in 7 guesses (top score 104.68, closest word distance 3) [voiced -31.9 dBFS, peak -15.3 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «این سیاست هیچی نیستم» | «سی و سه» | «این چیزا نیست» | «این سیاست هیچی کنی» | «این سیاست هیچی نیست»
+20:52:13.575 [wake] final: name not in 1 guesses (top score 71.54, closest word distance 4) [voiced -32.5 dBFS, peak -17.1 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «آلیس»
+20:52:16.148 [wake] final: name not in 6 guesses (top score 62.61, closest word distance 3) [voiced -34.4 dBFS, peak -17.7 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «سیبیان» | «بیاد» | «سیبیلات» | «بیا» | «بیرون»
+20:52:21.307 [wake] final: name not in 2 guesses (top score 103.12, closest word distance 4) [voiced -35.0 dBFS, peak -16.8 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «» | «زود»
+20:52:26.765 [wake] final: name not in 7 guesses (top score 116.64, closest word distance 3) [voiced -31.5 dBFS, peak -14.6 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «زودی زود است» | «زود است» | «است» | «بودی» | «بودی و هستی»
+20:52:33.353 [wake] final: name not in 7 guesses (top score 162.65, closest word distance 4) [voiced -35.0 dBFS, peak -16.3 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «جنس چیست» | «جنس چیست روزهای» | «جیس چیست» | «جنس پیش چیست» | «جیس چیست روزهای»
+20:52:40.021 [wake] final: name not in 7 guesses (top score 152.76, closest word distance 4) [voiced -32.7 dBFS, peak -13.4 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «و جنسی جنس» | «بازرسی جنس» | «اتوبوس جنس» | «و درستی جنس» | «موجب جنس»
+20:52:44.996 [wake] final: name not in 5 guesses (top score 113.60, closest word distance 3) [voiced -37.0 dBFS, peak -22.5 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «بله» | «است» | «» | «نیست» | «رئیس»
+20:52:47.636 [wake] final: name not in 4 guesses (top score 59.25, closest word distance 3) [voiced -30.4 dBFS, peak -13.6 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «و» | «و و» | «است و» | «است و و»
+20:52:49.055 [wake] final: name not in 1 guesses (top score 32.07, closest word distance 4) [voiced -36.3 dBFS, peak -26.1 dBFS, clipped 0.00%, vosk gain +8.4dB] guesses «نه»
+20:52:49.055 [wake] vosk input gain 8.4 → 10.4dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:52:52.721 [wake] final: name not in 7 guesses (top score 80.25, closest word distance 3) [voiced -30.1 dBFS, peak -12.5 dBFS, clipped 0.00%, vosk gain +10.4dB] guesses «مهم نیس چی هستی» | «مهم نیست چی هستی» | «مهم نیست چه کسی» | «مهم نیست چه هستی» | «یک مایل هستید»
+20:52:52.721 [wake] vosk input gain 10.4 → 8.7dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:52:55.666 [wake] final: name not in 7 guesses (top score 70.53, closest word distance 3) [voiced -33.3 dBFS, peak -20.4 dBFS, clipped 0.00%, vosk gain +8.7dB] guesses «بی‌بی‌سی مستی» | «عیسی مسیح» | «بی‌بی‌سی مسعودی» | «بی‌بی‌سی هستی» | «بی‌بی‌سی مسیر»
+20:53:10.165 [wake] final: name not in 7 guesses (top score 515.41, closest word distance 2) [voiced -35.6 dBFS, peak -19.2 dBFS, clipped 0.00%, vosk gain +8.7dB] guesses «از یک سال گذشته ایرانیان در خارج از کشور» | «از یک سال گذشته ایرانیان در خارج از کشور» | «از یک سال گذشته ایرانیان در خارج از کشور» | «از یک سال گذشته ایرانیان در خارج از کشور» | «از یک سال گذشته ایرانیان در خارج از کشور»
+20:53:20.461 [wake] final: name not in 7 guesses (top score 320.68, closest word distance 3) [voiced -37.4 dBFS, peak -24.7 dBFS, clipped 0.00%, vosk gain +8.7dB] guesses «در عرصه‌های مختلف شرکت کردند و به دور فر» | «در عرصه‌های مختلف شرکت کردم و به دور فری» | «در عرصه‌های مختلف شرکت کردند و به بیا فر» | «در عرصه‌های مختلف شرکت کردم و به بیا فری» | «در عرصه‌های مختلف شرکت کردند و به دور و »
+20:53:29.313 [wake] final: name not in 7 guesses (top score 284.70, closest word distance 3) [voiced -34.0 dBFS, peak -16.5 dBFS, clipped 0.00%, vosk gain +8.7dB] guesses «جون از سی درصد زور زنده گرفته شد به خاطر» | «جون از سی درصد زور زنده گرفته شد به خاطر» | «جون از سی درصد زور زنده گرفته شد بخاطرش » | «جون از سی درصد زور زنده گرفته شد بخاطرش » | «جون از که در زور زنده گرفته شد به خاطرش »
+20:53:29.313 [wake] vosk input gain 8.7 → 10.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:53:32.977 [wake] final: name not in 4 guesses (top score 98.26, closest word distance 4) [voiced -41.9 dBFS, peak -22.6 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «جاوید» | «آویز» | «زاویه» | «»
+20:53:36.760 [wake] final: name not in 7 guesses (top score 79.69, closest word distance 3) [voiced -38.2 dBFS, peak -13.4 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «خیزش دی‌ماه» | «خیزش» | «خیزش دیماه» | «میزشه» | «چیزشه»
+20:53:36.761 [wake] vosk input gain 10.0 → 11.6dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:53:41.695 [wake] final: name not in 3 guesses (top score 105.79, closest word distance 3) [voiced -28.9 dBFS, peak -1.8 dBFS, clipped 0.00%, vosk gain +11.6dB] guesses «خوب است» | «» | «است»
+20:53:41.695 [wake] vosk input gain 11.6 → 10.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:53:49.452 [wake] final: name not in 4 guesses (top score 174.45, closest word distance 4) [voiced -43.3 dBFS, peak -22.3 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «به گفته بودند و گفته شد» | «به گفته بودم و گفته شد» | «گفته بودند و گفته شد» | «گفته بودم و گفته شد»
+20:53:49.453 [wake] vosk input gain 10.0 → 11.6dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:53:54.706 [wake] final: name not in 4 guesses (top score 106.48, closest word distance 3) [voiced -27.2 dBFS, peak -8.7 dBFS, clipped 0.00%, vosk gain +11.6dB] guesses «بود» | «نمود» | «» | «داود»
+20:54:03.872 [wake] final: name not in 5 guesses (top score 91.18, closest word distance 4) [voiced -24.3 dBFS, peak -6.1 dBFS, clipped 0.00%, vosk gain +11.6dB] guesses «آزاده» | «آزادی افزود» | «آزادی» | «آزاده و» | «آزادی و»
+20:54:03.873 [wake] vosk input gain 11.6 → 10.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:54:08.587 [wake] final: name not in 3 guesses (top score 113.49, closest word distance 4) [voiced -43.7 dBFS, peak -27.2 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «کنند» | «می‌کنند» | «بکنند»
+20:54:13.916 [wake] final: name not in 7 guesses (top score 108.14, closest word distance 2) [voiced -43.8 dBFS, peak -22.6 dBFS, clipped 0.00%, vosk gain +10.0dB] guesses «هستم و» | «تمام» | «هستم» | «هستم و و» | «آستارا»
+20:54:13.916 [wake] vosk input gain 10.0 → 12.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:54:28.911 [wake] final: name not in 3 guesses (top score 106.34, closest word distance 4) [voiced -46.3 dBFS, peak -30.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نه» | «میدونم» | «»
+20:54:39.042 [wake] final: name not in 3 guesses (top score 117.02, closest word distance 3) [voiced -43.6 dBFS, peak -23.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «» | «احسان» | «ارسال»
+20:54:43.040 [wake] final: name not in 3 guesses (top score 93.78, closest word distance 2) [voiced -33.5 dBFS, peak -10.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «وارد خواهد شد» | «وارد خانه شدم» | «وارد خانه شدند»
+20:54:45.196 [wake] final: name not in 5 guesses (top score 43.53, closest word distance 3) [voiced -42.1 dBFS, peak -28.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «برای» | «برای بود» | «» | «نمیدونم» | «بله»
+20:54:49.561 [wake] final: name not in 7 guesses (top score 93.79, closest word distance 3) [voiced -44.6 dBFS, peak -29.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «پوسته پوسته شده بودم» | «کشته‌شده بودند» | «پوسته پوسته شده بودند» | «اگر دوست دارید کشته شدن» | «اگر کشته‌شده بودند»
+20:54:53.607 [wake] final: name not in 7 guesses (top score 101.25, closest word distance 2) [voiced -43.6 dBFS, peak -30.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مثل زندگی است» | «بر اساس زندگی ست» | «نه مثل زندگی است» | «مسائل زندگی است» | «اساس زندگی ست»
+20:54:56.677 [wake] final: name not in 1 guesses (top score 73.19, closest word distance 3) [voiced -44.0 dBFS, peak -32.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مردم ایران»
+20:55:01.840 [wake] final: name not in 4 guesses (top score 103.15, closest word distance 4) [voiced -38.8 dBFS, peak -17.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «» | «چی» | «چی بود» | «بود»
+20:55:06.164 [wake] final: name not in 6 guesses (top score 101.84, closest word distance 3) [voiced -44.2 dBFS, peak -24.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «ماست» | «حسن» | «پس» | «واسه» | «پست»
+20:55:11.857 [wake] final: name not in 7 guesses (top score 133.48, closest word distance 3) [voiced -44.3 dBFS, peak -29.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بعد از مراسم» | «کشتی نرسونه» | «در آستانه» | «نرسونه» | «درسته»
+20:55:14.490 [wake] final: name not in 5 guesses (top score 57.57, closest word distance 4) [voiced -34.3 dBFS, peak -14.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «سبوس‌دار میخوام» | «و ازدواج داروخانه‌ها» | «و ازدواج داروخانه» | «ازدواج داروخانه‌ها» | «ازدواج داروخانه»
+20:55:19.502 [wake] final: name not in 7 guesses (top score 123.68, closest word distance 2) [voiced -37.1 dBFS, peak -18.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جدا از» | «است» | «» | «جدا» | «از»
+20:55:25.831 [wake] final: name not in 5 guesses (top score 141.02, closest word distance 3) [voiced -46.0 dBFS, peak -30.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «موضوع فعالیت داشت» | «موضوع فعالیت نیست» | «فعالیت داشت» | «حوزه فعالیت داشت» | «فعالیت نیست»
+20:55:28.915 [wake] final: name not in 2 guesses (top score 74.12, closest word distance 3) [voiced -44.7 dBFS, peak -26.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اینجا» | «رو به اینجا»
+20:55:35.465 [wake] final: name not in 7 guesses (top score 168.13, closest word distance 2) [voiced -44.0 dBFS, peak -22.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «متاسفانه است اما» | «متاسفانه است اما و» | «متاسفانه است اما اون حضور» | «متاسفانه است و ممنون» | «متاسفانه اسممون حضور»
+20:55:41.898 [wake] final: name not in 7 guesses (top score 149.71, closest word distance 3) [voiced -42.4 dBFS, peak -9.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «و وصل میشه» | «من از مرز میشه» | «من از مرز میشیم» | «من از تو میشه» | «من است و باعث میشه»
+20:55:46.933 [wake] final: name not in 3 guesses (top score 97.22, closest word distance 4) [voiced -41.0 dBFS, peak -12.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «وی افزود» | «افزود» | «»
+20:55:51.294 [wake] final: name not in 6 guesses (top score 103.29, closest word distance 3) [voiced -44.8 dBFS, peak -22.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «داشت عصبانی نیستم» | «به نظر من نمیدونم» | «بهش عصبانی نیستم» | «به نظر من نمی‌تونم» | «داشتم»
+20:55:55.949 [wake] final: name not in 5 guesses (top score 117.40, closest word distance 3) [voiced -45.6 dBFS, peak -28.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «در مورد باز بود» | «در مورد بود» | «روز به‌روز درآورده بود» | «در مورد بزرگ» | «در آورده بود»
+20:56:00.614 [wake] final: name not in 2 guesses (top score 125.72, closest word distance 4) [voiced -45.3 dBFS, peak -21.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «متاسفانه» | «نه متاسفانه»
+20:56:03.230 [wake] final: name not in 7 guesses (top score 67.73, closest word distance 2) [voiced -47.9 dBFS, peak -35.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «مجوز داری» | «باشم» | «بازم داری» | «بازم زندان» | «بازم»
+20:56:05.141 [wake] final: name not in 4 guesses (top score 41.30, closest word distance 3) [voiced -47.7 dBFS, peak -34.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «میشه» | «سه» | «می‌شنوی» | «او»
+20:56:06.823 [wake] final: name not in 7 guesses (top score 38.53, closest word distance 3) [voiced -47.5 dBFS, peak -37.5 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «موضوع باعث» | «موضوع باعث شد» | «اینجا باشی» | «ایزوگام ایزوگام» | «موضوع باعث و»
+20:56:09.089 [wake] final: name not in 7 guesses (top score 54.30, closest word distance 3) [voiced -44.4 dBFS, peak -27.6 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «من هستی» | «من هستی او» | «من است او» | «من است» | «من هسته‌ای»
+20:56:13.535 [wake] final: name not in 5 guesses (top score 119.17, closest word distance 2) [voiced -42.4 dBFS, peak -21.4 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اصلا به صورتش سمت راست» | «اصلا تو صورتش سمت راست» | «اصلا صورتش سمت راست» | «اصلا ورزش سمت راست» | «اصلا به صورت سمت راست»
+20:56:16.288 [wake] final: name not in 6 guesses (top score 67.84, closest word distance 4) [voiced -33.5 dBFS, peak -17.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «جسم» | «چشم» | «جسمی» | «چشید» | «چیست»
+20:56:19.137 [wake] final: name not in 7 guesses (top score 62.66, closest word distance 3) [voiced -40.7 dBFS, peak -22.8 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «داستانی شده» | «اندازه شده» | «شده» | «داستانی شده است» | «داستان شده»
+20:56:22.452 [wake] final: name not in 4 guesses (top score 88.57, closest word distance 3) [voiced -46.3 dBFS, peak -28.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شناخته میشه سمت راست» | «شناخته میشه سبز راستش» | «شناخته میشه سمت راستش» | «چراغ سبز راستش»
+20:56:29.414 [wake] final: name not in 7 guesses (top score 193.83, closest word distance 2) [voiced -44.7 dBFS, peak -25.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «تعداد سوپرایز بهش وارد شده» | «تعداد شترهای بهش وارد شده» | «صدات سوپرایز بهش وارد شده» | «صدای سوپرایز بهش وارد شده» | «صدات شترهای بهش وارد شده»
+20:56:37.918 [wake] final: name not in 7 guesses (top score 215.84, closest word distance 3) [voiced -47.0 dBFS, peak -28.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «اضطراب میخوای داداش بروز می‌دهند» | «اضطراب میخوای داداش گرفته بودن» | «اضطراب میخوای داداش گرفته بودم» | «اضطراب میخوای یادداشتی می‌دهد» | «اضطراب میخوای داداش بروز می‌دهد»
+20:56:44.811 [wake] final: name not in 6 guesses (top score 175.53, closest word distance 3) [voiced -45.6 dBFS, peak -27.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «استفاده کرده و مرده است» | «استفاده کرده بوده است» | «استفاده کرده بودند» | «استفاده کرده بودم» | «استفاده کرده بودن»
+20:56:46.398 [wake] final: name not in 5 guesses (top score 43.29, closest word distance 3) [voiced -45.8 dBFS, peak -34.3 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «نقل سرورم» | «نه سرورم» | «نهم فروردین» | «نه فروردین» | «سرورم»
+20:56:51.516 [wake] final: name not in 2 guesses (top score 111.05, closest word distance 3) [voiced -40.0 dBFS, peak -23.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «» | «کرد»
+20:57:02.616 [wake] final: name not in 3 guesses (top score 289.64, closest word distance 3) [voiced -38.9 dBFS, peak -22.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شد» | «شد و منم» | «بعد دوباره»
+20:57:17.623 [wake] final: name not in 3 guesses (top score 118.30, closest word distance 4) [voiced -40.0 dBFS, peak -27.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «» | «شد» | «بود»
+20:57:27.714 [wake] final: no result
+20:57:32.693 [wake] final: no result
+20:57:48.080 [wake] final: name not in 2 guesses (top score 116.99, closest word distance 4) [voiced -42.0 dBFS, peak -28.0 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «بود» | «»
+20:57:58.167 [wake] final: no result
+20:58:03.162 [wake] final: no result
+20:58:08.286 [wake] final: no result
+20:58:24.661 [wake] final: name not in 1 guesses (top score 323.81, closest word distance 4) [voiced -21.8 dBFS, peak -8.7 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «شد»
+20:58:49.846 [wake] final: name not in 1 guesses (top score 569.65, closest word distance 4) [voiced -22.7 dBFS, peak -5.2 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «خود»
+20:58:54.866 [wake] final: name not in 6 guesses (top score 121.72, closest word distance 3) [voiced -21.5 dBFS, peak -1.9 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «می‌داد» | «میدم» | «من داد» | «میاد» | «میشه»
+20:58:58.654 [wake] final: name not in 7 guesses (top score 97.20, closest word distance 4) [voiced -33.0 dBFS, peak -18.1 dBFS, clipped 0.00%, vosk gain +12.0dB] guesses «می‌زد» | «می‌زنی» | «می‌زنم» | «می‌زند» | «می‌زنیم»
+20:58:58.654 [wake] vosk input gain 12.0 → 9.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:59:03.715 [wake] final: name not in 2 guesses (top score 147.39, closest word distance 3) [voiced -32.6 dBFS, peak -10.0 dBFS, clipped 0.00%, vosk gain +9.0dB] guesses «کرد» | «»
+20:59:08.718 [wake] final: name not in 3 guesses (top score 142.89, closest word distance 3) [voiced -27.9 dBFS, peak -4.6 dBFS, clipped 0.00%, vosk gain +9.0dB] guesses «مرد» | «» | «مورد»
+20:59:08.718 [wake] vosk input gain 9.0 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+20:59:16.234 [wake] final: name not in 6 guesses (top score 69.93, closest word distance 3) [voiced -30.4 dBFS, peak -18.0 dBFS, clipped 0.00%] guesses «برو برو برو» | «برو برو» | «برو» | «برو کن» | «برو برو برو برو»
+20:59:21.131 [wake] final: no result
+20:59:23.046 [wake] final: name not in 2 guesses (top score 58.13, closest word distance 3) [voiced -31.2 dBFS, peak -18.6 dBFS, clipped 0.00%] guesses «عضو» | «است»
+20:59:28.163 [wake] final: no result
+20:59:33.143 [wake] final: no result
+20:59:38.209 [wake] final: name not in 6 guesses (top score 168.01, closest word distance 4) [voiced -31.4 dBFS, peak -13.1 dBFS, clipped 0.00%] guesses «» | «دیروزم» | «تیزه» | «خوبه» | «دیروزه»
+20:59:43.321 [wake] final: name not in 4 guesses (top score 148.64, closest word distance 3) [voiced -25.6 dBFS, peak -10.5 dBFS, clipped 0.00%] guesses «بود» | «» | «است» | «خود»
+21:00:09.646 [wake] final: name not in 3 guesses (top score 185.40, closest word distance 3) [voiced -19.7 dBFS, peak -6.8 dBFS, clipped 0.00%] guesses «شد» | «داد» | «بود»
+21:00:14.623 [wake] final: no result
+21:00:24.747 [wake] final: name not in 5 guesses (top score 141.61, closest word distance 3) [voiced -16.1 dBFS, peak 0.0 dBFS, clipped 0.08%] guesses «شد» | «» | «داد» | «میشه» | «بود»
+21:01:10.163 [wake] final: no result
+21:01:15.126 [wake] final: no result
+21:01:20.118 [wake] final: no result
+21:01:30.097 [wake] final: name not in 2 guesses (top score 175.18, closest word distance 3) [voiced -41.1 dBFS, peak -17.6 dBFS, clipped 0.00%] guesses «میاری» | «بیاری»
+21:01:40.162 [wake] final: no result
+21:01:45.117 [wake] final: no result
+21:01:50.154 [wake] final: no result
+21:02:24.041 [wake] final: name not in 3 guesses (top score 122.22, closest word distance 3) [voiced -26.0 dBFS, peak -8.3 dBFS, clipped 0.00%] guesses «دوازده عدد» | «دوازده از است» | «دوازده عدم»
+21:02:34.127 [wake] final: no result
+21:02:39.117 [wake] final: no result
+21:02:44.125 [wake] final: no result
+21:03:34.580 [wake] final: name not in 5 guesses (top score 172.44, closest word distance 4) [voiced -34.9 dBFS, peak -11.9 dBFS, clipped 0.00%] guesses «شود» | «شدند» | «می‌شود» | «شد» | «شده»
+21:03:39.826 [wake] final: name not in 2 guesses (top score 160.22, closest word distance 3) [voiced -33.4 dBFS, peak -1.6 dBFS, clipped 0.00%] guesses «» | «است»
+21:03:49.848 [wake] final: name not in 2 guesses (top score 140.61, closest word distance 3) [voiced -40.4 dBFS, peak -17.8 dBFS, clipped 0.00%] guesses «» | «است»
+21:04:15.760 [wake] final: name not in 4 guesses (top score 158.19, closest word distance 3) [voiced -22.2 dBFS, peak -7.2 dBFS, clipped 0.00%] guesses «پس» | «عکس» | «است» | «»
+21:04:18.430 [wake] final: name not in 1 guesses (top score 74.41, closest word distance 3) [voiced -25.7 dBFS, peak -10.5 dBFS, clipped 0.00%] guesses «بیا»
+21:04:43.626 [wake] final: no result
+21:04:48.622 [wake] final: no result
+21:05:03.739 [wake] final: name not in 2 guesses (top score 145.05, closest word distance 2) [voiced -43.6 dBFS, peak -19.9 dBFS, clipped 0.00%] guesses «آره» | «»
+21:05:03.740 [wake] vosk input gain 0.0 → 9.4dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:05:40.209 [wake] final: name not in 1 guesses (top score 175.46, closest word distance 3) [voiced -31.4 dBFS, peak -17.5 dBFS, clipped 0.00%, vosk gain +9.4dB] guesses «صبح نو اصفهان است»
+21:05:40.209 [wake] vosk input gain 9.4 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:05:50.124 [wake] final: no result
+21:05:55.126 [wake] final: no result
+21:06:00.122 [wake] final: no result
+21:06:10.230 [wake] final: name not in 3 guesses (top score 133.16, closest word distance 3) [voiced -36.9 dBFS, peak -22.3 dBFS, clipped 0.00%] guesses «کرد» | «» | «است»
+21:06:10.231 [wake] vosk input gain 0.0 → 9.4dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:06:15.369 [wake] final: name not in 2 guesses (top score 126.44, closest word distance 4) [voiced -31.1 dBFS, peak -12.9 dBFS, clipped 0.00%, vosk gain +9.4dB] guesses «شد» | «»
+21:06:15.369 [wake] vosk input gain 9.4 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:06:23.964 [wake] final: name not in 3 guesses (top score 143.99, closest word distance 3) [voiced -26.5 dBFS, peak -16.4 dBFS, clipped 0.00%] guesses «اون چرخش روزگار» | «این چرخش روزگار» | «اون چرخ روزگار»
+21:06:35.249 [wake] final: name not in 1 guesses (top score 185.84, closest word distance 4) [voiced -37.4 dBFS, peak -22.8 dBFS, clipped 0.00%] guesses «به دلیل»
+21:06:49.006 [wake] final: name not in 7 guesses (top score 109.11, closest word distance 2) [voiced -35.9 dBFS, peak -22.8 dBFS, clipped 0.00%] guesses «دو حضور داشت» | «دو بازی و داشت» | «نه حضور داشت» | «دو موضوع و داشت» | «دو سیما داشت»
+21:07:06.972 [wake] final: name not in 1 guesses (top score 97.10, closest word distance 3) [voiced -30.8 dBFS, peak -18.5 dBFS, clipped 0.00%] guesses «دو سی و هشت»
+21:07:16.779 [wake] final: name not in 3 guesses (top score 140.11, closest word distance 4) [voiced -41.2 dBFS, peak -21.4 dBFS, clipped 0.00%] guesses «میبره» | «می‌برد» | «می‌بره»
+21:07:28.801 [wake] final: name not in 2 guesses (top score 185.24, closest word distance 2) [voiced -39.0 dBFS, peak -22.3 dBFS, clipped 0.00%] guesses «را از آن را اندازه‌گیری کرده بودم» | «از آن را از آن را اندازه‌گیری کرده بودم»
+21:07:28.801 [wake] vosk input gain 0.0 → 11.9dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:07:31.158 [wake] final: name in guess #1/1, score gap 0.00 [voiced -19.6 dBFS, peak -7.9 dBFS, clipped 0.00%, vosk gain +11.9dB]
+21:07:31.158 [wake] vosk input gain 11.9 → 0.0dB (median voiced level of recent sentences; quiet speech only, limiter on)
+21:07:31.158 [app] wake: hit (final)
+21:07:31.158 [wake] HIT (final) music=false ownPaused=false off
+21:07:31.163 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+21:07:31.354 [app] timing: hit→feedback 191ms (orb, cached greeting next)
+21:07:31.481 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+6 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+21:07:31.561 [wake] plan: serial=orb→greeting_local→listen parallel=none
+21:07:31.705 [wake] name only, stage-1 confident → cloud name check skipped
+21:07:31.705 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+21:07:31.800 [app] wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+21:07:32.134 [app] timing: hit→greeting audio 971ms
+21:07:33.407 [app] latency: quick line local finished after 1592ms
+21:07:33.440 [app] latency: greeting done in 1640ms
+21:07:33.514 [app] timing: hit→listening 2350ms
+21:07:33.519 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+21:07:33.661 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+21:07:33.706 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+21:07:34.307 [app] live transcript ready in 797ms
+21:07:35.111 [turn] speech onset at 1380ms (noise=50 thr=150 rms=2042 prior=0)
+21:07:36.807 [turn] capture end: silence, 2000ms audio, voiced=1060ms snr=29.2 rawSnr=34.5
+21:07:36.892 [owner-lock] first command after a bare-name wake: voice check on the command only (2000ms; name 1400ms not joined, scored on its own)
+21:07:37.337 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=0.8dB (1400ms audio, spk compute 4ms, thr=0.45 reject<0.33)
+21:07:38.631 [security] turn check: speaker=REJECTED score=0.33 frames=108 replay=NONE replayScore=0.31 lowBand=-9.7dB (2000ms audio, spk compute 1277ms, thr=0.45 reject<0.33)
+21:07:42.864 [gain] stt gain +6.8dB (voiced -26.8 → -20.0 dBFS)
+21:07:42.873 [stt] hedge after 4045ms (adaptive, 18 samples of gemini-3.5-flash-lite, 2000ms audio)
+21:07:44.178 [stt] context: confidence=0.96 uncertain= structured=true vocab=76 turns=6
+21:07:44.179 [app] latency: stt 7165ms (2000ms audio) path=gemini:gemini-3.5-flash-lite
+21:07:44.179 [app] timing: end-of-speech→stt 8028ms (end-of-speech wait 740ms)
+21:07:44.179 [stt] path=gemini:gemini-3.5-flash-lite chars=14 audio=2000ms text=«برام آهنگ بذار»
+21:07:44.331 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+21:07:44.396 [owner-lock] first turn: REPEAT (unsure → ask to repeat once) score=0.33 frames=108 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=unsure sessionVerified=false
+21:07:44.397 [app] owner-lock: REPEAT (unsure → ask to repeat once) score=0.33 frames=108 audio=2000ms clean=yes lowBand=-9.7dB
+21:07:44.397 [app] owner-lock: turn ignored (unsure → ask to repeat once) speaker=REJECTED score=0.33 frames=108 replay=NONE replayScore=0.31
+21:07:48.456 [app] latency: quick line local finished after 4020ms
+21:07:48.490 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+21:07:48.580 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+21:07:48.611 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+21:07:49.151 [app] live transcript ready in 674ms
+21:07:54.625 [turn] speech onset at 6000ms (noise=43 thr=150 rms=2573 prior=48)
+21:07:56.124 [turn] capture end: silence, 1800ms audio, voiced=900ms snr=38.7 rawSnr=26.9
+21:07:56.318 [gain] stt gain +6.5dB (voiced -26.5 → -20.0 dBFS)
+21:07:56.331 [stt] hedge after 4003ms (adaptive, 19 samples of gemini-3.5-flash-lite, 1800ms audio)
+21:07:56.671 [security] turn check: speaker=VERIFIED score=0.45 frames=89 replay=NONE lowBand=-10.5dB (1800ms audio, spk compute 68ms, thr=0.45 reject<0.33)
+21:07:57.415 [stt] context: confidence=0.95 uncertain= structured=true vocab=76 turns=6
+21:07:57.418 [app] latency: stt 1124ms (1800ms audio) path=gemini:gemini-3.5-flash-lite
+21:07:57.419 [app] timing: end-of-speech→stt 1893ms (end-of-speech wait 700ms)
+21:07:57.420 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=1800ms text=«آهنگ بذار»
+21:07:57.598 [owner-lock] first turn: OWNER (owner verified) score=0.45 frames=89 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false retried
+21:07:57.598 [app] owner-lock: OWNER (owner verified) score=0.45 frames=89 audio=1800ms clean=yes lowBand=-10.5dB
+21:07:57.777 [duplex] mic open while working (task=true)
+21:07:57.837 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+21:07:57.850 [app] route: local play_media (fast intent, no model call)
+21:07:57.851 [turn] route local play_media (fast intent) text=«آهنگ بذار»
+21:07:58.006 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+21:07:58.006 [player] route IN_APP_PLAYER (locked=false)
+21:07:58.056 [player] start #0 via codec
+21:07:58.146 [player] media playback service in foreground
+21:07:58.690 [barge-vad] end: assistant stopped speaking, frames=34 maxMic=182 maxMic/thr=0.37 onsets=0 cancels=0
+21:07:58.713 [player] first buffer playing after 658ms (AEC reference live=true)
+21:07:58.729 [player] first audio confirmed after 646ms
+21:07:58.743 [action] play_media → [تأییدشده] «Khato Neshoon ~ Musico.IR – Mohammad Moharami ~ …
+21:07:58.825 [turn] reply «پخش «Khato Neshoon ~ Musico.IR – Mohammad Moharami ~ Musico.IR»» (success=true)
+21:07:59.751 [app] session: media started; listening 7000ms for a follow-up over playback
+21:07:59.759 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+21:07:59.801 [player] audio focus change GAIN (playing=true, 1746ms after start)
+21:07:59.816 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+21:07:59.852 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+21:07:59.941 [turn] own AEC on (timestamps: track=true, mic=true)
+21:08:00.962 [turn] AEC delay locked at 42.7 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:01.166 [turn] onset held: own AEC not converged yet (rms=151 < 450) — music echo, not speech
+21:08:01.507 [turn] speech onset at 1580ms (noise=28 thr=150 rms=1638 prior=0)
+21:08:04.323 [turn] own playback NOT paused: only 60ms speech evidence (< 400ms) — likely its own echo
+21:08:04.324 [turn] capture end: level drop over playback, 3120ms audio, voiced=2120ms snr=22.5 rawSnr=98.2 aec=ERLE≈-1.1dB delay=42.7ms track=true resyncs=0 transfers=64 dtFrozen=31blk warm=false
+21:08:04.324 [turn] own playback audible in the first 3120ms of this turn (excluded from the voice check)
+21:08:04.557 [stt] contaminated clip → context without recent songs/turns (vocab 76→76, turns 6→0)
+21:08:04.559 [gain] stt gain +14.6dB (voiced -34.6 → -20.0 dBFS)
+21:08:04.579 [stt] hedge after 4200ms (adaptive, 20 samples of gemini-3.5-flash-lite, 3120ms audio)
+21:08:04.945 [owner-lock] own-playback clip: whole clip scored 0.10 frames=142 → rejected (only a VERIFIED score counts; Velora's own music can only lower it)
+21:08:05.039 [security] turn check: speaker=UNSURE frames=0 replay=NONE replayScore=0.23 (no x-vector: too little speech) lowBand=-14.5dB (3120ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+21:08:05.040 [owner-lock] clip audit: own playback in the first 3120ms → not scored → contaminated (never 'other voice')
+21:08:05.970 [stt] context: confidence=0.00 uncertain= structured=true vocab=76 turns=0
+21:08:05.971 [app] latency: stt 1437ms (3120ms audio) path=gemini:gemini-3.5-flash-lite
+21:08:05.971 [app] timing: end-of-speech→stt 1507ms (end-of-speech wait 0ms)
+21:08:05.972 [stt] path=gemini:gemini-3.5-flash-lite chars=0 audio=3120ms text=«»
+21:08:06.166 [owner-lock] turn 4: REPEAT (audio overlaps Velora's own sound (not scored) → ask to repeat once) score=— frames=0 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 clip=contaminated(own playback in the first 3120ms) evidence=dirty sessionVerified=true
+21:08:06.167 [app] owner-lock: REPEAT (audio overlaps Velora's own sound (not scored) → ask to repeat once) score=— frames=0 audio=3120ms clean=no(own playback in the first 3120ms) lowBand=-14.5dB
+21:08:06.167 [app] owner-lock: turn ignored (audio overlaps Velora's own sound (not scored) → ask to repeat once) speaker=UNSURE frames=0 replay=NONE replayScore=0.23
+21:08:10.036 [app] latency: quick line local finished after 3839ms
+21:08:10.092 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+21:08:10.154 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+21:08:10.198 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+21:08:10.240 [turn] own AEC on (timestamps: track=true, mic=true)
+21:08:10.473 [turn] onset held: own AEC not converged yet (rms=4539 < 5670) — music echo, not speech
+21:08:11.270 [turn] AEC delay locked at 34.3 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:11.803 [turn] speech onset at 1580ms (noise=216 thr=562 rms=3083 prior=0)
+21:08:13.059 [turn] own playback NOT paused: only 0ms speech evidence (< 400ms) — likely its own echo
+21:08:13.060 [turn] capture end: silence, 1520ms audio, voiced=600ms snr=8.1 rawSnr=4.9 aec=ERLE≈5.5dB delay=34.3ms track=true resyncs=0 transfers=18 dtFrozen=53blk warm=false
+21:08:13.060 [turn] own playback audible in the first 1520ms of this turn (excluded from the voice check)
+21:08:13.257 [stt] contaminated clip → context without recent songs/turns (vocab 76→76, turns 6→0)
+21:08:13.259 [gain] stt gain +6.3dB (voiced -26.3 → -20.0 dBFS)
+21:08:13.283 [stt] hedge after 3542ms (adaptive, 21 samples of gemini-3.5-flash-lite, 1520ms audio)
+21:08:13.475 [owner-lock] own-playback clip: whole clip scored -0.01 frames=70 → unsure (only a VERIFIED score counts; Velora's own music can only lower it)
+21:08:13.601 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=-23.6dB (1520ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+21:08:13.601 [owner-lock] clip audit: own playback in the first 1520ms → not scored → contaminated (never 'other voice')
+21:08:14.598 [stt] context: confidence=0.00 uncertain= structured=true vocab=76 turns=0
+21:08:14.599 [app] latency: stt 1364ms (1520ms audio) path=gemini:gemini-3.5-flash-lite
+21:08:14.600 [app] timing: end-of-speech→stt 2097ms (end-of-speech wait 700ms)
+21:08:14.600 [stt] path=gemini:gemini-3.5-flash-lite chars=0 audio=1520ms text=«»
+21:08:14.780 [owner-lock] turn 5: IGNORE (audio overlaps Velora's own sound (not scored) again after asking to repeat) score=— frames=0 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 clip=contaminated(own playback in the first 1520ms) evidence=dirty sessionVerified=true retried
+21:08:14.781 [app] owner-lock: IGNORE (audio overlaps Velora's own sound (not scored) again after asking to repeat) score=— frames=0 audio=1520ms clean=no(own playback in the first 1520ms) lowBand=-23.6dB
+21:08:14.781 [app] owner-lock: turn ignored (audio overlaps Velora's own sound (not scored) again after asking to repeat) speaker=UNSURE frames=0 replay=NONE
+21:08:14.825 [session] ended: stage=after-stt turns=4 cancelled=false quiet=true
+21:08:15.519 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+21:08:15.645 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+21:08:15.646 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+21:08:15.713 [wake] own AEC on (timestamps: track=true, mic=true)
+21:08:15.718 [app] wake: playback started (stage-1 sensitivity 100)
+21:08:16.747 [wake] AEC delay locked at 29.8 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:23.798 [wake] final: name not in 1 guesses (top score 179.46, closest word distance 2) (playback) aec ERLE≈5dB [voiced -15.1 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «شک دارم»
+21:08:26.395 [player] paused for listening
+21:08:26.413 [app] wake: hit (partial) under playback; Velora player paused
+21:08:26.413 [wake] HIT (partial) music=true ownPaused=true ERLE≈10.4dB delay=29.8ms track=true resyncs=2 transfers=47 dtFrozen=151blk warm=false diverged=3blk resets=0
+21:08:26.413 [wake] command threshold from the long-term floor 946 (last 3s p25 1189 was speech)
+21:08:26.642 [app] wake: playback stopped (stage-1 sensitivity 100)
+21:08:26.693 [owner-lock] wake hit: continue score=0.19 frames=52 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (2900ms audio, 146ms)
+21:08:26.695 [focus] Velora player paused for listening
+21:08:26.695 [app] wake under playback: Velora player paused for listening
+21:08:26.834 [app] timing: hit→feedback 373ms (beep + orb)
+21:08:28.447 [wake] command capture done: 4900ms (pre-roll 2900ms of 2900ms [energy cut], after hit 2000ms) end=silence endSilence=900ms voiced=300ms thr=300 final=false inline=false nameOnly=true strong=false, inline words after name=false
+21:08:28.447 [wake] wake clip under playback: voice check uses only audio after the pause (3200ms of 4900ms skipped)
+21:08:28.458 [app] session: focus already held (OWN_PAUSED)
+21:08:28.517 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+6 accept=0.45 reject=0.33 loo=0.85±0.04 health=ok
+21:08:28.602 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+21:08:28.621 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (4900ms)
+21:08:28.715 [app] wake: bare name (name only) → greeting «جانم؟» (cached), then listening 8000ms
+21:08:28.779 [stt] hedge after 4102ms (adaptive, 22 samples of gemini-3.5-flash-lite, 4900ms audio)
+21:08:28.816 [app] timing: hit→greeting audio 2355ms
+21:08:30.057 [app] latency: quick line local finished after 1325ms
+21:08:30.059 [app] latency: greeting done in 1343ms
+21:08:30.133 [app] timing: hit→listening 3671ms
+21:08:30.138 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+21:08:30.242 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+21:08:30.276 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+21:08:30.796 [app] live transcript ready in 666ms
+21:08:31.100 [turn] speech onset at 760ms (noise=38 thr=150 rms=1418 prior=37)
+21:08:32.803 [turn] capture end: silence, 2000ms audio, voiced=940ms snr=33.8 rawSnr=27.2
+21:08:32.904 [owner-lock] first command after a bare-name wake: voice check on the command only (2000ms; name 4900ms not joined, scored on its own — name not clean, not used)
+21:08:32.962 [gain] stt gain +6.7dB (voiced -26.7 → -20.0 dBFS)
+21:08:32.966 [stt] hedge after 3493ms (adaptive, 23 samples of gemini-3.5-flash-lite, 2000ms audio)
+21:08:33.195 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+21:08:33.301 [security] turn check: speaker=VERIFIED score=0.58 frames=95 replay=NONE replayScore=0.48 lowBand=-11.9dB (2000ms audio, spk compute 72ms, thr=0.45 reject<0.33)
+21:08:33.937 [stt] context: confidence=0.90 uncertain= structured=true vocab=76 turns=6
+21:08:33.939 [app] latency: stt 992ms (2000ms audio) path=gemini:gemini-3.5-flash-lite
+21:08:33.940 [app] timing: end-of-speech→stt 1735ms (end-of-speech wait 700ms)
+21:08:33.940 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=2000ms text=«آهنگ‌تونو»
+21:08:34.115 [owner-lock] first turn: OWNER (owner verified) score=0.58 frames=95 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+21:08:34.115 [app] owner-lock: OWNER (owner verified) score=0.58 frames=95 audio=2000ms clean=yes lowBand=-11.9dB
+21:08:34.117 [wake] second-stage (name only, parallel): ok text=«سارا»
+21:08:34.304 [duplex] mic open while working (task=true)
+21:08:34.364 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+21:08:34.398 [app] route: quick (device command (2 words))
+21:08:34.398 [turn] route quick (device command (2 words)) text=«آهنگ‌تونو»
+21:08:35.542 [app] latency: step 1 quick gemini-3.5-flash-lite model=1120ms screen=22ms total=1164ms
+21:08:35.668 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+21:08:35.668 [player] route IN_APP_PLAYER (locked=false)
+21:08:35.689 [player] start #0 via codec
+21:08:35.752 [player] media playback service in foreground
+21:08:35.917 [player] first buffer playing after 228ms (AEC reference live=true)
+21:08:35.928 [barge] own AEC on (timestamps: track=false, mic=true)
+21:08:35.982 [player] first audio confirmed after 263ms
+21:08:35.983 [action] play_media (query=آهنگ) → [تأییدشده] «GolGol Chadori» از آهنگ‌های خود گوشی در پس‌زمینه…
+21:08:36.015 [turn] reply ««GolGol Chadori» از آهنگ‌های خود گوشی در پس‌زمینه با پخش‌کننده‌ی داخلی ولورا پخش…» (success=true)
+21:08:36.052 [voice] tone neutral (model=none, mood=none, userText=false)
+21:08:36.061 [barge-vad] onset hold: Velora's own sound (earcon until +606ms, ref=10856, speaking 7329ms) → no barge-in yet
+21:08:36.070 [app] speak: 160 chars
+21:08:36.121 [app] live gemini-4-live ready in 2ms (prewarmed)
+21:08:36.482 [barge-vad] stats mic p50=50 p90=10793 max=18996 ref p50=10614 thr p50=489 coupling=0.60 floor=0 ERLE=0.0dB raw=7326 echoRatio=1.00
+21:08:36.798 [app] live gemini-4-live first audio in 679ms
+21:08:36.799 [app] latency: wake→first audio 10104ms
+21:08:36.799 [app] timing: end-of-speech→first audio 4595ms (stt→first audio 2860ms)
+21:08:36.820 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+21:08:36.949 [barge] AEC delay locked at 42.9 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:37.832 [barge-tts] AEC delay locked at 90.3 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:38.480 [barge-vad] stats mic p50=1794 p90=5655 max=10590 ref p50=12001 thr p50=5358 coupling=0.25 floor=0 ERLE=3.1dB raw=8732 echoRatio=0.57
+21:08:39.078 [barge-vad] candidate onset rms=1022 raw=10325 thr=3225 ref=11516 voiced=60ms/360ms zcr=0.33 coupling=0.18 ERLE=2.0dB mode=feature nearEnd=true aligned=true
+21:08:39.275 [barge-vad] candidate confirmed rms=934 raw=9447 thr=2632 ref=9399 voiced=160ms/360ms zcr=0.25 coupling=0.18 ERLE=2.0dB mode=feature nearEnd=true aligned=true
+21:08:39.276 [app] duplex: user speech confirmed (windowed VAD) → voice stopped at 69% cut=197ms
+21:08:39.644 [barge-vad] decision: barge-in confirmed (160ms voiced within 360ms, 706ms after speech onset) on VOICE_RECOGNITION mode=feature ERLE=2.0dB aec=platform (frames=239 maxMic=18996 maxMic/thr=3.94 onsets=1 cancels=0) TTS AEC ERLE≈2.0dB delay=90.3ms track=true resyncs=0 transfers=7 dtFrozen=16blk warm=false diverged=4blk resets=0
+21:08:41.614 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=listening, queue=0, request=«آهنگ‌تونو»)
+21:08:41.616 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:322
+21:08:41.884 [barge-vad] AEC platform: effective ERLE -10.9dB (NLMS -2.4dB, input coupling 0.55, echo frames=103, decided by feature=76 energy=86 frames)
+21:08:41.909 [session] ended: stage=task turns=1 cancelled=true quiet=false
+21:08:42.630 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+21:08:42.702 [app] focus: playback restored (OWN_PAUSED)
+21:08:42.702 [focus] released OWN_PAUSED resumedOwn=false
+21:08:42.778 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+21:08:42.779 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+21:08:42.850 [wake] own AEC on (timestamps: track=true, mic=true)
+21:08:42.855 [app] wake: playback started (stage-1 sensitivity 100)
+21:08:43.609 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+21:08:43.909 [wake] AEC delay locked at 54.2 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+21:08:44.487 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+21:08:44.781 [app] wake: playback stopped (stage-1 sensitivity 100)
+21:08:45.790 [wake] own player stopped → reopening mic (ownAec=false)
+21:08:45.869 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+21:08:45.998 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+21:08:45.998 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+21:08:53.303 [wake] final: name not in 3 guesses (top score 289.54, closest word distance 2) [voiced -16.4 dBFS, peak 0.0 dBFS, clipped 0.33%] guesses «مشکلی که دارم میرم» | «مشکل که دارم میرم» | «مشکلی که داریم میریم»
+21:08:55.182 [wake] final: name not in 2 guesses (top score 58.01, closest word distance 4) [voiced -24.0 dBFS, peak -11.0 dBFS, clipped 0.00%] guesses «یک» | «یک و»
+21:08:59.847 [wake] final: name not in 7 guesses (top score 260.55, closest word distance 2) [voiced -25.7 dBFS, peak -11.4 dBFS, clipped 0.00%] guesses «مشکل صدا صدامو نمی‌شناسم اونو درستش کنه» | «مشکل صدا صدامو نمی‌شناسم اونو درستش کنم» | «اون مشکل صدا صدامو نمی‌شناسم اونو درستش » | «مشکل صدا صدامو نمی‌شناسم اونو درستش کند» | «مشکل صدا صدامو نمی‌شناسم اونا درستش کنه»
+21:09:04.090 [wake] final: name not in 2 guesses (top score 256.25, closest word distance 2) [voiced -22.2 dBFS, peak -8.0 dBFS, clipped 0.00%] guesses «دو ازت یه درخواستی دارم مثلا چی» | «دو ازش یه درخواستی دارم مثلا چی»
+21:09:24.418 [wake] final: name not in 7 guesses (top score 1355.01, closest word distance 3) [voiced -22.5 dBFS, peak -8.2 dBFS, clipped 0.00%] guesses «گفتم آهنگ رو قطع کن زد آهنگ بعدی درحالی‌» | «گفتم آهنگ رو قطع کن زد آهنگ بعدی درحالی‌» | «گفتم آهنگ رو قطع کن زد آهنگ بعدی درحالی‌» | «گفتم آهنگ رو قطع کن زد آهنگ بعدی درحالی‌» | «گفتم آهنگ رو قطع کن زد آهنگ بعدی درحالی‌»
+21:09:27.577 [wake] final: name not in 2 guesses (top score 196.88, closest word distance 2) [voiced -22.0 dBFS, peak -11.3 dBFS, clipped 0.00%] guesses «یه بار دیگه میگم اینو باید به» | «یه بار دیگه میگم این و باید به»
+21:09:38.702 [wake] final: name not in 7 guesses (top score 653.32, closest word distance 2) [voiced -20.3 dBFS, peak -5.7 dBFS, clipped 0.00%] guesses «مخاطب به به خودش میگه این حرف زدنش همشون» | «مخاطب به به خودش میگه این حرف زدنش همشون» | «مخاطب بگه به خودش میگه این حرف زدنش همشو» | «مخاطب به به خودش میگه این حرف زدنش همشون» | «مخاطب بگه به خودش میگه این حرف زدنش همشو»
+21:10:18.959 [wake] final: no result
+21:10:23.965 [wake] final: no result
+21:10:28.979 [wake] final: no result

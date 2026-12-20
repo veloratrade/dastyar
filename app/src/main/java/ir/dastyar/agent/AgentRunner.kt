@@ -75,6 +75,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
     private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
+    /** ۲.۳۲.۹ §8: درخواستی که کار فعلی (و سؤال در انتظارش) با آن شروع شد */
+    @Volatile private var taskRequest: String = ""
     private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call", "remember", "forget", "set_alarm", "flashlight")
     /** در مسیر سریع، بعد از این ابزارها کار با دیدن صفحه ادامه پیدا می‌کند (دکمه‌ی ارسال، شاتر…) */
     private val quickHandoff = setOf("send_message", "camera")
@@ -227,6 +229,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
         if (!fromApp) service.overlay.showRunning(request)
         val turnStart = System.currentTimeMillis()
+        // ۲.۳۲.۹ §10: وضعیت صدای انتظارِ همین نوبت (یک بوق، حداکثر یک «یه لحظه»)
+        val waitPhoneTask = WaitSpeech.isPhoneTask(request)
+        var waitToneDone = false; var waitAckDone = false
+        // ۲.۳۲.۹ §8: سؤالی که این جواب ادامه‌اش است (ask_user مدل)
+        val pendingQuestionSnap: String? = pendingCallSnap?.takeIf { it.name == "ask_user" }?.args?.optString("question")?.takeIf { it.isNotBlank() }
+        val pendingRequestSnap: String? = if (continuing) taskRequest else null
+        if (!continuing) taskRequest = request
+        val agreementTask = service.takeAgreementTask()
 
         // ۲.۳۰: اصلاح تلفظ («ولورا رو وِلورا بخون») بی فراخوانی مدل؛ در واژه‌نامه‌ی تلفظ ذخیره می‌شود (فقط متن گفتاری عوض می‌شود)
         if (!continuing && prefs.naturalTalk && !service.security.current.guest) PronunciationLearn.parse(request)?.let { (w, sp) ->
@@ -560,13 +570,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             service.notifyStep("در حال فکر کردن…")
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
-                // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
-                delay(if (step == 1) AckTiming.FIRST_STEP_DELAY_MS else 1000)
-                // ۲.۲۵.۱: نه در کار سبک (جواب ~۱ ثانیه بعد می‌آید و «یه لحظه…» ۳ ثانیه‌ای جلویش را می‌گرفت)، نه بعد از گرفتن تماس
-                if (!quick && !light && narrate && !service.actions.calls.hasDialed && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() &&
-                    narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
+                // ۲.۳۲.۹ §10 (WaitSpeech): هرگز «دارم فکر می‌کنم»؛ یک بوق نرم (اُرب در حال کار است) و فقط برای کار روی گوشی بعد از ۴ ثانیه یک «یه لحظه»
+                // در کل همین نوبت (نه هر قدم). تنها جای تصمیم صدای انتظار.
+                var lastStatus = 0L
                 while (true) {
-                    delay(1000)
+                    delay(200)
+                    val now = System.currentTimeMillis()
+                    val blocked = !narrate || narrator.isFinal || service.speaker.isSpeaking || service.duplexMuted || service.inPhoneCall() || service.actions.calls.hasDialed
+                    when (WaitSpeech.decide(now - turnStart, waitPhoneTask, waitToneDone, waitAckDone, blocked)) {
+                        WaitSpeech.Act.TONE -> { waitToneDone = true; Sounds.waitTone(service) }
+                        WaitSpeech.Act.ACK -> { waitAckDone = true; waitToneDone = true; service.speaker.speakAck() }
+                        WaitSpeech.Act.NONE -> {}
+                    }
+                    if (now - lastStatus < 1000) continue
+                    lastStatus = now
                     val sec = (System.currentTimeMillis() - t0) / 1000
                     val msg = if (sec < 15) "در حال فکر کردن… $sec ثانیه" else "اینترنت کند است… $sec ثانیه"
                     service.overlay.setStatus(msg); service.notifyStep(msg)
@@ -700,9 +717,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 // گزارش صوتی کوتاه (فقط صدا) در تغییرهای معنادار، با فاصله و بی‌تکرار (WorkNarrator)
+                // ۲.۳۲.۹ §10: گزارش میانه‌ی کار گفته نمی‌شود (WaitSpeech.narration ⇒ null)؛ فقط روی صفحه/اعلان
                 if (narrate && WorkNarrator.narrateStep(quick) && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
-                    val phrase = WorkNarrator.phraseFor(call.name, call.args)
+                    val phrase = WaitSpeech.narration(WorkNarrator.phraseFor(call.name, call.args))
                     if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
+                }
+                // ۲.۳۲.۹ §8 (ActionAgreement): اقدام باید از متن نهایی همین نوبت درآمدنی باشد؛ وگرنه هیچ اجرایی و یک سؤال
+                val agree = ActionAgreement.decide(request, service.lastQuestion(), call.name, call.args,
+                    task = listOfNotNull(if (continuing) pendingQuestionSnap else null, if (continuing) pendingRequestSnap else null, agreementTask).joinToString(" ").ifBlank { null })
+                if (agree is ActionAgreement.Verdict.Mismatch) {
+                    AudioDiag.log("action", "agreement: ${call.name}(${call.args.optString("action").ifBlank { call.args.optString("query").take(30) }}) vs «${TurnText.clip(request)}» → NOT executed (${agree.why}); ask «${agree.question}»")
+                    service.speaker.log("action: ${call.name} not executed — does not match the transcript (${agree.why}); asked once")
+                    narrator.finalStarted(); memEnd(memOn, agree.question, success = false)
+                    service.askAgreement(agree.question, agree.spoken, agree.canonical)
+                    return
                 }
                 // اگر اقدام قبلی همین نوبت صفحه را واقعاً عوض کرده، اقدام‌های بعدی (که روی صفحه‌ی قدیمی انتخاب شده‌اند) اجرا نمی‌شوند
                 if (screenTouched && call.name in screenChanging) {
@@ -764,7 +792,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     val last = results.last().second
                     val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
                     memEnd(memOn, msg)
-                    service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else null)
+                    // ۲.۳۲.۹ (ActionReply): پخش تأییدشده بی گفتار، بقیه کوتاه (QuickSpeech)
+                    val spA = ActionReply.spoken(results.last().first.name, last.startsWith(FinishGate.VERIFIED), msg)
+                    service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else spA, speak = spA != null)
                     return
                 }
                 QuickTurn.Next.REJECTED -> {

@@ -195,7 +195,8 @@ class V2253Test {
 
     // ─── ۶. پژواک خودِ ولورا که رونویسی شد
     @Test fun selfEchoTranscriptIsRecognised() {
-        val ack = WorkNarrator.ACK
+        // ۲.۳۲.۹: «یه لحظه، دارم فکر می‌کنم…» دیگر گفته نمی‌شود (WaitSpeech)؛ قانون پژواک با همان جمله‌ی قدیمی سنجیده می‌شود
+        val ack = "یه لَحظه، دارَم فِکر می‌کُنَم…"
         assertTrue(SelfEcho.isEcho("یه لحظه دارم فکر می‌کنم", ack))
         assertTrue(SelfEcho.isEcho("یه لحظه، دارم فکر میکنم.", ack))
         assertFalse("user really says wait", SelfEcho.isEcho("یه لحظه", ack))

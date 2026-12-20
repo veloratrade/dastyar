@@ -85,7 +85,8 @@ class Speech2324Test {
         // Live: هر live.speak با Expressive.LIVE.render
         val liveCalls = Regex("live\\.speak\\(([^\\n]*)").findAll(speaker).map { it.groupValues[1] }.toList()
         for (c in liveCalls) assertTrue("live.speak without render: $c", c.contains("Expressive.LIVE.render") || c.startsWith("text,"))
-        assertTrue(speaker.contains("SafeSpeechText.forSpeechResult(text)"))
+        // ۲.۳۲.۹: اول قانون پرکننده (FillerRule)، بعد همان پاک‌کننده‌ی گفتار
+        assertTrue(speaker.contains("FillerRule.strip(text)") && speaker.contains("SafeSpeechText.forSpeechResult(unfilled)"))
         // LivePayload.turn و Expressive با forSpeech
         assertTrue(File(dir, "LiveTts.kt").readText().contains("put(\"text\", SafeSpeechText.forSpeech(text))"))
         val natural = File(dir, "Natural.kt").readText()

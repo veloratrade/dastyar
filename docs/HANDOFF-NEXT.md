@@ -1,4 +1,30 @@
-# Velora — Handoff for the next agent (2026-12-20, main = 2.32.6; PR #21 open for 2.32.7 + 2.32.8)
+# Velora — Handoff for the next agent (2026-12-20, main = 2.32.8; branch hark-2.32.9 / PR for 2.32.9 open)
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98، 784f6e4). **۲.۳۲.۹ (vc99)** روی شاخه‌ی `hark-2.32.9` با PR تازه به main — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۹ (لاگ‌های گوشی ۲.۳۲.۸، ۲۰:۱۰–۲۱:۱۶):** پنج قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §7–§11): §7 متن روی صفحه = متن اجرا
+> (`FinalTranscript`)، §8 اقدام باید از همان متن درآمدنی باشد (`ActionAgreement`)، §9 هر جمله دوم‌شخص و کلمه‌به‌کلمه (`PersonCheck`/`VerbatimCheck`،
+> صداهای ذخیره‌شده‌ی قبلی کنار رفت)، §10 هرگز «دارم فکر می‌کنم» — فقط بوق نرم و یک «یه لحظه» (`WaitSpeech`/`FillerRule`)، §11 جواب «آره» در کار
+> صاحب گوشیِ تأییدشده (`ConfirmGate`)؛ و RepeatPlan (آهنگ خودش ⇒ مکث)، تطبیق از دستورهای کوتاه، `ActionReply`. جدول نوبت‌به‌نوبت، اثبات‌شده/فرضیه،
+> سه دور بازبینی و آزمون گوشی: `docs/specs/device-2.32.8-fixes.md` (تست `Policy2329Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.9 (device-2.32.8-fixes.md §Phone test steps). Then: STT latency (streaming / gate before STT), current-weather answer
+in the quick route, extend §8 table to more tools only with log evidence, confirm capture during the question (barge) if the new log shows misses.
+
+## 2.32.9 in one table (English)
+| what | where |
+|---|---|
+| §7 final transcript (live text vs STT, ask once on intent mismatch, log `transcript shown=`) | `Policy2329.kt` → `TurnIntent`, `FinalTranscript`; `LiveTranscript.kt` (`fullText`, `finalAfterEnd`); `AgentService` (`liveTurnText`, block after `var text = text0`) |
+| §8 action agreement (model tools), offline Vosk text limited + shown | `ActionAgreement`; `AgentRunner` (before each tool call, `taskRequest`); `AgentService.askAgreement/lastQuestion/takeAgreementTask`, `tryLocalMedia(offlineText)` |
+| §9 person + verbatim, cache invalidation | `PersonCheck`, `VerbatimCheck`; `LiveTts` (`lastVerbatim`, `forceStrict`, system text); `Speaker` (cache only verbatim, `v9_`), `AckAudio.fileName` `ack9_`; `SelfLine` R5 |
+| §10 wait sounds and filler | `WaitSpeech`, `FillerRule`; `AgentRunner` ticker; `Speaker.speakImpl/speakAck`; `Sounds.waitTone` + `res/raw/velora_wait_soft.wav`; `WorkNarrator.ACK`, `Vary.ACKS` |
+| §11 confirm answers + logging | `ConfirmGate`; `VoiceSecurityHub.confirmDecision`; `AgentService.listenYesNo` (`confirmVoiceUnsure`); `Overlay.askConfirmation` end line |
+| §1 RepeatPlan, adaptation, runtime voice health | `RepeatPlan`; `AgentService.sayRepeat(blank)`, `lastGateCheck`; `SpeakerVerify.shouldAdapt` (`ADAPT_MARGIN_SHORT`); `RuntimeVoiceHealth`, `VoiceSecurityHub.accept/takeReenrollSuggestion` |
+| §5 ActionReply | `ActionReply`; `AgentRunner` QuickTurn REPLY_LOCAL |
+| Tests | `Policy2329Test` (15 tests, ~150 rows); `CallConfirmTest`, `Speech2324Test`, `V2253Test` updated |
+
+---
+
+## (previous) 2.32.8 handoff
 
 > **وضعیت:** `main` = ۲.۳۲.۶ (vc96). **۲.۳۲.۸ (vc98)** روی همان شاخه‌ی `hark-2.32.7` (PR #21، بالای ۲.۳۲.۷) — **merge فقط با تأیید صریح صاحب پروژه.**
 > **۲.۳۲.۸ (رفع‌های لاگ گوشی ۲.۳۲.۷، ۱۹:۲۰–۱۹:۲۳):** (B) قطع کاذب با صدای خود ولورا: پنجره‌ی پهن تشخیص صدای کاربر تا قفل تأخیر پژواک، توقف

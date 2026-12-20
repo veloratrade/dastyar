@@ -18,6 +18,8 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
 
     /** جواب نهایی (finish/ask_user/پاسخ) شروع شد: دیگر هیچ گزارشی. */
     fun finalStarted() { finalStarted = true }
+    /** ۲.۳۲.۹: جواب نهایی شروع شده (صدای انتظار دیگر نه) */
+    val isFinal: Boolean get() = finalStarted
 
     /** «یه لحظه…» الان گفته شود؟ (فقط یک بار، فقط اگر هنوز جوابی نیامده و چیز دیگری گفته نشده) */
     fun ackDue(now: Long, waitingSince: Long): Boolean {
@@ -40,7 +42,8 @@ class WorkNarrator(private val minGapMs: Long = 4500, private val ackAfterMs: Lo
     fun noteSaid(text: String, now: Long) { last = text; lastAt = now; acked = true }
 
     companion object {
-        const val ACK = "یه لَحظه، دارَم فِکر می‌کُنَم…"
+        /** ۲.۳۲.۹ §10: فقط «یه لحظه» (صاحب پروژه: «دارم فکر می‌کنم» هرگز) — همان WaitSpeech.ACK_SPOKEN */
+        const val ACK = WaitSpeech.ACK_SPOKEN
 
         /**
          * ۲.۲۵.۳: مسیر سریع (یک فراخوانی و بلافاصله جواب محلی/سؤال) گزارش «دارم آهنگ رو پیدا می‌کنم» ندارد. لاگ ۲.۲۵.۲: «speak: 30 chars»

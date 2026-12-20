@@ -416,6 +416,22 @@ class VoiceSecurityHub(private val ctx: Context) {
         return ign
     }
 
+    /**
+     * ۲.۳۲.۹ §11: جواب «آره/نه» — تنها جای تصمیم [ConfirmGate.decide]. [sessionVerified]: کار با نوبتِ VERIFIED صاحب گوشی شروع شد؛
+     * [contaminated]: صدای خود ولورا (سؤال/آهنگ) در همین ضبط بود.
+     */
+    fun confirmDecision(pcm: ByteArray, ownerOnly: Boolean, sessionVerified: Boolean, contaminated: Boolean): Pair<ConfirmGate.D, String> {
+        if (!lockOn()) return ConfirmGate.D.ACCEPT to "lock off"
+        val strict = ownerOnly || guest.active()
+        val c = try { quickCheck(pcm) } catch (_: Throwable) { null }
+        val cal = SpeakerVerify.calibrate(SpeakerVerify.decode(prefs.voiceprint))
+        val d = if (c == null) (ConfirmGate.D.ASK_AGAIN to "no voice check (too little audio)")
+            else ConfirmGate.decide(ConfirmGate.In(true, strict, sessionVerified, c.ev.speaker, c.ev.score, c.ev.frames, cal.reject, contaminated, c.guestScore))
+        AudioDiag.log("owner-lock", "confirm answer ${d.first} (${d.second}) ownerOnly=$strict sessionVerified=$sessionVerified contaminated=$contaminated ${c?.ev?.describe() ?: "no check"}" +
+            "${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""} reject=${f2(cal.reject)}")
+        return d.first to "${d.second} score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { f2(it) } ?: "—"} frames=${c?.ev?.frames ?: 0}"
+    }
+
     /** جواب «آره/نه» برای کار حساس از چه کسی بود؟ true = پذیرفته ([OwnerGate.confirmAccepted]) */
     fun confirmAccepted(pcm: ByteArray, ownerOnly: Boolean): Boolean {
         if (!lockOn()) return true
@@ -552,6 +568,15 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (guestTurn) { c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }; return }
         c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }
         val v = c.vector
+        // ۲.۳۲.۹ RuntimeVoiceHealth: امتیاز نوبت‌های تمیز صاحب گوشی (نه مهمان) برای پیشنهاد ثبت دوباره
+        if (ownerAccepted && speakerOn() && !c.contaminated && c.ev.frames >= SpeakerVerify.MIN_FRAMES && !c.ev.score.isNaN()) synchronized(ownerScores) {
+            ownerScores.addLast(c.ev.score); while (ownerScores.size > RuntimeVoiceHealth.WINDOW) ownerScores.removeFirst()
+            val acc = SpeakerVerify.acceptThreshold(SpeakerVerify.decode(prefs.voiceprint))
+            if (RuntimeVoiceHealth.suggestReenroll(ownerScores.toList(), acc)) {
+                AudioDiag.log("owner-lock", "profile health: median of the owner's last ${ownerScores.size} clean scores ${"%.2f".format(java.util.Locale.US, RuntimeVoiceHealth.median(ownerScores.toList()))} is within ${RuntimeVoiceHealth.NEAR} of accept ${"%.2f".format(java.util.Locale.US, acc)} → re-enroll suggested")
+                reenrollSuggested = true; ownerScores.clear()
+            }
+        }
         if (v != null && speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
             if (SpeakerVerify.shouldAdapt(c.ev.score, c.ev.frames, p, unlocked = !locked(), guestActive = guest.active() || guest.awaiting(), clean = !c.contaminated && c.clipWhy.isEmpty())) {
@@ -562,6 +587,11 @@ class VoiceSecurityHub(private val ctx: Context) {
     }
 
     fun typed() { current = VoiceTrust.TYPED; lastClean = true }
+
+    private val ownerScores = ArrayDeque<Double>()
+    @Volatile private var reenrollSuggested = false
+    /** ۲.۳۲.۹: یک بار true وقتی ProfileHealth ثبت دوباره را پیشنهاد کرد */
+    fun takeReenrollSuggestion(): Boolean { val r = reenrollSuggested; reenrollSuggested = false; return r }
 
     /** ۲.۳۲.۴: صدای نوبت پذیرفته‌شده تمیز بود (نه روی آهنگ/وسط حرف ولورا) — برای یادگیری سبک/حافظه (StyleMirror.mayLearn) */
     @Volatile var lastClean = true
