@@ -178,4 +178,12 @@ class Policy23212Test {
         val rows = listOf(Row("wake", "turn", true), Row("", "wake", true), Row("turn", "wake", true), Row("", "turn", true), Row("wake", "wake", true))
         for (r in rows) assertEquals(r.toString(), r.want, LatencyMark.replaces(r.cur, r.inc))
     }
+
+    // ───── unfinished task text survives «ادامه بده» (لاگ خط ۴۲۸ → ۴۴۸/۴۷۷)
+    @Test fun pendingTextTable() {
+        val prev = "تو تلگرام به سمانه پیام بده که سلام، خوبی؟"
+        data class Row(val u: String, val p: String?, val want: String)
+        val rows = listOf(Row("ادامه بده", prev, prev), Row("ادامه", prev, prev), Row("به علی زنگ بزن", prev, "به علی زنگ بزن"), Row("ادامه بده", null, "ادامه بده"))
+        for (r in rows) assertEquals(r.toString(), r.want, PendingText.keep(r.u, r.p))
+    }
 }

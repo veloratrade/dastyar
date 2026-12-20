@@ -9,7 +9,7 @@
 | 2.32.12 | where |
 |---|---|
 | §28–§35 | `Policy23212.kt`; callers `CallConfirm.decide`, `CommActions` (sendMessage, smartCall, probe, contactsSnapshot), `ActionExecutor.confirm/shareFile`, `SpeakerId.kt` (`beginSession`, `voiceOkNow`), `Overlay.askConfirmation`, `MainActivity.orbTouched`, `VeloraOrbLayer.onTouchEvent`, `AgentService` (startVoiceSession, offer answer, turnAlternates), `AgentRunner` (local call names, ask_user light), `Tools.kt` |
-| Tests | `Policy23212Test` (12 table tests) |
+| Tests | `Policy23212Test` (13 table tests) |
 
 ---
 

@@ -31,6 +31,7 @@ contains a name-like word (closest distance 3) and the next wake (437) hit at on
 | 33 | Question asked by the light/quick model is answered on the light model | 126 → 176, 182 | `ContinueModel`; `AgentRunner` ask_user |
 | 34 | Contact name from every transcript of the turn (uncertain ⇒ one question); call disagreeing only on the name not read back | 49–58, 105–126 | `TurnNames`; `AgentService.turnAlternates`, `CommActions.probe/nextUncertain`, `AgentRunner` local call |
 | 35 | Contact index cached per change + prewarmed; no regex compile per contact | 115→118 (2.7 s), 183→186 (4.6 s) | `ContactCache`; `CommActions.contactsSnapshot/prewarmContacts`; `ContactMatch.base`, `FaText.norm` |
+| — | An interrupted «ادامه بده» task keeps the original unfinished task text (the offer no longer loops on «ادامه بده») | 428 → 448, 477 | `PendingText.keep`; `MemoryStore.endTurn` |
 | diag | reply latency from end of command; no stale end-of-speech; STT prewarm on every session | 39/63, 264/293, 206–218 | `LatencyMark`, `StageTiming.newSession`, `AgentService.startVoiceSession` |
 
 ## 3. Proven vs hypothesis

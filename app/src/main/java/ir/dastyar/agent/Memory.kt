@@ -517,6 +517,12 @@ object Coref {
 }
 
 /** ادامه‌ی کار نیمه‌کاره بعد از قطع شدن گفت‌وگو. */
+/** ۲.۳۲.۱۲: متن کار نیمه‌کاره — جمله‌ی «ادامه بده» جای کار اصلی را نمی‌گیرد */
+object PendingText {
+    fun keep(userTurn: String, previous: String?): String =
+        if (!previous.isNullOrBlank() && Coref.detect(userTurn).contains(Coref.Kind.CONTINUE) && MemText.norm(userTurn).split(' ').size <= 4) previous else userTurn
+}
+
 object Continuity {
     const val OFFER_WINDOW_MS = 30 * 60_000L
 
@@ -667,7 +673,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         history.add(MemTurn(curTs, u, assistant, curTools.toList(), interrupted))
         val now = clock()
         when {
-            interrupted -> context.pending = Pending(MemText.short(u, 120), now)
+            // ۲.۳۲.۱۲: کارِ «ادامه بده» که دوباره قطع شد همان کار اصلی است، نه متن «ادامه بده» (لاگ ۲.۳۲.۱۱ خط ۴۲۸ → ۴۴۸/۴۷۷: پیشنهاد «ادامه بدم؟» برای خودِ «ادامه بده»)
+            interrupted -> context.pending = Pending(MemText.short(PendingText.keep(u, context.pending?.task), 120), now)
             askedQuestion -> context.pending = context.pending?.takeIf { it.ts >= curTs } ?: Pending(MemText.short("$u (منتظر جواب: $assistant)", 140), now)
             success && (context.pending?.ts ?: 0) < curTs -> context.pending = null
         }

@@ -352,6 +352,9 @@ are tried; exactly one contact ⇒ used as **uncertain** (§28 one question «ب
 Contacts read once per change (ContentObserver) or `TTL_MS`, prewarmed at session start; `ContactMatch.base`/`FaText.norm` no longer compile regexes per call.
 `[call] resolve … read=…ms (cached) rank=…ms`. Evidence: place_call → resolve 2.7 s (lines 115→118) and 4.6 s (183→186) with 817 contacts; split between read and rank is a hypothesis until the new log line is seen.
 
+### Unfinished task text — `PendingText.keep` (2.32.12)
+A continued task («ادامه بده») that is interrupted again keeps the original unfinished task, not the words «ادامه بده» (lines 428 → 448/477).
+
 ### Diagnostics only (2.32.12)
 - `LatencyMark`: the end of the user's command always starts the reply timer (`wake→first audio 15361ms`, line 63, included 4.96 s of the user's silence, line 39).
 - `StageTiming.newSession`: no stale end-of-speech from the previous conversation (line 293: 10928 ms measured from line 264).
