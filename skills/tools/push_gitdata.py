@@ -14,7 +14,7 @@ ROOT = os.environ.get("VELORA_REPO", "/workspace/work/v2294/repo")
 
 def call(method, path, body=None):
     req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Accept": "application/vnd.github+json", "Content-Type": "application/json"})
+                                 headers={"Accept": "application/vnd.github+json", "Content-Type": "application/json", "User-Agent": "hark"})
     with urllib.request.urlopen(req, timeout=120) as r:
         return json.loads(r.read() or b"{}")
 

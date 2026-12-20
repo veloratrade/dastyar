@@ -1,4 +1,38 @@
-# Velora — Handoff for the next agent (after 2.32.5, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.32.6, 2026-12-20)
+
+> **۲.۳۲.۶ (versionCode 96):** رفع‌های لاگ‌های گوشی ۲.۳۲.۵: «سارا سارا» دیگر درخواست یک‌کلمه‌ای به مدل نیست (فقط اسم ⇒ یک بار رونویسی
+> بی‌زمینه، وگرنه «جانم؟»)؛ اقدام از صدای آلوده (حرف وسط صدای ولورا) یا جمله‌ی «حدسی» مستقیم اجرا نمی‌شود: رونویسی بی آهنگ‌ها/نوبت‌های قبلی،
+> یک بار دوباره بی‌زمینه، ناهم‌خوان ⇒ یک سؤال کوتاه («آهنگ بذارم؟»)؛ «اسکرین‌شات بگیر / عکس از صفحه» محلی و بی‌مدل؛ حرف وسط کار با صدای
+> «رد»شده اجرا نمی‌شود؛ ولورا با صدای امضای «پایان کار» خودش را قطع نمی‌کند و اگر پژواک خودش بود جواب را دوباره می‌گوید؛ هر «توقف» منشأ
+> لمسی‌اش را ثبت می‌کند؛ فهرست توانایی‌ها بعد از برداشت اشتباه ⇒ یک سؤال کوتاه؛ «نشنیدن»: هر جمله‌ی Vosk با ۵ حدس و سطح صدا، «ساره» برای
+> «سارا» (با تأیید ابری)، بهره‌ی ملایم برای صدای آرام، کف نویز بلندمدت؛ درخواست دوم رونویسی بعد از نصب ۲٫۵ ثانیه و تطبیقی از اولین نمونه؛ متن،
+> مسیر، ابزار و جواب هر نوبت در «عیب‌یابی صدا». جزئیات، اثبات‌شده/فرضیه، کارهای انجام‌نشده و آزمون گوشی: `docs/specs/device-2.32.5-fixes.md`
+> (تست `Device2326Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+> **ادغام‌ها:** ۲.۳۲.۵ (PR #19، head 1c5d2d85) با تأیید صریح صاحب پروژه در main ادغام شد (ab6812f4)؛ PR #18 هم بسته/ادغام‌شده. ۲.۳۲.۶ روی
+> همان شاخه‌ی `hark-2.32` (بر پایه‌ی 1c5d2d85) با PR تازه‌ی #20 به main؛ صاحب پروژه ادغام همین نسخه را هم صریحاً تأیید کرد (۲۰۲۶-۱۲-۲۰) — فقط
+> بعد از سبز شدن کامل CI (تست‌ها + APK امضاشده)، روش merge، با sha همان head سبز. نسخه‌های بعدی: بدون تأیید صریح merge نکن.
+
+## 2.32.6 in one table (English)
+| what | where |
+|---|---|
+| Name-only wake transcript («سارا سارا», «سارا جان») → re-transcribe once without context if Vosk heard more, else greeting; never a model call | `Device2326.kt` → `NameOnly`; `AgentService` (`wakeBare`, `text0`) |
+| Context-STT action safety: contaminated clip → no songs/turns in context; action + (contaminated or whole-phrase uncertain) → plain re-transcription, disagree → one question | `ActionSafety`; `AgentService.sttInContext(contaminated)`, gate before `tryLocalMedia` |
+| Local screenshot intent | `ScreenshotIntent`, `FastIntent.Intent.Screenshot`, `AgentRunner.localFast`, `RequestRoute.isDeviceCommand` |
+| During-task REJECTED speech on clean audio not executed | `OwnerGate.Input.duringTask`, `belowRejectClean`; `VoiceSecurityHub.decideTurn(duringTask)` |
+| No self barge-in on own earcon / first 800 ms without live reference; replay after self-echo | `SelfSoundHold`, `Sounds.ownSoundUntil`, `AudioCapture.selfHold`; self-echo branch in `AgentService` |
+| Stop source tracing | `StopTrace`, `stopAgent(reason, source)`; `MainActivity.stopTask(source)`, `Overlay` |
+| Capability-list guard + prompt rule | `CapabilityGuard` in `onReply`; `NaturalTalk.promptBlock`, `RetractCue.HINT` |
+| Wake misses: guesses + level log, custom-name final-vowel stage-1 match (weak), quiet-speech Vosk gain, long-term noise floor | `WakeLevel`, `WakeMatcher.spotFuzzy/nameKeyMatch/isNameish`; `WakeWordService` |
+| Hedge: seeded 2.5 s / 3.5 s after install, adaptive from the first sample, reason logged | `SttLatency` (`HEDGE_MIN_SAMPLES`, `SEED_STT_MS`, `QUICK_SEED_MS`, `samples`), `SttPolicy.hedgeAfter/hedgeReason`, `GeminiClient` |
+| Per-turn transcript / route / tool / reply / queue logging | `AudioDiag.stt`, `AgentRunner` route lines, `AgentService.noteTool/onReply/decideDuringTask` |
+| Evidence logs | `docs/specs/evidence/device-2.32.5-*` |
+
+### Device check for 2.32.6
+See `docs/specs/device-2.32.5-fixes.md` §11.
+
+---
+
+## (previous) after 2.32.5
 
 > **۲.۳۲.۵ (versionCode 95):** رفع‌های لاگ گوشی ۲.۳۲.۴: «سارا + دستور» در یک نفس دیگر نصفه اجرا نمی‌شود (پیش‌صدا تا شروع اسم/جمله؛
 > رونویسیِ بی اولِ دستور هرگز اجرا نمی‌شود: یک بار رونویسی کامل، وگرنه فقط فرمان سریع پخش، وگرنه یک سؤال کوتاه)؛ بیدارباش بی دستور =
