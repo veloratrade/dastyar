@@ -233,7 +233,7 @@ class Overlay(private val service: AgentService) {
 
     fun showRunning(request: String) = ui {
         orbMode = OrbView.Mode.THINKING; showCard()
-        title.text = quoted(request); status.text = "دارم فکر می‌کنم…"
+        title.text = quoted(request); status.text = WaitText.THINKING  // ۲.۳۲.۱۱ §25
         syncStop()
     }
 
@@ -242,7 +242,7 @@ class Overlay(private val service: AgentService) {
 
     fun setStatus(text: String) = ui {
         status.text = text
-        if (service.isRunning) orbMode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+        if (service.isRunning) orbMode = if (text.contains("فکر") || text == WaitText.THINKING) OrbView.Mode.THINKING else OrbView.Mode.WORKING  // ۲.۳۲.۱۱ §25: متن خالی = فکر
         // در حال کار روی اپ‌ها: گوی کوچک می‌شود و تاریکی برداشته می‌شود
         if (orbMode == OrbView.Mode.WORKING) stageOrNull()?.dock()
         syncStop()
@@ -310,7 +310,8 @@ class Overlay(private val service: AgentService) {
                     confirmRow.visibility = View.VISIBLE
                 }
                 setTouchable(true)
-                if (fa) DastyarApp.app.speaker.speak("جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
+                // ۲.۳۲.۹: «نشنیدم» فقط وقتی واقعاً چیزی ضبط نشد؛ صدای نامطمئن ⇒ همان علت (دوم‌شخص)
+                if (fa) DastyarApp.app.speaker.speak(if (service.confirmVoiceUnsure) ConfirmGate.GIVE_UP_SPOKEN else "جَوابی نَشنیدَم؛ دُکمه رو بِزَن.")
             }
         }
         val got = withTimeoutOrNull(90_000) { d.await() }

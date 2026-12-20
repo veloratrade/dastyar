@@ -24,7 +24,7 @@ object SettingsDialogs {
                         .setPositiveButton("فراموش کن") { _, _ -> m.removeFactAt(i); changed(); memory(a, changed) }
                         .setNegativeButton("نه") { _, _ -> memory(a, changed) }.show()
                     i == facts.size -> {
-                        val input = UiKit.input(a, "مثلاً: خواهرم اسمش ساراست")
+                        val input = UiKit.input(a, "مثلاً: خواهرم اسمش مریمه")
                         AlertDialog.Builder(a).setTitle("افزودن به حافظه").setView(input)
                             .setPositiveButton("ذخیره") { _, _ ->
                                 val r = m.addFact(input.text.toString())

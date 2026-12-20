@@ -106,7 +106,7 @@ class ScheduledTasksActivity : AppCompatActivity() {
                 "سپرده به تلگرام" to all.filter { it.op.handedOff && it.status == TaskStatus.COMPLETED },
                 "انجام‌شده" to all.filter { it.status == TaskStatus.COMPLETED && !it.op.handedOff },
                 "لغوشده" to all.filter { it.status == TaskStatus.CANCELLED })
-            if (all.isEmpty()) box.addView(UiKit.text(ctx, "هنوز کاری زمان‌بندی نشده. مثلاً بگو: «فردا ساعت ۷ عصر به سارا زنگ بزن»، «جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …».", 14f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 16), 0, 0) })
+            if (all.isEmpty()) box.addView(UiKit.text(ctx, "هنوز کاری زمان‌بندی نشده. مثلاً بگو: «فردا ساعت ۷ عصر به علی زنگ بزن»، «جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …».", 14f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 16), 0, 0) })
             for ((title, list) in groups) {
                 if (list.isEmpty()) continue
                 box.addView(UiKit.section(ctx, "$title (${FaDigits.toFa(list.size)})"))

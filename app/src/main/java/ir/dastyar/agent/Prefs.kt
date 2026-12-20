@@ -192,6 +192,21 @@ class Prefs(context: Context) {
         get() = sp.getString("contact_number_prefs", "{}") ?: "{}"
         set(v) = sp.edit().putString("contact_number_prefs", v).apply()
 
+    /** ۲.۳۲.۱۰ §13: سیم آخرِ هر مخاطب (JSON: ۱۰ رقم آخر شماره → SimChoice.encode)؛ فقط برای انتخاب سیم، هرگز در لاگ */
+    var contactLastSim: String
+        get() = sp.getString("contact_last_sim", "{}") ?: "{}"
+        set(v) = sp.edit().putString("contact_last_sim", v).apply()
+
+    /** ۲.۳۲.۱۰ §16: امتیازهای نوبت‌های تمیز صاحب گوشی (فقط عدد؛ ۴۰ تای آخر) برای مرز کار حساس */
+    var ownerScoreHistory: String
+        get() = sp.getString("owner_score_hist", "") ?: ""
+        set(v) = sp.edit().putString("owner_score_hist", v).apply()
+
+    /** ۲.۳۲.۱۰ §17: یادگیری صدای صاحب گوشی امروز (yyyyMMdd:count) */
+    var adaptDay: String
+        get() = sp.getString("adapt_day", "") ?: ""
+        set(v) = sp.edit().putString("adapt_day", v).apply()
+
     /** ۲.۲۸.۱: سیم‌کارت تماسِ ولورا (component|id|slot|subId از [SimChoice.encode])؛ خالی = پیش‌فرض گوشی */
     var callSim: String
         get() = sp.getString("call_sim", "") ?: ""

@@ -192,8 +192,17 @@ object SpeakerVerify {
     }
 
     /** نوبت تأییدشده با فاصله‌ی زیاد، گفتار کافی و گوشیِ باز (و بدون مهمان فعال): به نمونه‌های تطبیقی اضافه شود؟ */
-    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean, guestActive: Boolean = false, clean: Boolean = true): Boolean =
-        unlocked && !guestActive && clean && frames >= ADAPT_MIN_FRAMES && !p.isEmpty && score >= acceptThreshold(p) + ADAPT_MARGIN
+    /**
+     * ۲.۳۲.۹: دو پله. (۱) ≥ ۱٫۵ ثانیه گفتار و ≥ پذیرش + ۰٫۰۳ (مثل قبل)؛ (۲) دستور کوتاهِ واقعی (≥ [SpeakerVerify.MIN_FRAMES]) با فاصله‌ی
+     * بیشتر (≥ پذیرش + [ADAPT_MARGIN_SHORT]). لاگ ۲.۳۲.۸: دستورهای صاحب گوشی ۸۹–۱۴۴ قاب بودند و تقریباً هرگز تطبیق نمی‌شد (فقط یک نوبت ۲۶۹ قابی).
+     * آستانه‌ها از ثبت صدا می‌آیند و با تطبیق پایین نمی‌آیند؛ صدای دیگر (۰٫۱۴ ± ۰٫۰۹) به ≥ ۰٫۵۵ نمی‌رسد.
+     */
+    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean, guestActive: Boolean = false, clean: Boolean = true): Boolean {
+        if (!unlocked || guestActive || !clean || p.isEmpty || score.isNaN()) return false
+        val acc = acceptThreshold(p)
+        return (frames >= ADAPT_MIN_FRAMES && score >= acc + ADAPT_MARGIN) || (frames >= MIN_FRAMES && score >= acc + ADAPT_MARGIN_SHORT)
+    }
+    const val ADAPT_MARGIN_SHORT = 0.10
 
     fun adapt(p: Profile, v: FloatArray): Profile = Profile(p.enrolled, (p.adapted + v).takeLast(ADAPT_MAX), p.version, p.engine)
 

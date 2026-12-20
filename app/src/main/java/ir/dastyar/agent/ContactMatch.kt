@@ -23,6 +23,8 @@ object ContactMatch {
     const val STRONG = 0.85
     const val WEAK = 0.55
     const val GAP = 0.12
+    /** ۲.۳۲.۱۱: امتیاز هم‌صدایی (زیر STRONG ⇒ همیشه با یک سؤال تأیید) */
+    const val PHONETIC = 0.70
 
     private val honor = setOf("جان", "جون", "جونم", "جانم", "جونی", "عزیز", "عزیزم", "خانم", "خانوم", "آقا", "اقا")
     private val suffixes = listOf("مون", "مو", "تو", "شو", "م", "ت", "ش", "و", "ی")
@@ -72,7 +74,10 @@ object ContactMatch {
         // غلط STT: هر کلمه‌ی پرسش با یک کلمه‌ی اسم (یا کل اسم چسبیده) نزدیک است
         val per = qw.map { w -> (nw.map { sim(it, w) } + sim(nj, w)).maxOrNull() ?: 0.0 }
         val s = minOf(per.average(), sim(nj, qj).coerceAtLeast(per.minOrNull() ?: 0.0))
-        return if (s >= 0.75 && qj.length >= 3) (0.55 + (s - 0.75) * 1.2).coerceAtMost(0.84) to "fuzzy" else 0.0 to ""
+        val fz = if (s >= 0.75 && qj.length >= 3) (0.55 + (s - 0.75) * 1.2).coerceAtMost(0.84) to "fuzzy" else 0.0 to ""
+        // ۲.۳۲.۱۱ §22 (PhoneticName): «زمان» برای «سمانه» (لاگ ۲.۳۲.۱۰ ۲۳:۴۷:۱۷) — هم‌صدا ⇒ نامزد مبهم (هرگز STRONG؛ یک سؤال)
+        val ph = if (qw.size == 1 && (PhoneticName.same(qv, nj) || nw.any { PhoneticName.same(it, qv) })) PHONETIC to "phonetic" else 0.0 to ""
+        return if (ph.first > fz.first) ph else fz
     }
 
     fun score(c: Contact, query: String): Scored? {

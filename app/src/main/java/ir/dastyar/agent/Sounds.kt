@@ -43,6 +43,12 @@ object Sounds {
         }
     }
 
+    /**
+     * ۲.۳۲.۹ §10 (WaitSpeech): بوق نرم و کوتاه انتظار (۲۲۰ میلی‌ثانیه، آرام) به‌جای «دارم فکر می‌کنم»؛ با «صدای بیدار شدن: بی‌صدا» پخش نمی‌شود.
+     * مثل بقیه‌ی صداهای ولورا در [ownSoundUntil] ثبت می‌شود (قطع کاذب با صدای خودش نه).
+     */
+    fun waitTone(ctx: Context) { if (DastyarApp.app.prefs.wakeSound != "none") play(ctx, R.raw.velora_wait_soft) }
+
     /** ۲.۲۶ (#9): صدای امضا در پایان کار (اگر روشن باشد) */
     fun done(ctx: Context) { play(ctx, R.raw.velora_earcon_done) }
 

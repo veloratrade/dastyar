@@ -25,6 +25,10 @@ interface LiveTranscriber {
         /** پایان صحبت (نهایی شدن سریع‌تر) */
         fun end()
         fun close()
+        /** ۲.۳۲.۹: کل متن همین ضبط (نه بریده‌ی ۶۴ نویسه‌ای نمایش) — §7 متن نهایی */
+        fun fullText(): String = ""
+        /** ۲.۳۲.۹: بعد از پایان صحبت، نتیجه‌ی نهایی رسیده است (نه فقط حدس لحظه‌ای) */
+        fun finalAfterEnd(): Boolean = false
     }
 }
 
@@ -49,6 +53,8 @@ class TranscriptText(private val maxChars: Int = 64) {
         return "…" + (if (sp in 0..12) cut.substring(sp + 1) else cut)
     }
     val isEmpty get() = finals.isEmpty() && interim.isEmpty()
+    /** ۲.۳۲.۹: کل متن (نهایی‌ها + حدس آخر)، بی بریدن */
+    fun full(): String = (finals.toString() + (if (interim.isNotEmpty()) (if (finals.isNotEmpty()) " " else "") + interim else "")).replace(Regex("\\s+"), " ").trim()
 }
 
 /** قالب پیام‌های Live برای رونویسی (منطق خالص) */
@@ -107,6 +113,7 @@ class GeminiLiveTranscriber(private val prefs: Prefs, private val log: (String) 
         val queue = ArrayDeque<ByteArray>()
         val t0 = System.currentTimeMillis()
         var ready = false; var closed = false; var ended = false
+        val finalAfterEnd = java.util.concurrent.atomic.AtomicBoolean(false)
         val lock = Any()
         lateinit var ws: WebSocket
         fun flush() { while (queue.isNotEmpty()) ws.send(LiveTranscribeWire.audio(queue.removeFirst())) }
@@ -117,8 +124,8 @@ class GeminiLiveTranscriber(private val prefs: Prefs, private val log: (String) 
             fun handle(t: String) {
                 when (val m = LiveTranscribeWire.parse(t)) {
                     LiveTranscribeWire.Msg.Ready -> synchronized(lock) { ready = true; log("live transcript ready in ${System.currentTimeMillis() - t0}ms"); flush(); if (ended) ws.send(LiveTranscribeWire.STREAM_END) }
-                    is LiveTranscribeWire.Msg.Interim -> { text.onInterim(m.text); onText(text.display()) }
-                    is LiveTranscribeWire.Msg.Final -> { text.onFinal(m.text); onText(text.display()) }
+                    is LiveTranscribeWire.Msg.Interim -> { synchronized(text) { text.onInterim(m.text) }; onText(text.display()) }
+                    is LiveTranscribeWire.Msg.Final -> { synchronized(text) { text.onFinal(m.text) }; if (ended) finalAfterEnd.set(true); onText(text.display()) }
                     is LiveTranscribeWire.Msg.Error -> { failedAt = System.currentTimeMillis(); log("live transcript error: ${m.message.take(120)}") }
                     else -> {}
                 }
@@ -138,6 +145,8 @@ class GeminiLiveTranscriber(private val prefs: Prefs, private val log: (String) 
             }
             override fun end() = synchronized(lock) { ended = true; if (ready && !closed) ws.send(LiveTranscribeWire.STREAM_END) }
             override fun close() { synchronized(lock) { closed = true }; try { ws.close(1000, null) } catch (_: Exception) {} }
+            override fun fullText(): String = synchronized(text) { text.full() }
+            override fun finalAfterEnd(): Boolean = finalAfterEnd.get()
         }
     }
 }

@@ -109,6 +109,9 @@ class ActionExecutor(private val service: AgentService) {
         lastRisk = SafetyGuard.Risk.NONE
         execTool = call.name
         // ۲.۲۷ (#11): روی صفحه‌ی قفل فقط کارهای ساده؛ کار حساس اول صفحه‌ی باز کردن قفل (VoiceSecurityHub.gate)
+        // ۲.۳۲.۱۱ §27 (Identity): اسم خود دستیار مخاطب تماس/پیام نیست
+        if (call.name in setOf("place_call", "smart_call", "send_message") && Identity.isSelf(a.optString("who"), service.prefs.wakePhrase))
+            return "SELF_NAME: «${a.optString("who")}» اسم خود توست (کاربر تو را صدا زد)، نه مخاطب. اگر مخاطب معلوم نیست کوتاه بپرس به کی."
         service.security.gate(call.name, a)?.let { return it }
 
         fun element(): UiElement? = state.elements.getOrNull(a.optInt("index", -1))

@@ -999,7 +999,8 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             // عوض شده (نه هم‌صحبتی) و [FORCE_LEARN] بلوک یاد گرفته می‌شود.
             val residualJump = erleDb > 6.0 && aec.lastMic > block * 100.0 && aec.lastOut > aec.lastMic * Math.pow(10.0, -(erleDb - 6.0) / 10.0)
             doubleTalk = geigel || residualJump || (features && nearEnd.near)
-            if (forceLearn > 0) { forceLearn--; aec.freeze = false }
+            if (adaptHold > 0) { adaptHold--; aec.freeze = true; freezeRun = 0 }
+            else if (forceLearn > 0) { forceLearn--; aec.freeze = false }
             else {
                 freezeRun = if (doubleTalk) freezeRun + 1 else 0
                 if (freezeRun > MAX_FREEZE) { freezeRun = 0; forceLearn = FORCE_LEARN }
@@ -1009,9 +1010,17 @@ class AecStream(private val src: EchoRefSource, val block: Int = 256, partitions
             if (suppress) res.process(linB, aec.echoOut, aec.leak, resB) else System.arraycopy(linB, 0, resB, 0, block)
             guardDivergence()
             if (outLen + block <= outFifo.size) { System.arraycopy(resB, 0, outFifo, outLen, block); outLen += block }
+            // ۲.۳۲.۱۰ §12: آشکارساز صدای نزدیک روی خروجی پاک‌شده + مرجع هم‌تراز (OwnPlaybackListen)
+            blockTap?.invoke(resB, refB)
             track()
         }
     }
+
+    /** ۲.۳۲.۱۰ §12: هر بلوک (خروجی پاک‌شده، مرجع هم‌تراز) */
+    var blockTap: ((DoubleArray, DoubleArray) -> Unit)? = null
+    private var adaptHold = 0
+    /** ۲.۳۲.۱۰: لحظه‌ی عوض شدن بهره‌ی پخش: یادگیری فیلتر چند بلوک متوقف (ناهم‌زمانی کوتاه بهره‌ی بلندگو و مرجع یاد گرفته نشود) */
+    fun holdAdaptation(blocks: Int) { adaptHold = maxOf(adaptHold, blocks) }
 
     /** بلوک‌هایی که خروجی AEC از ورودی بلندتر بود و خود میکروفون جایش رفت */
     var passthroughBlocks = 0

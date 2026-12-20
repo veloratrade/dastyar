@@ -125,6 +125,31 @@ object WakeMatcher {
         } }
     }
 
+    /**
+     * ۲.۳۲.۱۰ §12 — روی آهنگ خود ولورا ته‌مانده‌ی پژواک اولِ اسم را می‌پوشاند (شبیه‌سازی: «لورا»، «بلورا»، «ولی را»، «ولی او را» به‌جای
+     * «ولورا»؛ بقیه‌ی جمله درست). فقط وقتی پخش‌کننده‌ی خود ولورا با AEC زنده پخش می‌کند و مرحله‌ی ۲ (رونویسی ابری اسم) روشن است:
+     * یک تا سه کلمه‌ی چسبیده با طول ±۲، فاصله‌ی ویرایش ≤ ۲ از اسم و همان دو حرف آخر اسم ⇒ «بیدارباش ضعیف»؛ آهنگ مکث می‌شود و مرحله‌ی ۲
+     * تصمیم می‌گیرد (هرگز «مطمئن» نیست). اسم کوتاه‌تر از ۴ حرف هرگز.
+     */
+    fun playbackVariant(joined: String, phrase: String): Boolean {
+        val name = skeleton(phrase)
+        if (name.length < 4 || joined == name || joined.isEmpty()) return false
+        if (kotlin.math.abs(joined.length - name.length) > 2) return false
+        if (joined.takeLast(2) != name.takeLast(2)) return false
+        return levenshtein(joined, name) <= 2
+    }
+
+    fun spotPlayback(alternatives: List<Pair<String, Double>>, phrase: String, sensitivity: Int): Boolean {
+        if (alternatives.isEmpty()) return false
+        val s = sensitivity.coerceIn(0, 100)
+        val k = 2 + s / 20
+        val margin = 1.0 + s / 60.0
+        val top = alternatives.first().second
+        return alternatives.take(k).any { (text, score) -> score >= top - margin && tokens(text).let { t ->
+            t.indices.any { i -> (i until minOf(t.size, i + 3)).any { j -> playbackVariant(t.subList(i, j + 1).joinToString(""), phrase) } }
+        } }
+    }
+
     /** ۲.۲۵.۳: کمترین فاصله‌ی کلمه‌های حدس‌ها تا اسم (فقط عدد، برای «عیب‌یابی صدا»؛ متن ثبت نمی‌شود) */
     fun closestDistance(alternatives: List<Pair<String, Double>>, phrase: String): Int? {
         val pt = phonetic(skeleton(phrase))

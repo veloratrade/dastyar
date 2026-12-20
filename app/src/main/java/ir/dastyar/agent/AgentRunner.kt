@@ -75,6 +75,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
     private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
+    /** ۲.۳۲.۹ §8: درخواستی که کار فعلی (و سؤال در انتظارش) با آن شروع شد */
+    @Volatile private var taskRequest: String = ""
     private val oneStep = setOf("play_media", "media_control", "open_url", "camera", "global_action", "open_app", "place_call", "smart_call", "remember", "forget", "set_alarm", "flashlight")
     /** در مسیر سریع، بعد از این ابزارها کار با دیدن صفحه ادامه پیدا می‌کند (دکمه‌ی ارسال، شاتر…) */
     private val quickHandoff = setOf("send_message", "camera")
@@ -116,8 +118,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val memOn = prefs.memoryEnabled && !service.security.current.guest
         if (memOn) mem.beginTurn(request)
         try {
-            runInner(request, fromApp, hint, memOn)
-            if (memOn) afterTurn(request)
+            // ۲.۳۲.۱۰ §15 (MessageSlots): گیرنده/متن پیام پیش از باز کردن اپ پرسیده می‌شود
+            val req = slotGate(request, memOn) ?: return
+            runInner(req, fromApp, hint, memOn)
+            if (memOn) afterTurn(req)
         } finally {
             // کار وسطش قطع شد (گفت‌وگو بسته شد، خطای شبکه، اپ بسته شد…): به‌عنوان کار نیمه‌کاره ثبت می‌شود تا دفعه‌ی بعد ادامه‌اش پیشنهاد شود
             if (memOn && TaskGen.isCurrent(myGen, runGen.get()) && mem.turnOpen) try { mem.endTurn("(کار وسطش قطع شد)", interrupted = true) } catch (_: Exception) {}
@@ -227,6 +231,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
         if (!fromApp) service.overlay.showRunning(request)
         val turnStart = System.currentTimeMillis()
+        // ۲.۳۲.۹ §10: وضعیت صدای انتظارِ همین نوبت (یک بوق، حداکثر یک «یه لحظه»)
+        val waitPhoneTask = WaitSpeech.isPhoneTask(request)
+        var waitToneDone = false; var waitAckDone = false
+        // ۲.۳۲.۹ §8: سؤالی که این جواب ادامه‌اش است (ask_user مدل)
+        val pendingQuestionSnap: String? = pendingCallSnap?.takeIf { it.name == "ask_user" }?.args?.optString("question")?.takeIf { it.isNotBlank() }
+        val pendingRequestSnap: String? = if (continuing) taskRequest else null
+        if (!continuing) taskRequest = request
+        val agreementTask = service.takeAgreementTask()
 
         // ۲.۳۰: اصلاح تلفظ («ولورا رو وِلورا بخون») بی فراخوانی مدل؛ در واژه‌نامه‌ی تلفظ ذخیره می‌شود (فقط متن گفتاری عوض می‌شود)
         if (!continuing && prefs.naturalTalk && !service.security.current.guest) PronunciationLearn.parse(request)?.let { (w, sp) ->
@@ -242,6 +254,17 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             memEnd(memOn, text)
             service.onReply(text, sp)
             return
+        }
+        // ۲.۳۲.۱۱ §27 (Identity): «اسمت چیه؟» ⇒ اسم بیدارباش؛ «اسم من چیه؟» ⇒ اسم صاحب گوشی از حافظه (نامعلوم ⇒ یک بار می‌پرسد؛ جواب به مدل با بلوک هویت)
+        if (!continuing) Identity.question(request)?.let { q ->
+            val owner = Identity.ownerName()
+            if (q == Identity.Q.MY_NAME || owner != null) {
+                val t = Identity.answer(q, prefs.wakePhrase, owner)
+                narrator.finalStarted(); memEnd(memOn, t)
+                service.speaker.log("route: local identity (${q.name.lowercase()}) (no model call)")
+                service.onReply(t, t)
+                return
+            }
         }
         // ساعت، تاریخ، باتری: بدون هیچ فراخوانی مدل
         if (!continuing) LocalFacts.kind(request)?.let { k ->
@@ -507,9 +530,27 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
         if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
+        var lockChecked = false
         for (step in 1..maxSteps) {
             service.overlay.setStep(step, maxSteps)
             val quick = mode == RequestRoute.Mode.QUICK
+            // ۲.۳۲.۱۰ §14 (LockedPath): کار روی صفحه پشت قفل ⇒ یک بار «اول قفل گوشی رو باز کن» و ادامه بعد از باز شدن
+            if (!quick && !lockChecked) {
+                lockChecked = true
+                val locked = UnlockGate.locked(service)
+                if (LockedPath.decide(LockedPath.Need.SCREEN, locked, false) == LockedPath.D.ASK_UNLOCK) {
+                    service.speaker.log("lock: screen task while locked → asking to unlock once")
+                    AudioDiag.log("security", "locked path: screen task «${TurnText.clip(request)}» → ${LockedPath.UNLOCK_TEXT}")
+                    service.notifyStep(LockedPath.UNLOCK_TEXT)
+                    service.speaker.speak(LockedPath.UNLOCK_SPOKEN)
+                    val ok = UnlockGate.request(service)
+                    AudioDiag.log("security", "locked path: ${if (ok) "unlocked → continuing" else "still locked → stopped"}")
+                    if (!ok && LockedPath.decide(LockedPath.Need.SCREEN, UnlockGate.locked(service), true) == LockedPath.D.REFUSE) {
+                        narrator.finalStarted(); memEnd(memOn, LockedPath.REFUSE_TEXT, success = false)
+                        service.onReply(LockedPath.REFUSE_TEXT, success = false); return
+                    }
+                }
+            }
             val stepStart = contents.length()
             val stepUserText = firstUserText
 
@@ -556,20 +597,28 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (shot != null) parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", shot)))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
-            service.overlay.setStatus("در حال فکر کردن…")
-            service.notifyStep("در حال فکر کردن…")
+            // ۲.۳۲.۱۱ §25 (WaitText): متن «در حال فکر» روی صفحه نیست؛ انتظار = انیمیشن اُرب
+            service.overlay.setStatus(WaitText.THINKING)
+            service.notifyStep(WaitText.THINKING)
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
-                // مسیر کار: «یه لحظه، دارم فکر می‌کنم…» همان اول (فقط یک بار در هر کار؛ فقط صدا) تا کاربر چند ثانیه در سکوت نماند
-                delay(if (step == 1) AckTiming.FIRST_STEP_DELAY_MS else 1000)
-                // ۲.۲۵.۱: نه در کار سبک (جواب ~۱ ثانیه بعد می‌آید و «یه لحظه…» ۳ ثانیه‌ای جلویش را می‌گرفت)، نه بعد از گرفتن تماس
-                if (!quick && !light && narrate && !service.actions.calls.hasDialed && !service.speaker.isSpeaking && !service.duplexMuted && !service.inPhoneCall() &&
-                    narrator.ackDue(System.currentTimeMillis(), t0)) service.speaker.speakAck()
+                // ۲.۳۲.۹ §10 (WaitSpeech): هرگز «دارم فکر می‌کنم»؛ یک بوق نرم (اُرب در حال کار است) و فقط برای کار روی گوشی بعد از ۴ ثانیه یک «یه لحظه»
+                // در کل همین نوبت (نه هر قدم). تنها جای تصمیم صدای انتظار.
+                var lastStatus = 0L
                 while (true) {
-                    delay(1000)
+                    delay(200)
+                    val now = System.currentTimeMillis()
+                    val blocked = !narrate || narrator.isFinal || service.speaker.isSpeaking || service.duplexMuted || service.inPhoneCall() || service.actions.calls.hasDialed
+                    when (WaitSpeech.decide(now - turnStart, waitPhoneTask, waitToneDone, waitAckDone, blocked)) {
+                        WaitSpeech.Act.TONE -> { waitToneDone = true; Sounds.waitTone(service) }
+                        WaitSpeech.Act.ACK -> { waitAckDone = true; waitToneDone = true; service.speaker.speakAck() }
+                        WaitSpeech.Act.NONE -> {}
+                    }
+                    if (now - lastStatus < 1000) continue
+                    lastStatus = now
                     val sec = (System.currentTimeMillis() - t0) / 1000
-                    val msg = if (sec < 15) "در حال فکر کردن… $sec ثانیه" else "اینترنت کند است… $sec ثانیه"
-                    service.overlay.setStatus(msg); service.notifyStep(msg)
+                    val msg = WaitText.tick(sec)
+                    if (msg.isNotEmpty()) { service.overlay.setStatus(msg); service.notifyStep(msg) }
                 }
             }
             val model = ModelRoute.model(quick, light, prefs.quickModel, prefs.model)
@@ -673,6 +722,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                             FinishGate.Verdict.ACCEPT -> {}
                         }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
+                        // ۲.۳۲.۱۱ §18: آخرین اقدام واقعی ناموفق بود ولی مدل success=true گفت ⇒ جمله و موفقیت از نتیجه‌ی ابزار
+                        ToolOutcome.finish(claimed, StepLabels.clean(call.args.optString("message")), call.args.optString("speech"), lastAct.takeIf { it.isNotBlank() })?.let { (t, sp, ok) ->
+                            AudioDiag.log("turn", "finish claimed success after a failed action → «${TurnText.clip(t)}» (success=$ok)")
+                            memEnd(memOn, t, success = ok, args = call.args)
+                            service.onReply(t.trim(), sp, success = ok, userText = request)
+                            return
+                        }
                         val msg = StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." }
                         if (unbackedClaim(msg + " " + call.args.optString("speech"), turnStart, memOn)) return
                         val sp = call.args.optString("speech")
@@ -700,9 +756,20 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.overlay.setStatus(desc)
                 service.notifyStep(desc)
                 // گزارش صوتی کوتاه (فقط صدا) در تغییرهای معنادار، با فاصله و بی‌تکرار (WorkNarrator)
+                // ۲.۳۲.۹ §10: گزارش میانه‌ی کار گفته نمی‌شود (WaitSpeech.narration ⇒ null)؛ فقط روی صفحه/اعلان
                 if (narrate && WorkNarrator.narrateStep(quick) && call.name != "say" && !service.speaker.isSpeaking && !service.inPhoneCall()) {
-                    val phrase = WorkNarrator.phraseFor(call.name, call.args)
+                    val phrase = WaitSpeech.narration(WorkNarrator.phraseFor(call.name, call.args))
                     if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
+                }
+                // ۲.۳۲.۹ §8 (ActionAgreement): اقدام باید از متن نهایی همین نوبت درآمدنی باشد؛ وگرنه هیچ اجرایی و یک سؤال
+                val agree = ActionAgreement.decide(request, service.lastQuestion(), call.name, call.args,
+                    task = listOfNotNull(if (continuing) pendingQuestionSnap else null, if (continuing) pendingRequestSnap else null, agreementTask).joinToString(" ").ifBlank { null })
+                if (agree is ActionAgreement.Verdict.Mismatch) {
+                    AudioDiag.log("action", "agreement: ${call.name}(${call.args.optString("action").ifBlank { call.args.optString("query").take(30) }}) vs «${TurnText.clip(request)}» → NOT executed (${agree.why}); ask «${agree.question}»")
+                    service.speaker.log("action: ${call.name} not executed — does not match the transcript (${agree.why}); asked once")
+                    narrator.finalStarted(); memEnd(memOn, agree.question, success = false)
+                    service.askAgreement(agree.question, agree.spoken, agree.canonical)
+                    return
                 }
                 // اگر اقدام قبلی همین نوبت صفحه را واقعاً عوض کرده، اقدام‌های بعدی (که روی صفحه‌ی قدیمی انتخاب شده‌اند) اجرا نمی‌شوند
                 if (screenTouched && call.name in screenChanging) {
@@ -762,9 +829,29 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 QuickTurn.Next.REPLY_LOCAL -> {
                     narrator.finalStarted()
                     val last = results.last().second
-                    val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
+                    // ۲.۳۲.۱۱ §18: تماس موفق ⇒ همان جمله‌ی تماس («دارم به X زنگ می‌زنم.»)؛ نه متن توضیحی برنامه
+                    val lastCall = results.last().first
+                    if (lastCall.name == "place_call" || lastCall.name == "smart_call") {
+                        CallIntent.reply(CallIntent.Call(service.actions.comm.lastTarget?.name ?: lastCall.args.optString("who"), lastCall.args.optString("goal")), last, ActionExecutor.REJECTED)?.let { rep ->
+                            memEnd(memOn, rep.text, success = rep.success)
+                            service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success)
+                            return
+                        }
+                    }
+                    val msg = if (last.startsWith(FinishGate.VERIFIED)) ToolOutcome.of(last).line ?: "انجام شد." else "انجام شد."
                     memEnd(memOn, msg)
-                    service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else null)
+                    // ۲.۳۲.۹ (ActionReply): پخش تأییدشده بی گفتار، بقیه کوتاه (QuickSpeech)
+                    val spA = ActionReply.spoken(results.last().first.name, last.startsWith(FinishGate.VERIFIED), msg)
+                    service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else spA, speak = spA != null)
+                    return
+                }
+                QuickTurn.Next.REPLY_FAILED -> {
+                    // ۲.۳۲.۱۱ §18: نتیجه‌ی ناموفق با جمله‌ی خودش (لاگ ۲۳:۴۸:۰۱: SIM_UNANSWERED ⇒ «انجام شد.»)
+                    narrator.finalStarted()
+                    val line = QuickTurn.failedLine(results.map { it.first.name to it.second })
+                    AudioDiag.log("turn", "tool outcome FAILED → «${TurnText.clip(line)}» (no model call)")
+                    memEnd(memOn, line, success = false)
+                    service.onReply(line, if (line == ToolOutcome.FAILED_LINE) ToolOutcome.FAILED_SPOKEN else null, success = false)
                     return
                 }
                 QuickTurn.Next.REJECTED -> {
@@ -817,6 +904,39 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     private data class Offer(val prevRequest: String)
+
+    private class SlotPending(val slots: MessageSlots.Slots, val ask: MessageSlots.Ask, val at: Long)
+    @Volatile private var slotPending: SlotPending? = null
+
+    /** null = سؤال پرسیده شد (یا لغو شد) و این نوبت تمام است؛ وگرنه درخواست (کامل‌شده) */
+    private fun slotGate(request: String, memOn: Boolean): String? {
+        val now = System.currentTimeMillis()
+        slotPending?.let { sp ->
+            slotPending = null
+            if (now - sp.at < 120_000L && CallNorm.mentionsCall(request).not() && MessageSlots.parse(request) == null) {
+                if (CancelRule.decide(request, pendingQuestion = true) == CancelRule.Kind.CANCEL) { schedReply(memOn, "باشه.", null, success = false); return null }
+                val full = MessageSlots.complete(sp.slots, sp.ask, request)
+                AudioDiag.log("turn", "message slot ${sp.ask.name.lowercase()} answered → «${TurnText.clip(full)}»")
+                return if (askSlotIfMissing(full, memOn) == SLOT_ASKED) null else full
+            }
+        }
+        return if (askSlotIfMissing(request, memOn) == SLOT_ASKED) null else request
+    }
+    private val SLOT_ASKED = "\u0000asked"
+
+    /** پیام ناقص ⇒ یک سؤال و [SLOT_ASKED]؛ کامل یا غیرپیام ⇒ null */
+    private fun askSlotIfMissing(request: String, memOn: Boolean): String? {
+        val sl = MessageSlots.parse(request) ?: return null
+        val timed = try { ir.dastyar.agent.schedule.TaskIntentFa.analyze(request, java.time.LocalDateTime.now())?.let { it.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None } ?: false } catch (_: Exception) { false }
+        if (timed) return null
+        val miss = MessageSlots.missing(sl)
+        if (miss == MessageSlots.Ask.NONE) return null
+        val (q, sp) = MessageSlots.question(sl, miss)
+        slotPending = SlotPending(sl, miss, System.currentTimeMillis())
+        service.speaker.log("route: local message slot question (${miss.name.lowercase()} missing, app not opened yet)")
+        schedReply(memOn, q, sp, asked = true)
+        return SLOT_ASKED
+    }
 
     /**
      * ۲.۲۸.۱: مدل گفت «زنگ می‌زنم/زمان‌بندی کردم» ولی نتیجه‌ی تأییدشده‌ی ابزار نیست → شکست؛ اول مسیر محلی روی درخواست اصلی،

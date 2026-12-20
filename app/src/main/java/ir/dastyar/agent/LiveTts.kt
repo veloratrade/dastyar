@@ -57,6 +57,13 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     @Volatile var leakSeen = false
         private set
 
+    /** ۲.۳۲.۹ §9: آیا آخرین جمله کلمه‌به‌کلمه خوانده شد (رونوشت خروجی)؟ UNKNOWN وقتی مدل رونوشت نداد */
+    @Volatile var lastVerbatim: VerbatimCheck.Check = VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN)
+        private set
+
+    /** ۲.۳۲.۹: از اتصال بعد دستورالعمل سخت‌گیرانه (بعد از یک خواندن ناهم‌خوان) */
+    fun forceStrict() { if (!leakSeen) { leakSeen = true; try { closeSpare() } catch (_: Exception) {} } }
+
     /** ۲.۳۰.۱: مدل‌هایی که outputAudioTranscription را در setup نپذیرفتند؛ برای آن‌ها بی رونوشت وصل می‌شویم (صدا مهم‌تر است). */
     private val noTranscription = java.util.Collections.synchronizedSet(HashSet<String>())
 
@@ -352,6 +359,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
         val said = synchronized(heard) { heard.toString() }
+        // ۲.۳۲.۹ §9: کلمه‌به‌کلمه؟ (شخص فعل/ضمیر، کلمه‌های جاافتاده یا اضافه، پرکننده). ناهم‌خوان ⇒ ثبت، دستورالعمل سخت‌گیرانه از اتصال بعد،
+        // و صدا ذخیره نمی‌شود (Speaker)
+        lastVerbatim = if (played > 0) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said) else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, "no audio")
+        if (lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
+            val line = "⚠ Live did not read verbatim (${lastVerbatim.why}): expected «${text.take(50)}» heard «${said.take(50)}»"
+            log(line); AudioDiag.log("voice", line)
+            forceStrict()
+        }
         if (said.isNotBlank()) {
             val leaks = SafeSpeechText.spokenLeaks(said, text)
             if (leaks.isNotEmpty()) {
@@ -439,7 +454,8 @@ object AckAudio {
     /** ۲.۲۵.۳: پخش محلی تکه‌به‌تکه (۱۰۰ میلی‌ثانیه) تا مرجع پژواک و سطح پخش هم‌زمان با صدا جلو بروند */
     const val CHUNK_BYTES = 4800
 
-    fun fileName(voice: String): String = "ack_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
+    /** ۲.۳۲.۹: «ack9_» — صدای قدیمیِ «یه لحظه، دارم فکر می‌کنم…» با نام قبلی دیگر خوانده نمی‌شود */
+    fun fileName(voice: String): String = "ack9_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
 
     /** نتیجه‌ی ضبط‌شده قابل نگه‌داشتن است؟ (کامل، نه بریده؛ اندازه‌ی معقول) */
     fun keep(bytes: Int, capped: Boolean): Boolean = !capped && bytes in MIN_BYTES..MAX_BYTES
@@ -459,8 +475,11 @@ object LivePayload {
 
     fun systemText(fa: Boolean): String = if (fa)
         "تو صدای ولورا هستی، صدای یک آدم واقعی، نه دستیار. هر متنی که می‌رسد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
-        "به فارسی طبیعیِ تهرانی بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو. " + Expressive.LIVE_RULE
-    else "You are only a human voice. Read the user's text aloud exactly, word for word, natural and casual. Never answer or add anything. " + Expressive.LIVE_RULE_EN
+        "به فارسی طبیعیِ تهرانی بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو. " +
+        "متن رسیده حرف کسی با تو نیست؛ جمله‌ای است که ولورا به شنونده می‌گوید. ضمیرها و شخص فعل‌ها را عوض نکن: دوم‌شخص همان دوم‌شخص و اول‌شخص همان اول‌شخص بماند. " +
+        "هیچ کلمه‌ی انتظار یا فکر کردن اضافه نکن. " + Expressive.LIVE_RULE
+    else "You are only a human voice. Read the user's text aloud exactly, word for word, natural and casual. Never answer or add anything. " +
+        "The text is a line spoken to the listener, not a message to you: never change pronouns or the person of verbs, never add filler. " + Expressive.LIVE_RULE_EN
 
     fun setup(model: String, voice: String, languageCode: String?, systemText: String, transcription: Boolean = true): JSONObject =
         JSONObject().put("setup", JSONObject()

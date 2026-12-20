@@ -56,6 +56,8 @@ object CallIntent {
     private fun build(whoRaw: String, tailRaw: String): Call? {
         val who = whoRaw.trim().trimEnd('،', ',')
         if (who.isEmpty() || who in pronounOnly || who in notWho || badWho.containsMatchIn(who) || who.split(' ').size > 5) return null
+        // ۲.۳۲.۱۱ §27: اسم خود دستیار هرگز مخاطب نیست
+        if (Identity.isSelf(who, try { DastyarApp.app.prefs.wakePhrase } catch (_: Throwable) { "" })) return null
         // ۲.۲۸ (رفع باگ ممیزی): زمان داخل اسم مخاطب نرود («به سارا فردا زنگ بزن» → who=«سارا فردا»)؛ تماسِ زمان‌دار مال ScheduleIntent است
         // (عدد تنها مثل «۸۵» همان مخاطب/شماره است و SttScript.digitCallee جایگزینش می‌کند؛ فقط کنار اسم، زمان حساب می‌شود)
         val whoWords = who.split(' ')
@@ -99,8 +101,10 @@ object CallIntent {
         result.startsWith(FinishGate.VERIFIED) && call.smart -> Reply("دارم به ${call.who} زنگ می‌زنم و خودم باهاش حرف می‌زنم؛ نتیجه رو بعد از تماس می‌گم.",
             "دارَم زَنگ می‌زَنَم و خودَم باهاش حَرف می‌زَنَم؛ نَتیجه رو بَعد اَز تَماس می‌گَم.")
         result.startsWith(FinishGate.VERIFIED) -> Reply("دارم به ${call.who} زنگ می‌زنم.", null)
-        result.startsWith("NOT_CONFIRMED") -> Reply("شماره‌گیری رو فرستادم ولی هنوز شروع تماس رو ندیدم؛ اگه گوشی سیم‌کارت پرسید، خودت انتخاب کن.",
-            "شُماره‌گیری رو فِرِستادَم؛ اَگه گوشی سیم‌کارت پُرسید، خودِت اِنتِخاب کُن.", success = false)
+        // ۲.۳۲.۱۰ §13: سیم همیشه انتخاب‌شده است؛ «خودت انتخاب کن» دیگر گفته نمی‌شود (لاگ ۲.۳۲.۹ ۲۲:۱۸:۰۳)
+        result.startsWith("SIM_UNANSWERED") -> Reply("زنگ نزدم؛ بگو با سیم یک یا دو.", null, success = false)
+        result.startsWith("NOT_CONFIRMED") -> Reply("شماره رو گرفتم ولی هنوز شروع تماس رو ندیدم.",
+            "شُماره رو گِرِفتَم وَلی هَنوز شُروعِ تَماس رو نَدیدَم.", success = false)
         result.startsWith("شماره‌گیر با شماره") -> Reply("شماره‌گیر باز شد؛ دکمه‌ی سبز تماس رو خودت بزن (اجازه‌ی تماس مستقیم داده نشده).",
             "شُماره‌گیر باز شُد؛ دُکمه‌یِ سَبزِ تَماس رو خودِت بِزَن.", success = false)
         else -> null

@@ -116,7 +116,7 @@ class CallConfirmTest {
         assertTrue(AckAudio.keep(48_000, capped = false))
         assertFalse(AckAudio.keep(AckAudio.MAX_BYTES, capped = true))
         assertFalse(AckAudio.keep(100, capped = false))
-        assertEquals("ack_Kore.pcm", AckAudio.fileName("Kore"))
-        assertEquals("ack_default.pcm", AckAudio.fileName("../"))
+        assertEquals("ack9_Kore.pcm", AckAudio.fileName("Kore"))  // ۲.۳۲.۹: نام تازه (صدای قدیمی «دارم فکر می‌کنم» پخش نشود)
+        assertEquals("ack9_default.pcm", AckAudio.fileName("../"))
     }
 }

@@ -65,9 +65,10 @@ class WakeGreet2321Test {
     @Test fun greetFlowBareNameGreetsCommandRuns() {
         assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.onWakeTurn(true, "سارا", "", strong = false))
         assertEquals(GreetFlow.Step.RUN_COMMAND, GreetFlow.onWakeTurn(true, "سارا آهنگ بذار", "آهنگ بذار", strong = false))
-        // رونویسی خالی یا ۱–۲ کلمه بی‌اسم: سلام و گوش دادن (نه بستن بی‌صدا)
-        assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.onWakeTurn(false, "", "", strong = false))
-        assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.onWakeTurn(false, "بله", "بله", strong = false))
+        // ۲.۳۲.۱۱ §26 (قانون صاحب پروژه، جای ردیف‌های ۲.۳۲.۱): مرحله‌ی ۱ نامطمئن و اسم تأیید نشد ⇒ بی‌صدا (لاگ بیدار شدن کاذب ۰۰:۰۵:۴۸)
+        assertEquals(GreetFlow.Step.CLOSE_QUIET, GreetFlow.onWakeTurn(false, "", "", strong = false))
+        assertEquals(GreetFlow.Step.CLOSE_QUIET, GreetFlow.onWakeTurn(false, "بله", "بله", strong = false))
+        assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.onWakeTurn(false, "بله", "بله", strong = true))
         // جمله‌ی بلند بی‌اسم: با مرحله‌ی ۱ مطمئن سلام، وگرنه (تلویزیون) بستن بی‌صدا
         val tv = "امروز هوا خیلی خوبه بریم بیرون"
         assertEquals(GreetFlow.Step.GREET_THEN_LISTEN, GreetFlow.onWakeTurn(false, tv, tv, strong = true))
@@ -75,9 +76,12 @@ class WakeGreet2321Test {
     }
 
     @Test fun nameOnlyParallelCheckRarelyRejects() {
-        assertFalse(GreetFlow.nameOnlyRejects(null, null, false))                       // رونویسی نیامد
-        assertFalse(GreetFlow.nameOnlyRejects("ساره", "name absent from transcript", false))
-        assertFalse(GreetFlow.nameOnlyRejects("", "empty transcript", false))
+        // ۲.۳۲.۱۱ §26: ضعیف + اسم تأیید نشد (رونویسی نیامد / بی‌اسم / خالی) ⇒ رد (بی‌صدا)
+        assertTrue(GreetFlow.nameOnlyRejects(null, null, false))
+        assertTrue(GreetFlow.nameOnlyRejects("ساره", "name absent from transcript", false))
+        assertTrue(GreetFlow.nameOnlyRejects("", "empty transcript", false))
+        assertFalse(GreetFlow.nameOnlyRejects("سارا", null, false))                     // اسم تأیید شد
+        assertFalse(GreetFlow.nameOnlyRejects(null, null, true))                         // مرحله‌ی ۱ مطمئن
         assertFalse(GreetFlow.nameOnlyRejects("امروز هوا خیلی خوبه", "name absent from transcript", true))
         assertTrue(GreetFlow.nameOnlyRejects("امروز هوا خیلی خوبه", "name absent from transcript", false))
     }

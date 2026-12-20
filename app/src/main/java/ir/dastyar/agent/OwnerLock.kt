@@ -265,6 +265,47 @@ object OwnerGate {
         else -> Decision(Who.REPEAT, "$why → ask to repeat once", ev)
     }
 
+    /**
+     * ۲.۳۲.۱۰ §16 — پذیرش پله‌ای به‌خاطر خطر کار (همان دروازه‌ی صدا، پیش از هر ابزار). کار کم‌خطر ([RiskTier.T.LOW]) با همان پذیرش نوبت.
+     * کار حساس (فقط موتور CAM++، [SensitiveBar.applies]):
+     *  ۱) امتیاز همین نوبت یا بهترین نوبتِ VERIFIED همین گفت‌وگو ≥ [bar] ([SensitiveBar.bar]) ⇒ انجام؛
+     *  ۲) پیوستگی: میانگین بردار نوبتِ تأییدشده‌ی قبلی همین گفت‌وگو و این نوبت ≥ مرز + [SensitiveBar.COMBINED_MARGIN] ⇒ انجام؛
+     *  ۳) وگرنه یک بار کوتاه «یه بار دیگه بگو» و نوبت دوم: نوبت دوم ≥ پذیرش، نوبت اول ≥ پذیرش و میانگین بردار دو صدا ≥ مرز + حاشیه ⇒ انجام؛
+     *     بی بردار (نشد ترکیب کرد) ⇒ نوبت دوم به‌تنهایی ≥ مرز؛ نوبت دوم «نه/ولش کن» ⇒ لغو؛ وگرنه انجام نمی‌شود.
+     * تایپ داخل اپ، قفل صدا خاموش، کار زمان‌بندی‌شده و مهمانِ مجاز (قاعده‌ی خودش) از این‌جا نمی‌گذرند.
+     */
+    enum class ActionD { ALLOW, ASK_SECOND, DENY }
+    data class ActionIn(val lockOn: Boolean, val typed: Boolean, val tier: RiskTier.T, val turnScore: Double, val sessionBest: Double,
+                        val bar: Double, val accept: Double, val second: Double? = null,
+                        /** میانگین بردار نوبت تأییدشده‌ی قبلی همین گفت‌وگو و این نوبت (NaN = نیست) */
+                        val continuity: Double = Double.NaN,
+                        /** میانگین بردار این نوبت و نوبت دوم (NaN = بردار نبود) */
+                        val combined: Double = Double.NaN,
+                        /** نوبت دوم «نه/ولش کن» بود */
+                        val secondCancelled: Boolean = false)
+    fun forAction(i: ActionIn): Pair<ActionD, String> {
+        fun f(x: Double) = if (x.isNaN()) "—" else "%.2f".format(java.util.Locale.US, x)
+        if (!i.lockOn || i.typed) return ActionD.ALLOW to "lock off/typed"
+        if (i.tier == RiskTier.T.LOW) return ActionD.ALLOW to "low risk (accept ${f(i.accept)})"
+        val comb = i.bar + SensitiveBar.COMBINED_MARGIN
+        val best = listOf(i.turnScore, i.sessionBest).filter { !it.isNaN() }.maxOrNull() ?: Double.NaN
+        if (!best.isNaN() && best >= i.bar) return ActionD.ALLOW to "sensitive: ${f(best)} ≥ bar ${f(i.bar)}"
+        if (!i.continuity.isNaN() && i.continuity >= comb) return ActionD.ALLOW to "sensitive: continuity ${f(i.continuity)} ≥ ${f(comb)}"
+        val s2 = i.second ?: return ActionD.ASK_SECOND to "sensitive: ${f(best)} < bar ${f(i.bar)} → one «یه بار دیگه بگو»"
+        if (i.secondCancelled) return ActionD.DENY to "sensitive: second utterance cancelled"
+        if (s2.isNaN()) return ActionD.DENY to "sensitive: no second utterance"
+        val first = if (best.isNaN()) Double.NaN else best
+        val ok = if (!i.combined.isNaN() && !first.isNaN()) first >= i.accept && s2 >= i.accept && i.combined >= comb
+            else s2 >= i.bar
+        return (if (ok) ActionD.ALLOW else ActionD.DENY) to
+            (if (!i.combined.isNaN() && !first.isNaN()) "sensitive: ${f(first)}+${f(s2)} combined ${f(i.combined)} vs ${f(comb)} (each ≥ ${f(i.accept)})"
+             else "sensitive: second ${f(s2)} vs bar ${f(i.bar)} (no vectors to combine)")
+    }
+    const val SECOND_ASK_TEXT = "یه بار دیگه بگو."
+    const val SECOND_ASK_SPOKEN = "یه بارِ دیگه بِگو."
+    const val SENSITIVE_DENIED = "OWNER_NOT_SURE: صدای صاحب گوشی برای این کار حساس مطمئن شناخته نشد؛ کار انجام نشد. به کاربر کوتاه بگو صدایش برای این کار مطمئن شناخته نشد و می‌تواند قفل گوشی را باز کند یا تایپ کند. دوباره امتحان نکن."
+    const val SENSITIVE_CANCELLED = "USER_CANCELLED: کاربر در نوبت دوم گفت نه؛ کار انجام نشد. فقط بگو «باشه.» و دوباره امتحان نکن."
+
     /** جمله‌ی «دوباره بگو» (متن، گفتار) برای [Who.REPEAT] — یک جمله برای همه‌ی مسیرها */
     fun repeatLine(ev: Evidence?): Pair<String, String> =
         if (ev == Evidence.SHORT) "صدات رو درست نشناختم؛ یه کم کامل‌تر بگو." to "صِدات رو دُرُست نَشِناختَم؛ یه کَم کامِل‌تَر بِگو."

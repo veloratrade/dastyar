@@ -208,7 +208,18 @@ class AgentService : AccessibilityService() {
         // یک کار (حتی تایپی یا با تأییدهای صوتی) یک «گفت‌وگو»ی صداست؛ صدا وسط کار عوض نمی‌شود
         speaker.beginSession()
         try {
+            val repliesBefore = replyCount.get()
             runner.run(request, fromApp, taskHint)
+            // ۲.۳۲.۱۰ §15 (TaskEnd): هیچ کاری بی‌صدا تمام نمی‌شود — نه جواب، نه سؤال، و کاربر هم قطع نکرد ⇒ یک خط صادقانه
+            if (TaskGen.isCurrent(myGen, taskGen.get()) && replyCount.get() == repliesBefore) {
+                val last = taskTools.toList().lastOrNull()?.substringBefore(':')
+                val app = try { foregroundPackage()?.takeIf { it != packageName }?.let { apps.label(it) } } catch (_: Exception) { null }
+                TaskEnd.decide(TaskEnd.State.ENDED_SILENT, last, app)?.let { line ->
+                    AudioDiag.log("turn", "task ended without a reply or question (last tool=${last ?: "none"}, app=${app ?: "-"}) → honest line")
+                    speaker.log("turn: task ended silently → «${line.text}»")
+                    onReply(line.text, line.spoken, success = false)
+                }
+            }
             if (TaskGen.isCurrent(myGen, taskGen.get())) returnToOrigin(origin, request)
         } catch (e: CancellationException) {
             throw e
@@ -346,7 +357,7 @@ class AgentService : AccessibilityService() {
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false, wakeNameOnly: Boolean = false,
                           ask: ShortcutAsk.Ask? = null, wakeStrong: Boolean = false, wakeFast: Boolean = false, wakeClip: ClipAudit.Clip = ClipAudit.CLEAN,
-                          wakeFullPcm: ByteArray? = null): Boolean {
+                          wakeFullPcm: ByteArray? = null, wakeVariant: Boolean = false): Boolean {
         if (sessionActive) return true
         if (EnrollGuard.active()) { speaker.log("session: refused (voice enrollment screen is open)"); MediaFocus.release(this); return false }
         // ۲.۲۷.۱: لاگ ۲.۲۷.۰: درخواستِ صف‌شده‌ی ۱۷:۰۷:۵۲ (گفت‌وگوی قبلی) ساعت ۱۷:۰۹:۵۶ وسط گفت‌وگوی تازه‌ی «آهنگ بذار» اجرا شد
@@ -510,6 +521,7 @@ class AgentService : AccessibilityService() {
                     if (!sessionActive) break
                     var micFailed = false
                     stage = if (pre != null) "wake clip" else "listen"
+                    liveTurnSession = null
                     val heard = if (queuedText != null) AudioCapture.Result(ByteArray(0), voicedMs = 1000L) else if (pre != null) pre else if (mediaFollowUp) (try {
                         // روی موزیک با صدای کامل گوش می‌دهد (حذف پژواک)؛ همین که صحبتی شروع شد موزیک آرام می‌شود
                         AudioCapture.record(
@@ -609,9 +621,20 @@ class AgentService : AccessibilityService() {
                         return secResult
                     }
                     /** ۲.۳۲.۷: جمله‌ی واحد «دوباره بگو» برای تصمیم REPEAT دروازه‌ی صدا */
-                    suspend fun sayRepeat() {
-                        val (sh, sp) = OwnerGate.repeatLine(lastGate?.evidence)
-                        sayFallback(sh, sp, TurnFallback.Drop.NOISE)
+                    suspend fun sayRepeat(blank: Boolean = false) {
+                        // ۲.۳۲.۹ (RepeatPlan): علت درست — آهنگ خود ولورا روی صدا ⇒ مکث و «بگو»؛ رونویسی خالی ⇒ «نشنیدم»؛ فقط صدای نامطمئن ⇒ «صدات رو…»
+                        val ownDirty = lastGateCheck?.let { it.contaminated && it.clipWhy.contains("own playback") } == true
+                        val plan = RepeatPlan.of(ownDirty, LocalPlayer.isPlaying(), blank)
+                        AudioDiag.log("owner-lock", "repeat plan: ${plan.name.lowercase()} (ownPlaybackDirty=$ownDirty playing=${LocalPlayer.isPlaying()} blank=$blank)")
+                        if (!RepeatPlan.consumesRetry(plan)) repeatAsked = false
+                        when (plan) {
+                            RepeatPlan.Plan.PAUSE_AND_LISTEN -> {
+                                AudioDiag.log("owner-lock", "own music over the command → ${MediaFocus.hold(this@AgentService)}; listening again (re-ask not used up)")
+                                sayFallback(RepeatPlan.PAUSED_SHOWN, RepeatPlan.PAUSED_SPOKEN, TurnFallback.Drop.NOISE)
+                            }
+                            RepeatPlan.Plan.SAY_DIDNT_HEAR -> sayFallback(TurnFallback.DIDNT_GET, TurnFallback.DIDNT_GET_SPOKEN, TurnFallback.Drop.EMPTY_TRANSCRIPT)
+                            RepeatPlan.Plan.SAY_REPEAT -> { val (sh, sp) = OwnerGate.repeatLine(lastGate?.evidence); sayFallback(sh, sp, TurnFallback.Drop.NOISE) }
+                        }
                         greetListen = true
                         lastActive = System.currentTimeMillis()
                     }
@@ -633,11 +656,12 @@ class AgentService : AccessibilityService() {
                             val d = security.decideTurn(c, newSession, sessionSpeaker, hasSpeech, if (wakeTurn) "wake turn" else if (newSession) "first turn" else "turn ${turns + 1}", unreliable,
                                 sessionVerified = sessionVerified, retried = retried, wakeNameVerified = nameOk)
                             lastGate = d
+                            lastGateCheck = c
                             repeatAsked = false
                             // ۲.۳۲.۷ (قانون ۵): هر تصمیم قفل در لاگ کوتاه اپ هم، با امتیاز، قاب‌ها و طول صدا
                             speaker.log("owner-lock: ${d.who} (${d.reason}) score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} frames=${c?.ev?.frames ?: 0} " +
                                 "audio=${gatePcm.size / 32}ms clean=${if (c?.contaminated == true) "no(${c.clipWhy.ifBlank { "playback" }}${if (c.ownPlaybackOnly) ", verified over own music" else ""})" else "yes"}" +
-                                "${c?.lowBandDb?.takeIf { !it.isNaN() }?.let { " lowBand=${"%.1f".format(java.util.Locale.US, it)}dB" } ?: ""}${if (nameOk) " name=verified" else ""}${if (c?.mixed == true) " mixed" else ""}")
+                                "${c?.lowBandDb?.takeIf { !it.isNaN() }?.let { " lowBand=${"%.1f".format(java.util.Locale.US, it)}dB" } ?: ""}${if (nameOk) " name=verified" else ""}${if (c?.mixed == true) " mixed" else ""} ${security.tierLine()}")
                             if (d.answer) {
                                 sessionSpeaker = if (d.guest) OwnerGate.Who.GUEST else OwnerGate.Who.OWNER
                                 if (d.who == OwnerGate.Who.OWNER && d.evidence == OwnerGate.Evidence.VERIFIED) sessionVerified = true
@@ -671,6 +695,22 @@ class AgentService : AccessibilityService() {
                         AudioDiag.log("wake", "name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (${namePcm.size / 32}ms)")
                         TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
                         namePcmForGate = namePcm
+                        // ۲.۳۲.۱۱ §26 (WakeConfirm): بیدارباش ضعیف (مرحله‌ی ۱ نامطمئن: partial، روی پخش، شکل دیگر اسم) پیش از هر صدا/سلام منتظر
+                        // رونویسی ابری اسم می‌ماند؛ اسم نبود ⇒ بی‌صدا بسته (لاگ ۲.۳۲.۱۰ ۰۰:۰۵:۴۸: سلام «بیدارم، بگو.» روی آهنگ اپ دیگر)
+                        val pendingWeak = nameCheck
+                        if (!wakeStrong && pendingWeak != null) {
+                            nameCheck = null
+                            val nameText = try { withTimeoutOrNull(4500) { pendingWeak.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val why = if (nameText == null) "no transcript" else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
+                            val wd = WakeConfirm.decide(wakeStrong, if (nameText == null) null else why == null)
+                            AudioDiag.log("wake", "weak name-only wake: cloud «${TurnText.clip(nameText ?: "")}» → ${wd.name.lowercase()}${if (why != null) " ($why)" else ""}")
+                            if (wd == WakeConfirm.D.SILENT) {
+                                speaker.log("wake: weak hit not confirmed by the name check → closed silently (no greeting)")
+                                TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
+                                quietEnd = true; break
+                            }
+                            try { Sounds.wake(this@AgentService) } catch (_: Throwable) {}
+                        }
                         if (offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
                         greet("name only")
                         turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
@@ -685,7 +725,7 @@ class AgentService : AccessibilityService() {
                     if (voskCmd != null && (MediaFocus.held || MediaFocus.musicActive(this@AgentService))) {
                         // ۲.۲۷: فرمان پخش محلی هم فقط برای صدای پذیرفته‌شده (۲.۳۲: با قفل، بی صدای پایان)
                         if (secDropped()) { if (lastGate?.repeat == true) { sayRepeat(); turns++; continue }; if (security.lockOn()) quietEnd = true; break }
-                        if (tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                        if (tryLocalMedia(voskCmd, offlineText = true)) { quietEnd = true; break }
                     }
                     var sttError: Exception? = null
                     val tStt = System.currentTimeMillis()
@@ -760,10 +800,26 @@ class AgentService : AccessibilityService() {
                     val wakeBare = wakeTurn && sttError == null && queuedText == null &&
                         (WakeMatcher.tokens(NameOnly.stripAll(rawText, prefs.wakePhrase)).isEmpty() || NameOnly.isNameOnly(rawText, prefs.wakePhrase))
                     if (wakeBare && security.lockOn()) { namePcmForGate = heard.pcm; AudioDiag.log("owner-lock", "wake turn is the bare name → not gated; the next command is checked on its own") }
+                    // ۲.۳۲.۱۱ §21 (YesNoTurn): جواب بله/نه به هر سؤال خود ولورا (تأیید اقدام، «منظورت … بود؟»، سؤال مدل) با همان قانون تأیید §11
+                    // (ConfirmGate)، نه دروازه‌ی نوبت. لاگ ۲.۳۲.۱۰ ۲۳:۴۴:۱۷: «آره» به «آهنگ‌های گوشی رو بذارم؟» (۲۷ قاب) ⇒ REPEAT.
+                    if (!wakeBare && !nameOnlyMid && queuedText == null && sttError == null && security.lockOn() &&
+                        YesNoTurn.applies(lastQuestion() != null || sttConfirmPending != null || runner.hasPendingQuestion, rawText)) {
+                        val (yd, ywhy) = security.confirmFromTurn(secAwait(), sessionVerified, YesNoTurn.lowRisk(lastQuestion() ?: lastReplyText))
+                        speaker.log("owner-lock: yes/no answer ${yd.name} ($ywhy)")
+                        when (yd) {
+                            ConfirmGate.D.ACCEPT -> { gateDone = false; if (sessionSpeaker == null) sessionSpeaker = OwnerGate.Who.OWNER }
+                            ConfirmGate.D.ASK_AGAIN -> if (!yesNoAgainAsked) {
+                                yesNoAgainAsked = true
+                                sayFallback(ConfirmGate.ASK_AGAIN_SHOWN, ConfirmGate.ASK_AGAIN_SPOKEN, TurnFallback.Drop.NOISE)
+                                greetListen = true; lastActive = System.currentTimeMillis(); turns++; continue
+                            } else gateDone = true
+                            ConfirmGate.D.IGNORE -> gateDone = true
+                        }
+                    } else yesNoAgainAsked = false
                     // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
                     if (!wakeBare && !nameOnlyMid && secDropped(rawText.isNotBlank() || sttError != null)) {
                         // ۲.۳۲.۷: قفل نامطمئن ⇒ فقط یک بار «صدات رو نشناختم…» و گوش دادن (هیچ اجرا/جوابی)
-                        if (lastGate?.repeat == true) { sayRepeat(); turns++; continue }
+                        if (lastGate?.repeat == true) { sayRepeat(blank = rawText.isBlank() && sttError == null); turns++; continue }
                         // ۲.۳۲: با قفل، نوبت نادیده هیچ صدایی ندارد: گفت‌وگوی تازه بی صدای پایان بسته می‌شود؛ وسط گفت‌وگو فقط ادامه
                         if (security.lockOn()) {
                             if (!wakeTurn && sessionSpeaker == null &&
@@ -784,7 +840,7 @@ class AgentService : AccessibilityService() {
                         if (mediaFollowUp) { releaseFocus(); quietEnd = true; break }
                         turns++; continue
                     }
-                    if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd)) { quietEnd = true; break }
+                    if (sttError != null && voskCmd != null && tryLocalMedia(voskCmd, offlineText = true)) { quietEnd = true; break }
                     if (sttError != null && mediaFollowUp) { speaker.log("session: follow-up over media not transcribed; closing quietly"); releaseFocus(); quietEnd = true; break }
                     // ۲.۳۲.۵: نوبت بیدارباش بی متن (رونویسی نشد/لغو شد) مثل «اسم تنها»: «جانم؟» ذخیره‌شده و ۸ ثانیه گوش دادن، نه بستن بی‌صدا
                     if (WakeEmpty.step(wakeTurn, sttError != null, null) == WakeEmpty.Step.GREET_THEN_LISTEN) {
@@ -810,21 +866,28 @@ class AgentService : AccessibilityService() {
                         val why = if (nameText == null) null else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
                         AudioDiag.log("wake", "second-stage (name only, parallel): ${if (nameText == null) "no transcript → accepted" else if (why == null) "ok" else "failed: $why"} text=«${nameText ?: ""}»")
                         // ۲.۳۲.۱: سلام گفته شده و کاربر دستورش را گفته: فقط متن بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن رد می‌شود (GreetFlow.nameOnlyRejects)
-                        if (!wakeMusic && GreetFlow.nameOnlyRejects(nameText, why, wakeStrong)) {
+                        if (GreetFlow.nameOnlyRejects(nameText, why, wakeStrong)) {
                             speaker.log("wake: second-stage rejected (name only: $why) text=«${nameText?.take(60)}»")
                             TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                             break
                         }
                     }
-                    val verifyWhy = if (verifyWake) WakeMatcher.verifyReason(rawText, prefs.wakePhrase) else null
+                    val verifyWhy0 = if (verifyWake) WakeMatcher.verifyReason(rawText, prefs.wakePhrase) else null
+                    // ۲.۳۲.۱۰ (بازبینی e): بیدارباش ضعیف از شکل اول‌پوشیده‌ی اسم روی آهنگ خود ولورا: سنجش ابری واقعاً تصمیم می‌گیرد (VariantWake)
+                    val variantD = if (verifyWake && wakeVariant && verifyWhy0 != null) VariantWake.decide(rawText, prefs.wakePhrase) else null
+                    if (verifyWake && wakeVariant) AudioDiag.log("wake", "second-stage for a playback-variant hit: ${variantD?.first?.name?.lowercase() ?: "name"} text=«${TurnText.clip(rawText)}»")
+                    if (variantD?.first == VariantWake.D.VARIANT_BOTH) rawText = variantD.second
+                    val verifyWhy = if (variantD?.first == VariantWake.D.VARIANT_BOTH) null else verifyWhy0
                     if (verifyWake) AudioDiag.log("wake", "second-stage ${if (verifyWhy == null) "ok" else "failed: $verifyWhy"} (${rawText.length} chars, ${heard.pcm.size / 32}ms audio) text=«$rawText» vosk=«$firstVosk»")
                     if (verifyWake && verifyWhy != null) {
                         val voskAfter = WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase).orEmpty()
-                        val wv = WakeVerify.decideWithVosk(wakeMusic, rawText, voskAfter)
-                        if (!wakeMusic && wv != WakeVerify.Decision.REJECT) AudioDiag.log("wake", "second-stage: name missing but transcript matches vosk command «$voskAfter» → ${wv.name.lowercase()}")
+                        // ۲.۳۲.۱۱ §26: «روی موزیک اسم لازم نیست» فقط برای مرحله‌ی ۱ مطمئن؛ بیدارباش ضعیف بی اسمِ تأییدشده هرگز اجرا نمی‌شود
+                        val musicRule = VariantWake.musicRule(wakeMusic, wakeVariant) && wakeStrong
+                        val wv = if (!wakeStrong && prefs.wakeVerify) WakeVerify.Decision.REJECT else WakeVerify.decideWithVosk(musicRule, rawText, voskAfter)
+                        if (!musicRule && wv != WakeVerify.Decision.REJECT) AudioDiag.log("wake", "second-stage: name missing but transcript matches vosk command «$voskAfter» → ${wv.name.lowercase()}")
                         when (wv) {
                             // وسط موزیک رونویسی اسم را اغلب نمی‌نویسد (آهنگ روی صدا): دیگر بی‌صدا دور ریخته نمی‌شود؛ دستور اجرا می‌شود
-                            WakeVerify.Decision.ACCEPT -> speaker.log("wake: second-stage skipped (${if (wakeMusic) "music" else "vosk command matches transcript"})")
+                            WakeVerify.Decision.ACCEPT -> speaker.log("wake: second-stage skipped (${if (musicRule) "music" else "vosk command matches transcript"})")
                             // ۲.۳۲.۵: رونویسی فقط دنباله‌ی دستور را دارد (لاگ ۱۵:۵۸:۰۶): متن ناقص هرگز اجرا نمی‌شود
                             WakeVerify.Decision.MISSING_START -> {
                                 val full = wakeFullPcm?.takeIf { it.size > heard.pcm.size } ?: heard.pcm
@@ -838,7 +901,7 @@ class AgentService : AccessibilityService() {
                                     WakeVerify.Recover.USE_RETRANSCRIPT -> rawText = againCmd!!
                                     WakeVerify.Recover.LOCAL_FAST_INTENT -> {
                                         if (secDropped()) { if (lastGate?.repeat == true) { sayRepeat(); turns++; continue }; if (security.lockOn()) quietEnd = true; break }
-                                        if (tryLocalMedia(voskAfter)) { quietEnd = true; break }
+                                        if (tryLocalMedia(voskAfter, offlineText = true)) { quietEnd = true; break }
                                         sayFallback(WakeVerify.ASK_SHOWN, WakeVerify.ASK_SPOKEN, TurnFallback.Drop.WAKE_REJECTED)
                                         turns++; lastActive = System.currentTimeMillis(); continue
                                     }
@@ -868,6 +931,7 @@ class AgentService : AccessibilityService() {
                                     turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
                                 }
                                 TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
+                                quietEnd = true  // ۲.۳۲.۱۱ §26: بی‌صدا
                                 break
                             }
                         }
@@ -930,6 +994,24 @@ class AgentService : AccessibilityService() {
                         if (!ok) { releaseFocus(); quietEnd = true; break }
                     }
                     var text = text0
+                    // ۲.۳۲.۹ §7 (FinalTranscript): متن روی صفحه (رونویسی زنده‌ی همین ضبط) و متن اجرا یکی است. هم‌معنا ⇒ رونویسی با زمینه و همان
+                    // روی صفحه؛ ناهم‌معنا ⇒ هیچ اجرایی، یک سؤال درباره‌ی همان چیزی که کاربر دید (لاگ ۲.۳۲.۸ ۲۱:۰۸:۳۳: «آهنگو قطع کن» ⇒ «آهنگ‌تونو» ⇒ آهنگ تازه)
+                    val liveT = if (queuedText == null && pre == null) liveTurnText() else null
+                    if (queuedText == null) {
+                        val fd = FinalTranscript.decide(liveT?.first, liveT?.second ?: false, text, prefs.wakePhrase)
+                        AudioDiag.log("turn", "transcript shown=«${TurnText.clip(liveT?.first ?: "—")}»${if (liveT != null && !liveT.second) " (not final)" else ""} stt=«${TurnText.clip(text)}» → ${fd.pick.name.lowercase()} (${fd.why})")
+                        if (fd.pick != FinalTranscript.Pick.STT && sttConfirmPending == null) {
+                            speaker.log("turn: shown text and transcript disagree (${fd.why}) → nothing executed, asked once")
+                            DastyarApp.app.chat.add("user", fd.text)
+                            if (fd.pick == FinalTranscript.Pick.ASK) { sttConfirmPending = fd.text; onReply(fd.question, fd.question.replace("منظورت", "مَنظورِت")) }
+                            else onReply(FinalTranscript.REPEAT, FinalTranscript.REPEAT_SPOKEN)
+                            awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
+                        }
+                        // همان متنی که اجرا می‌شود روی صفحه
+                        runOnMain { listeners.toList().forEach { it.onPartialTranscript(text) } }
+                    }
+                    // ۲.۳۲.۱۱ §27 (Identity): اسم خود دستیار (اسم بیدارباش) در جمله یعنی صدا زدن او — از دستور برداشته می‌شود (هرگز مخاطب/آهنگ/آدم سوم)
+                    Identity.stripName(text, prefs.wakePhrase).let { s2 -> if (s2.isNotBlank() && FaText.norm(s2) != FaText.norm(text).trim('،', ',', ' ')) { AudioDiag.log("turn", "identity: assistant name «${Identity.assistantName(prefs.wakePhrase)}» removed from the command"); text = s2 } }
                     // ۲.۳۲.۷ قانون ۴ (CancelRule): نفی/لغو پیش از هر تشخیص دستور (میان‌بر، پخش محلی، آلارم، مدل). «آهنگ نذار» در جواب
                     // «چه آهنگی پخش کنم؟» دیگر آهنگ نمی‌گذارد: هر کار/سؤال در انتظار رها و فقط «باشه.».
                     val anyPending = shortcutAsk != null || sttConfirmPending != null || offerOpen || replyQ != null || greetQ != null || runner.hasPendingQuestion
@@ -984,6 +1066,7 @@ class AgentService : AccessibilityService() {
                         awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                     }
                     if (queuedText == null) security.accept(secAwait(), guestTurn = lastGate?.guest == true, ownerAccepted = lastGate?.who == OwnerGate.Who.OWNER)
+                    if (security.takeReenrollSuggestion() && System.currentTimeMillis() - reenrollSaidAt > 6 * 3600_000L) { reenrollSaidAt = System.currentTimeMillis(); try { notifyReenroll() } catch (_: Throwable) {} }
                     // ۲.۳۲.۶ (#۲): اقدام از صدای آلوده یا جمله‌ی «حدسی» مستقیم اجرا نمی‌شود: یک بار بی‌زمینه دوباره، ناهم‌خوان ⇒ یک سؤال کوتاه
                     if (queuedText == null && sttConfirmPending == null && heard.pcm.isNotEmpty()) {
                         val rc = sttCtx?.takeIf { it.text == stt.text }
@@ -1010,7 +1093,7 @@ class AgentService : AccessibilityService() {
                     if (offerOpen) {
                         offerOpen = false
                         when (Continuity.answer(text)) {
-                            Continuity.Answer.CONTINUE -> text = "ادامه بده"
+                            Continuity.Answer.CONTINUE -> { agreementTask = DastyarApp.app.memory.context.pending?.task; text = "ادامه بده" }
                             Continuity.Answer.DROP -> {
                                 DastyarApp.app.memory.dropPending()
                                 DastyarApp.app.chat.add("user", text)
@@ -1201,8 +1284,12 @@ class AgentService : AccessibilityService() {
     private val voiceBaseline: VoiceBaseline by lazy { VoiceBaseline.decode(prefs.voiceBaseline) }
     /** ۲.۳۲.۷: صاحب گوشی در همین گفت‌وگو روی صدای تمیز VERIFIED شد (فقط بعد از آن ادامه‌ی کوتاه پذیرفته است؛ OwnerGate) */
     @Volatile private var sessionVerified = false
+    /** ۲.۳۲.۹: سنجش صدای نوبتی که دروازه آخر بار درباره‌اش تصمیم گرفت (RepeatPlan) */
+    @Volatile private var lastGateCheck: VoiceSecurityHub.TurnCheck? = null
     /** ۲.۳۲.۷: همین حالا «صدات رو نشناختم، دوباره بگو» گفته شد؛ نوبت بعد دوباره پرسیده نمی‌شود (OwnerGate.Input.retried) */
     @Volatile private var repeatAsked = false
+    /** ۲.۳۲.۱۱ §21: «صدات واضح نبود؛ آره یا نه؟» یک بار برای هر سؤال */
+    @Volatile private var yesNoAgainAsked = false
 
     /**
      * ۲.۳۲.۲: صدای سلام‌های بعد از اسم تنها بی‌صدا ساخته و ذخیره شود (پخش محلی فوری از اولین بار).
@@ -1363,6 +1450,23 @@ class AgentService : AccessibilityService() {
 
     /** متن آخرین جواب (برای بریدن در موقعیت پخش وقتی کاربر وسطش حرف زد) */
     @Volatile private var lastReplyText = ""
+
+    /** ۲.۳۲.۹ §8: آخرین جمله‌ی ولورا اگر سؤال بود (جواب «آره» اقدامش را از همین سؤال می‌گیرد) */
+    fun lastQuestion(): String? = lastReplyText.trim().takeIf { it.endsWith("؟") || it.endsWith("?") }
+
+    /**
+     * ۲.۳۲.۹ §8: اقدام با متن نهایی جور نبود ⇒ هیچ اجرایی؛ یک سؤال کوتاه. «آره» ⇒ [canonical] (درخواست کاملی که همان اقدام را دارد)
+     * از همان مسیر تأیید رونویسی (sttConfirmPending) اجرا می‌شود؛ هر چیز دیگر ⇒ دوباره پرسیده نمی‌شود.
+     */
+    /** ۲.۳۲.۹ §8: متن کار نیمه‌کاره‌ای که «ادامه بده» به آن برمی‌گردد (یک بار مصرف) */
+    @Volatile private var agreementTask: String? = null
+    fun takeAgreementTask(): String? { val t = agreementTask; agreementTask = null; return t }
+
+    fun askAgreement(question: String, spoken: String, canonical: String) {
+        replyCount.incrementAndGet()
+        sttConfirmPending = canonical
+        onReply(question, spoken)
+    }
     @Volatile private var lastInterruption: Pair<String, String>? = null
 
     private fun canBargeIn(): Boolean {
@@ -1736,10 +1840,15 @@ class AgentService : AccessibilityService() {
      * فرمان پخش محلی (MediaCommands): بدون Gemini، با پخش‌کننده‌ی داخلی یا کلید رسانه (dispatchMediaKeyEvent به نشست فعال).
      * true یعنی اجرا شد.
      */
-    private suspend fun tryLocalMedia(text: String): Boolean {
+    /**
+     * [offlineText] (۲.۳۲.۹ §7): متن آفلاین Vosk (هنوز رونویسی ابری نیست) — فقط فرمان کوتاه پخش (هرگز اسم آهنگ از متن آفلاین)،
+     * و همان متن پیش از اجرا روی صفحه نشان داده می‌شود (آنچه اجرا می‌شود همان است که دیده می‌شود).
+     */
+    private suspend fun tryLocalMedia(text: String, offlineText: Boolean = false): Boolean {
         val music = MediaFocus.held || MediaFocus.musicActive(this) || LocalPlayer.isPlaying()
         val since = if (MediaFocus.lastMediaSeenAt == 0L) -1L else System.currentTimeMillis() - MediaFocus.lastMediaSeenAt
-        val cmd = MediaCommands.parse(text) ?: return tryLocalSong(text, music, since)
+        val cmd = MediaCommands.parse(text) ?: return if (offlineText) false else tryLocalSong(text, music, since)
+        if (offlineText) { AudioDiag.log("turn", "offline (vosk) media command «${TurnText.clip(text)}» → ${cmd.action}; shown before acting"); runOnMain { listeners.toList().forEach { it.onPartialTranscript(text) } } }
         if (!MediaCommands.shouldHandleLocally(cmd, music, since, runner.hasPendingQuestion)) return false
         // بعدی/قبلی/پخش: اول صدا برگردد؛ مکث: اول مکث بعد برگرداندن؛ صدا: آرام بماند (ListenHold)
         val order = MediaFocus.orderFor(cmd)
@@ -1791,6 +1900,9 @@ class AgentService : AccessibilityService() {
     /** مدل تشخیص داد کاربر خداحافظی کرده: بعد از گفتن جواب، گفت‌وگو بسته می‌شود */
     fun requestSessionEnd() { if (sessionActive) endAfterReply = true }
 
+    /** ۲.۳۲.۹: آخرین تأیید صوتی به‌خاطر نامطمئن بودن صدا به نتیجه نرسید (نه «نشنیدن») — جمله‌ی پایان درست انتخاب شود */
+    @Volatile var confirmVoiceUnsure = false
+
     /** گوش دادن به جواب تأیید، مثل یک گفت‌وگوی معمولی. null یعنی جوابی شنیده نشد. */
     fun listenYesNo(question: String, ownerOnly: Boolean = false, onAnswer: (Boolean?) -> Unit): Job = scope.launch {
         // وسط تماس با صدا گوش نمی‌دهیم؛ دکمه‌های تأیید روی صفحه می‌مانند
@@ -1820,9 +1932,12 @@ class AgentService : AccessibilityService() {
         try {
             // حداکثر یک بار دوباره پرسیدن (کوتاه: «آره یا نه؟»، نه کل سؤال)؛ دکمه‌ها از اول روی صفحه‌اند
             var attempt = 0
-            while (attempt < ConfirmAsk.VOICE_ATTEMPTS) {
+            var extra = 0
+            confirmVoiceUnsure = false
+            while (attempt < ConfirmAsk.VOICE_ATTEMPTS + extra) {
                 awaitSpeechEnd()
-                delay(250)
+                // ۲.۳۲.۹: بی ۲۵۰ میلی‌ثانیه مکث (لاگ ۲.۳۲.۸ ۲۱:۱۵:۵۲: «آره»ی پشت‌سرهم صاحب گوشی؛ تلاش اول ۹ ثانیه هیچ گفتاری نگرفت)
+                delay(60)
                 AudioDiag.log("confirm", "listening for yes/no (attempt ${attempt + 1})")
                 val r = try {
                     AudioCapture.record(waitForSpeechMs = 9000, endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
@@ -1835,12 +1950,26 @@ class AgentService : AccessibilityService() {
                     }
                     AudioDiag.log("confirm", "mic silenced; giving up on voice"); null
                 } catch (e: Exception) { AudioDiag.log("confirm", "capture error: ${e.message?.take(80)}"); null }
+                // ۲.۳۲.۹: هر ضبط جواب در گزارش کوتاه (لاگ ۲.۳۲.۸ فقط «capture:» داشت و معلوم نبود جواب گرفته شد یا نه)
+                speaker.log("confirm: attempt ${attempt + 1} ${if (r == null) "nothing captured" else "captured ${r.pcm.size / 32}ms voiced=${r.voicedMs}ms snr=${"%.1f".format(java.util.Locale.US, r.snr)} ownAudio=${r.ownAudioMs}ms"}")
                 if (r == null) {
                     ConfirmAsk.reprompt(attempt, heardSomething = false)?.let { speaker.speak(it) }
                     attempt++; continue
                 }
-                // ۲.۳۲: با قفل صدای صاحب گوشی، جواب صدای دیگر (یا وقتی مهمان فعال است، هر کسی جز صاحب گوشی) بی‌صدا نادیده
-                if (security.lockOn() && !withContext(Dispatchers.Default) { security.confirmAccepted(r.pcm, ownerOnly) }) { attempt++; continue }
+                // ۲.۳۲.۹ §11 (ConfirmGate): در کاری که صاحب گوشیِ تأییدشده شروع کرد، جواب پذیرفته است مگر آشکارا صدای دیگر باشد؛ نامطمئن ⇒ یک بار «آره یا نه؟»
+                if (security.lockOn()) {
+                    val (gd, why) = withContext(Dispatchers.Default) { security.confirmDecision(r.pcm, ownerOnly, sessionVerified, contaminated = r.ownAudioMs > 0 || r.bargeIn) }
+                    speaker.log("confirm: voice ${gd.name} ($why)")
+                    when (gd) {
+                        ConfirmGate.D.ACCEPT -> {}
+                        ConfirmGate.D.IGNORE -> { confirmVoiceUnsure = true; attempt++; continue }
+                        ConfirmGate.D.ASK_AGAIN -> {
+                            confirmVoiceUnsure = true
+                            if (extra == 0) { extra = 1; speaker.speak(ConfirmGate.ASK_AGAIN_SPOKEN) }
+                            attempt++; continue
+                        }
+                    }
+                }
                 val stt = answerText(r.pcm)
                 AudioDiag.stt(stt.path, stt.text.length, r.pcm.size / 32L, stt.error?.message, stt.text)
                 val t = stt.text
@@ -1864,6 +1993,65 @@ class AgentService : AccessibilityService() {
         } finally {
             if (!answered) onAnswer(null)
         }
+    }
+
+    /**
+     * ۲.۳۲.۱۰: یک سؤال کوتاه و یک جواب (سیم تماس، نوبت دوم کار حساس). مثل listenYesNo میکروفون را جدا می‌گیرد؛ null = جوابی نیامد.
+     * [pcmOut]: صدای جواب (فقط در حافظه، برای امتیاز صدا؛ هرگز ذخیره نمی‌شود).
+     * بازبینی (d): وسط کار روی اپ دیگر («این چتو بخون» ⇒ read_page) میکروفون پس‌زمینه ممکن است بی‌صدا شود و آهنگ خود ولورا ممکن است
+     * پخش شود: مثل listenYesNo یک بار نگه داشتن میکروفون و دوباره گوش دادن، و مکث آهنگ برای همین یک جواب.
+     */
+    suspend fun askOnce(question: String, spoken: String, pcmOut: ((ByteArray) -> Unit)? = null): String? {
+        if (prefs.callAwareMic && CallMonitor.inCall()) return null
+        exclusiveCapture.incrementAndGet()
+        WakeWordService.pause()
+        val heldHere = !MediaFocus.held && LocalPlayer.isPlaying()
+        if (heldHere) AudioDiag.log("ask", "hold own playback: ${MediaFocus.hold(this)}")
+        var startedHold = false
+        try {
+            runOnMain { setVoice("listening", question) }
+            speaker.speak(spoken)
+            awaitSpeechEnd()
+            delay(60)
+            var r: AudioCapture.Result? = null
+            for (attempt in 0..1) {
+                AudioDiag.log("ask", "listening for one answer: «${TurnText.clip(question)}»${if (attempt > 0) " (mic re-held)" else ""}")
+                r = try { AudioCapture.record(waitForSpeechMs = 8000, endSilenceMs = 900, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } }) }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: AudioCapture.MicSilencedException) {
+                        if (attempt == 0 && !inPhoneCall()) { AudioDiag.log("ask", "mic silenced → re-holding mic and listening again"); startMicHold(); startedHold = true; delay(1200); continue }
+                        AudioDiag.log("ask", "mic silenced again; no answer"); null
+                    }
+                    catch (e: Exception) { AudioDiag.log("ask", "capture error: ${e.message?.take(60)}"); null }
+                break
+            }
+            val rr = r
+            speaker.log("ask: ${if (rr == null) "nothing captured" else "captured ${rr.pcm.size / 32}ms voiced=${rr.voicedMs}ms ownAudio=${rr.ownAudioMs}ms"}")
+            if (rr == null) return null
+            pcmOut?.invoke(rr.pcm)
+            val stt = answerText(rr.pcm)
+            AudioDiag.stt(stt.path, stt.text.length, rr.pcm.size / 32L, stt.error?.message, stt.text)
+            speaker.log("ask: answer ${stt.text.length} chars")
+            return stt.text.trim().ifBlank { null }
+        } finally {
+            exclusiveCapture.decrementAndGet()
+            if (heldHere) runOnMain { if (!sessionActive || heldHere) MediaFocus.release(this@AgentService) }
+            if (startedHold && WakeWordService.isRunning) runOnMain { if (!sessionActive) MicHoldService.stop(this@AgentService) }
+            if (!sessionActive && !taskRunning) WakeWordService.resume(this)
+        }
+    }
+
+    /** ۲.۳۲.۱۰ §16: نتیجه‌ی نوبت دوم کار حساس (بردار فقط در حافظه) */
+    class SecondUtterance(val score: Double, val vector: FloatArray?, val cancelled: Boolean)
+
+    /** ۲.۳۲.۱۰ §16: یک بار کوتاه «یه بار دیگه بگو» + امتیاز و بردار صدای همان جواب؛ «نه/ولش کن» ⇒ لغو */
+    suspend fun secondUtterance(): SecondUtterance? {
+        var pcm: ByteArray? = null
+        val text = askOnce(OwnerGate.SECOND_ASK_TEXT, OwnerGate.SECOND_ASK_SPOKEN) { pcm = it }
+        val p = pcm ?: return null
+        val cancelled = text != null && CancelRule.decide(text, pendingQuestion = true) == CancelRule.Kind.CANCEL
+        val (score, vec) = withContext(Dispatchers.Default) { security.scoreVec(p) }
+        return SecondUtterance(score, vec, cancelled)
     }
 
     /**
@@ -1990,6 +2178,7 @@ class AgentService : AccessibilityService() {
 
     private fun liveTranscriptBegin() {
         liveTranscriptEnd()
+        liveTurnSession = null
         if (!prefs.naturalTalk) return
         val s = try { liveTranscriber.open((listOf(prefs.wakePhrase) + lastVocab).filter { it.isNotBlank() }.distinct()) { t ->
             runOnMain { if (showOverlay()) overlay.showListening(t); listeners.toList().forEach { it.onPartialTranscript(t) } }
@@ -1999,10 +2188,24 @@ class AgentService : AccessibilityService() {
         AudioCapture.frameTap = { b -> buf.write(b); if (buf.size() >= 3200) { s.feed(buf.toByteArray()); buf.reset() } }
     }
 
+    /** ۲.۳۲.۹ §7: نشست متن زنده‌ی آخرین ضبط نوبت (برای تصمیم متن نهایی؛ بعد از تصمیم پاک می‌شود) */
+    @Volatile private var liveTurnSession: LiveTranscriber.Session? = null
+
+    /** ۲.۳۲.۹ §7: متن زنده‌ی همین ضبط و این‌که نتیجه‌ی نهایی رسیده؛ حداکثر [waitMs] برای رسیدن نتیجه‌ی نهایی صبر می‌کند */
+    private suspend fun liveTurnText(waitMs: Long = 400): Pair<String, Boolean>? {
+        val s = liveTurnSession ?: return null
+        liveTurnSession = null
+        val t0 = System.currentTimeMillis()
+        // بی متن زنده (سرویس خاموش/کند) صبر نمی‌شود؛ با متن، حداکثر [waitMs] تا نتیجه‌ی نهایی برسد (معمولاً پیش از رونویسی رسیده است)
+        while (s.fullText().isNotBlank() && !s.finalAfterEnd() && System.currentTimeMillis() - t0 < waitMs) delay(50)
+        return s.fullText() to s.finalAfterEnd()
+    }
+
     private fun liveTranscriptEnd() {
         AudioCapture.frameTap = null
         val s = liveSession ?: return
         liveSession = null
+        liveTurnSession = s
         try { s.end() } catch (_: Throwable) {}
         // نهایی شدن آخرین کلمه‌ها، بعد بستن (فراخوانی پاسخ این نوبت منتظر نمی‌ماند)
         scope.launch { delay(1500); try { s.close() } catch (_: Throwable) {} }
@@ -2072,7 +2275,11 @@ class AgentService : AccessibilityService() {
     /** ۲.۳۰: نگهبان لحن (یک نمونه برای کل گفت‌وگو؛ پیوستگی و کم بودن خنده) */
     val toneGuard = ToneGuard()
 
+    /** ۲.۳۲.۱۰ §15: شمار جواب‌ها/سؤال‌های گفته‌شده (برای TaskEnd) */
+    val replyCount = java.util.concurrent.atomic.AtomicInteger()
+
     fun onReply(rawText: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
+        replyCount.incrementAndGet()
         // ۲.۳۰.۱: توضیح صحنه/لحن از خروجی مدل هرگز روی صفحه (گفت‌وگو، گوی، اعلان) دیده یا شنیده نمی‌شود
         // ۲.۳۲.۴: یادداشت برنامه/تگ/جمله‌ی دستورالعمل ابزار هرگز روی صفحه هم نمی‌آید
         // ۲.۳۲.۶ (C): «من می‌تونم کارهای زیادی انجام بدم… هر چی لازم داری بگو» بعد از یک برداشت اشتباه ← یک سؤال کوتاه و مشخص

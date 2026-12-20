@@ -113,14 +113,15 @@ object SmartCall {
         val p = CallPrefs.get(app)
         val h = ready.client
         val precise = h.request("call_state").let { it.optBoolean("ok") && it.has("state") && !it.isNull("state") }
-        val disclosure = CallBridge.disclosureFor(p.ownerName)
+        val me = try { ir.dastyar.agent.DastyarApp.app.prefs.wakePhrase } catch (_: Throwable) { ir.dastyar.agent.WakeMatcher.DEFAULT_PHRASE }
+        val disclosure = CallBridge.disclosureFor(p.ownerName, me)
         val b = CallBridge(disclosure, precise)
         bridge = b; helper = h; contact = contactLabel; finalSummary = null; active = true
         down16 = null; upR = null; audioOpen = false; audioTries = 0; audioRestarts = 0; helperReconnects = 0; liveReconnects = 0
         answeredAt = 0L; firstIn = false; firstOut = false; dialAt = System.currentTimeMillis(); audioWaitFrom = dialAt
         clog("start (precise state=${precise}, max ${p.maxMinutes} min, muteMic=${p.muteMic})")
         setStatus("آماده‌سازی…")
-        system = CallBridge.systemInstruction(contactLabel, goal, disclosure)
+        system = CallBridge.systemInstruction(contactLabel, goal, disclosure, me)
         attachHelper(app, h)
         openLive(app, false)
 

@@ -280,7 +280,9 @@ class VoiceSecurityHub(private val ctx: Context) {
                     /** ۲.۳۲.۸: دو نیمه‌ی صدای بلندِ «رد» هم‌صدا نبودند ([OwnerGate.Input.mixedSpeakers]) */
                     val mixed: Boolean = false,
                     /** ۲.۳۲.۸: انرژی باند پایین نسبت به کل (dB) برای لاگ کوتاه (صدای دیگر / فاصله) */
-                    val lowBandDb: Double = Double.NaN)
+                    val lowBandDb: Double = Double.NaN,
+                    /** ۲.۳۲.۱۰ §17: نسبت گفتار به کف (dB) از قاب‌های ۲۰ میلی‌ثانیه‌ای همین صدا */
+                    val snrDb: Double = Double.NaN)
 
     // ───── ۲.۳۲ قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای (OwnerLock.kt)
     /** اجازه‌ی مهمان؛ بردار صدای مهمان فقط در حافظه‌ی همین اجرا */
@@ -367,6 +369,15 @@ class VoiceSecurityHub(private val ctx: Context) {
      * ۲.۳۲.۱: یک خط روشن برای «عیب‌یابی صدا»: موتور در حال استفاده (CAM++/Vosk)، کتابخانه و مدل روی گوشی، نمایه (نسخه/موتور/طول
      * بردار/تعداد نمونه) و آستانه‌ها. لاگ ۲.۳۲.۰ این را نداشت و از «score=-0.03» معلوم نبود CAM++ کار می‌کند یا نه.
      */
+    /** ۲.۳۲.۱۰ §16/§17: مرزهای پله‌ای و تعداد نمونه‌های یادگرفته، برای خط کوتاه owner-lock */
+    fun tierLine(): String = try {
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (p.isEmpty) "" else if (!SensitiveBar.applies(p.engine)) "tiers: off (engine ${p.engine}; 2.32.9 rules)" else {
+            val acc = SpeakerVerify.acceptThreshold(p)
+            "tiers: low≥${"%.2f".format(java.util.Locale.US, acc)} sensitive≥${"%.2f".format(java.util.Locale.US, SensitiveBar.bar(ownerHistory(), acc))} learned=${AdaptRule.prune(p.adapted, p.enrolled).size}/${AdaptRule.POOL}"
+        }
+    } catch (_: Throwable) { "" }
+
     fun engineLine(): String {
         val raw = prefs.voiceprint
         val p = SpeakerVerify.decode(raw)
@@ -416,6 +427,36 @@ class VoiceSecurityHub(private val ctx: Context) {
         return ign
     }
 
+    /**
+     * ۲.۳۲.۹ §11: جواب «آره/نه» — تنها جای تصمیم [ConfirmGate.decide]. [sessionVerified]: کار با نوبتِ VERIFIED صاحب گوشی شروع شد؛
+     * [contaminated]: صدای خود ولورا (سؤال/آهنگ) در همین ضبط بود.
+     */
+    fun confirmDecision(pcm: ByteArray, ownerOnly: Boolean, sessionVerified: Boolean, contaminated: Boolean): Pair<ConfirmGate.D, String> {
+        if (!lockOn()) return ConfirmGate.D.ACCEPT to "lock off"
+        val strict = ownerOnly || guest.active()
+        val c = try { quickCheck(pcm) } catch (_: Throwable) { null }
+        val cal = SpeakerVerify.calibrate(SpeakerVerify.decode(prefs.voiceprint))
+        val d = if (c == null) (ConfirmGate.D.ASK_AGAIN to "no voice check (too little audio)")
+            else ConfirmGate.decide(ConfirmGate.In(true, strict, sessionVerified, c.ev.speaker, c.ev.score, c.ev.frames, cal.reject, contaminated, c.guestScore))
+        AudioDiag.log("owner-lock", "confirm answer ${d.first} (${d.second}) ownerOnly=$strict sessionVerified=$sessionVerified contaminated=$contaminated ${c?.ev?.describe() ?: "no check"}" +
+            "${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""} reject=${f2(cal.reject)}")
+        return d.first to "${d.second} score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { f2(it) } ?: "—"} frames=${c?.ev?.frames ?: 0}"
+    }
+
+    /**
+     * ۲.۳۲.۱۱ §21: جواب بله/نه به هر سؤال ولورا که در نوبت عادی رسید — همان [ConfirmGate.decide]، با سنجش همان نوبت (بی سنجش دوباره).
+     */
+    fun confirmFromTurn(c: TurnCheck?, sessionVerified: Boolean, lowRisk: Boolean): Pair<ConfirmGate.D, String> {
+        if (!lockOn()) return ConfirmGate.D.ACCEPT to "lock off"
+        val strict = guest.active()
+        val cal = SpeakerVerify.calibrate(SpeakerVerify.decode(prefs.voiceprint))
+        val ev = c?.ev
+        val d = ConfirmGate.decide(ConfirmGate.In(true, strict, sessionVerified, ev?.speaker ?: SpeakerVerify.Verdict.UNSURE, ev?.score ?: Double.NaN, ev?.frames ?: 0,
+            cal.reject, c?.contaminated == true, c?.guestScore ?: Double.NaN, lowRisk))
+        AudioDiag.log("owner-lock", "yes/no turn ${d.first} (${d.second}) lowRisk=$lowRisk sessionVerified=$sessionVerified ${ev?.describe() ?: "no check"}")
+        return d
+    }
+
     /** جواب «آره/نه» برای کار حساس از چه کسی بود؟ true = پذیرفته ([OwnerGate.confirmAccepted]) */
     fun confirmAccepted(pcm: ByteArray, ownerOnly: Boolean): Boolean {
         if (!lockOn()) return true
@@ -443,7 +484,26 @@ class VoiceSecurityHub(private val ctx: Context) {
     fun speakerOn() = prefs.speakerVerify && !SpeakerVerify.decode(prefs.voiceprint).isEmpty
     fun enabled() = speakerOn() || prefs.antiReplay
 
-    fun beginTask() { unlockDeclined = false }
+    fun beginTask() { unlockDeclined = false; unlockAskedThisTask = false }
+    @Volatile private var unlockAskedThisTask = false
+
+    // ۲.۳۲.۱۰ §16: بهترین امتیاز VERIFIED همین گفت‌وگو و تاریخچه‌ی امتیازهای تمیز صاحب گوشی (فقط عدد، نه صدا)
+    @Volatile private var sessionBest = Double.NaN
+    @Volatile private var sessionBestAt = 0L
+    private val SESSION_BEST_MS = 120_000L
+    /** ۲.۳۲.۱۰ (تنظیم): بردار نوبت جاری و نوبت‌های VERIFIED تمیز همین گفت‌وگو (فقط در حافظه؛ برای «شواهد ترکیبی») */
+    @Volatile private var turnVec: FloatArray? = null
+    private val sessionVecs = ArrayDeque<Pair<Long, FloatArray>>()
+    /** بردار تأییدشده‌ی قبلی (غیر از نوبت جاری) در [SESSION_BEST_MS] */
+    private fun prevVerifiedVec(): FloatArray? = synchronized(sessionVecs) {
+        val now = System.currentTimeMillis(); val cur = turnVec
+        sessionVecs.lastOrNull { (t, v) -> now - t < SESSION_BEST_MS && v !== cur }?.second
+    }
+    fun ownerHistory(): List<Double> = prefs.ownerScoreHistory.split(',').mapNotNull { it.toDoubleOrNull() }
+    private fun noteOwnerScore(x: Double) {
+        val h = (ownerHistory() + x).takeLast(40)
+        prefs.ownerScoreHistory = h.joinToString(",") { "%.3f".format(java.util.Locale.US, it) }
+    }
 
     /** شروع بررسی یک نوبت صوتی (null اگر هر دو بررسی خاموش‌اند) */
     fun check(scope: CoroutineScope, pcm: ByteArray, wakeTurn: Boolean, clip: ClipAudit.Clip = ClipAudit.CLEAN): Deferred<TurnCheck>? {
@@ -452,6 +512,11 @@ class VoiceSecurityHub(private val ctx: Context) {
         val deviceSpeech = prefs.antiReplay && (WakeEvidence.recentDeviceSpeech() || (!wakeTurn && WakeEvidence.deviceSpeechNow(ctx)))
         return scope.async(Dispatchers.Default) { compute(pcm, deviceSpeech, clip) }
     }
+
+    /** ۲.۳۲.۱۰ §16: امتیاز و بردار صاحب گوشی برای نوبت دوم (کار حساس)؛ NaN/null اگر سنجیده نشد. بردار فقط در حافظه. */
+    fun scoreVec(pcm: ByteArray): Pair<Double, FloatArray?> = try {
+        if (pcm.size < 3200) Double.NaN to null else compute(pcm, false).let { it.ev.score to it.vector }
+    } catch (_: Throwable) { Double.NaN to null }
 
     private fun compute(pcm: ByteArray, deviceSpeech: Boolean, clip: ClipAudit.Clip = ClipAudit.CLEAN): TurnCheck {
         val s = ReplayGuard.pcm16(pcm)
@@ -516,7 +581,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (!gs.isNaN()) AudioDiag.log("owner-lock", "guest score ${f2(gs)} (guest left ${guest.remainingMs() / 1000}s)")
         val dirty = dirty0
         if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms)"}${if (dirty) " → contaminated (never 'other voice')" else ""}${if (ownOnly) "; whole clip verified over own playback" else ""}")
-        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s))
+        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s), snrDb = ClipSnr.db(s))
     }
 
     /** نتیجه‌ی بررسی (حداکثر [timeoutMs]؛ دیر شد = نامطمئن، نه رد) */
@@ -541,7 +606,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
         if (ev === c.ev) return c
         AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
-        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb)
+        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb, c.snrDb)
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */
@@ -552,16 +617,79 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (guestTurn) { c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }; return }
         c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }
         val v = c.vector
+        // ۲.۳۲.۹ RuntimeVoiceHealth: امتیاز نوبت‌های تمیز صاحب گوشی (نه مهمان) برای پیشنهاد ثبت دوباره
+        turnVec = if (ownerAccepted) v else null
+        if (ownerAccepted && v != null && c.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !c.contaminated && c.clipWhy.isEmpty())
+            synchronized(sessionVecs) { sessionVecs.addLast(System.currentTimeMillis() to v); while (sessionVecs.size > 4) sessionVecs.removeFirst() }
+        if (ownerAccepted && c.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !c.ev.score.isNaN()) {
+            if (sessionBest.isNaN() || System.currentTimeMillis() - sessionBestAt > SESSION_BEST_MS || c.ev.score > sessionBest) { sessionBest = c.ev.score; sessionBestAt = System.currentTimeMillis() }
+            if (!c.contaminated && c.clipWhy.isEmpty() && c.ev.frames >= SpeakerVerify.MIN_FRAMES) noteOwnerScore(c.ev.score)
+        }
+        if (ownerAccepted && speakerOn() && !c.contaminated && c.ev.frames >= SpeakerVerify.MIN_FRAMES && !c.ev.score.isNaN()) synchronized(ownerScores) {
+            ownerScores.addLast(c.ev.score); while (ownerScores.size > RuntimeVoiceHealth.WINDOW) ownerScores.removeFirst()
+            val acc = SpeakerVerify.acceptThreshold(SpeakerVerify.decode(prefs.voiceprint))
+            if (RuntimeVoiceHealth.suggestReenroll(ownerScores.toList(), acc)) {
+                AudioDiag.log("owner-lock", "profile health: median of the owner's last ${ownerScores.size} clean scores ${"%.2f".format(java.util.Locale.US, RuntimeVoiceHealth.median(ownerScores.toList()))} is within ${RuntimeVoiceHealth.NEAR} of accept ${"%.2f".format(java.util.Locale.US, acc)} → re-enroll suggested")
+                reenrollSuggested = true; ownerScores.clear()
+            }
+        }
         if (v != null && speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
-            if (SpeakerVerify.shouldAdapt(c.ev.score, c.ev.frames, p, unlocked = !locked(), guestActive = guest.active() || guest.awaiting(), clean = !c.contaminated && c.clipWhy.isEmpty())) {
-                prefs.voiceprint = SpeakerVerify.encode(SpeakerVerify.adapt(p, v))
-                AudioDiag.log("security", "voiceprint adapted from a clean runtime turn (${minOf(p.adapted.size + 1, SpeakerVerify.ADAPT_MAX)} adaptive samples, score ${"%.2f".format(java.util.Locale.US, c.ev.score)}, ${c.ev.frames} frames)")
+            if (!SensitiveBar.applies(p.engine)) {
+                // ۲.۳۲.۱۰ (بازبینی c): AdaptRule و مرز کار حساس روی توزیع CAM++ سنجیده شده‌اند؛ Vosk همان قاعده‌ی ۲.۳۲.۹
+                if (SpeakerVerify.shouldAdapt(c.ev.score, c.ev.frames, p, unlocked = !locked(), guestActive = guest.active() || guest.awaiting(), clean = !c.contaminated && c.clipWhy.isEmpty())) {
+                    prefs.voiceprint = SpeakerVerify.encode(SpeakerVerify.adapt(p, v))
+                    AudioDiag.log("security", "voiceprint adapted from a clean runtime turn (${p.engine}, 2.32.9 rule; ${minOf(p.adapted.size + 1, SpeakerVerify.ADAPT_MAX)} adaptive samples, score ${"%.2f".format(java.util.Locale.US, c.ev.score)}, ${c.ev.frames} frames)")
+                }
+                return
             }
+            // ۲.۳۲.۱۰ §17 (AdaptRule): فقط بردار؛ لنگرهای ثبت ثابت؛ مرز کار حساس + ۰٫۰۵؛ هم‌خوان با لنگرها؛ سقف روزانه؛ استخر ۱۲
+            val acc = SpeakerVerify.acceptThreshold(p)
+            val bar = SensitiveBar.bar(ownerHistory(), acc)
+            val pruned = AdaptRule.prune(p.adapted, p.enrolled)
+            val prunedAny = pruned.size != p.adapted.size
+            if (prunedAny) AudioDiag.log("security", "voiceprint pool: ${p.adapted.size - pruned.size} learned sample(s) disagreed with the enrolment anchors → removed")
+            val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+            val today = prefs.adaptDay.split(':').let { if (it.size == 2 && it[0] == day) it[1].toIntOrNull() ?: 0 else 0 }
+            val anchor = SpeakerVerify.fused(v, p.enrolled)
+            val weakest = pruned.minOfOrNull { SpeakerVerify.fused(it, p.enrolled) } ?: Double.NaN
+            val d = AdaptRule.decide(AdaptRule.In(c.ev.score, anchor, c.ev.frames, !c.contaminated && c.clipWhy.isEmpty(), c.snrDb, current.speaker == SpeakerVerify.Verdict.VERIFIED,
+                ownerAccepted, guest.active() || guest.awaiting(), !locked(), today, pruned.size, weakest, bar))
+            val next = AdaptRule.apply(pruned, p.enrolled, v, d.d)
+            if (d.d != AdaptRule.D.SKIP) prefs.adaptDay = "$day:${today + 1}"
+            // ۲.۳۲.۱۰ (بازبینی b): نمایه‌ی صدا فقط وقتی واقعاً عوض شد نوشته می‌شود (نه هر نوبت؛ apply/prune همیشه فهرست تازه می‌سازند)
+            if (AdaptRule.changed(d.d, prunedAny)) prefs.voiceprint = SpeakerVerify.encode(SpeakerVerify.Profile(p.enrolled, next, p.version, p.engine))
+            learnedCount = next.size
+            AudioDiag.log("security", "voiceprint learn: ${d.d.name.lowercase()} (${d.why}) score=${"%.2f".format(java.util.Locale.US, c.ev.score)} anchors=${"%.2f".format(java.util.Locale.US, anchor)} bar=${"%.2f".format(java.util.Locale.US, bar)} learned=${next.size}/${AdaptRule.POOL} today=${today + if (d.d != AdaptRule.D.SKIP) 1 else 0}/${AdaptRule.PER_DAY}${if (AdaptRule.changed(d.d, prunedAny)) " (profile saved)" else ""}")
         }
     }
 
+    /** ۲.۳۲.۱۰ §17: تعداد نمونه‌های یادگرفته (برای خط کوتاه owner-lock) */
+    @Volatile var learnedCount = -1
+        private set
+
     fun typed() { current = VoiceTrust.TYPED; lastClean = true }
+
+    @Volatile private var sensitiveOkTool: String? = null
+    @Volatile private var sensitiveOkAt = 0L
+
+    /**
+     * ۲.۳۲.۱۱ §20: صدای همین درخواست برای [tool] کافی است (بی «زنگ بزنم؟»): تایپ خود صاحب گوشی، یا قفل روشن و پله‌ی حساس همین الان ALLOW داد
+     * (CAM++)، یا موتور بی پله‌ی حساس و نوبت VERIFIED. قفل خاموش ⇒ false (صدایی سنجیده نشده؛ تأیید می‌ماند). مهمان ⇒ false.
+     */
+    fun voiceOkFor(tool: String): Boolean {
+        if (current.guest) return false
+        if (current.typed) return true
+        if (!lockOn()) return false
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (!p.isEmpty && SensitiveBar.applies(p.engine)) return sensitiveOkTool == tool && System.currentTimeMillis() - sensitiveOkAt < 60_000L
+        return current.speaker == SpeakerVerify.Verdict.VERIFIED
+    }
+
+    private val ownerScores = ArrayDeque<Double>()
+    @Volatile private var reenrollSuggested = false
+    /** ۲.۳۲.۹: یک بار true وقتی ProfileHealth ثبت دوباره را پیشنهاد کرد */
+    fun takeReenrollSuggestion(): Boolean { val r = reenrollSuggested; reenrollSuggested = false; return r }
 
     /** ۲.۳۲.۴: صدای نوبت پذیرفته‌شده تمیز بود (نه روی آهنگ/وسط حرف ولورا) — برای یادگیری سبک/حافظه (StyleMirror.mayLearn) */
     @Volatile var lastClean = true
@@ -592,6 +720,31 @@ class VoiceSecurityHub(private val ctx: Context) {
                 GuestPolicy.Rule.ALLOW -> {}
             }
         }
+        // ۲.۳۲.۱۰ §16: پذیرش پله‌ای (OwnerGate.forAction) — کار حساس مرز بالاتر، پیوستگی، یا یک «یه بار دیگه بگو» با شواهد ترکیبی
+        if (!current.guest && !current.scheduled) {
+            val risk = RiskTier.of(tool, args?.optString("risk").orEmpty(), args?.optString("name").orEmpty() + " " + args?.optString("app").orEmpty())
+            val p = SpeakerVerify.decode(prefs.voiceprint)
+            if (risk == RiskTier.T.SENSITIVE && !p.isEmpty && SensitiveBar.applies(p.engine)) {
+                val acc = SpeakerVerify.acceptThreshold(p)
+                val bar = SensitiveBar.bar(ownerHistory(), acc)
+                val sb = if (System.currentTimeMillis() - sessionBestAt < SESSION_BEST_MS) sessionBest else Double.NaN
+                val cur = turnVec
+                val cont = VoiceCombine.mean(listOf(prevVerifiedVec(), cur))?.let { SpeakerVerify.score(it, p) } ?: Double.NaN
+                val base = OwnerGate.ActionIn(lockOn(), current.typed, risk, current.score, sb, bar, acc, continuity = cont)
+                var d = OwnerGate.forAction(base)
+                if (d.first == OwnerGate.ActionD.ASK_SECOND) {
+                    AudioDiag.log("owner-lock", "tier sensitive $tool: ${d.second}")
+                    AgentService.instance?.speaker?.log("owner-lock: tier=sensitive tool=$tool bar=${"%.2f".format(java.util.Locale.US, bar)} accept=${"%.2f".format(java.util.Locale.US, acc)} → second utterance")
+                    val r = try { AgentService.instance?.secondUtterance() } catch (e: CancellationException) { throw e } catch (_: Throwable) { null }
+                    val comb = VoiceCombine.mean(listOf(cur, r?.vector))?.let { SpeakerVerify.score(it, p) } ?: Double.NaN
+                    d = OwnerGate.forAction(base.copy(second = r?.score ?: Double.NaN, combined = comb, secondCancelled = r?.cancelled == true))
+                    if (d.first == OwnerGate.ActionD.ALLOW) { sessionBest = maxOf(if (sb.isNaN()) 0.0 else sb, bar); sessionBestAt = System.currentTimeMillis() }
+                }
+                if (d.first == OwnerGate.ActionD.ALLOW) { sensitiveOkTool = tool; sensitiveOkAt = System.currentTimeMillis() }
+                AgentService.instance?.speaker?.log("owner-lock: tier=sensitive tool=$tool ${d.first.name} (${d.second}) bar=${"%.2f".format(java.util.Locale.US, bar)} accept=${"%.2f".format(java.util.Locale.US, acc)} history=${ownerHistory().size}")
+                if (d.first == OwnerGate.ActionD.DENY) return if (d.second.contains("cancelled")) OwnerGate.SENSITIVE_CANCELLED else OwnerGate.SENSITIVE_DENIED
+            }
+        }
         val tier = LockTier.classify(tool, args?.optString("who").orEmpty(), kind, action)
         val locked = locked()
         val restricted = VoiceTrust.restricted(locked, current)
@@ -603,8 +756,10 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (unlockDeclined) return LockTier.LOCKED_RESULT
         val sp = DastyarApp.app.speaker
         try {
-            AgentService.instance?.notifyStep("برای این کار قفل گوشی را باز کنید…")
-            sp.speak("بَرایِ این کار، قُفلِ گوشی رو باز کُن.")
+            AgentService.instance?.notifyStep(LockedPath.UNLOCK_TEXT)
+            // ۲.۳۲.۱۰ §14: یک جمله برای همه‌ی کارهای قفل؛ یک بار در هر کار (unlockDeclined)
+            if (!unlockAskedThisTask) sp.speak(LockedPath.UNLOCK_SPOKEN)
+            unlockAskedThisTask = true
         } catch (_: Throwable) {}
         val ok = UnlockGate.request(ctx)
         AudioDiag.log("security", "unlock for $tool: ${if (ok) "unlocked → continuing" else "not unlocked → refused"}")

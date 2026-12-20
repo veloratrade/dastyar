@@ -1,4 +1,77 @@
-# Velora — Handoff for the next agent (2026-12-20, main = 2.32.6; PR #21 open for 2.32.7 + 2.32.8)
+# Velora — Handoff for the next agent (2026-12-21, main = 2.32.8; branch hark-2.32.9 / PR #22 = 2.32.9 + 2.32.10 + 2.32.11)
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۱ (vc101)** روی شاخه‌ی `hark-2.32.9` (PR #22) — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۱۱ (لاگ‌های گوشی ۲.۳۲.۱۰):** ده قانون با یک نقطه‌ی تصمیم (`policy-rules.md` §18–§27): نتیجه‌ی صادق ابزار، جواب سیم با رونویسی خراب،
+> تماس/پیام مستقیم با مخاطب قطعی + سیم معلوم + صدای کافی (وگرنه یک سؤال ترکیبی)، «آره» با قانون تأیید، «نه،» ساعت نیست + اسم آوایی مخاطب،
+> فرمان از جمله‌ی آخر، آرام کردن آهنگ بی نوسان، بی متن «فکر می‌کنم»، بیدارباش ضعیف بی‌صدا تا تأیید ابری اسم، هویت = اسم بیدارباش تنظیم‌شده‌ی
+> هر کاربر (هیچ اسم ثابتی). جزئیات: `docs/specs/device-2.32.10-fixes.md` (تست `Policy23211Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.11 (device-2.32.10-fixes.md §4). Check `wake: weak hit` lines for real wakes delayed or dropped by §26 before changing anything;
+check `call stage=plan` / `message stage=plan` lines for how often the direct path is taken.
+
+| 2.32.11 | where |
+|---|---|
+| §18–§23, §25–§27 | `Policy23211.kt`; callers: `AgentRunner` (ToolOutcome, Identity, WaitText), `RequestRoute`, `CommActions` (CallConfirm, SimAnswer, direct message), `VoiceSecurityHub.confirmFromTurn/voiceOkFor`, `CallNorm` (ClockWords), `ContactMatch` (PhoneticName), `MediaCommands` (CommandClause), `WakeWordService.onWakeStart(silent)`, `AgentService` (weak name-only wait, Identity.stripName), `GreetFlow`, `CallIntent`/`ActionExecutor` (isSelf), `Tools` prompts, `calls/CallBridge`+`SmartCall` |
+| §24 | `Policy23210.kt` `OwnPlaybackListen` (REARM_MS, MIN_ERLE_DB) |
+| Tests | `Policy23211Test` (17); full suite 960 |
+
+---
+
+## (previous) 2.32.10 handoff
+
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98). **۲.۳۲.۱۰ (vc100)** روی همان شاخه‌ی `hark-2.32.9` (PR #22، بالای ۲.۳۲.۹) — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۱۰ (لاگ‌های گوشی ۲.۳۲.۹، ۲۲:۱۲–۲۲:۱۹):** شش قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §12–§17): §12 گوش دادن روی آهنگ خود
+> ولورا (آرام شدن ۱۵ dB همان لحظه‌ی حرف، میکروفون بی‌جا باز نمی‌شود، بیدارباش ضعیفِ «لورا/ولی را» همیشه به سنجش ابری اسم می‌رسد)، §13 سیم تماس
+> (`SimRule` + `placeCall` با سیم)، §14 قفل صفحه (یک بار «اول قفل گوشی رو باز کن»)، §15 کار بی‌صدا تمام نمی‌شود + گیرنده/متن پیام اول، §16 کار
+> حساس با مرز بالاتر فقط برای CAM++ و یک «یه بار دیگه بگو» با شواهد ترکیبی (رد کاذب صاحب گوشی ≈۲۱٪ → ≈۶٪، تخمین شبیه‌سازی)، §17 یادگیری صدا
+> امن (فقط CAM++، نوشتن نمایه فقط با تغییر واقعی). جزئیات، اثبات‌شده/فرضیه، آزمون گوشی: `docs/specs/device-2.32.9-fixes.md` (تست `Policy23210Test`).
+> ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.10 (device-2.32.9-fixes.md §5). Measure the real owner false-reject of §16 from the `owner-lock: tier=sensitive`
+lines before touching any number; if the owner is asked «یه بار دیگه بگو» often, lower nothing — check continuity first. Then STT latency.
+
+## 2.32.10 in one table (English)
+| what | where |
+|---|---|
+| §12 duck own music on near-end voice; AEC reference gain timeline; mic kept open | `Policy23210.kt` → `OwnPlaybackListen` (Detector/Controller), `WakeReopen`; `EchoReference.kt` → `GainTimeline`, `PlaybackEchoRef.gainChange`, `OwnAecTap` (blockTap, `releaseDuck`); `EchoCancel.kt` → `AecStream.blockTap/holdAdaptation`; `LocalPlayer.listenDuck/listenKeep`; `WakeWordService` (WakeReopen) |
+| §12 variant wake → cloud check decides | `WakeMatcher.playbackVariant/spotPlayback`; `WakeWordService.wakeIn` (`lastSpotVariant`, `hitVariant`) → `onWakeDone(variant)` → `AgentService.startVoiceSession(wakeVariant)`; `VariantWake.musicRule/decide` in the stage-2 block |
+| §13 SIM | `SimRule`, `SimPhrase`, `SimChooser`; `CommActions` (place call), `CallIntent` (`SIM_UNANSWERED`), `CallText`; `Prefs.contactLastSim`; `AgentService.askOnce` |
+| §14 locked | `LockedPath`; `AgentRunner` (first task step); `VoiceSecurityHub.gate` (one unlock line per task) |
+| §15 | `TaskEnd` (`AgentService.runTask`, `replyCount`); `MessageSlots` (`AgentRunner.slotGate`), `EVERYDAY_WORD_APPS` |
+| §16 | `RiskTier`, `SensitiveBar` (`applies`, `COMBINED_MARGIN`), `VoiceCombine`; `OwnerLock.kt` → `OwnerGate.forAction`; `VoiceSecurityHub.gate` (`turnVec`, `sessionVecs`, `scoreVec`); `AgentService.secondUtterance/askOnce` |
+| §17 | `AdaptRule` (`changed`, `prune`), `ClipSnr`; `VoiceSecurityHub.accept` (CAM++ only), `Prefs.ownerScoreHistory/adaptDay` |
+| Tests / evidence | `Policy23210Test` (23 tests); `PlaybackWakeSim`; `docs/specs/evidence/device-2.32.9-*.txt`, `sim-2.32.10-sensitive-tier.{py,txt}`; playback sim tools were in the agent workspace only (`simwake/`) |
+
+---
+
+## (previous) 2.32.9 handoff
+
+> **وضعیت:** `main` = ۲.۳۲.۸ (vc98، 784f6e4). **۲.۳۲.۹ (vc99)** روی شاخه‌ی `hark-2.32.9` با PR تازه به main — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۹ (لاگ‌های گوشی ۲.۳۲.۸، ۲۰:۱۰–۲۱:۱۶):** پنج قانون تازه با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md` §7–§11): §7 متن روی صفحه = متن اجرا
+> (`FinalTranscript`)، §8 اقدام باید از همان متن درآمدنی باشد (`ActionAgreement`)، §9 هر جمله دوم‌شخص و کلمه‌به‌کلمه (`PersonCheck`/`VerbatimCheck`،
+> صداهای ذخیره‌شده‌ی قبلی کنار رفت)، §10 هرگز «دارم فکر می‌کنم» — فقط بوق نرم و یک «یه لحظه» (`WaitSpeech`/`FillerRule`)، §11 جواب «آره» در کار
+> صاحب گوشیِ تأییدشده (`ConfirmGate`)؛ و RepeatPlan (آهنگ خودش ⇒ مکث)، تطبیق از دستورهای کوتاه، `ActionReply`. جدول نوبت‌به‌نوبت، اثبات‌شده/فرضیه،
+> سه دور بازبینی و آزمون گوشی: `docs/specs/device-2.32.8-fixes.md` (تست `Policy2329Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+
+**Next:** device test of 2.32.9 (device-2.32.8-fixes.md §Phone test steps). Then: STT latency (streaming / gate before STT), current-weather answer
+in the quick route, extend §8 table to more tools only with log evidence, confirm capture during the question (barge) if the new log shows misses.
+
+## 2.32.9 in one table (English)
+| what | where |
+|---|---|
+| §7 final transcript (live text vs STT, ask once on intent mismatch, log `transcript shown=`) | `Policy2329.kt` → `TurnIntent`, `FinalTranscript`; `LiveTranscript.kt` (`fullText`, `finalAfterEnd`); `AgentService` (`liveTurnText`, block after `var text = text0`) |
+| §8 action agreement (model tools), offline Vosk text limited + shown | `ActionAgreement`; `AgentRunner` (before each tool call, `taskRequest`); `AgentService.askAgreement/lastQuestion/takeAgreementTask`, `tryLocalMedia(offlineText)` |
+| §9 person + verbatim, cache invalidation | `PersonCheck`, `VerbatimCheck`; `LiveTts` (`lastVerbatim`, `forceStrict`, system text); `Speaker` (cache only verbatim, `v9_`), `AckAudio.fileName` `ack9_`; `SelfLine` R5 |
+| §10 wait sounds and filler | `WaitSpeech`, `FillerRule`; `AgentRunner` ticker; `Speaker.speakImpl/speakAck`; `Sounds.waitTone` + `res/raw/velora_wait_soft.wav`; `WorkNarrator.ACK`, `Vary.ACKS` |
+| §11 confirm answers + logging | `ConfirmGate`; `VoiceSecurityHub.confirmDecision`; `AgentService.listenYesNo` (`confirmVoiceUnsure`); `Overlay.askConfirmation` end line |
+| §1 RepeatPlan, adaptation, runtime voice health | `RepeatPlan`; `AgentService.sayRepeat(blank)`, `lastGateCheck`; `SpeakerVerify.shouldAdapt` (`ADAPT_MARGIN_SHORT`); `RuntimeVoiceHealth`, `VoiceSecurityHub.accept/takeReenrollSuggestion` |
+| §5 ActionReply | `ActionReply`; `AgentRunner` QuickTurn REPLY_LOCAL |
+| Tests | `Policy2329Test` (15 tests, ~150 rows); `CallConfirmTest`, `Speech2324Test`, `V2253Test` updated |
+
+---
+
+## (previous) 2.32.8 handoff
 
 > **وضعیت:** `main` = ۲.۳۲.۶ (vc96). **۲.۳۲.۸ (vc98)** روی همان شاخه‌ی `hark-2.32.7` (PR #21، بالای ۲.۳۲.۷) — **merge فقط با تأیید صریح صاحب پروژه.**
 > **۲.۳۲.۸ (رفع‌های لاگ گوشی ۲.۳۲.۷، ۱۹:۲۰–۱۹:۲۳):** (B) قطع کاذب با صدای خود ولورا: پنجره‌ی پهن تشخیص صدای کاربر تا قفل تأخیر پژواک، توقف

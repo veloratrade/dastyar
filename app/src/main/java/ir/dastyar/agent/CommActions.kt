@@ -103,10 +103,15 @@ class CommActions(private val service: AgentService) {
     /** ۲.۲۹.۱: مخاطبی که شماره‌اش همین الان از «یادگرفته» انتخاب شد (اگر کاربر تأیید را رد کرد، ترجیح پاک می‌شود و بار بعد پرسیده می‌شود) */
     @Volatile private var autoPicked: String? = null
 
+    /** ۲.۳۲.۱۱ §20: نوع تطبیق آخرین resolve (CallConfirm) */
+    @Volatile var lastMatch: CallConfirm.Match = CallConfirm.Match.FUZZY
+        private set
+
     /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/نامزدها/پیدا نشد/اجازه). */
     internal suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
         autoPicked = null
-        if (PhoneUtil.looksLikeNumber(who)) return Num(who, PhoneUtil.clean(who), "") to null
+        lastMatch = CallConfirm.Match.FUZZY
+        if (PhoneUtil.looksLikeNumber(who)) { lastMatch = CallConfirm.Match.NUMBER; return Num(who, PhoneUtil.clean(who), "") to null }
         if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
         // ۲.۲۸.۱: اسم گفتاری/نسبت/نام مستعار یادگرفته (ContactMatch)؛ «اسم دقیق را بگو» دیگر نه
@@ -138,16 +143,29 @@ class CommActions(private val service: AgentService) {
                     service.prefs.contactNumberPrefs = PreferredNumber.put(service.prefs.contactNumberPrefs, picked.lookupKey, picked.number)
                     AudioDiag.log("call", "preferred number learned (pick ${choice})")
                 }
+                lastMatch = CallConfirm.Match.PICKED
                 return picked to null
             }
             return null to "BAD_CHOICE: ردیف $choice وجود ندارد. ردیف‌ها:\n" + rows(shown) + "\nدوباره با ask_user بپرس کدام."
         }
-        if (shown.size == 1 && !(m.kind == ContactMatch.Kind.CANDIDATES && m.best!!.score < ContactMatch.STRONG)) return shown[0] to null
+        val exactLookup = m.kind == ContactMatch.Kind.NONE && list.all { PhoneUtil.normName(it.name) == PhoneUtil.normName(who) }
+        if (shown.size == 1 && !(m.kind == ContactMatch.Kind.CANDIDATES && m.best!!.score < ContactMatch.STRONG)) {
+            lastMatch = if (m.kind == ContactMatch.Kind.STRONG || exactLookup) CallConfirm.Match.EXACT else CallConfirm.Match.FUZZY
+            return shown[0] to null
+        }
+        // ۲.۳۲.۱۱ §20: تنها یک نامزدِ تقریبی (هم‌صدا/غلط رونویسی) با یک شماره ⇒ همان، با تطبیق FUZZY: تماس یک سؤال ترکیبی می‌پرسد
+        // («به سمانه زنگ بزنم؟ با سیم یک یا دو»)، نه زنجیره‌ی «منظورت سمانه‌ست؟» ⇒ «زنگ بزنم؟» ⇒ «کدوم سیم؟»
+        if (shown.size == 1 && m.kind == ContactMatch.Kind.CANDIDATES && m.ranked.size == 1) {
+            lastMatch = CallConfirm.Match.FUZZY
+            AudioDiag.log("call", "stage=resolve one approximate candidate (${m.best!!.why}) → one combined question")
+            return shown[0] to null
+        }
         // ۲.۲۹.۱ (لاگ ۲۱:۰۰:۵۹: «match=strong n=1» ولی MULTIPLE): یک مخاطبِ قطعی با چند شماره ⇒ شماره‌ی پیش‌فرض اپ مخاطبین یا
         // شماره‌ای که کاربر دفعه‌ی قبل برای همین مخاطب انتخاب کرد، بی سؤال (تأیید «به X، موبایل زنگ بزنم؟» هنوز پرسیده می‌شود)
         if (m.kind == ContactMatch.Kind.STRONG && shown.size > 1) {
             PreferredNumber.choose(shown, service.prefs.contactNumberPrefs, { it.lookupKey }, { it.number }, { it.primary })?.let { (n, why) ->
                 AudioDiag.log("call", "stage=resolve one contact, ${shown.size} numbers → $why")
+                lastMatch = CallConfirm.Match.EXACT
                 autoPicked = if (why == "remembered") n.lookupKey else null
                 return n to null
             }
@@ -188,13 +206,15 @@ class CommActions(private val service: AgentService) {
             }
         }
         val simNote = refSim?.let { " با ${it.label()}" }.orEmpty()
-        if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), "به $label$simNote زنگ بزنم؟", "بِه $spokenName زَنگ بِزَنَم؟" + (refSim?.let { " با سیمِ ${LocalFacts.words(it.slot)}" }.orEmpty()))) {
-            AudioDiag.log("call", "stage=confirm result=rejected")
-            autoPicked?.takeIf { it == num.lookupKey }?.let { lk -> service.prefs.contactNumberPrefs = PreferredNumber.remove(service.prefs.contactNumberPrefs, lk); AudioDiag.log("call", "preferred number dropped (rejected)") }
+        val confirmText = "به $label$simNote زنگ بزنم؟"
+        val confirmSpoken = "بِه $spokenName زَنگ بِزَنَم؟" + (refSim?.let { " با سیمِ ${LocalFacts.words(it.slot)}" }.orEmpty())
+        // دنباله‌ی تماس قبلی (redial): شماره‌ی همان مخاطبی که قبلاً حل شده بود ⇒ قطعی؛ شماره‌ی خامِ گفته‌شده همچنان NUMBER
+        val match = if (interactive && labelOverride != null && lastMatch == CallConfirm.Match.NUMBER && !PhoneUtil.looksLikeNumber(labelOverride)) CallConfirm.Match.EXACT else lastMatch
+        // بی‌حضور کاربر (کار زمان‌بندی‌شده): فقط همان شماره‌ی تأییدشده (lambda) — مثل قبل، پیش از هر چیز
+        if (!interactive && !confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), confirmText, confirmSpoken)) {
+            AudioDiag.log("call", "stage=confirm result=rejected (scheduled)")
             return ActionExecutor.REJECTED
         }
-        // hark-fixes: مقصد آخرین تماس برای دنباله‌ها («با سیم‌کارت دو تماس بگیر»، «دوباره زنگ بزن») — فقط در حافظه‌ی اپ، نه دیسک
-        if (interactive) lastTarget = LastTarget(PhoneUtil.clean(num.number), spokenName, System.currentTimeMillis())
         val had = HelperActivity.has(service, Manifest.permission.CALL_PHONE)
         val canCall = if (interactive) HelperActivity.ensure(service, "برای این‌که ولورا مستقیم تماس بگیرد، اجازه‌ی «تماس تلفنی» را بدهید", Manifest.permission.CALL_PHONE)
             else had
@@ -207,14 +227,57 @@ class CommActions(private val service: AgentService) {
             HelperActivity.ensure(service, "اختیاری: با اجازه‌ی «وضعیت تلفن»، ولورا می‌فهمد تماس کی شروع شد و کی تمام شد (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)
             CallMonitor.refreshTelephony()
         }
-        // ۲.۲۸.۱: سیم‌کارت: صریح (کار زمان‌بندی‌شده/«با سیم دو») ← سیمِ ذخیره‌شده‌ی ولورا (وقتی گوشی «هر بار بپرس» است)
-        val sims = SimProbe.list(service)
-        val acct = account ?: (refSim ?: simRef?.let { r -> sims?.let { SimChoice.resolve(r, it) } })?.let { SimProbe.handle(it.accountComponent, it.accountId) }
-            ?: if (sims != null && SimProbe.needsChoice(service, sims)) SimChoice.findSaved(service.prefs.callSim, sims)?.let { SimProbe.handle(it.accountComponent, it.accountId) } else null
-        val slot = acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
+        // ۲.۳۲.۱۰ §13 (SimRule): همیشه سیم با یک قانون انتخاب و با TelecomManager.placeCall + EXTRA_PHONE_ACCOUNT_HANDLE زده می‌شود
+        var sims = SimProbe.list(service)
+        if (sims == null && interactive && canCall && !service.prefs.phoneStateAsked) {
+            service.prefs.phoneStateAsked = true
+            if (HelperActivity.ensure(service, "برای این‌که ولورا سیم‌کارت تماس را خودش انتخاب کند، اجازه‌ی «وضعیت تلفن» لازم است (به محتوای تماس دسترسی ندارد).", Manifest.permission.READ_PHONE_STATE)) sims = SimProbe.list(service)
+        }
+        val defH = SimProbe.defaultOutgoing(service)
+        val sysDefault = sims?.firstOrNull { s -> defH != null && s.accountId == defH.id && s.accountComponent == defH.componentName.flattenToString() }
+        var chosenSim: SimChoice.Sim? = null
+        var simSource = "explicit-account"
+        var simAsk = false
+        if (account == null) {
+            val rule = SimRule.choose(SimRule.In(sims, if (refSim != null) null else simRef, SimRule.getContact(service.prefs.contactLastSim, num.number, sims.orEmpty()),
+                sysDefault, sims?.let { SimChoice.findSaved(service.prefs.callSim, it) }))
+            chosenSim = refSim ?: rule.sim
+            simSource = if (refSim != null) "NAMED" else rule.source.name
+            simAsk = refSim == null && rule.source == SimRule.Source.ASK && sims != null && interactive && canCall
+        }
+        // ۲.۳۲.۱۱ §20 (CallConfirm): تماس صریحِ صاحب گوشیِ تأییدشده با مخاطب قطعی ⇒ بی «زنگ بزنم؟»؛ سؤال‌های لازم در یک جمله
+        if (interactive) {
+            val voiceOk = service.security.voiceOkFor("place_call")
+            val plan = CallConfirm.decide(CallConfirm.In(match, voiceOk, simAsk))
+            AudioDiag.log("call", "stage=plan ${plan.name} (match=${match.name.lowercase()} voiceOk=$voiceOk simNeeded=$simAsk)")
+            when (plan) {
+                CallConfirm.Plan.CALL_NOW -> {}
+                CallConfirm.Plan.CONFIRM -> if (!confirm(SafetyGuard.Risk.CALL, "dial:" + PhoneUtil.international(num.number), confirmText,
+                        if (match == CallConfirm.Match.FUZZY && voiceOk) CallConfirm.contactQuestion(spokenName) else confirmSpoken)) {
+                    AudioDiag.log("call", "stage=confirm result=rejected")
+                    autoPicked?.takeIf { it == num.lookupKey }?.let { lk -> service.prefs.contactNumberPrefs = PreferredNumber.remove(service.prefs.contactNumberPrefs, lk); AudioDiag.log("call", "preferred number dropped (rejected)") }
+                    return ActionExecutor.REJECTED
+                }
+                CallConfirm.Plan.ASK_SIM, CallConfirm.Plan.CONFIRM_WITH_SIM -> {
+                    val all = sims!!
+                    val q = if (plan == CallConfirm.Plan.ASK_SIM) CallConfirm.simQuestion(all) else CallConfirm.combinedQuestion(label, spokenName, all)
+                    AudioDiag.log("call", "stage=sim ask (sims=${all.size}, no default, nothing remembered, ${if (plan == CallConfirm.Plan.ASK_SIM) "sim only" else "confirm + sim in one question"})")
+                    when (val r = askSim(q, all, combined = plan == CallConfirm.Plan.CONFIRM_WITH_SIM)) {
+                        is SimAsk.Picked -> { chosenSim = r.sim; service.prefs.callSim = SimChoice.encode(r.sim); simSource = "ASKED" }
+                        SimAsk.Cancelled -> { AudioDiag.log("call", "stage=confirm result=rejected (answer)"); return ActionExecutor.REJECTED }
+                        SimAsk.Unanswered -> { service.callFailed(); return "SIM_UNANSWERED: سیم‌کارت معلوم نشد؛ زنگ نزدم. به کاربر کوتاه بگو «زنگ نزدم؛ بگو با سیم یک یا دو.»" }
+                    }
+                }
+            }
+        }
+        // hark-fixes: مقصد آخرین تماس برای دنباله‌ها («با سیم‌کارت دو تماس بگیر»، «دوباره زنگ بزن») — فقط در حافظه‌ی اپ، نه دیسک
+        if (interactive) lastTarget = LastTarget(PhoneUtil.clean(num.number), spokenName, System.currentTimeMillis())
+        val acct = account ?: chosenSim?.let { SimProbe.handle(it.accountComponent, it.accountId) } ?: defH
+        val slot = chosenSim?.slot ?: acct?.let { a -> sims?.firstOrNull { it.accountId == a.id }?.slot }
         val dialer = try { service.getSystemService(android.telecom.TelecomManager::class.java).defaultDialerPackage ?: "?" } catch (_: Throwable) { "?" }
-        AudioDiag.log("call", "stage=sim sims=${sims?.size ?: "unknown(no phone-state)"} default=${if (SimProbe.defaultOutgoing(service) != null || SimProbe.defaultVoiceValid()) "set" else "ask-every-time"} " +
-            "chosen=${slot?.let { "slot$it" } ?: if (acct != null) "account" else "none"} dialer=$dialer")
+        AudioDiag.log("call", "stage=sim sims=${sims?.size ?: "unknown(no phone-state)"} default=${if (defH != null || SimProbe.defaultVoiceValid()) "set" else "ask-every-time"} " +
+            "chosen=${slot?.let { "slot$it" } ?: if (acct != null) "account" else "none"} by=$simSource dialer=$dialer")
+        service.speaker.log("call: sim ${slot?.let { "slot$it" } ?: "none"} by $simSource (sims=${sims?.size ?: "?"})")
         // قبل از شروع تماس: جمله‌ی کوتاه، بعد میکروفون و فوکوس صدا آزاد شود تا با تماس تداخل نکند و گفت‌وگو خودش قطع نشود
         service.prepareForCall()
         val uri = Uri.parse("tel:" + PhoneUtil.clean(num.number))
@@ -238,11 +301,78 @@ class CommActions(private val service: AgentService) {
         guard?.onDialed(label)
         // شماره‌گیر باز شد ≠ تماس گرفته شد
         if (!canCall) return CallText.dialerOnly(num.number)
-        // شروع تماس روی بعضی گوشی‌ها (انتخاب سیم‌کارت، IMS) تا ۵-۶ ثانیه طول می‌کشد
-        val evidence = CallMonitor.awaitDialing(DIAL_EVIDENCE_MS)
+        // ۲.۳۲.۱۰ §13: صفحه‌ی انتخاب سیم شکست/لغو نیست: اگر باز شد، سیم انتخاب‌شده با دسترس‌پذیری لمس می‌شود؛ اگر سیمی معلوم نیست، کاربر انتخاب می‌کند و صبر طولانی‌تر
+        val chooser = handleSimChooser(chosenSim, sims.orEmpty())
+        val evidence = CallMonitor.awaitDialing(if (chooser == ChooserOutcome.LEFT_TO_USER) DIAL_EVIDENCE_MS + 12_000L else DIAL_EVIDENCE_MS)
         val fg = service.foregroundPackage() ?: ""
-        AudioDiag.log("call", "stage=evidence result=${evidence.name} fgDialer=${DialerPolicy.isDialer(fg)}")
+        AudioDiag.log("call", "stage=evidence result=${evidence.name} fgDialer=${DialerPolicy.isDialer(fg)} chooser=${chooser.name.lowercase()}")
+        if (evidence.name != "NONE" && chosenSim != null) service.prefs.contactLastSim = SimRule.putContact(service.prefs.contactLastSim, num.number, chosenSim)
         return CallText.afterPlace(label, evidence.name, fg)
+    }
+
+    sealed class SimAsk { data class Picked(val sim: SimChoice.Sim) : SimAsk(); object Cancelled : SimAsk(); object Unanswered : SimAsk() }
+
+    /**
+     * ۲.۳۲.۱۱ §19 (SimAnswer): یک سؤال؛ جواب نامفهوم (یا فقط «آره» به سؤال ترکیبی) ⇒ یک بار دیگر «سیم یک یا دو؟»؛ «نه/ولش کن» ⇒ لغو.
+     * لاگ ۲.۳۲.۱۰ ۲۳:۴۸:۰۱ و ۲۳:۴۸:۳۶: «یک کارته دو زنگ بزنم» و «سیستم کارت هو دو» برای «سیم‌کارت دو» ⇒ unclear و تمام.
+     */
+    private suspend fun askSim(q: Pair<String, String>, sims: List<SimChoice.Sim>, combined: Boolean): SimAsk {
+        var question = q
+        for (attempt in 0..1) {
+            val ans = service.askOnce(question.first, question.second) ?: run { AudioDiag.log("call", "stage=sim answer=none (attempt ${attempt + 1})"); return SimAsk.Unanswered }
+            val d = SimAnswer.decide(ans, sims.map { it.carrier }.filter { it.isNotBlank() })
+            val sim = (d as? SimAnswer.R.Pick)?.let { SimChoice.resolve(it.ref, sims) }
+            AudioDiag.log("call", "stage=sim answer=${when { sim != null -> "slot${sim.slot}"; d is SimAnswer.R.Cancel -> "cancel"; else -> "unclear" }} (attempt ${attempt + 1}, ${ans.length} chars)")
+            if (sim != null) return SimAsk.Picked(sim)
+            if (d is SimAnswer.R.Cancel) return SimAsk.Cancelled
+            question = SimAnswer.AGAIN_SHOWN to SimAnswer.AGAIN_SPOKEN
+        }
+        return SimAsk.Unanswered
+    }
+
+    enum class ChooserOutcome { NONE, PICKED, LEFT_TO_USER }
+
+    /** ۲.۳۲.۱۰ §13: تا ۳٫۵ ثانیه بعد از شماره‌گیری: صفحه‌ی انتخاب سیم؟ گزینه‌ی همان سیم را لمس کن (هرگز «لغو»/«برگشت») */
+    private suspend fun handleSimChooser(sim: SimChoice.Sim?, sims: List<SimChoice.Sim>): ChooserOutcome {
+        val t0 = System.currentTimeMillis()
+        while (System.currentTimeMillis() - t0 < 3500) {
+            if (CallMonitor.inCall()) return ChooserOutcome.NONE
+            val nodes = visibleLabelNodes()
+            val labels = nodes.map { it.first }
+            if (labels.isNotEmpty() && (SimChooser.looksLikeChooser(labels, sims) || (sims.isEmpty() && labels.count { Regex("(?i)(sim|سیم)\\s*[12۱۲]").containsMatchIn(it) } >= 2))) {
+                val idx = sim?.let { SimChooser.pick(labels, it) }
+                if (idx != null) {
+                    val ok = clickNode(nodes[idx].second)
+                    AudioDiag.log("call", "stage=sim-chooser shown → picked slot${sim!!.slot} via accessibility (${if (ok) "clicked" else "click failed"})")
+                    if (ok) return ChooserOutcome.PICKED
+                }
+                AudioDiag.log("call", "stage=sim-chooser shown → left to the user (${if (sim == null) "no sim chosen" else "option not found"})")
+                try { service.speaker.speak("سیم‌کارت رو روی صفحه انتخاب کن.") } catch (_: Throwable) {}
+                return ChooserOutcome.LEFT_TO_USER
+            }
+            kotlinx.coroutines.delay(250)
+        }
+        return ChooserOutcome.NONE
+    }
+
+    private fun visibleLabelNodes(): List<Pair<String, android.view.accessibility.AccessibilityNodeInfo>> {
+        val out = ArrayList<Pair<String, android.view.accessibility.AccessibilityNodeInfo>>()
+        val roots = try { service.windows.mapNotNull { it.root } } catch (_: Throwable) { emptyList() } + listOfNotNull(try { service.rootInActiveWindow } catch (_: Throwable) { null })
+        val q = ArrayDeque<android.view.accessibility.AccessibilityNodeInfo>(); roots.forEach { if (it.packageName?.toString() != service.packageName) q.add(it) }
+        var guard = 0
+        while (q.isNotEmpty() && guard++ < 600) {
+            val n = q.removeFirst()
+            val t = (n.text?.toString() ?: n.contentDescription?.toString()).orEmpty().trim()
+            if (t.isNotBlank() && t.length <= 60) out.add(t to n)
+            for (i in 0 until n.childCount) n.getChild(i)?.let { q.add(it) }
+        }
+        return out
+    }
+
+    private fun clickNode(n: android.view.accessibility.AccessibilityNodeInfo): Boolean {
+        var c: android.view.accessibility.AccessibilityNodeInfo? = n; var d = 0
+        while (c != null && d < 5) { if (c.isClickable) return c.performAction(android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK); c = c.parent; d++ }
+        return false
     }
 
     /**
@@ -263,7 +393,11 @@ class CommActions(private val service: AgentService) {
         val target = intent.resolveActivity(service.packageManager)?.packageName
             ?: return "خطا: اپی برای ${if (whatsapp) "واتساپ" else "پیامک"} پیدا نشد."
         val label = if (num.type.isNotBlank()) "${num.name} (${num.type})" else num.number
-        if (!confirm(SafetyGuard.Risk.SEND_MESSAGE, ConfirmScope.draftTarget(text), "پیام به $label:\n«$text»", "پیامِ «${text.take(80)}» رو بَرایِ ${num.name} بِفرِستَم؟")) return ActionExecutor.REJECTED
+        // ۲.۳۲.۱۱ §20 (همان قانون تماس، تأیید صاحب پروژه): گیرنده‌ی قطعی + متن + صدای ≥ مرز حساس ⇒ بی سؤال؛ متن روی صفحه نشان داده می‌شود
+        val direct = (lastMatch == CallConfirm.Match.EXACT || lastMatch == CallConfirm.Match.PICKED) && service.security.voiceOkFor("send_message")
+        AudioDiag.log("message", "stage=plan ${if (direct) "SEND_NOW" else "CONFIRM"} (match=${lastMatch.name.lowercase()})")
+        if (direct) service.notifyStep("پیام به ${num.name}: «${text.take(140)}»")
+        else if (!confirm(SafetyGuard.Risk.SEND_MESSAGE, ConfirmScope.draftTarget(text), "پیام به $label:\n«$text»", "پیامِ «${text.take(80)}» رو بَرایِ ${num.name} بِفرِستَم؟")) return ActionExecutor.REJECTED
         // پیام در اپ آماده می‌شود؛ تپ «ارسال» با همین متن در همین اپ دیگر تأیید دوباره نمی‌خواهد
         approveFollowUp(target, text)
         try { service.startActivity(intent) } catch (e: Exception) { return "خطا: ${e.message}" }

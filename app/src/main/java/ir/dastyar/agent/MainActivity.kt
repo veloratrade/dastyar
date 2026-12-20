@@ -345,7 +345,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         val (label, color) = when {
             state == "listening" -> "دارم گوش می‌دم…" to UiKit.SUCCESS
-            state == "thinking" || (running && state != "speaking" && state != "error") -> "دارم فکر می‌کنم…" to UiKit.PRIMARY2
+            state == "thinking" || (running && state != "speaking" && state != "error") -> WaitText.THINKING to UiKit.PRIMARY2  // ۲.۳۲.۱۱ §25
             state == "speaking" -> "دارم صحبت می‌کنم…" to UiKit.PRIMARY2
             state == "error" -> "مشکلی پیش اومد" to UiKit.DANGER
             else -> "آماده‌ام" to UiKit.SUCCESS
@@ -357,7 +357,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         val out = OrbPresence.out(state, awaitingFollowUp)
         main.orb.mode = when (state) { "speaking" -> VeloraOrbLayer.Mode.SPEAKING; "thinking" -> VeloraOrbLayer.Mode.THINKING; else -> VeloraOrbLayer.Mode.LISTENING }
         main.orb.status = when (state) {
-            "listening" -> "گوش می‌دم…"; "thinking" -> "دارم فکر می‌کنم…"; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
+            "listening" -> "گوش می‌دم…"; "thinking" -> WaitText.THINKING; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
         }
         main.orb.statusColor = if (state == "listening" || state == "idle") VeloraSpec.TEXT.getValue("status").color else if (state == "error") UiKit.c(UiKit.DANGER) else main.accentColor
         main.orb.dotColor = if (state == "listening" || state == "idle") VeloraSpec.DOT_COLOR else main.orb.statusColor
@@ -487,7 +487,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun activeCard(c: TaskBoard.Card): View {
         val card = cardShell()
         card.addView(cardHeader(kindIcon(c.kind), c.title, c.app))
-        val steps = if (c.steps.isEmpty() || c.thinking) c.steps + TaskBoard.Step("دارم فکر می‌کنم…", TaskBoard.StepState.RUNNING) else c.steps
+        val steps = if (c.steps.isEmpty() || c.thinking) c.steps + TaskBoard.Step(WaitText.THINKING, TaskBoard.StepState.RUNNING) else c.steps
         steps.takeLast(TaskBoard.MAX_STEPS).forEach { card.addView(stepRow(it)) }
         // نوار پیشرفت طلایی
         val f = board.progress(c)
@@ -760,7 +760,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         if (svc == null) { A11yCheck.guide(this); return false }
         liveHeard = ""
         svc.startTask(t, fromApp = true)
-        showLive("در حال فکر کردن…")
+        showLive(WaitText.THINKING)
         return true
     }
 
