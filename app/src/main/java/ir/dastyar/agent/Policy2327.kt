@@ -86,7 +86,11 @@ object SelfLine {
     enum class SlotKind { NAME, FREE }
     data class Slot(val kind: SlotKind, val value: String)
 
-    const val MAX_GREETING_WORDS = 5
+    /**
+     * ۲.۳۲.۸: ۵ → ۲ (فقط صدا زدن: «جانم؟»، «بله؟»، «در خدمتم.»). لاگ ۱۹:۲۰:۳۶ ۲.۳۲.۷: «جانم؟ عصرت بخیر، بگو.» (۴ کلمه) ۳٫۱ ثانیه طول کشید و
+     * گوش دادن ۳٫۷ ثانیه بعد از اسم شروع شد. سلام فقط اعلام «شنیدم» است؛ هر چیز بیشتر تأخیر است.
+     */
+    const val MAX_GREETING_WORDS = 2
     const val MAX_CONFIRM_WORDS = 8
     const val MAX_FALLBACK_WORDS = 16
     const val SAFE_GREETING = "جانم؟"

@@ -246,7 +246,9 @@ class SttLatency(private val alpha: Double = 0.35) {
  */
 object ClipAudit {
     /** [cleanFromBytes]: از این بایت به بعد تمیز است؛ [whole]: کل صدا آلوده است */
-    data class Clip(val cleanFromBytes: Int, val whole: Boolean, val why: String) {
+    data class Clip(val cleanFromBytes: Int, val whole: Boolean, val why: String,
+                    /** ۲.۳۲.۸: آلودگی فقط آهنگِ پخش‌کننده‌ی خود ولوراست (مرجع پخش دارد؛ OwnerGate.Input.ownPlaybackOnly) */
+                    val ownPlaybackOnly: Boolean = false) {
         val partial get() = !whole && cleanFromBytes > 0
     }
 
@@ -260,9 +262,12 @@ object ClipAudit {
      * یک نوبت گفت‌وگو. [bargeIn]: هم‌زمان با گفتن ولورا ضبط شد (صدای خودش در آن است) → کلش؛ [ownAudioMs]: میلی‌ثانیه‌های اول که پخش‌کننده‌ی
      * ولورا هنوز صدا داشت → از بعدش.
      */
-    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long): Clip = when {
+    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long, otherAudio: Boolean = false): Clip = when {
         bargeIn -> Clip(totalBytes, true, "barge-in during Velora's own speech")
-        ownAudioMs > 0 -> clip(totalBytes, (ownAudioMs + MARGIN_MS) * BYTES_PER_MS, "own playback in the first ${ownAudioMs}ms")
+        // ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط: کل صدا آلوده. تا ۲.۳۲.۷ این را «unreliableAudio» از وضعیت کل گفت‌وگو (mediaFollowUp)
+        // می‌گرفت، نه از همین ضبط: لاگ ۱۹:۲۲:۲۸ — پخش‌کننده مکث بود (ownPlaying=false) ولی امتیاز VERIFIED 0.50 «آلوده» شد
+        otherAudio -> Clip(totalBytes, true, "other app's playback (no echo reference)")
+        ownAudioMs > 0 -> clip(totalBytes, (ownAudioMs + MARGIN_MS) * BYTES_PER_MS, "own playback in the first ${ownAudioMs}ms").copy(ownPlaybackOnly = true)
         else -> CLEAN
     }
 

@@ -147,7 +147,10 @@ class GuestPass(private val now: () -> Long = { System.currentTimeMillis() }) {
  *  |------------------------------------------|------------------------------------------------------------------|
  *  | VERIFIED                                 | صاحب گوشی → اجرا                                                 |
  *  | REJECTED (تمیز، ≥ [CLEAR_OTHER_FRAMES])  | نادیده، بی‌صدا                                                    |
+ *  | VERIFIED روی صدای آلوده فقط به آهنگ خودِ ولورا (۲.۳۲.۸) | صاحب گوشی (آهنگ شباهت را فقط کم می‌کند)               |
  *  | SHORT در گفت‌وگوی «تأییدشده» و ≥ مرز رد   | صاحب گوشی (ادامه‌ی کوتاه؛ فقط بعد از یک نوبت VERIFIED همین گفت‌وگو) |
+ *  | SHORT اولِ گفت‌وگو بعد از اسمِ VERIFIED همین بیدارباش (جدا سنجیده) و ≥ مرز رد (۲.۳۲.۸) | صاحب گوشی                    |
+ *  | REJECTED بلندی که دو نیمه‌اش هم‌صدا نیستند (۲.۳۲.۸) | UNSURE (یک بار «دوباره بگو»)                                 |
  *  | UNSURE / SHORT / DIRTY / رد کوتاه        | یک بار «صدات رو درست نشناختم…» ([Who.REPEAT])؛ بار دوم یا وسط کار → نادیده |
  *
  * «نامطمئن» و «سنجیده‌نشده» هرگز «صاحب گوشی» نیست. تا ۲.۳۲.۶ پنج شاخه‌ی آسان‌گیر داشت (شروع گفت‌وگوی نامطمئن پذیرفته، «صدای دیگر» فقط
@@ -190,6 +193,16 @@ object OwnerGate {
         val sessionVerified: Boolean = false,
         /** ۲.۳۲.۷: این نوبت جواب «صدات رو نشناختم، دوباره بگو» است — دوباره پرسیده نمی‌شود */
         val retried: Boolean = false,
+        /**
+         * ۲.۳۲.۸: تنها آلودگیِ صدا پخش‌کننده‌ی خود ولوراست (مرجع پخش زنده) و [verdict]/[ownerScore] از کل صدا (با آن بخش) است.
+         * آهنگ خود ولورا صدای صاحب گوشی نیست و شباهت را فقط کم می‌کند؛ پس امتیاز ≥ پذیرش روی آن هنوز شاهد صاحب گوشی است (لاگ ۱۹:۲۲:۲۸
+         * ۲.۳۲.۷: امتیاز 0.50 «VERIFIED» دور ریخته شد). زیر پذیرش همان DIRTY می‌ماند (هرگز رد).
+         */
+        val ownPlaybackOnly: Boolean = false,
+        /** ۲.۳۲.۸: صدای اسمِ همین بیدارباش (جدا، بی چسباندن) روی صدای تمیز VERIFIED شد ⇒ مثل گفت‌وگوی تأییدشده برای دستور اول */
+        val wakeNameVerified: Boolean = false,
+        /** ۲.۳۲.۸: صدای بلند (≥ ۲ × [CLEAR_OTHER_FRAMES]) که دو نیمه‌اش هم‌صدا نیستند (یک نیمه ≥ مرز رد) ⇒ «آشکارا دیگری» نیست */
+        val mixedSpeakers: Boolean = false,
     )
 
     data class Decision(val who: Who, val reason: String, val evidence: Evidence? = null) {
@@ -202,10 +215,13 @@ object OwnerGate {
     /** طبقه‌ی شاهد (یک تعریف برای همه) */
     fun evidence(i: Input): Evidence {
         val dirty = i.contaminated || i.unreliableAudio
+        // ۲.۳۲.۸: آلودگی فقط با آهنگ خود ولورا: امتیاز پذیرش هنوز شاهد است (آهنگ شباهت را فقط کم می‌کند)
+        val ownOnly = i.contaminated && i.ownPlaybackOnly && !i.unreliableAudio
         if (i.verdict == SpeakerVerify.Verdict.VERIFIED && !dirty) return Evidence.VERIFIED
+        if (i.verdict == SpeakerVerify.Verdict.VERIFIED && ownOnly && !i.ownerScore.isNaN() && i.ownerScore >= i.accept) return Evidence.VERIFIED
         if (dirty || i.ownerScore.isNaN()) return if (dirty) Evidence.DIRTY else Evidence.SHORT
         if (i.frames < SpeakerVerify.MIN_FRAMES) return Evidence.SHORT
-        if (i.verdict == SpeakerVerify.Verdict.REJECTED && i.ownerScore < i.reject && i.frames >= CLEAR_OTHER_FRAMES) return Evidence.REJECTED
+        if (i.verdict == SpeakerVerify.Verdict.REJECTED && i.ownerScore < i.reject && i.frames >= CLEAR_OTHER_FRAMES && !i.mixedSpeakers) return Evidence.REJECTED
         return Evidence.UNSURE
     }
 
@@ -233,6 +249,9 @@ object OwnerGate {
             Evidence.REJECTED -> Decision(Who.IGNORE, "other voice", ev)
             Evidence.SHORT -> if (i.sessionVerified && !guestCloser && i.sessionSpeaker == Who.OWNER && !s.isNaN() && s >= i.reject)
                 Decision(Who.OWNER, "short follow-up in a verified owner session", ev)
+                // ۲.۳۲.۸: دستور کوتاهِ اول بعد از اسمِ تأییدشده‌ی همین بیدارباش (هر دو جدا سنجیده؛ دستور هم ≥ مرز رد) — همان قاعده‌ی «ادامه‌ی کوتاه»
+                else if (i.wakeNameVerified && i.newSession && i.sessionSpeaker == null && !guestCloser && !s.isNaN() && s >= i.reject)
+                Decision(Who.OWNER, "short command after the owner's verified wake name", ev)
                 else unsure(i, ev, if (s.isNaN()) "no voiceprint (too little speech)" else "too short to verify")
             Evidence.UNSURE -> if (guestCloser) Decision(Who.IGNORE, "closer to the guest than to the owner", ev) else unsure(i, ev, "unsure")
             Evidence.DIRTY -> unsure(i, ev, "audio overlaps Velora's own sound (not scored)")
@@ -391,6 +410,27 @@ object SpeechSpan {
      * بلند (با مکث‌ها و هر صدای دیگری بین‌شان) به مدل داده می‌شد. [frames] = قاب‌های گفتار.
      */
     data class Voiced(val pcm: ShortArray, val frames: Int)
+
+    /**
+     * ۲.۳۲.۸: جای نمونه‌ای که نیمی از قاب‌های گفتار (همان تعریف [voiced]) پیش از آن است؛ برای سنجش جدای دو نیمه‌ی یک صدای بلند
+     * (صاحب گوشی + تلویزیون/نفر دیگر پشت‌سرش). ۰ اگر گفتاری نیست.
+     */
+    fun halfSplit(pcm: ShortArray): Int {
+        val n = pcm.size / FRAME
+        if (n == 0) return 0
+        val db = DoubleArray(n) { f ->
+            var e = 0.0; val o = f * FRAME
+            for (i in 0 until FRAME) { val v = pcm[o + i] / 32768.0; e += v * v }
+            10 * kotlin.math.log10(e / FRAME + 1e-10)
+        }
+        val floor = db.sorted()[(n * 0.2).toInt().coerceAtMost(n - 1)]
+        val thr = maxOf(floor + 10.0, -55.0)
+        val total = db.count { it > thr }
+        if (total == 0) return 0
+        var c = 0
+        for (f in 0 until n) if (db[f] > thr && ++c * 2 >= total) return (f + 1) * FRAME
+        return n * FRAME
+    }
 
     fun voiced(pcm: ShortArray, hang: Int = 3): Voiced {
         val n = pcm.size / FRAME

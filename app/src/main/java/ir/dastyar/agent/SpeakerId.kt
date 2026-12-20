@@ -274,7 +274,13 @@ class VoiceSecurityHub(private val ctx: Context) {
 
     class TurnCheck(val ev: VoiceTrust.Evidence, val print: ReplayGuard.Print?, val vector: FloatArray?, val guestScore: Double = Double.NaN,
                     /** ۲.۳۲.۲: امتیاز روی صدای آلوده یا بی بخش تمیزِ کافی ([ClipAudit]) — هرگز «صدای دیگر» */
-                    val contaminated: Boolean = false, val clipWhy: String = "")
+                    val contaminated: Boolean = false, val clipWhy: String = "",
+                    /** ۲.۳۲.۸: آلودگی فقط آهنگ خود ولورا و امتیاز از کل صدا ([OwnerGate.Input.ownPlaybackOnly]) */
+                    val ownPlaybackOnly: Boolean = false,
+                    /** ۲.۳۲.۸: دو نیمه‌ی صدای بلندِ «رد» هم‌صدا نبودند ([OwnerGate.Input.mixedSpeakers]) */
+                    val mixed: Boolean = false,
+                    /** ۲.۳۲.۸: انرژی باند پایین نسبت به کل (dB) برای لاگ کوتاه (صدای دیگر / فاصله) */
+                    val lowBandDb: Double = Double.NaN)
 
     // ───── ۲.۳۲ قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای (OwnerLock.kt)
     /** اجازه‌ی مهمان؛ بردار صدای مهمان فقط در حافظه‌ی همین اجرا */
@@ -316,7 +322,7 @@ class VoiceSecurityHub(private val ctx: Context) {
      * هر تصمیم با امتیازها در «عیب‌یابی صدا» ثبت می‌شود (برچسب owner-lock).
      */
     fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false, duringTask: Boolean = false,
-                   sessionVerified: Boolean = false, retried: Boolean = false): OwnerGate.Decision {
+                   sessionVerified: Boolean = false, retried: Boolean = false, wakeNameVerified: Boolean = false): OwnerGate.Decision {
         val on = lockOn()
         val p = if (on) SpeakerVerify.decode(prefs.voiceprint) else null
         val cal = p?.let { SpeakerVerify.calibrate(it) }
@@ -331,10 +337,11 @@ class VoiceSecurityHub(private val ctx: Context) {
             replay = ev?.replay == VoiceTrust.Replay.DUPLICATE, hasSpeech = hasSpeech,
             guestAccept = p?.params?.guestAccept ?: OwnerGate.GUEST_ACCEPT, guestAcceptShort = p?.params?.guestAcceptShort ?: OwnerGate.GUEST_ACCEPT_SHORT,
             guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio,
-            contaminated = c?.contaminated == true, duringTask = duringTask, sessionVerified = sessionVerified, retried = retried))
+            contaminated = c?.contaminated == true, duringTask = duringTask, sessionVerified = sessionVerified, retried = retried,
+            ownPlaybackOnly = c?.ownPlaybackOnly == true, wakeNameVerified = wakeNameVerified, mixedSpeakers = c?.mixed == true))
         if (on) AudioDiag.log("owner-lock", "$where: ${d.who} (${d.reason}) score=${f2(ev?.score ?: Double.NaN)} frames=${ev?.frames ?: 0} " +
             "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} guest=${guest.phase}${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}" +
-            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""} evidence=${d.evidence?.name?.lowercase() ?: "—"} sessionVerified=$sessionVerified${if (retried) " retried" else ""}")
+            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}${if (c?.contaminated == true) " clip=contaminated(${c.clipWhy})" else ""} evidence=${d.evidence?.name?.lowercase() ?: "—"} sessionVerified=$sessionVerified${if (wakeNameVerified) " wakeNameVerified" else ""}${if (c?.ownPlaybackOnly == true) " ownPlaybackOnly" else ""}${if (c?.mixed == true) " mixed" else ""}${if (retried) " retried" else ""}")
         when (d.who) {
             OwnerGate.Who.CAPTURE_GUEST -> {
                 guest.capture(c?.vector)
@@ -473,6 +480,33 @@ class VoiceSecurityHub(private val ctx: Context) {
                 else -> { vec = e.vector; frames = e.frames; score = SpeakerVerify.score(e.vector, p); SpeakerVerify.decide(score, e.frames, p) }
             }
         }
+        val dirty0 = clip.whole || (clip.partial && frames < ClipAudit.MIN_CLEAN_FRAMES)
+        var ownOnly = false
+        var mixed = false
+        if (speakerOn() && verdict != SpeakerVerify.Verdict.UNAVAILABLE) {
+            val p = SpeakerVerify.decode(prefs.voiceprint)
+            // ۲.۳۲.۸: آلوده فقط به آهنگ خود ولورا (مرجع پخش زنده): کل صدا سنجیده می‌شود؛ فقط «پذیرش» از آن قبول است (OwnerGate)
+            if (dirty0 && clip.ownPlaybackOnly && s.size >= 1600) {
+                val e = SpeakerEmbedder.embedFor(ctx, s, p.engine)
+                if (e.available && e.vector != null) {
+                    val sc = SpeakerVerify.score(e.vector, p)
+                    val vd = SpeakerVerify.decide(sc, e.frames, p)
+                    AudioDiag.log("owner-lock", "own-playback clip: whole clip scored ${"%.2f".format(java.util.Locale.US, sc)} frames=${e.frames} → ${vd.name.lowercase()} (only a VERIFIED score counts; Velora's own music can only lower it)")
+                    if (vd == SpeakerVerify.Verdict.VERIFIED) { verdict = vd; score = sc; frames = e.frames; ownOnly = true }
+                }
+            }
+            // ۲.۳۲.۸: «رد» روی صدای بلند: دو نیمه جدا؛ اگر یکی ≥ مرز رد، صدا آمیخته است (صاحب گوشی + صدای دیگر/تلویزیون) ⇒ نه «آشکارا دیگری»
+            if (!dirty0 && verdict == SpeakerVerify.Verdict.REJECTED && frames >= 2 * OwnerGate.CLEAR_OTHER_FRAMES) {
+                val mid = SpeechSpan.halfSplit(clean)
+                if (mid > 1600 && clean.size - mid > 1600) {
+                    val rej = SpeakerVerify.rejectThreshold(p)
+                    val halves = listOf(clean.copyOfRange(0, mid), clean.copyOfRange(mid, clean.size)).map { h ->
+                        SpeakerEmbedder.embedFor(ctx, h, p.engine).let { e -> if (e.vector != null) SpeakerVerify.score(e.vector, p) else Double.NaN } }
+                    mixed = halves.any { !it.isNaN() && it >= rej }
+                    AudioDiag.log("owner-lock", "long rejected clip: halves ${halves.joinToString("/") { if (it.isNaN()) "—" else "%.2f".format(java.util.Locale.US, it) }} reject=${"%.2f".format(java.util.Locale.US, rej)} → ${if (mixed) "mixed (not 'clearly other')" else "consistent"}")
+                }
+            }
+        }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)
         val offWhy = if (verdict == SpeakerVerify.Verdict.OFF) SpeakerVerify.decode(prefs.voiceprint).let { p -> SpeakerVerify.offReason(prefs.speakerVerify, !p.isEmpty, SpeakerEmbedder.engineReady(ctx, p.engine)) } else null
         val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech)" else ""
@@ -480,9 +514,9 @@ class VoiceSecurityHub(private val ctx: Context) {
             "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         val gs = guest.score(vec)
         if (!gs.isNaN()) AudioDiag.log("owner-lock", "guest score ${f2(gs)} (guest left ${guest.remainingMs() / 1000}s)")
-        val dirty = clip.whole || (clip.partial && frames < ClipAudit.MIN_CLEAN_FRAMES)
-        if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms, $frames speech frames)"}${if (dirty) " → contaminated (never 'other voice')" else ""}")
-        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why)
+        val dirty = dirty0
+        if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms)"}${if (dirty) " → contaminated (never 'other voice')" else ""}${if (ownOnly) "; whole clip verified over own playback" else ""}")
+        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s))
     }
 
     /** نتیجه‌ی بررسی (حداکثر [timeoutMs]؛ دیر شد = نامطمئن، نه رد) */
@@ -507,7 +541,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
         if (ev === c.ev) return c
         AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
-        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy)
+        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb)
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */

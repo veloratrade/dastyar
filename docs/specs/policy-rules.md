@@ -13,11 +13,11 @@ Evidence class (`OwnerGate.evidence`):
 
 | class | definition |
 |---|---|
-| VERIFIED | verdict VERIFIED on clean audio |
-| DIRTY | contaminated clip (over Velora's voice/earcon/music, `ClipAudit`) or unreliable AEC on own playback |
+| VERIFIED | verdict VERIFIED on clean audio; **2.32.8:** or VERIFIED on the whole clip when the only contamination is Velora's own player (`ownPlaybackOnly`) |
+| DIRTY | contaminated clip — decided **only from this capture** by `ClipAudit.forTurn` (Velora's speech, Velora's own music, another app's audible playback without reference; 2.32.8 removed the session-level `mediaFollowUp` flag) |
 | SHORT | clean but < `SpeakerVerify.MIN_FRAMES` (80) speech frames, or no voiceprint |
-| REJECTED | clean, verdict REJECTED, score < reject, ≥ `CLEAR_OTHER_FRAMES` (200) frames |
-| UNSURE | everything else (incl. a reject with 80–199 frames) |
+| REJECTED | clean, verdict REJECTED, score < reject, ≥ `CLEAR_OTHER_FRAMES` (200) frames, and (2.32.8) not `mixedSpeakers` (clips ≥ 400 frames: neither speech half ≥ reject) |
+| UNSURE | everything else (incl. a reject with 80–199 frames, and a mixed long reject) |
 
 Decision table (after the guest rules, which are unchanged from 2.32.0):
 
@@ -26,6 +26,7 @@ Decision table (after the guest rules, which are unchanged from 2.32.0):
 | VERIFIED | — | OWNER (act); marks the session *verified* |
 | REJECTED | — | IGNORE, silent |
 | SHORT | session already VERIFIED on a clean turn, speaker OWNER, score ≥ reject | OWNER (short follow-up such as «آره») |
+| SHORT | first command of a new session whose bare-name wake clip, **scored on its own** on clean audio, was VERIFIED (`wakeNameVerified`), score ≥ reject (2.32.8) | OWNER |
 | UNSURE / SHORT / DIRTY | during a task | IGNORE (cannot ask mid-task) |
 | UNSURE / SHORT / DIRTY | already asked once (`retried`) | IGNORE |
 | UNSURE / SHORT / DIRTY | otherwise | REPEAT: say once «صدات رو درست نشناختم؛ یه بار دیگه بگو.» and listen |
@@ -33,6 +34,9 @@ Decision table (after the guest rules, which are unchanged from 2.32.0):
 
 Removed lenient branches (all were "unsure ⇒ owner"): session-start UNSURE accepted (the 2.32.6 bug, log 18:17:37), owner session "not clearly
 another voice" accepted, contaminated ⇒ owner, wake-hit "continue" read as acceptance, name audio joined to the following command.
+
+Inputs that never reach the gate (2.32.8): a transcript that is Velora's own words (§6, decided first) and a name-only turn (it executes
+nothing; «جانم؟» and listen — like a bare-name wake). Neither uses up the one re-ask.
 
 Trade-offs (documented, accepted by the owner's rule): the owner is sometimes asked to repeat; a barge-in while Velora talks is always asked
 again (it cannot be scored); very short commands («بعدی») at the start of a session are asked again, and if still too short, ignored — say a full
@@ -85,3 +89,27 @@ with a note naming the question.
 ## Standing rule for agents
 Prefer general rules over special cases; add a case only with evidence (a log line) and only inside the rule table of this document, with a row in
 the table-driven test.
+
+## 5. One rule for the length of quick spoken answers — `QuickSpeech.fit` (`Policy2328.kt`, 2.32.8)
+Applied to the spoken text of every quick-route `finish` (the chat keeps the full text). Evidence: 2.32.7 log 19:20:59 / 19:21:39 (128-char list,
+12.9 s, twice).
+
+| spoken text | result |
+|---|---|
+| ≤ 14 words | unchanged |
+| several sentences, > 14 words | whole sentences from the start while the total ≤ 14 (at least one) |
+| first sentence > 14 words and a list (≥ 4 items split by «،»/«,») | first 3 items + «و چند کار دیگه.» |
+| first sentence > 14 words, no list | that sentence only (no mid-clause cut) |
+
+## 6. One self-echo rule — `SelfEcho.isEcho` (`SelfEcho.kt`, 2.32.8 order + thresholds)
+Decided **first**, right after STT, for any clip recorded while Velora was speaking (normal turn and during a task), before the voice gate, the
+cancel rule and every command detector. Reference: the sentence being spoken at the cut and the whole last reply.
+
+| transcript | echo if (in-order share of Velora's words) |
+|---|---|
+| < 3 words | never (users really say «یه لحظه») |
+| 3–7 words | ≥ 80 % |
+| ≥ 8 words | ≥ 60 % (long echo transcripts mishear words; log 19:21:16 ≈ 70 %) |
+
+Tokens match across ZWNJ and a shared prefix of ≥ 3 letters («برنامه ها» = «برنامه‌ها»). Echo ⇒ dropped silently, no re-ask, the cut reply is
+replayed. The barge-in decision itself (`BargeVad` + `NearEndDetector`) uses a wide echo window until the echo delay is measured in that capture.

@@ -191,9 +191,11 @@ class Policy2327Test {
         val table = listOf(
             L("جانم؟", SelfLine.Purpose.GREETING, true),
             L("بله، بفرمایید.", SelfLine.Purpose.GREETING, true),
-            L("سلام، چه کاری انجام بدم؟", SelfLine.Purpose.GREETING, true),
-            L("جانم علی؟ بیدارم، بگو.", SelfLine.Purpose.GREETING, true, name),
-            L("سلام علی! چه خبر؟", SelfLine.Purpose.GREETING, true, name),
+            L("سلام، چه کاری انجام بدم؟", SelfLine.Purpose.GREETING, false),
+            // ۲.۳۲.۸: سلام فقط صدا زدن (≤ ۲ کلمه؛ لاگ ۲.۳۲.۷ ۱۹:۲۰:۳۶ «جانم؟ عصرت بخیر، بگو.» ۳٫۱ ثانیه) — این دو حالا رد می‌شوند
+            L("جانم علی؟ بیدارم، بگو.", SelfLine.Purpose.GREETING, false, name),
+            L("سلام علی! چه خبر؟", SelfLine.Purpose.GREETING, false, name),
+            L("جانم علی؟", SelfLine.Purpose.GREETING, true, name),
             // باگ ۲: سؤال بله/نه با گیومه، متن خام حافظه، جمله‌ی بلند
             L("جانم؟ دوباره «آهنگ» بذارم؟", SelfLine.Purpose.GREETING, false, listOf(SelfLine.Slot(SelfLine.SlotKind.FREE, "آهنگ"))),
             L("جانم؟ دوباره آهنگ بذارم؟", SelfLine.Purpose.GREETING, false),
@@ -228,7 +230,7 @@ class Policy2327Test {
                 val c = ContextGreeting.Ctx(now, hour, now - 20 * h, name, song, if (song != null) now - h else 0L, "مریم", now - 60_000L,
                     topic, if (topic != null) now - h else 0L, formal = formal)
                 val cands = ContextGreeting.candidates(c)
-                assertTrue(cands.isNotEmpty())
+                // ۲.۳۲.۸: با سلامِ ≤ ۲ کلمه بیشتر سلام‌های زمینه‌ای کنار می‌روند (خالی ⇒ سلام کوتاه عمومی)؛ هر چه بماند باید از قانون بگذرد
                 for (k in cands) {
                     assertFalse(k.shown, k.asks)
                     assertTrue(k.kind != ContextGreeting.Kind.SONG && k.kind != ContextGreeting.Kind.TOPIC && k.kind != ContextGreeting.Kind.PERSON)

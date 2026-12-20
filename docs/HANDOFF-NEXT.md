@@ -1,14 +1,32 @@
-# Velora — Handoff for the next agent (2026-12-20, main = 2.32.6; PR open for 2.32.7)
+# Velora — Handoff for the next agent (2026-12-20, main = 2.32.6; PR #21 open for 2.32.7 + 2.32.8)
 
-> **وضعیت:** `main` = ۲.۳۲.۶ (vc96). **۲.۳۲.۷ (vc97)** روی شاخه‌ی `hark-2.32.7` با PR به main — **merge فقط با تأیید صریح صاحب پروژه برای همین نسخه.**
-> **۲.۳۲.۷:** چهار قانون کلی با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md`): (۱) یک دروازه‌ی صدا `OwnerGate` برای همه‌ی مسیرها — «نامطمئن»
-> هرگز «صاحب گوشی» نیست (یک بار «صدات رو درست نشناختم؛ یه بار دیگه بگو.»، بعد نادیده)، صدای اسم دیگر به دستور چسبانده نمی‌شود؛
-> (۲) `SelfLine` برای هر جمله‌ی خود ولورا (بی سؤال بله/نه، بی متن خام حافظه، کوتاه)؛ (۳) همان `ActionSafety` (+ نوبت بیدارباشِ روی پخش)؛
-> (۴) `CancelRule` پیش از هر تشخیص دستور («آهنگ نذار» ⇒ «باشه.»، وسط کار هم لغو محلی). + ۶ باگ ممیزی. جزئیات، اثبات‌شده/فرضیه، کارهای
-> انجام‌نشده و آزمون گوشی (با آزمون نفر دوم): `docs/specs/device-2.32.6-fixes.md` (تست `Policy2327Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.**
+> **وضعیت:** `main` = ۲.۳۲.۶ (vc96). **۲.۳۲.۸ (vc98)** روی همان شاخه‌ی `hark-2.32.7` (PR #21، بالای ۲.۳۲.۷) — **merge فقط با تأیید صریح صاحب پروژه.**
+> **۲.۳۲.۸ (رفع‌های لاگ گوشی ۲.۳۲.۷، ۱۹:۲۰–۱۹:۲۳):** (B) قطع کاذب با صدای خود ولورا: پنجره‌ی پهن تشخیص صدای کاربر تا قفل تأخیر پژواک، توقف
+> واقعی TTS (ماشین حالت با حالت لحظه‌ی تصمیم)، قانون پژواک پیش از هر قانون دیگر؛ (C) آلودگی صدا فقط از همین ضبط (نه پرچم گفت‌وگو)، «سارا»ی تنها
+> از دروازه نمی‌گذرد، امتیاز پذیرش روی آهنگ خود ولورا؛ (A) اسم بیدارباش جدا سنجیده (دستور کوتاه بعد از اسمِ تأییدشده)، صدای بلندِ آمیخته ⇒ «دوباره بگو»؛
+> آستانه پایین نیامد (0.14 احتمالاً صدای دیگری است — فرضیه)؛ (D) سلام ≤ ۲ کلمه، «دوباره بگو» محلی، اتصال گرم دور ریخته نمی‌شود — زمان رونویسی ابری
+> کم نشد؛ (E) قانون ۵ `QuickSpeech`. جزئیات، اثبات‌شده/فرضیه، آزمون گوشی: `docs/specs/device-2.32.7-fixes.md` (تست `Policy2328Test`). ظاهر دست
+> نخورده. **روی گوشی آزموده نشده.**
+> **۲.۳۲.۷:** چهار قانون کلی با یک نقطه‌ی تصمیم (`docs/specs/policy-rules.md`) — جزئیات `docs/specs/device-2.32.6-fixes.md`.
 
-**Next:** device test of 2.32.7 (device-2.32.6-fixes.md §8), then the "Not done" list there (§7). Owner's standing rule: general rules / single
-decision points (policy-rules.md), table-driven tests, no per-phrase special cases. Merge only with explicit approval per version.
+**Next:** device test of 2.32.8 (device-2.32.7-fixes.md §Phone test steps). Then: STT latency (streaming transcript / gate before STT), seed the
+echo delay from the last lock, owner decision on media control of Velora's own player without a voice check, merge `SttConfirm` into `ActionSafety`.
+Owner's standing rule: general rules / single decision points (policy-rules.md), table-driven tests, no per-phrase special cases.
+
+## 2.32.8 in one table (English)
+| what | where |
+|---|---|
+| Wide echo window until the echo delay is measured (false barge-in on own voice, delay 128 ms late) | `EchoCancel.kt` → `NearEndDetector.process(aligned)`, `HIST` 24, `AecStream.delayKnown`; `EchoReference.delayKnown`; `aligned=` in barge log |
+| TTS really stops on a confirmed barge-in when the reply started after the mic opened | `Duplex.kt` → `DuplexMachine.onset/confirmed(now, speakingNow)`; `AgentService.duplexListenOnce` (truthful log) |
+| Self-echo rule first (before the gate), long transcripts 60 %, tolerant tokens | `SelfEcho.isEcho(t, spoken, lastReply)`; `AgentService` (after STT; `decideDuringTask`) |
+| Contamination only from this capture; other-app playback flag; session `unreliable` removed | `ClipAudit.forTurn(…, otherAudio)`, `Clip.ownPlaybackOnly`; `AudioCapture.Result.otherAudio`; `AgentService.secDropped` |
+| VERIFIED over Velora's own music counts; mixed long clips are not "other voice"; wake name scored on its own | `OwnerGate.Input.ownPlaybackOnly/mixedSpeakers/wakeNameVerified`, `evidence`, `decide`; `VoiceSecurityHub.compute/decideTurn`; `SpeechSpan.halfSplit`; `AgentService` (`wakeNameCheck`) |
+| Name-only turn mid-session not gated | `AgentService` (`nameOnlyMid`) |
+| Greeting ≤ 2 words; re-ask lines cached/local; prewarm keeps the connection | `SelfLine.MAX_GREETING_WORDS`; `WakeGreeting` id 5; `AgentService.greet/sayFallback/prefetchGreetings`; `GeminiClient.prewarm/lastPrewarmOkAt` |
+| Rule 5: short quick spoken answers | `Policy2328.kt` → `QuickSpeech`; `AgentRunner` finish |
+| Tests | `Policy2328Test` (gate rows + exhaustive, ClipAudit, SelfEcho, DuplexMachine, NearEnd synthetic, QuickSpeech, greeting, name-only, halfSplit); `Policy2327Test` greeting rows |
+
+---
 
 ## 2.32.7 in one table (English)
 | what | where |

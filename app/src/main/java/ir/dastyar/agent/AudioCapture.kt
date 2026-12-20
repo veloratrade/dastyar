@@ -42,6 +42,8 @@ object AudioCapture {
         @Volatile var ownAudioMs: Long = 0L
         /** ۲.۳۲.۲: سکوت پایانی که ضبط برای تشخیص پایان حرف منتظر ماند (StageTiming) */
         @Volatile var endSilenceMs: Long = 0L
+        /** ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط شنیدنی بود */
+        @Volatile var otherAudio: Boolean = false
         /** ۲.۳۲.۲: هم‌زمان با گفتن ولورا ضبط شد (حرف وسط جواب) */
         val bargeIn get() = heardMsAtBarge >= 0 || spokenAtBarge.isNotBlank()
     }
@@ -130,6 +132,8 @@ object AudioCapture {
                     idx++; continue
                 }
                 MicPolicy.markWorking(src)
+                // ۲.۳۲.۸: صدای اپ دیگری (بی مرجع پژواک) در همین ضبط شنیدنی ماند (مکثش نکردیم) ⇒ برای سنجش صدا آلوده (ClipAudit)
+                a.result?.otherAudio = otherAudible && !otherPausedByUs
                 return@withContext a.result
             }
             AudioDiag.log("turn", "no microphone source delivered audio")
@@ -531,13 +535,13 @@ object AudioCapture {
                     val f = BargeVad.Frame(rms, raw, ref, BargeVad.zcr(buf, n), ttsAec.used || ownAec.used, erleNow ?: Double.NaN, near)
                     // ۲.۳۲.۶ (A): صدای خود ولورا که در مرجع نیست (امضای «پایان کار») یا ۸۰۰ میلی‌ثانیه‌ی اول حرفش بی مرجع زنده: شروع حرف پذیرفته نمی‌شود
                     val held = selfHold(ref)
-                    if (held && !heldLogged) { heldLogged = true; AudioDiag.log(tag, "onset hold: Velora's own sound (earcon until +${Sounds.ownSoundUntil - System.currentTimeMillis()}ms, ref=${ref.toInt()}, speaking ${try { System.currentTimeMillis() - DastyarApp.app.speaker.speakStartedAt } catch (_: Throwable) { -1 }}ms) → no barge-in yet") }
+                    if (held && !heldLogged) { heldLogged = true; AudioDiag.log(tag, "onset hold: Velora's own sound (earcon ${Sounds.ownSoundUntil.let { u -> if (u <= 0L) "none" else "until +${u - System.currentTimeMillis()}ms" }}, ref=${ref.toInt()}, speaking ${try { System.currentTimeMillis() - DastyarApp.app.speaker.speakStartedAt } catch (_: Throwable) { -1 }}ms) → no barge-in yet") }
                     val ev = if (held) BargeVad.Event.NONE else vad.feed(f)
                     if (ref > BargeVad.REF_ACTIVE) { if (vad.lastMode == BargeVad.Mode.FEATURE) featureFrames++ else energyFrames++ }
                     if (ev != BargeVad.Event.NONE && events++ < 30)
                         AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} raw=${raw.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} voiced=${vad.voicedMs}ms/${vad.windowMs}ms " +
                             "zcr=${"%.2f".format(f.zcr)} coupling=${"%.2f".format(vad.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""} mode=${vad.lastMode.name.lowercase()}" +
-                            (if (near != null) " nearEnd=$near" else "") +
+                            (if (near != null) " nearEnd=$near aligned=${if (ttsAec.used) ttsAec.delayKnown else ownAec.delayKnown}" else "") +
                             (if (ev == BargeVad.Event.CANCEL) " (no voiced frame for ${vad.hangoverMs}ms; last reject=${vad.lastReject})" else ""))
                     when (ev) {
                         BargeVad.Event.ONSET -> { stats.onsets++; onsetAt = System.currentTimeMillis() - vad.sinceOnsetMs; onOnset() }

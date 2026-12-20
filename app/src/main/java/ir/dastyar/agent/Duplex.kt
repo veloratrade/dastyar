@@ -90,8 +90,9 @@ class DuplexMachine {
     fun assistantSpeaking(on: Boolean) { speaking = on; if (!listeningForUser() && state != State.CAPTURED) state = base() }
     fun taskRunning(on: Boolean) { working = on; if (!listeningForUser() && state != State.CAPTURED) state = base() }
 
-    /** شروع احتمالی حرف کاربر */
-    fun onset(now: Long): Effect {
+    /** شروع احتمالی حرف کاربر. [speakingNow]: ولورا همین لحظه حرف می‌زند؟ (۲.۳۲.۸: حالت لحظه‌ی تصمیم، نه حالت لحظه‌ی باز شدن میکروفون) */
+    fun onset(now: Long, speakingNow: Boolean = speaking): Effect {
+        assistantSpeaking(speakingNow)
         if (state != State.SPEAKING && state != State.WORKING) return Effect.NONE
         onsetAt = now
         val wasSpeaking = state == State.SPEAKING
@@ -106,9 +107,14 @@ class DuplexMachine {
         return if (speaking) Effect.UNDUCK else Effect.NONE
     }
 
-    /** حرف پیوسته‌ی کاربر تأیید شد: TTS همین حالا قطع می‌شود */
-    fun confirmed(now: Long): Effect {
+    /**
+     * حرف پیوسته‌ی کاربر تأیید شد: TTS همین حالا قطع می‌شود. [speakingNow] حالتِ همین لحظه (۲.۳۲.۸): لاگ ۱۹:۲۱:۰۴ ۲.۳۲.۷ — میکروفون
+     * «وسط کار» باز شد (ولورا هنوز ساکت)، جواب ۳ ثانیه بعد شروع شد و این ماشین هنوز «WORKING» بود ⇒ STOP_TTS برنگشت، صدای ولورا ۸ ثانیه‌ی
+     * دیگر ادامه داشت و همان ضبط شد، در حالی که لاگ «voice stopped at 78%» می‌نوشت.
+     */
+    fun confirmed(now: Long, speakingNow: Boolean = speaking): Effect {
         if (state == State.INTERRUPTED || state == State.CAPTURED) return Effect.NONE
+        speaking = speakingNow
         if (onsetAt == 0L || state != State.USER_ONSET) onsetAt = now
         state = State.INTERRUPTED
         cutSpeech = speaking
