@@ -132,22 +132,30 @@ class V2271Test {
         return SpeakerVerify.Profile(v)
     }
 
-    @Test fun weakProfileRejectsOnlyFarBelowOwnSpread() {
-        val p = profileWithPairwise(0.41)
+    // ۲.۳۲: آستانه‌ها از امتیاز «یکی‌بیرون» نمونه‌ها (نه شباهت دوبه‌دو با کف ۰٫۴۵ که خودِ صاحب گوشی را رد می‌کرد)
+    @Test fun weakLegacyProfileIsFlaggedAndThresholdsComeFromItsOwnSpread() {
+        val p = SpeakerVerify.Profile(profileWithPairwise(0.41).enrolled, version = 1)
         assertEquals(0.41, SpeakerVerify.pairwise(p.enrolled).average(), 1e-3)
+        assertTrue(p.legacy)                 // نمایه‌ی ۴ نمونه‌ای ۲.۲۷–۲.۳۱ ⇒ «ثبت دوباره» پیشنهاد می‌شود
         assertTrue(SpeakerVerify.weak(p))
-        assertEquals(0.45, SpeakerVerify.acceptThreshold(p), 1e-9)
-        assertEquals(0.26, SpeakerVerify.rejectThreshold(p), 1e-3)
-        assertEquals(SpeakerVerify.Verdict.UNSURE, SpeakerVerify.decide(0.29, 90, p))   // صاحب گوشی در لاگ
-        assertEquals(SpeakerVerify.Verdict.VERIFIED, SpeakerVerify.decide(0.49, 129, p))
+        val c = SpeakerVerify.calibrate(p)
+        // هر نمونه نسبت به سه تای دیگر: 0.7×cos(مرکز) + 0.3×max = 0.7×0.526 + 0.3×0.41
+        assertEquals(0.7 * 1.23 / kotlin.math.sqrt(9 * 0.41 + 3 * 0.59) + 0.3 * 0.41, c.mean, 1e-3)
+        assertEquals((c.mean - SpeakerVerify.ACCEPT_K * SpeakerVerify.SD_FLOOR).coerceIn(p.params.acceptMin, p.params.acceptMax), c.accept, 1e-9)
+        assertEquals(c.accept - p.params.rejectMargin, c.reject, 1e-9)
+        assertTrue("old 0.45 floor sat above the owner's own spread", c.accept < 0.45)
+        assertEquals(SpeakerVerify.Verdict.VERIFIED, SpeakerVerify.decide(c.accept + 0.01, 129, p))
+        assertEquals(SpeakerVerify.Verdict.UNSURE, SpeakerVerify.decide(c.accept - 0.05, 129, p))
         assertEquals(SpeakerVerify.Verdict.REJECTED, SpeakerVerify.decide(0.10, 200, p))
     }
 
-    @Test fun strongProfileKeepsOldRejectBand() {
-        val p = profileWithPairwise(0.75)
+    @Test fun strongV2ProfileIsNotWeak() {
+        val v = profileWithPairwise(0.75).enrolled
+        val p = SpeakerVerify.Profile(v + v.map { x -> x.copyOf() }, engine = SpkEngines.CAMPP)
+        assertFalse(p.legacy)
         assertFalse(SpeakerVerify.weak(p))
         val acc = SpeakerVerify.acceptThreshold(p)
-        assertEquals(acc - SpeakerVerify.REJECT_MARGIN, SpeakerVerify.rejectThreshold(p), 1e-9)
+        assertEquals(maxOf(acc - p.params.rejectMargin, p.params.rejectFloor), SpeakerVerify.rejectThreshold(p), 1e-9)
     }
 
     @Test fun offReasons() {

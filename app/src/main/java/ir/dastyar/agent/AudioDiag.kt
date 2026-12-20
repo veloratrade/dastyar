@@ -66,9 +66,12 @@ object AudioDiag {
             // ۲.۲۷.۱: وضعیت تشخیص صدا در سرِ گزارش (چرا «speaker=OFF»)
             try {
                 val vp = SpeakerVerify.decode(p.voiceprint)
-                append("security: speakerVerify=${p.speakerVerify} enrolled=${!vp.isEmpty} samples=${vp.enrolled.size}+${vp.adapted.size} " +
-                    "model=${SpeakerModelFiles.isReady(ctx)} antiReplay=${p.antiReplay} lockStrict=${p.lockStrict}" +
-                    (if (!vp.isEmpty) " thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(vp))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(vp))}${if (SpeakerVerify.weak(vp)) " weak" else ""}" else "") + "\n")
+                val cal = if (!vp.isEmpty) SpeakerVerify.calibrate(vp) else null
+                fun f(x: Double) = "%.2f".format(java.util.Locale.US, x)
+                append("security: ownerLock(speakerVerify)=${p.speakerVerify} enrolled=${!vp.isEmpty} engine=${vp.engine} v${vp.version}${if (vp.legacy) "(legacy: re-enroll)" else ""} samples=${vp.enrolled.size}+${vp.adapted.size} " +
+                    "model=${SpeakerEmbedder.engineReady(ctx, vp.engine)} antiReplay=${p.antiReplay} lockStrict=${p.lockStrict}" +
+                    (if (cal != null) " accept=${f(cal.accept)} reject=${f(cal.reject)} loo=${f(cal.mean)}±${f(cal.sd)}${if (SpeakerVerify.weak(vp)) " weak" else ""}" else "") +
+                    (try { AgentService.instance?.security?.guest?.let { g -> " guest=${g.phase}${if (g.active()) " left=${g.remainingMs() / 1000}s" else ""}" } ?: "" } catch (_: Throwable) { "" }) + "\n")
             } catch (_: Throwable) {}
             append("player: active=${LocalPlayer.active} playing=${LocalPlayer.isPlaying()} engine=${LocalPlayer.engineName()} held=${LocalPlayer.heldForListening}\n")
             // ۲.۳۰.۲: کرش‌ها و خطاهای گرفته‌شده (CrashLog) و وضعیت سرویس دسترس‌پذیری

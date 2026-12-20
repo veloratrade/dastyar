@@ -112,7 +112,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     suspend fun run(request: String, fromApp: Boolean, hint: String = "") {
         val myGen = runGen.incrementAndGet()
-        val memOn = prefs.memoryEnabled
+        // ۲.۳۲: درخواست مهمان (قفل صدای صاحب گوشی): حافظه‌ی صاحب گوشی نه خوانده و نه نوشته می‌شود
+        val memOn = prefs.memoryEnabled && !service.security.current.guest
         if (memOn) mem.beginTurn(request)
         try {
             runInner(request, fromApp, hint, memOn)
@@ -219,7 +220,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val turnStart = System.currentTimeMillis()
 
         // ۲.۳۰: اصلاح تلفظ («ولورا رو وِلورا بخون») بی فراخوانی مدل؛ در واژه‌نامه‌ی تلفظ ذخیره می‌شود (فقط متن گفتاری عوض می‌شود)
-        if (!continuing && prefs.naturalTalk) PronunciationLearn.parse(request)?.let { (w, sp) ->
+        if (!continuing && prefs.naturalTalk && !service.security.current.guest) PronunciationLearn.parse(request)?.let { (w, sp) ->
             val d = PronunciationDict.decode(prefs.pronunciationDict); d.put(w, sp); prefs.pronunciationDict = d.encode()
             AudioDiag.log("speech", "pronunciation rule saved (${d.user.size} rules)")
             val (text, spk) = PronunciationLearn.reply(w, sp)

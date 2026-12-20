@@ -1,4 +1,34 @@
-# Velora — Handoff for the next agent (after 2.31.0, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.32.0, 2026-12-20)
+
+> **۲.۳۲.۰ (versionCode 90), قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای:** با کلید موجود «فقط به صدای من جواب بده» ولورا به هیچ صدای
+> دیگری جواب نمی‌دهد (بیدارباش پیش از بوق، هر نوبت، حرف وسط کار، جواب آره/نه)؛ صدای ناشناس بی‌صدا نادیده و فقط در «عیب‌یابی صدا»
+> (`owner-lock`) ثبت می‌شود. «به این صدا جواب بده» (فقط صاحب گوشیِ تأییدشده) صدای بعدی را ۵ دقیقه مجاز می‌کند؛ «دیگه به اون جواب نده»
+> لغوش می‌کند. موتور اصلی بردار صدا CAM++ روی sherpa-onnx شد (Vosk فقط پشتیبان)، ثبت صدا ۸ جمله، آستانه برای هر کاربر از پراکندگی
+> نمونه‌های خودش. **کاربر باید دوباره صدا ثبت کند.** ظاهر صفحه‌ی اصلی/گفت‌وگو/تنظیمات دست نخورده (فقط متن صفحه‌ی ثبت صدا).
+> گزارش کامل و سنجش‌ها: `docs/specs/voice-lock-2.32.0.md`. **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR به main — **هرگز merge نکن.**
+
+## 2.32.0 in one table
+| what | where |
+|---|---|
+| Design, root cause of weak scores, measured FRR/FAR, thresholds, user steps | `docs/specs/voice-lock-2.32.0.md` |
+| Pure logic: grant/revoke parser, 5-min pass (injectable clock), gate, guest policy, engine params, speech span | `OwnerLock.kt` (`GuestCommand`, `GuestPass`, `OwnerGate`, `GuestPolicy`, `SpkEngines`, `SpeechSpan`) |
+| Scoring/thresholds (centroid+max fusion, leave-one-out calibration, v2 profile `2#engine#…`) | `VoiceSecurity.kt` → `SpeakerVerify` |
+| CAM++ engine (sherpa-onnx AAR in `app/libs`, model download + SHA-256), Vosk fallback, hub wiring, guest timer | `SpeakerId.kt` (`SherpaSpeaker`, `SpeakerEmbedder.embedFor`, `VoiceSecurityHub.decideTurn/wakeHitIgnored/confirmAccepted/gate`) |
+| Wake-hit check before beep | `WakeWordService` (`hitCheckPending/hitIgnored`) |
+| Turn gating, guest commands, expiry speech | `AgentService` (`secDropped`, `guestCommandReply`, `onGuestEvent`, `decideDuringTask`, `listenYesNo(ownerOnly)`) |
+| 8-phrase enrolment | `VoiceEnrollActivity` |
+| Offline evaluation scripts + raw results | `skills/tools/voiceprint_eval/` |
+| Tests | 808 JVM tests / 88 classes green (new `OwnerLock232Test`, 22 tests); ICU check 251 literals + 78 static, 0 bad |
+
+### Device check for 2.32.0
+Re-enrol (8 phrases) → «آزمایش» a few sentences (look at «مرز پذیرش») → with «فقط به صدای من جواب بده» on: owner wake + commands;
+another person says the wake word / a command (no beep or silence, nothing spoken; log `owner-lock … IGNORED`); owner «به این صدا جواب
+بده» → guest asks the time / music → answered; guest «به علی زنگ بزن» → Velora asks the owner; after 5 min the expiry sentence; owner
+«دیگه به اون جواب نده». Send «کپی گزارش صدا» (look for `engine=campplus-zh-en-v1`, `accept=`, `owner-lock`).
+
+---
+
+## (previous) after 2.31.0
 
 > **۲.۳۱.۰ (versionCode 89), بازبینی پایداری بعد از ۲.۳۰.۱:** علت کرش‌های پشت‌سرهم ۲.۳۰.۱ و پیام «دسترسی را روشن کن» در حالی که
 > روشن بود، یک regex با «}» آزاد در `SpeechClean.kt` بود (JVM می‌پذیرد، ICU اندروید نه ⇒ سرویس دسترس‌پذیری می‌مرد و «روشن ولی قطع»

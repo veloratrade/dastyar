@@ -16,29 +16,47 @@ import kotlin.math.sqrt
  * تصمیم نهایی هر نوبت در [VoiceTrust].
  */
 
-/** #10: مقایسه‌ی بردار صدای گوینده با صدای ثبت‌شده‌ی صاحب گوشی. */
+/**
+ * #10: مقایسه‌ی بردار صدای گوینده با صدای ثبت‌شده‌ی صاحب گوشی.
+ *
+ * ۲.۳۲ (docs/specs/voice-lock-2.32.0.md): امتیاز = ترکیب شباهت به «مرکز» نمونه‌ها (میانگین بردارهای یکه) و بیشترین شباهت به یک نمونه؛
+ * آستانه‌ها از پراکندگی خود نمونه‌های ثبت (امتیاز «یکی‌بیرون»، leave-one-out) برای همین کاربر ساخته می‌شوند، نه از یک عدد ثابت.
+ * قبلاً (۲.۲۷–۲.۳۱) امتیاز میانگین دو شباهت بیشتر بود و آستانه = میانگین شباهت دوبه‌دو − ۰٫۱۲ با کف ۰٫۴۵؛ با این مدل
+ * (x-vector تلفنی ۸ کیلوهرتزی Vosk) امتیاز واقعی صاحب گوشی روی جمله‌های ۱ تا ۳ ثانیه‌ای اغلب ۰٫۳ تا ۰٫۵ است، پس کف ۰٫۴۵ خودِ
+ * صاحب گوشی را رد/نامطمئن می‌کرد (لاگ ۲.۲۹.x: ۰٫۲۹–۰٫۴۵).
+ */
 object SpeakerVerify {
     enum class Verdict { OFF, UNAVAILABLE, VERIFIED, UNSURE, REJECTED }
 
-    /** کمتر از این تعداد قاب (۱۰ میلی‌ثانیه‌ای) برای بردار صدا قابل اعتماد نیست؛ نتیجه حداکثر «نامطمئن» است */
+    /** کمتر از این تعداد قاب (۱۰ میلی‌ثانیه‌ای) گفتار، بردار صدا قابل اعتماد نیست؛ نتیجه حداکثر «نامطمئن» است (مگر از آستانه بالاتر باشد) */
     const val MIN_FRAMES = 80
-    /** نمونه‌های ثبت صدا */
-    const val ENROLL_SAMPLES = 4
-    /** کمترین شباهت هر نمونه‌ی ثبت با بقیه (کمتر = نمونه‌ی خراب/صدای دیگر) */
-    const val ENROLL_MIN_SIM = 0.35
-    /** آستانه‌ی پیش‌فرض و بازه‌ی مجاز آستانه‌ی تطبیقی (اندازه‌ها: هم‌گوینده ~۰٫۶–۰٫۸، گوینده‌ی دیگر ~۰٫۳۳ میانگین؛ vosk-model-spk-0.4) */
-    const val DEFAULT_ACCEPT = 0.55
-    const val ACCEPT_MIN = 0.45
-    const val ACCEPT_MAX = 0.62
-    /** زیر «آستانه − این مقدار» رد می‌شود؛ بین دو مقدار «نامطمئن» */
-    const val REJECT_MARGIN = 0.12
+    /** ۲.۳۲: نمونه‌های ثبت صدا (قبلاً ۴): چند جمله، فاصله‌ها و مسیرهای میکروفون مختلف */
+    const val ENROLL_SAMPLES = 8
+    /** کمترین تعداد نمونه‌ی سالم برای ساختن نمایه */
+    const val ENROLL_MIN_SAMPLES = 4
+    /** کمترین گفتار هر نمونه‌ی ثبت (قاب) */
+    const val ENROLL_MIN_FRAMES = 120
+    /** کمترین شباهت هر نمونه‌ی ثبت به بقیه (کمتر = نمونه‌ی خراب/صدای دیگر) */
+    const val ENROLL_MIN_SIM = 0.15
+    /** وزن شباهت به مرکز در امتیاز ترکیبی (بقیه: بیشترین شباهت به یک نمونه) */
+    const val FUSE_W = 0.7
+    /** آستانه‌ی پذیرش = میانگین امتیاز یکی‌بیرون − K × انحراف معیار، در بازه‌ی مجاز موتور ([SpkEngines.params]) */
+    const val ACCEPT_K = 2.0
+    const val SD_FLOOR = 0.04
+    val DEFAULT_ACCEPT get() = SpkEngines.CAMPP_PARAMS.defaultAccept
+    val REJECT_FLOOR get() = SpkEngines.CAMPP_PARAMS.rejectFloor
     /** نمونه‌های تطبیقی (نوبت‌هایی که با فاصله‌ی زیاد تأیید شدند و گوشی باز بود) */
-    const val ADAPT_MAX = 6
-    const val ADAPT_MARGIN = 0.10
+    const val ADAPT_MAX = 8
+    const val ADAPT_MARGIN = 0.08
+    /** موتور نمایه‌های قدیمی (۲.۲۷–۲.۳۱) */
+    const val LEGACY_ENGINE = SpkEngines.VOSK
 
-    class Profile(val enrolled: List<FloatArray>, val adapted: List<FloatArray> = emptyList()) {
+    class Profile(val enrolled: List<FloatArray>, val adapted: List<FloatArray> = emptyList(), val version: Int = 2, val engine: String = LEGACY_ENGINE) {
+        val params get() = SpkEngines.params(engine)
         val all get() = enrolled + adapted
         val isEmpty get() = enrolled.isEmpty()
+        /** نمایه‌ی ۲.۲۷–۲.۳۱ (۴ نمونه، بدون شناسه‌ی موتور): کار می‌کند، ولی ثبت دوباره پیشنهاد می‌شود */
+        val legacy get() = version < 2
     }
 
     fun cosine(a: FloatArray, b: FloatArray): Double {
@@ -61,56 +79,80 @@ object SpeakerVerify {
         return out to frames
     }
 
-    /** شباهت یک بردار به نمایه: میانگین دو شباهت بیشتر (یک نمونه‌ی خوب تنها کافی نیست، یک نمونه‌ی بد هم همه‌چیز را خراب نمی‌کند) */
-    fun score(v: FloatArray, p: Profile): Double {
-        val s = p.all.map { cosine(v, it) }.sortedDescending()
-        if (s.isEmpty()) return 0.0
-        return if (s.size == 1) s[0] else (s[0] + s[1]) / 2
+    /** مرکز نمونه‌ها: میانگین بردارهای یکه (هر نمونه هم‌وزن)، دوباره یکه */
+    fun centroid(v: List<FloatArray>): FloatArray? {
+        val ok = v.filter { it.isNotEmpty() }
+        if (ok.isEmpty()) return null
+        val dim = ok[0].size
+        val c = DoubleArray(dim)
+        for (x in ok) {
+            if (x.size != dim) continue
+            var n = 0.0; for (e in x) n += e.toDouble() * e
+            n = sqrt(n); if (n <= 0) continue
+            for (i in 0 until dim) c[i] += x[i] / n
+        }
+        var n = 0.0; for (e in c) n += e * e
+        n = sqrt(n); if (n <= 0) return null
+        return FloatArray(dim) { (c[it] / n).toFloat() }
     }
 
-    /** شباهت‌های دوبه‌دوی نمونه‌های ثبت */
+    /** امتیاز ترکیبی یک بردار نسبت به چند نمونه: FUSE_W × شباهت به مرکز + (۱ − FUSE_W) × بیشترین شباهت به یک نمونه */
+    fun fused(v: FloatArray, samples: List<FloatArray>): Double {
+        if (samples.isEmpty()) return 0.0
+        val c = centroid(samples) ?: return 0.0
+        val mx = samples.maxOf { cosine(v, it) }
+        return FUSE_W * cosine(v, c) + (1 - FUSE_W) * mx
+    }
+
+    /** شباهت یک بردار به نمایه (نمونه‌های ثبت + تطبیقی) */
+    fun score(v: FloatArray, p: Profile): Double = if (p.isEmpty) 0.0 else fused(v, p.all)
+
+    /** شباهت‌های دوبه‌دوی نمونه‌های ثبت (برای لاگ و پیدا کردن نمونه‌ی خراب) */
     fun pairwise(v: List<FloatArray>): List<Double> {
         val out = ArrayList<Double>()
         for (i in v.indices) for (j in i + 1 until v.size) out.add(cosine(v[i], v[j]))
         return out
     }
 
-    /** آستانه‌ی پذیرش از روی یکدستی نمونه‌های ثبت (صدای ثبت‌شده در محیط پرنویز آستانه‌ی پایین‌تری می‌گیرد، در بازه‌ی مجاز) */
-    fun acceptThreshold(p: Profile): Double {
-        val pw = pairwise(p.enrolled)
-        if (pw.isEmpty()) return DEFAULT_ACCEPT
-        val mean = pw.average()
-        return (mean - 0.12).coerceIn(ACCEPT_MIN, ACCEPT_MAX)
+    /** امتیاز «یکی‌بیرون» هر نمونه‌ی ثبت: همان امتیازی که اگر آن جمله یک نوبت تازه بود می‌گرفت */
+    fun looScores(v: List<FloatArray>): List<Double> {
+        if (v.size < 2) return emptyList()
+        return v.indices.map { i -> fused(v[i], v.filterIndexed { j, _ -> j != i }) }
     }
 
-    /**
-     * ۲.۲۷.۱: مرز «رد» (کنار گذاشتن نوبت) نسبت به یکدستیِ خود نمونه‌های ثبت، نه فقط آستانه‌ی پذیرش.
-     * لاگ ۲.۲۷.۰ (SM-A266B): ثبت با میانگین شباهت ۰٫۴۱ و کمینه‌ی ۰٫۳۳ → آستانه‌ی ۰٫۴۵ (کف بازه) و رد زیر ۰٫۳۳؛ صاحب گوشی با
-     * امتیاز ۰٫۲۹ دو بار «REJECTED» شد و دستورش (۱۷:۰۸:۳۸، ۱۷:۰۹:۰۱) دور ریخته شد. وقتی نمونه‌های خود صاحب گوشی با هم فقط ۰٫۳۳
-     * شبیه‌اند، امتیاز ۰٫۲۹ «صدای دیگر» را ثابت نمی‌کند. حالا رد فقط زیر min(آستانه − ۰٫۱۲، کمینه‌ی شباهت نمونه‌ها − ۰٫۱۵)؛
-     * پذیرش (VERIFIED، که روی صفحه‌ی قفل تماس را آزاد می‌کند) همان قبلی می‌ماند.
-     */
-    fun rejectThreshold(p: Profile): Double {
-        val acc = acceptThreshold(p)
-        val pw = pairwise(p.enrolled)
-        val byAcc = acc - REJECT_MARGIN
-        if (pw.isEmpty()) return byAcc
-        return minOf(byAcc, pw.min() - ENROLL_SPREAD).coerceAtLeast(REJECT_FLOOR)
-    }
-    const val ENROLL_SPREAD = 0.15
-    const val REJECT_FLOOR = 0.10
-    /** نمایه‌ای که نمونه‌هایش با هم کمتر از این شبیه‌اند «ضعیف» است (پیشنهاد ثبت دوباره در جای آرام) */
-    const val WEAK_PROFILE_MEAN = 0.50
+    class Calib(val mean: Double, val sd: Double, val accept: Double, val reject: Double)
 
-    fun weak(p: Profile): Boolean { val pw = pairwise(p.enrolled); return pw.isNotEmpty() && pw.average() < WEAK_PROFILE_MEAN }
+    /** آستانه‌های همین کاربر از پراکندگی نمونه‌های ثبتش */
+    fun calibrate(p: Profile): Calib {
+        val k = p.params
+        val g = looScores(p.enrolled)
+        if (g.isEmpty()) return Calib(Double.NaN, Double.NaN, k.defaultAccept, maxOf(k.defaultAccept - k.rejectMargin, k.rejectFloor))
+        val mean = g.average()
+        val sd = maxOf(sqrt(g.sumOf { (it - mean) * (it - mean) } / g.size), SD_FLOOR)
+        val acc = (mean - ACCEPT_K * sd).coerceIn(k.acceptMin, k.acceptMax)
+        return Calib(mean, sd, acc, maxOf(acc - k.rejectMargin, k.rejectFloor))
+    }
+
+    fun acceptThreshold(p: Profile): Double = calibrate(p).accept
+
+    /** مرز «رد»: زیر آن صدا آشکارا مال کس دیگری است؛ بین این و آستانه‌ی پذیرش «نامطمئن» */
+    fun rejectThreshold(p: Profile): Double = calibrate(p).reject
+
+    /** نمایه‌ی ضعیف: نمونه‌ها به هم کم شبیه‌اند (نویز، فاصله، صدای دیگر) یا نمایه‌ی قدیمی ۴ نمونه‌ای است */
+    fun weak(p: Profile): Boolean {
+        if (p.isEmpty) return false
+        if (p.legacy) return true
+        val c = calibrate(p)
+        return !c.mean.isNaN() && c.mean < p.params.weakLoo
+    }
 
     fun decide(score: Double, frames: Int, p: Profile): Verdict {
         if (p.isEmpty) return Verdict.OFF
-        val acc = acceptThreshold(p)
-        if (frames < MIN_FRAMES) return if (score >= acc) Verdict.VERIFIED else Verdict.UNSURE
+        val c = calibrate(p)
+        if (frames < MIN_FRAMES) return if (score >= c.accept) Verdict.VERIFIED else Verdict.UNSURE
         return when {
-            score >= acc -> Verdict.VERIFIED
-            score < rejectThreshold(p) -> Verdict.REJECTED
+            score >= c.accept -> Verdict.VERIFIED
+            score < c.reject -> Verdict.REJECTED
             else -> Verdict.UNSURE
         }
     }
@@ -126,22 +168,22 @@ object SpeakerVerify {
         else -> null
     }
 
-    /** نمونه‌ی ثبتی که به بقیه شبیه نیست (اندیس)، یا null اگر همه خوب‌اند */
+    /** نمونه‌ی ثبتی که به بقیه شبیه نیست (اندیس)، یا null اگر همه خوب‌اند. ۲.۳۲: با امتیاز یکی‌بیرون (هم کمینه‌ی مطلق، هم دور از بقیه) */
     fun badEnrollSample(v: List<FloatArray>): Int? {
-        if (v.size < 2) return null
-        var worst = -1; var worstSim = 2.0
-        for (i in v.indices) {
-            val m = v.indices.filter { it != i }.map { cosine(v[i], v[it]) }.average()
-            if (m < worstSim) { worstSim = m; worst = i }
-        }
-        return if (worstSim < ENROLL_MIN_SIM) worst else null
+        if (v.size < 3) return null
+        val g = looScores(v)
+        val worst = g.indices.minByOrNull { g[it] } ?: return null
+        val rest = g.filterIndexed { i, _ -> i != worst }
+        val m = rest.average()
+        val sd = maxOf(sqrt(rest.sumOf { (it - m) * (it - m) } / rest.size), SD_FLOOR)
+        return if (g[worst] < ENROLL_MIN_SIM || g[worst] < m - 3 * sd) worst else null
     }
 
-    /** نوبت تأییدشده با فاصله‌ی زیاد و گوشیِ باز: به نمونه‌های تطبیقی اضافه شود؟ */
-    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean): Boolean =
-        unlocked && frames >= MIN_FRAMES * 2 && !p.isEmpty && score >= acceptThreshold(p) + ADAPT_MARGIN
+    /** نوبت تأییدشده با فاصله‌ی زیاد، گفتار کافی و گوشیِ باز (و بدون مهمان فعال): به نمونه‌های تطبیقی اضافه شود؟ */
+    fun shouldAdapt(score: Double, frames: Int, p: Profile, unlocked: Boolean, guestActive: Boolean = false): Boolean =
+        unlocked && !guestActive && frames >= MIN_FRAMES * 2 && !p.isEmpty && score >= acceptThreshold(p) + ADAPT_MARGIN
 
-    fun adapt(p: Profile, v: FloatArray): Profile = Profile(p.enrolled, (p.adapted + v).takeLast(ADAPT_MAX))
+    fun adapt(p: Profile, v: FloatArray): Profile = Profile(p.enrolled, (p.adapted + v).takeLast(ADAPT_MAX), p.version, p.engine)
 
     /** خواندن «spk» و «spk_frames» از نتیجه‌ی JSON تشخیص‌گر Vosk */
     fun parseSpk(json: String?): Pair<FloatArray, Int>? {
@@ -155,18 +197,27 @@ object SpeakerVerify {
     }
 
     // ── ذخیره‌ی نمایه (متن ساده: نمونه‌ها با «;» و عددها با «,»؛ «|» جداکننده‌ی ثبت و تطبیقی)
+    // ۲.۳۲: پیشوند «2#<موتور>#»؛ بدون پیشوند = نمایه‌ی قدیمی (version 1)
     fun encode(p: Profile): String {
         fun e(l: List<FloatArray>) = l.joinToString(";") { v -> v.joinToString(",") { "%.5f".format(java.util.Locale.US, it) } }
-        return e(p.enrolled) + "|" + e(p.adapted)
+        val body = e(p.enrolled) + "|" + e(p.adapted)
+        return if (p.version >= 2) "2#${p.engine}#$body" else body
     }
 
     fun decode(s: String?): Profile {
         if (s.isNullOrBlank()) return Profile(emptyList())
+        var version = 1; var engine = LEGACY_ENGINE; var body: String = s
+        if (s.startsWith("2#")) {
+            val k = s.indexOf('#', 2)
+            if (k > 2) { version = 2; engine = s.substring(2, k); body = s.substring(k + 1) }
+        }
         fun d(t: String) = t.split(';').filter { it.isNotBlank() }.map { v -> v.split(',').mapNotNull { it.toFloatOrNull() }.toFloatArray() }.filter { it.isNotEmpty() }
-        val parts = s.split('|')
+        val parts = body.split('|')
         val en = d(parts[0]); val dim = en.firstOrNull()?.size ?: 0
         val ad = if (parts.size > 1) d(parts[1]).filter { it.size == dim } else emptyList()
-        return Profile(en.filter { it.size == dim }, ad)
+        // نمایه‌ی موتور دیگری (بردارها قابل مقایسه نیستند): خالی، یعنی «ثبت دوباره»
+        if (!SpkEngines.known(engine)) return Profile(emptyList(), emptyList(), version, engine)
+        return Profile(en.filter { it.size == dim }, ad, version, engine)
     }
 }
 
@@ -450,10 +501,12 @@ object VoiceTrust {
         /** ۲.۲۸: اجرای کار زمان‌بندی‌شده (نه نوبت صوتی/تایپی)؛ قاعده‌ی قفلش [LockTier.gateScheduled] است */
         val scheduled: Boolean = false,
         /** ۲.۲۸.۱: REJECTED با نمونه‌ی صدای ضعیف وسط گفت‌وگوی فعال → UNSURE (جواب داده می‌شود؛ کار حساس روی قفل باز کردن قفل می‌خواهد) */
-        val softened: Boolean = false
+        val softened: Boolean = false,
+        /** ۲.۳۲: نوبت از مهمانِ مجاز (قفل صدای صاحب گوشی روشن، اجازه‌ی ۵ دقیقه‌ای) — [GuestPolicy] */
+        val guest: Boolean = false
     ) {
         fun describe(): String = "speaker=$speaker${if (score.isNaN()) "" else " score=${"%.2f".format(java.util.Locale.US, score)}"} frames=$frames" +
-            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}${if (scheduled) " scheduled" else ""}${if (softened) " softened(weakProfile,inSession)" else ""}"
+            " replay=$replay${if (replayScore.isNaN()) "" else " replayScore=${"%.2f".format(java.util.Locale.US, replayScore)}"}${if (typed) " typed" else ""}${if (scheduled) " scheduled" else ""}${if (softened) " softened(weakProfile,inSession)" else ""}${if (guest) " guest" else ""}"
     }
 
     /**

@@ -417,7 +417,19 @@ class WakeWordService : Service() {
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
                             if (!final) { try { r.reset() } catch (_: Throwable) {}; voskSinceReset = 0L; voskSinceFinal = 0L }
                             afterFinals.clear()
-                            main.post { onWakeStart(music) }
+                            // ۲.۳۲: قفل صدای صاحب گوشی — پیش از بوق و گوی، صدای لحظه‌ی بیدارباش سنجیده می‌شود (روی رشته‌ی جدا؛
+                            // حلقه همچنان دستور را ضبط می‌کند). صدای آشکارا دیگر: بی‌صدا نادیده و حلقه از نو.
+                            val sec = try { AgentService.instance?.security } catch (_: Throwable) { null }
+                            if (sec != null && sec.lockOn()) {
+                                val hitPcm = cap.toByteArray()
+                                val m0 = music
+                                hitIgnored = false; hitCheckPending = true
+                                Thread {
+                                    val ign = try { sec.wakeHitIgnored(hitPcm) } catch (_: Throwable) { false }
+                                    if (ign) hitIgnored = true else main.post { onWakeStart(m0) }
+                                    hitCheckPending = false
+                                }.apply { name = "wake-owner-check" }.start()
+                            } else main.post { onWakeStart(music) }
                         } else if (final) {
                             // جمله تمام شد و کلمه در آن نبود: جمله‌ی بعد از نو
                             lead.clear(); repeat(minOf(3, utter.size)) { lead.addLast(utter.removeLast()) }; lead.reverse(); utter.clear()
@@ -432,6 +444,14 @@ class WakeWordService : Service() {
                             utterFrames = recent.size
                         }
                     } else {
+                        if (hitIgnored) {
+                            // ۲.۳۲: صدای دیگری اسم را گفت → بی‌صدا، بدون بوق؛ آهنگی که برای شنیدن مکث شده بود ادامه می‌یابد
+                            hitIgnored = false
+                            AudioDiag.log("wake", "hit ignored by owner-lock → listening again")
+                            main.post { listening = false; MediaFocus.release(this@WakeWordService); resumeListening() }
+                            loopRun = false
+                            break
+                        }
                         cap.write(bytes)
                         // ۲.۲۵.۱: کلمه‌های تازه‌ی Vosk بعد از اسم = حرف (حتی وقتی انرژی روی VOICE_COMMUNICATION + NS زیر آستانه است)
                         val fin = try { r.acceptWaveForm(buf, n) } catch (_: Throwable) { false }
@@ -454,6 +474,15 @@ class WakeWordService : Service() {
                             AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms [$preRollWhy], after hit ${w?.capMs ?: 0}ms) " +
                                 "end=${w?.endReason} endSilence=${w?.endSilenceNow()}ms voiced=${w?.voicedMs}ms thr=${w?.thr?.toInt()} final=$hitFinal inline=$hitInline " +
                                 "nameOnly=$nameOnly, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
+                            // ۲.۳۲: نتیجه‌ی سنجش لحظه‌ی بیدارباش هنوز نیامده؟ (دستور کوتاه) تا ۲ ثانیه صبر
+                            var waited = 0
+                            while (hitCheckPending && waited < 2000) { Thread.sleep(20); waited += 20 }
+                            if (hitIgnored) {
+                                hitIgnored = false
+                                AudioDiag.log("wake", "hit ignored by owner-lock (command already captured, dropped) → listening again")
+                                main.post { listening = false; MediaFocus.release(this@WakeWordService); resumeListening() }
+                                break
+                            }
                             main.post { onWakeDone(pcm, voskText, wm, nameOnly) }
                             break
                         }
@@ -475,6 +504,10 @@ class WakeWordService : Service() {
     @Volatile private var voskFed = 0L
     @Volatile private var voskSinceReset = 0L
     @Volatile private var voskSinceFinal = 0L
+
+    /** ۲.۳۲: سنجش صدای لحظه‌ی بیدارباش (قفل صدای صاحب گوشی) در جریان / نتیجه: نادیده */
+    @Volatile private var hitCheckPending = false
+    @Volatile private var hitIgnored = false
 
     /** صدای ۱ ثانیه‌ی آزمایش منبع (به حلقه داده می‌شود تا از دست نرود) */
     @Volatile private var pendingFirst: List<ShortArray>? = null

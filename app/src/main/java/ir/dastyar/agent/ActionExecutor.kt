@@ -107,6 +107,7 @@ class ActionExecutor(private val service: AgentService) {
         val desc = a.optString("description")
         val modelRisk = SafetyGuard.parseModelRisk(a.optString("risk"))
         lastRisk = SafetyGuard.Risk.NONE
+        execTool = call.name
         // ۲.۲۷ (#11): روی صفحه‌ی قفل فقط کارهای ساده؛ کار حساس اول صفحه‌ی باز کردن قفل (VoiceSecurityHub.gate)
         service.security.gate(call.name, a)?.let { return it }
 
@@ -266,9 +267,14 @@ class ActionExecutor(private val service: AgentService) {
     private suspend fun confirmDirect(risk: SafetyGuard.Risk, target: String, text: String, spoken: String): Boolean =
         confirm(risk, "direct", target, text.substringBefore('\n'), text.substringAfter('\n', ""), spoken)
 
+    /** ۲.۳۲: ابزاری که الان اجرا می‌شود (برای تأییدِ صاحب گوشی روی کار حساسِ مهمان) */
+    private var execTool = ""
+
     private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null): Boolean {
         lastRisk = risk
         if (risk == SafetyGuard.Risk.NONE) return true
+        // کار حساسِ مهمان را صاحب گوشی همین حالا با صدا تأیید کرد (VoiceSecurityHub.gate): دوباره پرسیده نمی‌شود
+        if (service.security.consumeOwnerApproval(execTool)) return true
         val key = ConfirmScope.Key(risk, pkg, target)
         // همین اقدام روی همین هدف که در همین کار تأیید شده (تا دو بار؛ تلاش دوباره دوباره نمی‌پرسد)
         if (scope.consume(key)) return true

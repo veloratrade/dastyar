@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -179,6 +179,17 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
   stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
 - Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
+### Pitfalls learned in 2.32 (owner-voice lock)
+- **Measure speaker models before tuning thresholds.** `vosk-model-spk-0.4` is an 8 kHz callhome *diarization* x-vector: EER 10–15 % quiet,
+  23–31 % noisy on 1–2.5 s commands; no threshold makes it a lock. `skills/tools/voiceprint_eval/` reproduces the comparison in the sandbox
+  (pip `vosk`, `sherpa-onnx`; Mini-LibriSpeech dev-clean-2 from openslr 31; run embedding jobs with `setsid nohup … &` — ~25 min for Vosk on
+  2 cores; free `/tmp` afterwards, a full `/tmp` killed the Gradle daemon once).
+- **sherpa-onnx AAR**: the static-onnxruntime AAR has classes compiled with Kotlin metadata 1.7 (fine for Kotlin 1.9) and a JNI lib that
+  needs only system libs. Only arm64-v8a is kept (`app/libs/…-arm64.aar`, 10 MB); on armeabi-v7a the library does not load → Vosk fallback.
+- Thresholds must come from the user's own enrolment spread (leave-one-out), never a fixed floor above it (2.27–2.31 floor 0.45 > owner's 0.41).
+- A gate decision has side effects (guest capture): compute it once per turn (`gateDone`), not in every caller.
+- `val V = SomeEnum` is not allowed in Kotlin tests (no companion); use a file-level `typealias`.
 
 ### Pitfalls learned in 2.30
 - **A helper that measures text with the drawing `TextPaint` corrupts the next draw.** `baselineK()` set `textSize = 100` on the shared paint
