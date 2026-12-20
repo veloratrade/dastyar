@@ -11,12 +11,11 @@ import android.provider.Settings
 import androidx.core.content.ContextCompat
 
 object Perms {
-    fun a11y(ctx: Context): Boolean {
-        if (AgentService.instance != null) return true
-        val enabled = Settings.Secure.getString(ctx.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES) ?: return false
-        val me = ComponentName(ctx, AgentService::class.java).flattenToString()
-        return enabled.split(':').any { it.equals(me, ignoreCase = true) }
-    }
+    /**
+     * ۲.۳۰.۲: «کنترل صفحه» قابل‌استفاده است؟ (سرویس واقعاً وصل، یا چند ثانیه‌ی اول بعد از شروع فرایند که روشن است و اندروید هنوز وصلش
+     * می‌کند). قبلاً «روشن در تنظیمات» را کافی می‌دانست؛ سرویسِ کرش‌کرده هم «روشن» حساب می‌شد (A11yCheck).
+     */
+    fun a11y(ctx: Context): Boolean = A11yCheck.state(ctx).let { it == A11yCheck.State.RUNNING || it == A11yCheck.State.STARTING }
     fun mic(ctx: Context) = ContextCompat.checkSelfPermission(ctx, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
     fun notif(ctx: Context) = Build.VERSION.SDK_INT < 33 ||
         ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
@@ -27,8 +26,8 @@ object Perms {
         ctx.startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${ctx.packageName}")))
     } catch (_: Exception) { openAppInfo(ctx) }
 
-    fun openA11y(ctx: Context) = ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
-    fun openAppInfo(ctx: Context) = ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")))
+    fun openA11y(ctx: Context) = try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).apply { if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (_: Exception) { openAppInfo(ctx) }
+    fun openAppInfo(ctx: Context) { try { ctx.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${ctx.packageName}")).apply { if (ctx !is android.app.Activity) addFlags(Intent.FLAG_ACTIVITY_NEW_TASK) }) } catch (_: Exception) {} }
 
     val runtime: Array<String> get() = if (Build.VERSION.SDK_INT >= 33)
         arrayOf(Manifest.permission.RECORD_AUDIO, Manifest.permission.POST_NOTIFICATIONS)

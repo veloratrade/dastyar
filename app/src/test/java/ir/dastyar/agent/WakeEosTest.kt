@@ -17,7 +17,7 @@ class WakeEosTest {
         val c = WakeCapture.forWake(160.0, commandInline = false, music = false, learnedPause = 0)
         // بوق، ۵۰۰ms مکث، «بعدی» (۵۰۰ms)، سکوت
         val end = run(c, quiet(500) + talk(500) + quiet(3000))!!
-        assertEquals(500 + 500 + 800, end)   // ۷۵۰ → قاب ۱۰۰ms بعدی
+        assertEquals(500 + 500 + 600, end)   // ۲.۳۲.۲: ۶۰۰ (قبلاً ۷۵۰ → ۸۰۰)
         val old = WakeCapture(400.0, commandInline = false)
         assertEquals(500 + 500 + 1200, run(old, quiet(500) + talk(500) + quiet(3000)))
     }
@@ -31,14 +31,15 @@ class WakeEosTest {
 
     @Test fun inlineCommandEndsQuickly() {
         val c = WakeCapture.forWake(160.0, commandInline = true, music = false, learnedPause = 0)
-        assertEquals(700, run(c, quiet(3000)))
+        assertEquals(600, run(c, quiet(3000)))
     }
 
     @Test fun policyValues() {
-        assertEquals(750, WakeEos.endSilence(400, false, false, 0, 1200))
-        assertEquals(900, WakeEos.endSilence(1000, false, false, 0, 1200))
+        // ۲.۳۲.۲: ۷۵۰/۹۰۰ → ۶۰۰/۷۰۰
+        assertEquals(600, WakeEos.endSilence(400, false, false, 0, 1200))
+        assertEquals(700, WakeEos.endSilence(1000, false, false, 0, 1200))
         assertEquals(1200, WakeEos.endSilence(2500, false, false, 0, 1200))
-        assertEquals(1050, WakeEos.endSilence(400, false, true, 0, 1500))
+        assertEquals(900, WakeEos.endSilence(400, false, true, 0, 1500))
         // کسی که مکث بلند دارد: کمتر از مکث خودش + ۲۵۰ نه
         assertEquals(1150, WakeEos.endSilence(400, false, false, 900, 1200))
         assertEquals(1200, WakeEos.endSilence(400, false, false, 3000, 1200))

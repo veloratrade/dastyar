@@ -558,6 +558,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         const val K_FACTS = "mem_facts"
         const val HISTORY_BUDGET = 3000
         const val K_SUMMARY = "mem_summary"
+        /** ۲.۳۲.۴: نمایه‌ی سبک حرف زدن کاربر (StyleProfile؛ در همین ذخیره‌ی رمزگذاری‌شده) */
+        const val K_STYLE = "mem_style"
         /** چند نوبت آخر به‌صورت پیام‌های واقعی user/model به مدل داده می‌شوند */
         const val RECENT_TURNS = 6
         /** خلاصه‌ی گفت‌وگو وقتی این‌قدر خط خلاصه جمع شد */
@@ -571,6 +573,12 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     val history: ConversationHistory = ConversationHistory.fromJson(kv.get(K_HISTORY))
     val context: ContextState = ContextState.fromJson(kv.get(K_CONTEXT))
     val facts: UserFacts = UserFacts.fromJson(kv.get(K_FACTS))
+    /** ۲.۳۲.۴: سبک حرف زدن صاحب گوشی (فقط از نوبت‌های تمیز خودش؛ StyleMirror.mayLearn) */
+    val style: StyleProfile = StyleProfile.fromJson(kv.get(K_STYLE))
+
+    @Synchronized fun observeStyle(text: String) { style.observe(text); kv.put(K_STYLE, style.toJson()) }
+    /** آخرین استخراج خودکار حافظه (LearnCues.allow) */
+    @Volatile var lastLearnAt = 0L
 
     /** خلاصه‌ی ۵ خطیِ گفت‌وگوهای قدیمی (با یک فراخوانی سبک) */
     var sessionSummary: String = kv.get(K_SUMMARY).orEmpty()
@@ -581,7 +589,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     private val curTools = mutableListOf<ToolNote>()
 
     @Synchronized fun save() {
-        kv.put(K_HISTORY, history.toJson()); kv.put(K_CONTEXT, context.toJson()); kv.put(K_FACTS, facts.toJson()); kv.put(K_SUMMARY, sessionSummary)
+        kv.put(K_HISTORY, history.toJson()); kv.put(K_CONTEXT, context.toJson()); kv.put(K_FACTS, facts.toJson()); kv.put(K_SUMMARY, sessionSummary); kv.put(K_STYLE, style.toJson())
     }
 
     /** شروع یک نوبت تازه (درخواست کاربر). اگر نوبت قبلی بسته نشده بود، به‌عنوان نیمه‌کاره ثبت می‌شود. */
@@ -675,11 +683,11 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun dropPending() { context.pending = null; save() }
 
     /** متن کامل حافظه برای دستورالعمل سیستم. [skipRecent] نوبت آخر جداگانه (پیام‌های واقعی) فرستاده می‌شوند. */
-    @Synchronized fun systemBlock(skipRecent: Int = 0): String {
+    @Synchronized fun systemBlock(skipRecent: Int = 0, includeStyle: Boolean = true): String {
         val now = clock()
         val sum = if (sessionSummary.isNotBlank()) "خلاصه‌ی گفت‌وگوهای قبلی:\n$sessionSummary" else ""
         if (facts.purge(now)) save()
-        return listOf(facts.block(FACTS_BUDGET, now), context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
+        return listOf(facts.block(FACTS_BUDGET, now), if (includeStyle) style.promptLine() else "", context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
             .filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
@@ -762,7 +770,9 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun addFact(text: String): UserFacts.AddResult = remember(text)
 
     /** «گفت‌وگوی جدید»: تاریخچه و زمینه پاک می‌شود، واقعیت‌های بلندمدت می‌مانند. */
-    @Synchronized fun clearConversation() { history.clear(); context.clear(); sessionSummary = ""; curUser = null; curTools.clear(); save() }
+    @Synchronized fun clearConversation() { history.clear(); context.clear(); sessionSummary = ""; curUser = null; curTools.clear(); clearStyle(); save() }
+    /** ۲.۳۲.۴: فراموش کردن سبک حرف زدن (با پاک کردن گفت‌وگوها/همه‌ی حافظه) */
+    @Synchronized fun clearStyle() { val f = StyleProfile(); style.turns = f.turns; style.colloquial = f.colloquial; style.words = 0.0; style.english = 0.0; style.polite = 0.0; style.slang.clear(); style.address.clear(); kv.put(K_STYLE, style.toJson()) }
 
     /** پاک کردن همه‌ی حافظه (تنظیمات › حافظه ولورا › پاک کردن همه). */
     @Synchronized fun clearAll() { clearConversation(); facts.clear(); save() }

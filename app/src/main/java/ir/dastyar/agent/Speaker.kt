@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
  */
 class Speaker(context: Context, private val prefs: Prefs) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + DastyarApp.safeHandler("Speaker"))
     private var job: Job? = null
     private var track: AudioTrack? = null
 
@@ -184,12 +184,12 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     /**
      * ۲.۳۰: جمله با لحن ([Tone]) و متن گفتاریِ جدا از نمایش ([SpeechPrep]: تلفظ، اعداد، واژه‌های لاتین، واژه‌نامه‌ی کاربر).
-     * گوینده همان گوینده‌ی قفل‌شده‌ی گفت‌وگو می‌ماند؛ فقط حالت گفتن (Live: یادداشت لحن؛ گوشی: زیر و بمی/سرعت).
+     * گوینده همان گوینده‌ی قفل‌شده‌ی گفت‌وگو می‌ماند؛ فقط حالت گفتن (Live: خودش از معنی، بی یادداشت متنی؛ گوشی: زیر و بمی/سرعت).
      */
     fun speak(text: String, tone: Tone?, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false, tone = tone)
 
     /** متن گفتاری (گفت‌وگوی طبیعی روشن): همان متن نمایش با تلفظ درست؛ خطا ⇒ همان متن */
-    private fun spokenForm(t: String): String = if (!prefs.naturalTalk) t else try { SpeechPrep.prepare(t, PronunciationDict.decode(prefs.pronunciationDict)) } catch (_: Exception) { t }
+    private fun spokenForm(t: String): String = if (!prefs.naturalTalk) t else try { SpeechPrep.prepare(t, PronunciationDict.decode(prefs.pronunciationDict)) } catch (_: Throwable) { t }
 
     /**
      * ۲.۲۹.۱: پیش‌نمایش صدا در تنظیمات (انتخاب صدا/«تست صدا»). لاگ ۲.۲۸.۲ (۲۱:۴۱:۵۰، ۲۱:۴۱:۵۶، ۲۱:۴۱:۵۸): «duplicate skipped (47 chars)»
@@ -202,8 +202,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
         speakImpl(text, onDone, force = true)
     }
 
-    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null) {
-        val t = clean(text)
+    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null, cacheFile: java.io.File? = null) {
+        // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
+        // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
+        // ۲.۳۲.۴: پاک‌کننده‌ی نهایی (SpeechGuard): توضیح صحنه + تگ + یادداشت برنامه + جمله‌ی دستورالعمل ابزار + نشانه/شکلک
+        val dir = SafeSpeechText.forSpeechResult(text)
+        if (dir.removed.isNotEmpty()) AudioDiag.log("voice", "not spoken (${dir.removed.size}): " + dir.removed.take(4).joinToString(" | ") { "«${it.take(60)}»" })
+        val t = clean(dir.text)
         val spoken = spokenForm(t)
         val mood = if (prefs.naturalTalk) tone ?: Tone.NEUTRAL else Tone.NEUTRAL
         if (mood != Tone.NEUTRAL) log("tone ${mood.id}")
@@ -232,9 +237,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
             val startEngine = engine
             if (engine == "live") {
                 // اولین «یه لحظه…» با Live گفته و صدایش برای پخش فوری دفعه‌های بعد نگه داشته می‌شود
-                val cap = if (t == clean(WorkNarrator.ACK)) java.io.ByteArrayOutputStream() else null
-                ok = try { live.speak(if (cap != null) t else Expressive.LIVE.render(spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
-                if (ok && cap != null) saveAck(cap.toByteArray())
+                val cap = if (t == clean(WorkNarrator.ACK) || cacheFile != null) java.io.ByteArrayOutputStream() else null
+                // ۲.۳۰.۱: فقط متن (با اِعرابِ تعمیرشده)؛ لحن هیچ‌وقت به شکل متن به Live نمی‌رود (Live خودش از معنی انتخاب می‌کند)
+                ok = try { live.speak(Expressive.LIVE.render(if (cap != null && cacheFile == null) t else spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                if (ok && cap != null) { if (cacheFile != null) saveCached(cacheFile, cap.toByteArray()) else saveAck(cap.toByteArray()) }
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
             }
@@ -242,7 +248,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             var say = Expressive.PLAIN.render(spoken, mood)
             if (!ok && isActive && engine != startEngine && lock.inSession && primarySpoke && !noticeGiven) {
                 noticeGiven = true
-                say = "صدام یه لحظه قطع شد؛ با این صدا ادامه می‌دم. $t"
+                say = Expressive.PLAIN.render("صِدام یه لَحظه قَطع شُد؛ با این صِدا اِدامه می‌دَم. $spoken", mood)
             }
             if (!ok && isActive) {
                 log("tts system (${lastError?.take(120)}); system fa=$languageAvailable")
@@ -271,11 +277,125 @@ class Speaker(context: Context, private val prefs: Prefs) {
         try { ackFile().writeBytes(pcm); log("ack: cached ${pcm.size / 48}ms for instant playback") } catch (_: Exception) {}
     }
 
+    private fun saveCached(f: java.io.File, pcm: ByteArray) {
+        if (!AckAudio.keep(pcm.size, pcm.size >= AckAudio.MAX_BYTES)) return
+        try { f.parentFile?.mkdirs(); f.writeBytes(pcm); log("quick: cached ${pcm.size / 48}ms (${f.name})") } catch (_: Exception) {}
+    }
+
+    /** ۲.۳۲.۱: فایل صدای ذخیره‌شده‌ی یک جمله‌ی کوتاه ثابت (سلام بعد از اسم) برای همین گوینده */
+    /**
+     * ۲.۳۲.۵ (بازبینی ریشه‌ای): کلید فایل صدای ذخیره‌شده شکلِ گفتاری نهایی را هم دارد (واژه‌نامه‌ی تلفظ، «گفت‌وگوی طبیعی»). تا ۲.۳۲.۴ فقط
+     * متن خام بود ⇒ بعد از اصلاح تلفظ («ولورا رو وِلورا بخون») سلام‌های ذخیره‌شده تا ابد با تلفظ قدیمی پخش می‌شدند.
+     */
+    private fun quickFile(spoken: String): java.io.File =
+        java.io.File(java.io.File(appContext.filesDir, "quick"), AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
+            Integer.toHexString(QuickKey.of(spoken, try { spokenForm(clean(SafeSpeechText.forSpeech(spoken))) } catch (_: Throwable) { spoken })) + ".pcm")
+
+    /**
+     * ۲.۳۲.۱: جمله‌ی کوتاه ثابت (مثل «جانم؟») بی‌معطلی: اگر صدایش قبلاً از Live گرفته شده، محلی پخش می‌شود (~۵۰ میلی‌ثانیه، بدون شبکه)؛
+     * وگرنه مثل جمله‌ی عادی (Live یا پشتیبان‌ها) و صدای Live برای دفعه‌ی بعد نگه داشته می‌شود. [onDone] بعد از پایان پخش.
+     */
+    fun speakQuick(spoken: String, onDone: (() -> Unit)? = null, onStarted: (() -> Unit)? = null) {
+        val f = quickFile(spoken)
+        val live = try { currentEngine() == "live" } catch (_: Exception) { false }
+        // ۲.۳۲.۴: جمله‌ای که پاک‌کننده‌ی گفتار عوضش می‌کند از صدای ذخیره‌شده پخش نمی‌شود (صدای قدیمی ممکن است نشانه را خوانده باشد)
+        val dirty = try { SpeechGuard.residue(spoken).isNotEmpty() } catch (_: Throwable) { false }
+        val pcm = if (live && !dirty && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
+        if (pcm == null || pcm.size < AckAudio.MIN_BYTES / 2) { speakImpl(spoken, onDone, force = true, cacheFile = if (live) f else null); return }
+        val prev = job
+        halt()
+        val t0 = System.currentTimeMillis()
+        currentText = clean(spoken); speakStartedAt = t0
+        speakDeadline = SpeakWatchdog.deadlineMs(t0, currentText.length)
+        setSpeaking(true)
+        job = scope.launch {
+            if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
+            val played = playPcm24k(pcm) { onStarted?.invoke() }
+            log("latency: quick line ${if (played) "local" else "local failed"} finished after ${System.currentTimeMillis() - t0}ms")
+            if (!played && isActive) { setSpeaking(false); speakImpl(spoken, onDone, force = true); return@launch }
+            setSpeaking(false)
+            onDone?.invoke()
+        }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
+    }
+
+    /** ۲.۳۲.۲: صدای ذخیره‌شده‌ی این جمله‌ی کوتاه برای گوینده‌ی فعلی هست (پخش محلی فوری)؟ */
+    fun quickCached(spoken: String): Boolean = try {
+        currentEngine() == "live" && quickFile(spoken).let { it.exists() && it.length() >= AckAudio.MIN_BYTES / 2 }
+    } catch (_: Throwable) { false }
+
+    fun anyQuickCached(lines: List<String>): Boolean = lines.any { quickCached(it) }
+
+    /**
+     * ۲.۳۲.۴: صدای جمله‌های کوتاهِ ذخیره‌شده‌ای که دیگر لازم نیستند (سلام‌های زمینه‌ای کهنه) پاک می‌شود: هر فایل پوشه‌ی quick که
+     * در [keep] نیست و از [maxAgeMs] قدیمی‌تر است. فایل‌های [keep] (و صداهای دیگر) دست نمی‌خورند.
+     */
+    fun pruneQuick(keep: List<String>, maxAgeMs: Long) {
+        try {
+            val dir = java.io.File(appContext.filesDir, "quick")
+            val keepNames = keep.map { quickFile(it).name }.toSet()
+            val now = System.currentTimeMillis()
+            var n = 0
+            dir.listFiles()?.forEach { f -> if (f.name !in keepNames && now - f.lastModified() > maxAgeMs && f.delete()) n++ }
+            if (n > 0) log("quick: $n old greeting audio file(s) removed")
+        } catch (_: Throwable) {}
+    }
+
+    @Volatile private var prefetching = false
+
+    /**
+     * ۲.۳۲.۲: صدای جمله‌های کوتاه ثابت (سلام‌ها) بی‌صدا از Live گرفته و ذخیره می‌شود تا اولین بار هم فوری پخش شود. فقط وقتی ولورا
+     * حرف نمی‌زند و گفت‌وگویی باز نیست ([idle]); یکی‌یکی و اگر در این بین حرفی شروع شد، می‌ایستد. تا ۲.۳۲.۱ اولین سلام هر جمله با
+     * Live گفته می‌شد (۰٫۷ ثانیه تا اولین صدا، ۲–۲٫۸ ثانیه تا پایان).
+     */
+    fun prefetchQuick(lines: List<String>, idle: () -> Boolean, onDeferred: () -> Unit = {}) {
+        if (prefetching) return
+        val todo = lines.filter { !quickCached(it) }
+        if (todo.isEmpty() || try { currentEngine() != "live" } catch (_: Throwable) { true }) return
+        prefetching = true
+        scope.launch(Dispatchers.IO) {
+            var made = 0
+            var deferred = false
+            try {
+                for (line in todo) {
+                    if (!idle() || isSpeaking) { deferred = true; break }
+                    val f = quickFile(line)
+                    val text = Expressive.LIVE.render(spokenForm(clean(SafeSpeechText.forSpeech(line))), Tone.NEUTRAL)
+                    val cap = java.io.ByteArrayOutputStream()
+                    val ok = try { live.speak(text, capture = cap, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                    val complete = ok && live.lastComplete
+                    // ۲.۳۲.۵: بیدارباش/گفت‌وگو وسط ساختن شروع شد (لاگ ۲.۳۲.۴، ۱۵:۵۵:۰۲ و ۱۵:۵۵:۱۵ «Socket closed»): ادامه نده، بعداً دوباره
+                    if (!complete && PrefetchDefer.next(complete, idle() && !isSpeaking) == PrefetchDefer.Next.DEFER) {
+                        log("quick: background greeting audio deferred (a wake/turn started); retry after the session")
+                        deferred = true
+                        break
+                    }
+                    if (!ok) break
+                    // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود
+                    if (!live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
+                    saveCached(f, cap.toByteArray()); made++
+                }
+            } finally {
+                prefetching = false
+                if (made > 0) log("quick: $made greeting(s) prepared in background for instant playback")
+                if (deferred) try { onDeferred() } catch (_: Throwable) {}
+            }
+        }
+    }
+
     /**
      * «یه لحظه، دارم فکر می‌کنم…» بی‌معطلی: اگر صدای همین گوینده قبلاً از Live گرفته شده، همان محلی پخش می‌شود (~۵۰ میلی‌ثانیه)،
      * وگرنه مثل جمله‌ی عادی با Live (و صدایش برای دفعه‌ی بعد نگه داشته می‌شود).
      */
     fun speakAck() {
+        // ۲.۳۲.۴: با «گفت‌وگوی طبیعی» هر بار همان «یه لحظه، دارم فکر می‌کنم…» نه؛ فقط از میان جمله‌هایی که صدایشان ذخیره است
+        if (prefs.naturalTalk) {
+            val cachedAlts = Vary.ACKS.drop(1).filter { quickCached(it) }
+            if (cachedAlts.isNotEmpty()) {
+                val opts = listOf(WorkNarrator.ACK) + cachedAlts
+                val pick = Vary.app.pick("ack", opts, true, (Math.random() * 1000).toInt())
+                if (pick != WorkNarrator.ACK) { speakQuick(pick); return }
+            }
+        }
         val f = ackFile()
         val pcm = if (currentEngine() == "live" && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
         if (pcm == null || pcm.size < AckAudio.MIN_BYTES) { speak(WorkNarrator.ACK); return }
@@ -403,10 +523,13 @@ class Speaker(context: Context, private val prefs: Prefs) {
         applyLanguage()
         pickSystemVoice()
         // ۲.۳۰: صدای گوشی خنده ندارد؛ فقط زیر و بمی/سرعت کمی با لحن (همان صدای قفل‌شده)
-        try { tts.setPitch(tone.pitch); tts.setSpeechRate(profile().rate * tone.rate) } catch (_: Exception) {}
+        // ۲.۳۲.۵: سطح خنده فقط روی لحن شاد/خندان (صدای گوشی خنده‌ی واقعی ندارد؛ فقط کمی زیرتر و سریع‌تر)
+        val lg = if (tone == Tone.AMUSED || tone == Tone.CHEERFUL) Expressive.currentLaugh else Laugh.NONE
+        try { tts.setPitch(tone.pitch * lg.pitch); tts.setSpeechRate(profile().rate * tone.rate * lg.rate) } catch (_: Exception) {}
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        // ۲.۳۲.۴: آخرین لایه پیش از صدای گوشی (متن از Expressive.PLAIN آمده؛ این‌جا دوباره، تا هیچ مسیری بی‌پاک‌سازی نماند)
+        tts.speak(SafeSpeechText.forSpeech(text), TextToSpeech.QUEUE_FLUSH, null, id)
         // صبر تا تمام شود (با سقف؛ موتور کندِ گوشی گاهی دیر شروع می‌کند)
         val t0 = System.currentTimeMillis()
         kotlinx.coroutines.delay(300)

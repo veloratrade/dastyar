@@ -24,6 +24,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 object SttPolicy {
     /** اگر مدل اول تا این زمان جواب نداد، مدل دوم هم‌زمان امتحان می‌شود */
     const val HEDGE_MS = 3500L
+    /** کمترین زمان پیش از درخواست دوم */
+    const val HEDGE_MIN_MS = 2200L
+
+    /**
+     * ۲.۳۲.۱: زمان درخواست دوم به طول صدا بسته است. رونویسی عادی روی این گوشی ≈ ۱٫۲–۱٫۸ ثانیه برای ۱–۴ ثانیه صدا؛ با ۳٫۵ ثانیه‌ی ثابت،
+     * مدل اولِ گیرکرده یک جمله‌ی ۱٫۴ ثانیه‌ای را ۴٫۷ ثانیه معطل می‌کرد (لاگ ۱۳:۳۰:۵۰). حالا ۲٫۲ ثانیه + یک‌چهارم طول صدا تا ۳٫۵ ثانیه.
+     */
+    fun hedgeMs(audioMs: Long): Long = (1800L + audioMs.coerceAtLeast(0) / 4).coerceIn(HEDGE_MIN_MS, HEDGE_MS)
 
     /**
      * ۲.۲۷.۱: سقف کل رونویسی Gemini (اصلی + پشتیبان) برای [audioMs] صدا: ۹ ثانیه + نصف طول صدا، حداکثر ۱۵ ثانیه.
@@ -39,6 +47,32 @@ object SttPolicy {
 
     /** مدل اول + حداکثر یک مدل پشتیبان برای ارسال هم‌زمان */
     fun plan(available: List<String>): List<String> = available.take(2)
+
+    /**
+     * ۲.۳۲.۴: درخواست دومِ رونویسی همیشه وجود دارد. لاگ ۲.۳۲.۳ (۱۵:۰۳:۲۱–۳۳): رونویسی اول بعد از روشن شدن گوشی ۱۰ ثانیه بی‌جواب ماند
+     * و خطا داد. وقتی فقط یک مدل در دسترس است، همان مدل یک بار دیگر روی اتصال تازه فرستاده می‌شود.
+     */
+    fun hedgePlan(available: List<String>): List<String> = when {
+        available.isEmpty() -> emptyList()
+        available.size == 1 -> listOf(available[0], available[0])
+        else -> available.take(2)
+    }
+
+    /** زمان درخواست دوم در شروع سرد (هنوز هیچ نمونه‌ی زمانی از مدل اول نیست) */
+    const val COLD_HEDGE_MS = 1500L
+
+    /**
+     * ۲.۳۲.۴: زمان درخواست دوم. در شروع سرد (کمتر از [SttLatency.MIN_SAMPLES] نمونه) زودتر، ۱٫۵ ثانیه: اولین اتصال بعد از بیکاری
+     * ممکن است مرده باشد و درخواست دوم (روی اتصال تازه) تنها راه جواب گرفتن است.
+     */
+    fun hedgeAfter(lat: SttLatency, primary: String, audioMs: Long, now: Long = System.currentTimeMillis()): Long {
+        val byAudio = hedgeMs(audioMs)
+        // ۲.۳۲.۵: زود فقط در شروع سرد واقعی (هیچ نمونه‌ای، حتی ذخیره‌شده) یا تا ۱۰ دقیقه بعد از یک بی‌جوابی؛ وگرنه از زمان‌های واقعی اخیر
+        return if (lat.typical(primary) == null || lat.recentTimeout(now)) minOf(COLD_HEDGE_MS, byAudio) else lat.hedgeMs(primary, byAudio, audioMs)
+    }
+
+    /** ۲.۳۰.۲: مدل پشتیبان سوم، فقط وقتی هر دو مدل [plan] شکست خوردند (مثلاً هر دو 429) */
+    fun backup(available: List<String>): List<String> = available.drop(2).take(1)
 
     /** متن تشخیص روی گوشی قابل اعتماد است؟ */
     fun acceptOnDevice(text: String?, confidence: Float): Boolean {

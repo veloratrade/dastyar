@@ -165,6 +165,11 @@ object VoiceText {
                 sb.append(nw(words[start + k]))
                 if (sb.toString() in targets) return rest(words, start + k + 1)
             }
+            // ۳) ۲.۳۲.۱: اسم دلخواه با املای دیگر («ساره»، «Sara»، «صارا»)، همان که مرحله‌ی ۲ بیدارباش می‌پذیرد
+            if (!WakeMatcher.isDefaultPhrase(phrase)) for (k in 0 until minOf(2, words.size - start)) {
+                val joined = words.subList(start, start + k + 1).joinToString("") { nw(it) }
+                if (WakeMatcher.fuzzyName(listOf(WakeMatcher.normWord(joined)), phrase)) return rest(words, start + k + 1)
+            }
         }
         return t
     }

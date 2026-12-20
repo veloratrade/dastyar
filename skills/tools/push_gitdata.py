@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Push local commits of /workspace/work/v2294/repo to veloratrade/dastyar branch hark-2.29 via the git-data API.
+"""Push local commits of /workspace/work/v2294/repo to veloratrade/dastyar branch $VELORA_BRANCH (default hark-2.30) via the git-data API.
 Usage: push.py "<commit message>"
 Diffs the local working tree (HEAD) against the local tag 'remote-base' (= the remote branch head we built on),
 uploads changed files as blobs, creates one commit on top of the current remote head, moves the ref,
@@ -7,7 +7,7 @@ then tags local HEAD as the new remote-base. Auth is added on the wire (no token
 """
 import base64, json, os, subprocess, sys, urllib.request
 
-REPO = "veloratrade/dastyar"; BRANCH = "hark-2.29"
+REPO = "veloratrade/dastyar"; BRANCH = os.environ.get("VELORA_BRANCH", "hark-2.30")
 API = f"https://api.github.com/repos/{REPO}"
 ROOT = os.environ.get("VELORA_REPO", "/workspace/work/v2294/repo")
 

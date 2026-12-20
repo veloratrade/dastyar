@@ -41,7 +41,7 @@ object SmartCall {
     fun transcript(): List<CallBridge.Line> = bridge?.transcript() ?: emptyList()
     val phase get() = bridge?.phase
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + ir.dastyar.agent.DastyarApp.safeHandler("calls"))
     private var job: Job? = null
     @Volatile private var helper: HelperClient? = null
     @Volatile private var session: CallAgentSession? = null

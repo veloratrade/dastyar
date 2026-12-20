@@ -24,7 +24,7 @@ import kotlinx.coroutines.launch
  * کاربر کد ۶ رقمی را همان‌جا در اعلان می‌نویسد و پنجره‌ی کد در تنظیمات باز می‌ماند.
  */
 class PairingService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + ir.dastyar.agent.DastyarApp.safeHandler("calls"))
     private var search: Job? = null
     @Volatile private var target: Pair<String, Int>? = null
 

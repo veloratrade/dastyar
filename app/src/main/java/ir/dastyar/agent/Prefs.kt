@@ -74,10 +74,6 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("background_tasks", true)
         set(v) = sp.edit().putBoolean("background_tasks", v).apply()
 
-    var speakSteps: Boolean
-        get() = sp.getBoolean("speak_steps", false)
-        set(v) = sp.edit().putBoolean("speak_steps", v).apply()
-
     /** اعراب‌گذاری کامل متن‌هایی که با صدا خوانده می‌شوند. */
     var diacritics: Boolean
         get() = sp.getBoolean("diacritics", true)
@@ -125,7 +121,7 @@ class Prefs(context: Context) {
     fun orbTint(orb: String): String = OrbTint.parse(orbTints)[OrbCatalog.normalize(orb)] ?: OrbTint.ORIGINAL
     fun setOrbTint(orb: String, tint: String) { orbTints = OrbTint.format(OrbTint.with(OrbTint.parse(orbTints), OrbCatalog.normalize(orb), tint)) }
 
-    /** 2.26 (#7): شهر ابزارک هوا (Open-Meteo؛ بدون اجازه‌ی مکان) و آخرین جواب */
+    /** 2.26 (#7): شهر ابزارک هوا (Open-Meteo؛ بدون اجازه‌ی مکان) */
     var weatherCity: String
         get() = (sp.getString("weather_city", HomeWidgets.DEFAULT_CITY) ?: HomeWidgets.DEFAULT_CITY).ifBlank { HomeWidgets.DEFAULT_CITY }
         set(v) = sp.edit().putString("weather_city", v.trim()).apply()
@@ -304,6 +300,16 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putString("pron_dict", v).apply()
 
     /** ۲.۳۰: گفت‌وگوی طبیعی (حافظه‌ی ساختاری، تلفظ، لحن هم‌حال با یک صدای ثابت). پیش‌فرض روشن؛ کلید خاموش برای اطمینان. */
+    /** ۲.۳۲.۵: زمان‌های اخیر رونویسی/جواب هر مدل (فقط عدد؛ برای زمان درخواست دوم) */
+    var latencyState: String
+        get() = sp.getString("latency_v1", "") ?: ""
+        set(v) = sp.edit().putString("latency_v1", v).apply()
+
+    /** ۲.۳۲.۵: پایه‌ی سرعت/بلندی حرف زدن صاحب گوشی (VoiceBaseline؛ فقط دو عدد) */
+    var voiceBaseline: String
+        get() = sp.getString("voice_baseline_v1", "") ?: ""
+        set(v) = sp.edit().putString("voice_baseline_v1", v).apply()
+
     var naturalTalk: Boolean
         get() = sp.getBoolean("natural_talk", true)
         set(v) = sp.edit().putBoolean("natural_talk", v).apply()
@@ -334,10 +340,6 @@ class Prefs(context: Context) {
         override fun get(key: String): String? = sp.getString(key, null)
         override fun put(key: String, value: String) { sp.edit().putString(key, value).commit() }
     }
-
-    var lastReply: String
-        get() = sp.getString("last_reply", "") ?: ""
-        set(v) = sp.edit().putString("last_reply", v).apply()
 
     /** پخش‌کننده‌ی موزیکی که کاربر یک بار انتخاب کرده (پکیج). */
     var musicApp: String

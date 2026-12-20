@@ -334,7 +334,9 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
         subText.visibility = if (show) View.VISIBLE else View.INVISIBLE
         ruleL.visibility = if (show) View.VISIBLE else View.INVISIBLE; ruleR.visibility = ruleL.visibility
     }
-    fun showA11y(show: Boolean) {
+    /** ۲.۳۰.۲: [text] فقط متن بنر عوض می‌شود (خاموش / روشن ولی اجرا نمی‌شود)؛ ظاهر همان */
+    fun showA11y(show: Boolean, text: String? = null) {
+        if (text != null && a11yBanner.text.toString() != text) a11yBanner.text = text
         a11yBanner.visibility = if (show) View.VISIBLE else View.GONE
         a11yBanner.setTextSize(TypedValue.COMPLEX_UNIT_PX, fit?.text(24f, sd) ?: (13 * sd))
         setSub(subText.text.toString())

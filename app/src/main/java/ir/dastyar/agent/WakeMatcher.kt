@@ -33,6 +33,8 @@ object WakeMatcher {
 
     private fun skeleton(phrase: String) = tokens(phrase).joinToString("")
 
+    fun isDefaultPhrase(phrase: String) = isDefault(phrase)
+
     private fun isDefault(phrase: String) = skeleton(phrase).let { it == DEFAULT_PHRASE || it == DEFAULT_LATIN }
 
     /**
@@ -157,11 +159,91 @@ object WakeMatcher {
         if (exact) return null
         val single = spotTargets(phrase)
         if (single.isNotEmpty() && t.any { w -> w in single || single.any { n -> w.startsWith(n) && w.removePrefix(n) in ADDRESS_SUFFIXES } }) return null
+        // ۲.۳۲.۱: اسم دلخواه («سارا») با املای دیگر: «ساره»، «صارا»، «Sara»/«Sarah»، دو تکه («سا را») — رونویسی Gemini اسم را
+        // گاهی این‌طور می‌نویسد و تا ۲.۳۲.۰ بیدار شدن درست بی‌صدا بسته می‌شد (لاگ ۱۳:۳۰:۲۳ «name absent from transcript»).
+        // پیش‌فرض «ولورا» عمداً سخت‌گیر می‌ماند («لورا»/«فلورا»/«Valora» رد).
+        if (!isDefault(phrase) && fuzzyName(t, phrase)) return null
         if (containsJoined(text, single)) return "split (name written as several words)"
         val similar = setOf("لورا", "فلورا", "ولو", "ولی", "لاورا", "laura", "flora")
         if (t.any { it in similar }) return "similar word (${t.first { it in similar }}) instead of the name"
         return "name absent from transcript"
     }
+
+    /** ۲.۳۲.۱: کلید اسم: آوایی ([phonetic]) + واکه‌ی آخر یکسان (ه/ی/ا/ئ آخر کلمه → ا): «ساره»=«سارا»=«صارا» */
+    fun nameKey(w: String): String {
+        val p = phonetic(w)
+        if (p.length < 2) return p
+        val last = p.last()
+        return if (last == 'ه' || last == 'ی' || last == 'ئ' || last == 'ا') p.dropLast(1) + "ا" else p
+    }
+
+    /** نویسه‌نگاری لاتین تقریبی اسم فارسی (فقط واکه‌های بلند نوشته می‌شوند): «سارا» → sara، «کیانا» → kiana، «مریم» → mrim */
+    fun latinOf(persian: String): String {
+        val w = normWord(persian).filter { !it.isWhitespace() }
+        val sb = StringBuilder()
+        for ((i, c) in w.withIndex()) {
+            val first = i == 0; val last = i == w.length - 1
+            sb.append(when (c) {
+                'ا' -> if (first) "a" else "a"
+                'ب' -> "b"; 'پ' -> "p"; 'ت', 'ط' -> "t"; 'ث', 'س', 'ص' -> "s"; 'ج' -> "j"; 'چ' -> "ch"; 'ح' -> "h"
+                'خ' -> "kh"; 'د' -> "d"; 'ذ', 'ز', 'ض', 'ظ' -> "z"; 'ر' -> "r"; 'ژ' -> "zh"; 'ش' -> "sh"; 'ع' -> ""
+                'غ', 'ق' -> "gh"; 'ف' -> "f"; 'ک' -> "k"; 'گ' -> "g"; 'ل' -> "l"; 'م' -> "m"; 'ن' -> "n"
+                'و' -> if (first) "v" else "o"
+                'ی' -> if (first) "y" else "i"
+                'ه' -> if (last) "a" else "h"
+                else -> if (c in 'a'..'z') c.toString() else ""
+            })
+        }
+        return latinNorm(sb.toString())
+    }
+
+    /** یکسان‌سازی املای لاتین: w→v، ee/y→i، oo/ou/u→o، حرف تکراری یکی، h آخر بعد از واکه حذف، واکه‌ی آخر e→a */
+    fun latinNorm(s: String): String {
+        var t = s.lowercase().filter { it in 'a'..'z' }
+        t = t.replace("ee", "i").replace("oo", "o").replace("ou", "o").replace('u', 'o').replace('w', 'v').replace('y', 'i').replace("q", "gh")
+        val sb = StringBuilder()
+        for (c in t) if (sb.isEmpty() || sb[sb.length - 1] != c) sb.append(c)
+        var r = sb.toString()
+        if (r.length > 2 && r.endsWith("h") && r[r.length - 2] in "aeio") r = r.dropLast(1)
+        if (r.length > 1 && r.last() == 'e') r = r.dropLast(1) + "a"
+        return r
+    }
+
+    /** واژه‌ی لاتین [latin] همان اسم فارسی است؟ فارسی واکه‌های کوتاه را نمی‌نویسد: اسم = لاتین با حذف چند واکه‌ی کوتاه (a/e/o/i) */
+    fun latinMatches(latin: String, persianName: String): Boolean {
+        val l = latinNorm(latin); val p = latinOf(persianName)
+        if (l.length < 3 || p.length < 2) return false
+        // همه‌ی همخوان‌ها باید یکی باشند؛ فقط واکه‌ها می‌توانند در فارسی نوشته نشده باشند
+        var i = 0; var j = 0
+        while (i < l.length) {
+            if (j < p.length && l[i] == p[j]) { i++; j++; continue }
+            if (l[i] in "aeio") { i++; continue }
+            return false
+        }
+        return j == p.length
+    }
+
+    /**
+     * ۲.۳۲.۱: اسم دلخواه با املای دیگر در یک یا دو کلمه‌ی کنار هم: کلید اسم یکی ([nameKey])، لاتین ([latinMatches])، یا برای اسم‌های
+     * بلند (≥۵ حرف در کلید) یک حرف فاصله. فقط برای مرحله‌ی ۲ (صدایی که مرحله‌ی ۱ آفلاین قبلاً اسم را در آن شنیده بود).
+     */
+    fun fuzzyName(tokens: List<String>, phrase: String): Boolean {
+        val sk = skeleton(phrase)
+        if (sk.isEmpty()) return false
+        val key = nameKey(sk)
+        for (i in tokens.indices) for (j in i until minOf(tokens.size, i + 2)) {
+            val joined = tokens.subList(i, j + 1).joinToString("")
+            if (joined.all { it in 'a'..'z' }) { if (latinMatches(joined, sk)) return true; continue }
+            val k = nameKey(joined)
+            if (k == key) return true
+            if (key.length >= 5 && kotlin.math.abs(k.length - key.length) <= 1 && levenshtein(k, key) <= 1) return true
+        }
+        return false
+    }
+
+    /** ۲.۳۲.۱: مرحله‌ی ۱ مطمئن بود؟ نتیجه‌ی نهایی و اسم در بهترین حدس */
+    fun strongHit(final: Boolean, alternatives: List<Pair<String, Double>>, phrase: String): Boolean =
+        final && alternatives.isNotEmpty() && containsJoined(alternatives.first().first, spotTargets(phrase))
 
     /**
      * آیا در حدسِ برنده‌ی Vosk (اولین حدسی که اسم را دارد) بعد از اسم کلمه‌ی دیگری هم هست؟

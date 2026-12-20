@@ -118,7 +118,8 @@ class WakeCapture(
          */
         fun forWake(preNoise: Double, commandInline: Boolean, music: Boolean, learnedPause: Int = EndOfSpeech.learnedPause, finalHit: Boolean = false): WakeCapture =
             if (!music) WakeCapture(maxOf(preNoise * 2.5, 300.0), commandInline, adaptive = true, learnedPause = learnedPause, finalHit = finalHit)
-            else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 5000, endSilenceMs = 1500, calFromMs = 100, calToMs = 500,
+            // ۲.۳۲.۲: مهلت شروع دستور روی آهنگ ۵ → ۳٫۵ ثانیه (اسم تنها زودتر به سلام می‌رسد)
+            else WakeCapture(maxOf(preNoise * 0.9, 300.0), commandInline, graceMs = 3500, endSilenceMs = 1500, calFromMs = 100, calToMs = 500,
                 adaptive = true, music = true, learnedPause = learnedPause, finalHit = finalHit)
     }
 }
@@ -142,10 +143,11 @@ object WakeEos {
             val learned = if (learnedPause > 0) minOf(learnedPause + 250, FINAL_INLINE_CAP_MS) else 0
             return maxOf(FINAL_INLINE_MS + (if (music) 300 else 0), learned).coerceAtMost(capMs)
         }
+        // ۲.۳۲.۲: ۷۰۰/۷۵۰/۹۰۰ → ۶۰۰/۶۰۰/۷۰۰ (لاگ ۲.۳۲.۱: endSilence=750 در هر بیدارباش)
         val base = when {
-            commandInline && voicedMs == 0 -> 700
-            voicedMs < 700 -> 750
-            voicedMs < 1500 -> 900
+            commandInline && voicedMs == 0 -> 600
+            voicedMs < 700 -> 600
+            voicedMs < 1500 -> 700
             else -> capMs
         } + (if (music) 300 else 0)
         val adapt = if (learnedPause > 0) learnedPause + 250 else 0
@@ -265,6 +267,48 @@ object WakeLead {
         return minOf(current, maxOf(need, MIN_NAME_FRAMES))
     }
     const val MIN_NAME_FRAMES = 6
+
+    /**
+     * ۲.۳۲.۵: اسم + دستور در یک نفس (لاگ ۲.۳۲.۴، ۱۵:۵۷:۵۰). از ۶۰۰۰ میلی‌ثانیه پیش‌صدا فقط ۱۵۰۰ نگه داشته شد («vosk times did not
+     * match, energy cut»)؛ رونویسی ابری فقط دنباله را شنید و دستورِ اولِ جمله («آهنگ رو قطع کن برو توی تلگرام») گم شد. حالا وقتی
+     * بعد از اسم کلمه هست: (۱) با زمان Vosk از شروع اسم، حتی اگر از برش انرژی بلندتر باشد (تا [INLINE_MAX_FRAMES])؛ (۲) اگر زمان‌ها
+     * فقط به اندازه‌ی حاشیه‌ی پیش از اسم جا نمی‌شوند، همه‌ی پیش‌صدای موجود؛ (۳) اگر زمان‌ها اصلاً نمی‌خوانند، برش انرژی با فاصله‌ی
+     * سکوت بلندتر ([INLINE_GAP_FRAMES]، مکث‌های وسط جمله) تا شروع جمله.
+     */
+    const val INLINE_MAX_FRAMES = 100
+    const val INLINE_GAP_FRAMES = 12
+
+    /** مثل [keepFromName] برای اسم + دستور: بلندتر شدن مجاز است (تا [cap])؛ کمبودِ فقط حاشیه = همه‌ی موجود. null = زمان‌ها نمی‌خوانند. */
+    fun keepFromNameInline(nameStartSample: Long, fedSamples: Long, available: Int, cap: Int = INLINE_MAX_FRAMES, frameMs: Int = 100, rate: Int = 16000): Int? {
+        val back = fedSamples - nameStartSample
+        if (nameStartSample < 0 || back <= 0) return null
+        val perFrame = rate.toLong() * frameMs / 1000
+        val needNoPad = ((back + perFrame - 1) / perFrame).toInt()
+        val need = ((back + rate.toLong() * NAME_PAD_MS / 1000 + perFrame - 1) / perFrame).toInt()
+        val limit = minOf(available, cap)
+        return when {
+            need <= limit -> maxOf(need, MIN_NAME_FRAMES).coerceAtMost(available)
+            needNoPad <= available -> limit          // فقط حاشیه‌ی ۳۰۰ میلی‌ثانیه جا نشد (اسم اول جمله‌ی بافر بود)
+            else -> null                             // شروع اسم پیش از بافر است: زمان‌ها با هم نمی‌خوانند
+        }
+    }
+
+    /** برش انرژی برای اسم + دستور: تا شروع جمله (سکوت ≥ [INLINE_GAP_FRAMES])، دست‌کم [current]، حداکثر [INLINE_MAX_FRAMES]. */
+    fun keepFramesInline(levels: List<Double>, noise: Double, current: Int): Int {
+        if (levels.isEmpty()) return 0
+        val thr = threshold(noise)
+        var i = levels.size - 1
+        while (i >= 0 && levels[i] <= thr) i--
+        if (i < 0) return current.coerceAtMost(levels.size)
+        var start = i
+        var quiet = 0
+        var j = i
+        while (j >= 0) {
+            if (levels[j] > thr) { start = j; quiet = 0 } else if (++quiet > INLINE_GAP_FRAMES) break
+            j--
+        }
+        return maxOf(current, levels.size - start + PAD_FRAMES).coerceAtMost(minOf(levels.size, INLINE_MAX_FRAMES))
+    }
 
     fun rms(frame: ByteArray): Double {
         val n = frame.size / 2

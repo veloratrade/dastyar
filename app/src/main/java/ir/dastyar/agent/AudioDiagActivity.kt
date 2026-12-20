@@ -81,6 +81,25 @@ class AudioDiagActivity : AppCompatActivity() {
         })
         root.addView(set)
 
+        // ۲.۳۰.۲: خطاهای ثبت‌شده (کرش یا خطای گرفته‌شده) با stack trace کامل؛ همان الگوی متن/دکمه‌های همین صفحه
+        val crashes = CrashLog.list(filesDir)
+        if (crashes.isNotEmpty()) {
+            val fatal = crashes.count { it.fatal }
+            root.addView(UiKit.text(ctx, "خطاهای ثبت‌شده: ${FaDigits.toFa(crashes.size)} (${FaDigits.toFa(fatal)} بسته شدن برنامه)\nآخرین: " +
+                CrashLog.summary(crashes.first()), 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0); textDirection = android.view.View.TEXT_DIRECTION_LTR })
+            root.addView(UiKit.secondaryButton(this, "کپی گزارش خطا") {
+                getSystemService(android.content.ClipboardManager::class.java)
+                    .setPrimaryClip(android.content.ClipData.newPlainText("velora-crash", CrashLog.report(CrashLog.list(filesDir))))
+                Toast.makeText(ctx, "گزارش خطا کپی شد", Toast.LENGTH_SHORT).show()
+            })
+            root.addView(UiKit.secondaryButton(this, "ارسال گزارش خطا") {
+                try {
+                    startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain")
+                        .putExtra(android.content.Intent.EXTRA_SUBJECT, "Velora crash report").putExtra(android.content.Intent.EXTRA_TEXT, CrashLog.report(CrashLog.list(filesDir)).take(90_000)), "ارسال گزارش خطا"))
+                } catch (_: Exception) { Toast.makeText(ctx, "اپی برای ارسال پیدا نشد", Toast.LENGTH_SHORT).show() }
+            })
+        }
+
         root.addView(UiKit.primaryButton(this, "ذخیره گزارش") {
             val uri = AudioDiag.save(ctx)
             if (uri == null) { Toast.makeText(ctx, "ذخیره نشد", Toast.LENGTH_SHORT).show(); return@primaryButton }

@@ -195,7 +195,9 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "look.city" -> editText("شهر هوا", "مثلاً: شیراز", prefs.weatherCity) { prefs.weatherCity = it }
             "look.reset" -> { val old = look; saveLook(VeloraLook.Look())
                 try { com.google.android.material.snackbar.Snackbar.make(frame, "ظاهر به پیش‌فرض برگشت", 5000).setAction("برگردان") { saveLook(old); refresh() }.show() } catch (_: Throwable) {} }
-            "perm.a11y", "perm.restricted" -> if (id == "perm.a11y" || ctrl !is Ctrl.Ok) (if (id == "perm.a11y") Perms.openA11y(this) else Perms.openAppInfo(this)) else Perms.openAppInfo(this)
+            // ۲.۳۰.۲: راهنمای درست (روشن ولی اجرا نمی‌شود / خاموش + تنظیمات محدودشده) به‌جای باز کردن بی‌توضیح
+            "perm.a11y" -> if (ctrl is Ctrl.Ok) Perms.openA11y(this) else A11yCheck.guide(this)
+            "perm.restricted" -> { if (ctrl !is Ctrl.Ok) Toast.makeText(this, "اطلاعات برنامه › ⋮ (بالا) › «اجازه دادن به تنظیمات محدودشده»؛ بعد دسترس‌پذیری › ولورا را روشن کنید.", Toast.LENGTH_LONG).show(); Perms.openAppInfo(this) }
             "perm.overlay" -> UiKit.overlaySettings(this)
             "perm.mic", "bell.notif" -> if (ctrl is Ctrl.Ok) Perms.openAppInfo(this) else ActivityCompat.requestPermissions(this, Perms.runtime, 4)
             "perm.files" -> if (android.os.Build.VERSION.SDK_INT >= 30) try {
@@ -486,7 +488,9 @@ object SettingsEnvReader {
             chatBg = look.chatBg, accent = look.accent.id, bubblePct = look.bubblePct, city = p.weatherCity,
             a11y = a11y, overlay = android.provider.Settings.canDrawOverlays(ctx), micNotif = Perms.mic(ctx) && Perms.notif(ctx),
             files = files, comm = HelperActivity.has(ctx, android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.CALL_PHONE, audioPerm),
-            phoneState = HelperActivity.has(ctx, android.Manifest.permission.READ_PHONE_STATE), restrictedOk = a11y,
+            phoneState = HelperActivity.has(ctx, android.Manifest.permission.READ_PHONE_STATE),
+            // ۲.۳۰.۲: «تنظیم محدودشده» با AppOps خوانده می‌شود؛ اگر معلوم نبود، روشن بودن دسترس‌پذیری نشانه‌ی رفع شدنش است
+            restrictedOk = A11yCheck.restrictedSettingsBlocked(ctx)?.not() ?: (a11y || A11yCheck.enabled(ctx)),
             smartCallReady = try { ir.dastyar.agent.calls.CallPrefs.get(ctx).paired } catch (_: Throwable) { false },
             aliases = ContactAliases.decode(p.contactAliases).size, sim = SimChoice.decode(p.callSim)?.third, callMic = p.callAwareMic,
             activeTasks = activeTasks, exactAlarm = exact, doneSound = p.taskDoneSound, notif = Perms.notif(ctx),

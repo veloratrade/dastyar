@@ -22,8 +22,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "87").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.30.0"
+        versionCode = (System.getenv("VERSION_CODE") ?: "95").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.32.5"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 
@@ -81,6 +81,9 @@ dependencies {
     // تشخیص آفلاین کلمه‌ی بیدارباش
     implementation("com.alphacephei:vosk-android:0.3.75")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
+    // ۲.۳۲: بردار صدای صاحب گوشی (CAM++) با sherpa-onnx 2.0.4 (Apache-2.0)، فقط arm64-v8a، onnxruntime ایستا؛
+    // از sherpa-onnx-static-link-onnxruntime-2.0.4.aar انتشار رسمی، بقیه‌ی معماری‌ها حذف شد (docs/specs/voice-lock-2.32.0.md)
+    implementation(files("libs/sherpa-onnx-static-2.0.4-arm64.aar"))
     // ۲.۲۸: پایگاه کارهای زمان‌بندی‌شده (ستون‌های حساس با کلید Keystore رمزگذاری می‌شوند؛ SQLCipher نه)
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")

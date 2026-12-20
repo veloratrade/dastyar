@@ -276,7 +276,8 @@ class Overlay(private val service: AgentService) {
     }
 
     /** تأیید کاربر برای اقدام حساس؛ ۹۰ ثانیه بی‌پاسخ = رد. */
-    suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = ""): Boolean {
+    /** @param ownerOnly ۲.۳۲: فقط جواب صوتی صاحب گوشی پذیرفته است (کار حساسِ مهمان) */
+    suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = "", ownerOnly: Boolean = false): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
         val prompt = ConfirmPrompt(++confirmId, risk, desc.ifBlank { text.lineSequence().drop(1).firstOrNull().orEmpty() }, detail, text)
@@ -299,7 +300,7 @@ class Overlay(private val service: AgentService) {
             setTouchable(true)
         }
         DastyarApp.app.speaker.speak(question)
-        val voiceJob = service.listenYesNo(question) { ans ->
+        val voiceJob = service.listenYesNo(question, ownerOnly) { ans ->
             if (d.isCompleted) return@listenYesNo
             if (ans != null) d.complete(ans)
             else {

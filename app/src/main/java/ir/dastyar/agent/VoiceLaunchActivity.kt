@@ -18,10 +18,7 @@ class VoiceLaunchActivity : Activity() {
         when {
             !Perms.mic(this) || DastyarApp.app.prefs.apiKey.isBlank() || !DastyarApp.app.prefs.onboardingDone ->
                 startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-            svc == null -> {
-                Toast.makeText(this, "اول «کنترل صفحه» ولورا را روشن کنید", Toast.LENGTH_LONG).show()
-                Perms.openA11y(this)
-            }
+            svc == null -> A11yCheck.guide(this)
             // همیشه با آرام کردن موزیکِ در حال پخش (اگر هست)
             else -> svc.talkNow()
         }

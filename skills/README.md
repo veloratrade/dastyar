@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -168,6 +168,52 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Verify "no visual regression" two ways:** `compare_render.py` vs the approved composites (MAE per band) *and* a direct
   pixel diff against the previous version's CI renders (2.29.3 vs 2.29.2 artifact: 0.00 on all six screens).
 
+### Pitfalls learned in 2.31 (crash audit)
+- **Android regex = ICU, not the JVM.** A pattern that compiles in JVM unit tests can crash on the phone. ICU rejects a bare `}` or `{`
+  that is not a `{n,m}` quantifier (2.30.1: `\\{([^{}\\n]{1,70})}` → `ExceptionInInitializerError` on first use → every chat/speech
+  crashed). Always escape both braces. `RegexInventoryTest` lints all static + literal regexes; before a release also run
+  `python3 skills/tools/icu_regex_check.py all .` (after `testDebugUnitTest`, which writes `app/build/regex-inventory.txt`) — it compiles
+  them with the real ICU library. `Regex("a" + b)` literals are only covered by the inventory (reflection), not by the source scan.
+- **A crashing accessibility service stays "ON" in Android Settings but unbound** until the user toggles it. Never read only
+  `ENABLED_ACCESSIBILITY_SERVICES`; use `A11yCheck.state()` (running vs enabled-not-running).
+- **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
+  stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
+- Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
+### Pitfalls learned in 2.32.5 (2.32.4 device log + audit)
+- **Persian cue lists must match whole words.** Substring checks made «نه » fire inside «خونه»، «را » inside «سارا»، «فوت» inside «فوتبال».
+  Use word-boundary helpers (`StyleMirror.hasWord`, `UserMood.hit`) and add a negative test with a realistic colloquial sentence.
+- **A tail match is not a match.** Accepting a transcript because it shares words with Vosk's command ran half commands; check prefix coverage.
+- **In-memory latency stats reset on every app start**, so "cold start" rules fired all day. Persist small numeric state.
+- **A cache keyed by display text goes stale when the spoken form changes** (pronunciation dictionary). Key by the final spoken form.
+- **Log neutral decisions too**: "no `tone` lines" looked like dead code but was only an unlogged NEUTRAL.
+
+### Pitfalls learned in 2.32.4 (first 2.32.3 device log)
+- **A hedge on the same HTTP/2 client is not a hedge.** OkHttp multiplexes both requests on one pooled connection; a dead connection
+  after idle/boot swallows both. Send the second request on a client with its own `ConnectionPool` and evict the shared pool after a timeout.
+- **Silent exits hide the cause.** `awaitStarted` returned false with no log (focus loss → `pause()` → `userPaused`), and the player
+  had no log on focus changes or a stuck AudioTrack. Log every focus change and add a position watchdog before guessing.
+- **Android 17 background audio hardening** applies to all apps (any targetSdk): playback/focus without a visible activity or a proper
+  foreground service fails silently. Own-player playback now runs under a `mediaPlayback` FGS (`PlayerService`) started during the session.
+- **Unconverged own AEC = fake onsets.** In the first ~1 s over our own music the residual echo passes the music-calibrated threshold;
+  require 2.5× threshold until the delay locks (`AecWarmup`).
+- **Every spoken string needs one final sanitizer at the engine boundary** (`SpeechGuard` in `Expressive.render`, `LivePayload.turn`,
+  `tts.speak`). Digits do not make bracket content "real" for SSML tags; program notes and tool-result instructions can be echoed by
+  the model; `Speech2324Test.sourceScan_*` fails if a new speech path skips it. Never cache audio of text the guard would change.
+- Bump `VERSION_NAME`/`VERSION_CODE` defaults in `app/build.gradle.kts`; CI reads the name from there.
+- `StageTiming` treats `hitAt == 0` as "no hit": tests with an injected clock must not start at t=0.
+
+### Pitfalls learned in 2.32 (owner-voice lock)
+- **Measure speaker models before tuning thresholds.** `vosk-model-spk-0.4` is an 8 kHz callhome *diarization* x-vector: EER 10–15 % quiet,
+  23–31 % noisy on 1–2.5 s commands; no threshold makes it a lock. `skills/tools/voiceprint_eval/` reproduces the comparison in the sandbox
+  (pip `vosk`, `sherpa-onnx`; Mini-LibriSpeech dev-clean-2 from openslr 31; run embedding jobs with `setsid nohup … &` — ~25 min for Vosk on
+  2 cores; free `/tmp` afterwards, a full `/tmp` killed the Gradle daemon once).
+- **sherpa-onnx AAR**: the static-onnxruntime AAR has classes compiled with Kotlin metadata 1.7 (fine for Kotlin 1.9) and a JNI lib that
+  needs only system libs. Only arm64-v8a is kept (`app/libs/…-arm64.aar`, 10 MB); on armeabi-v7a the library does not load → Vosk fallback.
+- Thresholds must come from the user's own enrolment spread (leave-one-out), never a fixed floor above it (2.27–2.31 floor 0.45 > owner's 0.41).
+- A gate decision has side effects (guest capture): compute it once per turn (`gateDone`), not in every caller.
+- `val V = SomeEnum` is not allowed in Kotlin tests (no companion); use a file-level `typealias`.
+
 ### Pitfalls learned in 2.30
 - **A helper that measures text with the drawing `TextPaint` corrupts the next draw.** `baselineK()` set `textSize = 100` on the shared paint
   after `text()` had set the real size → the first text of each weight rendered at 100 px (CI round 1: huge «تنظیمات»). Measure with a separate paint.
@@ -177,7 +223,7 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Robolectric unit tests need some test-only jars online once** (conscrypt, snakeyaml…): the first `testDebugUnitTest` on a fresh sandbox
   must run without `--offline`.
 - **Gradle build dir inside /workspace floods the file watcher**: symlink `app/build` → `/tmp/appbuild` (and add it to `.git/info/exclude`).
-- **Commit without git push**: `/workspace/work/v2294/push.py` uploads changed files as blobs → tree (base_tree = remote head) → commit → PATCH ref
+- **Commit without git push**: `skills/tools/push_gitdata.py` (= `/workspace/work/v2294/push.py`; target branch `VELORA_BRANCH`, default `hark-2.30`) uploads changed files as blobs → tree (base_tree = remote head) → commit → PATCH ref
   (no force). Tag `remote-base` marks the last pushed local commit.
 - **Gemini Live facts (2026-12-20)**: `enable_affective_dialog` is only on Gemini 2.5 Flash Live (not on `gemini-4-live`); a dedicated
   `gemini-3.5-transcribe-live` model streams `interimInputTranscription` (TEXT modality, fa-IR) — used for the live transcript.
@@ -201,3 +247,33 @@ Always report honestly what was compromised; if you loop more than twice on one 
 **Start with `docs/HANDOFF-NEXT.md`** (user decisions of 2026-12-20, approved settings design v2, next-version spec, task order).
 Then `docs/HANDOFF-2.29.3.md` (what 2.29.3 changed, what is untested on the SM-A266B, what remains, provider seams).
 Reports: `docs/reports/audit-2.29.3.md`, `docs/reports/critic-review-release.md`. Spec: `docs/specs/memory-conversation-persian-speech.md`.
+
+### Pitfalls learned in 2.30.1
+- **Never feed tone/delivery notes to a speech model as speakable text.** 2.30.0 prefixed each Live turn with `⟦گرم و صمیمی…⟧` and told the
+  model in the system prompt "don't read it"; on the device Live read it aloud («با لحن گرم و صمیمی گفته شود»). A native-audio model treats
+  everything in the user turn as the script. Put tone guidance once in the system instruction (or real engine parameters: pitch/rate,
+  voice config), keep turns = the sentence only (`LivePayload.turn`, `LivePayloadTest`), and keep the defensive `StageDirections` sanitizer
+  on every model output that reaches speech or the screen. For audio you cannot edit, request `outputAudioTranscription` and log leaks.
+- **Strip stage directions before `Speaker.clean()`**: `clean` turns `*` into spaces, so «*لبخند*» became the spoken word «لبخند».
+- **Diacritics depend on the engine:** Gemini Live uses them (keep, but `Diacritics.repair` so no mark is orphaned: after a space,
+  digit, `${…}` or tatweel); phone TTS engines voice them badly (strip; respell tanween «حتماً→حتمن» and ezafe «ه‌یِ→ه‌ی»).
+- **Ezafe after an interpolated word is not a bare kasra:** `"${weekday}ِ"` gives «جمعهِ»/«سهِ». Use `Ezafe.attach(word)` («جمعه‌یِ»، «سه‌یِ»،
+  «دویِ»، «دهِ»). `PronunciationAuditTest.everyHardCodedSpokenStringIsClean` scans all diacritised literals and fails on these patterns.
+- **The toolchain in /tmp is wiped between sessions** (2.30.1 re-fetched Temurin 17 aarch64, gradle 8.5, platform-34, build-tools r34 and the
+  lzhiyong aapt2 in ~1 min; same URLs as above).
+
+
+### Pitfalls learned in 2.32.3 (audit)
+- **A joined clip inherits the worst of its parts.** Name + command was audited as CLEAN whenever the name was clean, even when the command
+  was a barge-in over Velora's greeting. Audit every part (`ClipAudit.joinName(nameClean, command)`) before concatenating audio for a voiceprint.
+- **A background check with a timeout needs a single owner of the decision.** The wake-hit voice check could finish after the loop's 2 s
+  wait and post a beep mid-session. Use a claim token (`HitCheckToken`): first finisher decides, the loser only logs.
+- **Local toolchain:** with `GRADLE_USER_HOME` moved (e.g. `/tmp/tc/gh`), copy `gradle.properties` (aapt2 override) there too, or
+  `processDebugResources` fails with «aapt2: Syntax error: Unterminated quoted string» (x86 aapt2 from Maven run on aarch64).
+
+### Pitfalls learned in 2.32.1 (wake greeting)
+- **Every path that ends a voice session must be audited, not just the obvious one.** The "wakes then shuts off" report had four separate
+  silent `break`s: stage-2 name reject, owner-lock gate on a bare-name wake turn, owner-lock on the short first command, empty name transcript.
+- **Custom wake names need fuzzy stage-2 matching** (Gemini writes «سارا» as «ساره»/«Sara»); keep the default name strict (its near words are real words).
+- **Don't score speaker vectors on music-contaminated audio** (ERLE < 3 dB): the owner scored −0.03. Pass `unreliableAudio` to the gate.
+- **Short fixed sentences**: `Speaker.speakQuick` caches the Live audio per voice and plays it locally next time.

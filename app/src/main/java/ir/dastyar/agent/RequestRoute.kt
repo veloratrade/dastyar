@@ -102,7 +102,8 @@ object LocalFacts {
      * ۲۲٫۵ ثانیه تا اولین صدا). فقط وقتی کل جمله همین است (و حداکثر اسم دستیار/«خانم»/«عزیزم»)، نه «سلام، به مامان زنگ بزن».
      * (متن، گفتار) یا null.
      */
-    fun presence(text: String): Pair<String, String>? {
+    /** ۲.۳۲.۴: با [natural] جمله از میان چند گونه (هرگز همان جمله‌ی دفعه‌ی قبل، [Vary]) */
+    fun presence(text: String, natural: Boolean = false, rnd: Int = 0, vary: Vary = Vary.app): Pair<String, String>? {
         val t = FaText.norm(text).replace(Regex("[؟?!.،,]"), " ").replace(Regex("\\s+"), " ").trim()
         if (t.isEmpty()) return null
         val w = t.split(' ').filter { it.isNotBlank() && !WakeName.isName(it) && it !in presenceFillers }
@@ -113,11 +114,11 @@ object LocalFacts {
         val hear = Regex("^(صدامو|صدام|صدای منو|منو) (داری|میشنوی|می شنوی|میاد|میره)( یا نه)?$|^(میشنوی|می شنوی)( صدامو)?$").matches(rest)
         val here = Regex("^(هستی|اونجایی|اینجایی|بیداری|حاضری|آماده ای|آماده‌ای|اماده ای)( یا نه)?$").matches(rest)
         return when {
-            hear -> "آره، صداتو دارم. بگو." to "آره، صِداتو دارَم. بِگو."
-            here -> "بله، اینجام. بگو." to "بَله، اینجام. بِگو."
+            hear -> vary.pick("hear", Vary.HEAR, natural, rnd)
+            here -> vary.pick("here", Vary.HERE, natural, rnd)
             greet != null && rest.isEmpty() ->
-                if (Regex("خوبی|خوبین|چطوری").containsMatchIn(s)) "سلام، ممنون! بگو چی کار کنم." to "سَلام، مَمنون! بِگو چی کار کُنَم."
-                else "سلام! بگو چی کار کنم." to "سَلام! بِگو چی کار کُنَم."
+                if (Regex("خوبی|خوبین|چطوری").containsMatchIn(s)) vary.pick("hello_how", Vary.HELLO_HOW, natural, rnd)
+                else vary.pick("hello", Vary.HELLO, natural, rnd)
             else -> null
         }
     }
@@ -145,13 +146,16 @@ object LocalFacts {
     }
 
     private val months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+    private val monthsSpoken = listOf("فَروَردین", "اُردیبهِشت", "خُرداد", "تیر", "مُرداد", "شَهریوَر", "مِهر", "آبان", "آذَر", "دِی", "بَهمَن", "اِسفَند")
+    private val weekdaysSpoken = listOf("یِکشَنبه", "دوشَنبه", "سه‌شَنبه", "چَهارشَنبه", "پَنجشَنبه", "جُمعه", "شَنبه")
     /** java.util.Calendar.DAY_OF_WEEK: ۱ = یکشنبه */
     private val weekdays = listOf("یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه")
 
     fun date(gy: Int, gm: Int, gd: Int, dayOfWeek: Int): Pair<String, String> {
         val (jy, jm, jd) = Jalali.fromGregorian(gy, gm, gd)
         val wd = weekdays[(dayOfWeek - 1).coerceIn(0, 6)]
-        return "امروز $wd ${FaDigits.toFa(jd)} ${months[jm - 1]} ${FaDigits.toFa(jy)}ـه." to "اِمروز $wd ${words(jd)}ِ ${months[jm - 1]}ه."
+        // ۲.۳۰.۱: «سهِ مهره» → «سه‌یِ مِهره» (اضافه‌ی درست بعد از «ه»ی بی‌صدا، «مِهر» نه «مُهر»)
+        return "امروز $wd ${FaDigits.toFa(jd)} ${months[jm - 1]} ${FaDigits.toFa(jy)}ـه." to "اِمروز ${weekdaysSpoken[(dayOfWeek - 1).coerceIn(0, 6)]} ${Ezafe.attach(words(jd))} ${monthsSpoken[jm - 1]}ه."
     }
 
     fun battery(percent: Int, charging: Boolean): Pair<String, String> {

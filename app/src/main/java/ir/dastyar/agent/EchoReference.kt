@@ -385,6 +385,12 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     /** ERLE هموارشده‌ی همین ضبط (dB) */
     val erleDb: Double get() = stream.erleDb
 
+    /** ۲.۳۲.۴: حذف پژواک آماده است (تأخیر قفل شده، فیلتر گرم از ضبط قبل، یا ERLE دست‌کم ۳ دسی‌بل) */
+    val converged: Boolean get() = used && (stream.warm || stream.correction != 0 || stream.erleDb >= AecWarmup.CONVERGED_ERLE_DB)
+
+    /** ۲.۳۲.۵: آماده برای «شروع حرف» روی آهنگ خود ولورا: تأخیر قفل‌شده و (فیلتر گرم یا ERLE ≥ ۶ dB) — ۳ dB در لاگ ۲.۳۲.۴ کافی نبود */
+    val onsetReady: Boolean get() = used && OwnEchoPause.aecReady(stream.correction != 0, stream.warm, stream.erleDb)
+
     /**
      * ۲.۲۵.۲: حکم ویژگی‌های طیفی/زیروبم برای خواندن آخر: true اگر در بلوک‌های همین خواندن صدای کاربر بالای پژواک دیده شد؛
      * null وقتی AEC روشن نیست یا تشخیص‌گر هنوز جفت‌شدگی را یاد نگرفته.

@@ -94,7 +94,8 @@ class MusicActions(private val service: AgentService) {
         if (!HelperActivity.has(service, perm)) return@withContext emptyList()
         val words = query.split(Regex("\\s+")).filter { it.length >= 2 && it !in setOf("آهنگ", "اهنگ", "موزیک", "از", "رو", "را", "پخش", "کن", "بذار", "گوشی", "خود", "های", "song", "music", "play") }
         val sel = StringBuilder("${MediaStore.Audio.Media.IS_MUSIC} != 0"); val args = ArrayList<String>()
-        for (w in words) { sel.append(" AND (${MediaStore.Audio.Media.TITLE} LIKE ? OR ${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ?)"); repeat(3) { args.add("%$w%") } }
+        // ۲.۳۲.۴: اسم آلبوم هم (اسم خواننده گاهی فقط در آلبوم است)
+        for (w in words) { sel.append(" AND (${MediaStore.Audio.Media.TITLE} LIKE ? OR ${MediaStore.Audio.Media.ARTIST} LIKE ? OR ${MediaStore.Audio.Media.DISPLAY_NAME} LIKE ? OR ${MediaStore.Audio.Media.ALBUM} LIKE ?)"); repeat(4) { args.add("%$w%") } }
         val out = ArrayList<Track>()
         try {
             service.contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.TITLE, MediaStore.Audio.Media.ARTIST, MediaStore.Audio.Media.DISPLAY_NAME),
@@ -107,7 +108,7 @@ class MusicActions(private val service: AgentService) {
 
     /** ۲.۲۵.۲: جست‌وجو با شکل‌های اسم خواننده (فارسی چسبانده‌شده، بعد لاتین برچسب فایل‌ها) */
     private suspend fun localTracksAny(query: String): List<Track> {
-        for (v in ArtistNames.variants(query)) { val t = localTracks(v); if (t.isNotEmpty()) return t }
+        for (v in ArtistNames.searchForms(query)) { val t = localTracks(v); if (t.isNotEmpty()) return t }
         return emptyList()
     }
 
@@ -231,7 +232,14 @@ class MusicActions(private val service: AgentService) {
         // ۲.۲۹.۳: پشت قفل اپ آنلاین جلو نمی‌آید: اول با دلیل گفته‌شده قفل باز شود
         if (UnlockGate.locked(service)) {
             val label = target?.let { service.apps.label(it) } ?: "اپ موزیک"
-            if (!unlockFor("برای باز کردن $label قفل گوشی را باز کنید…", "بَرایِ باز کَردَنِ $label، قُفلِ گوشی رو باز کُن.")) { lastVerified = false; return LockedMusic.foregroundNeedsUnlock(label) }
+            if (!unlockFor("برای باز کردن $label قفل گوشی را باز کنید…", "بَرایِ باز کَردَنِ $label، قُفلِ گوشی رو باز کُن.")) {
+                // ۲.۳۲.۴ (لاگ ۲.۳۲.۳، ۱۵:۰۵:۴۳): قفل باز نشد ← اگر همین آهنگ روی خود گوشی هست، با پخش‌کننده‌ی داخلی (روی قفل مجاز) و گفته شود
+                val local = if (query.isNotBlank()) localTracksAny(query) else emptyList()
+                AudioDiag.log("player", "locked: $label needs unlock, not unlocked → local fallback: ${local.size} matching track(s)")
+                if (local.isNotEmpty() && LocalPlayer.play(service, local.map { it.uri }, local.map { it.title }) && LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS))
+                    return ok(LockedMusic.onlineFellBackToLocal(label, LocalPlayer.title))
+                lastVerified = false; return LockedMusic.foregroundNeedsUnlock(label, localTried = query.isNotBlank())
+            }
         }
         if (target != null && query.isNotBlank()) {
             val i = Intent(MediaStore.INTENT_ACTION_MEDIA_PLAY_FROM_SEARCH).putExtra(SearchManager.QUERY, query)
@@ -347,8 +355,13 @@ object LockedMusic {
     const val PERM_NEEDS_UNLOCK = "NOT_PLAYING: اجازه‌ی «موسیقی و صدا» هنوز داده نشده و پنجره‌ی اجازه روی صفحه‌ی قفل نشان داده نمی‌شود؛ کاربر قفل را باز نکرد. " +
         "کوتاه بگو: «برای پخش آهنگ‌های گوشی یک بار باید اجازه‌ی موسیقی رو بدی؛ قفل رو باز کن و دوباره بگو.» ابزار دیگری نزن؛ finish با success=false."
 
-    fun foregroundNeedsUnlock(label: String) = "NOT_PLAYING: آهنگ فقط با باز کردن $label پخش می‌شد و $label روی صفحه‌ی قفل باز نمی‌شود؛ کاربر قفل را باز نکرد. " +
-        "کوتاه بگو: «برای پخش با $label قفل گوشی رو باز کن.» ابزار دیگری نزن؛ finish با success=false."
+    fun foregroundNeedsUnlock(label: String, localTried: Boolean = false) = "NOT_PLAYING: آهنگ فقط با باز کردن $label پخش می‌شد و $label روی صفحه‌ی قفل باز نمی‌شود؛ کاربر قفل را باز نکرد" +
+        (if (localTried) " و این آهنگ روی خود گوشی هم پیدا نشد" else "") + ". " +
+        "کوتاه بگو: «برای پخش با $label قفل گوشی رو باز کن" + (if (localTried) "؛ اگه بخوای از آهنگ‌های خود گوشی یه چیزی بذارم" else "") + ".» ابزار دیگری نزن؛ finish با success=false."
+
+    /** ۲.۳۲.۴: اپ آنلاین روی قفل باز نشد ولی همان آهنگ روی گوشی بود و با پخش‌کننده‌ی داخلی پخش شد */
+    fun onlineFellBackToLocal(label: String, title: String) = "«$title» از آهنگ‌های خود گوشی با پخش‌کننده‌ی داخلی ولورا پخش شد، چون $label روی صفحه‌ی قفل باز نمی‌شود و قفل باز نشد. " +
+        "کوتاه به کاربر بگو که از خود گوشی پخشش کردی (نه از $label)."
 
     /** نتیجه‌ی «پخش نشد»: روی قفل هرگز دستور تپ روی صفحه نمی‌دهد (ابزار صفحه پشت قفل UNLOCK است ← مدل قفل را مقصر می‌دانست) */
     fun notPlayingText(msg: String, locked: Boolean): String =

@@ -14,7 +14,10 @@ object ArtistNames {
         "شجریان" to "Shajarian", "افتخاری" to "Eftekhari", "فلاحی" to "Fallahi", "هیراد" to "Hiraad", "همایون" to "Homayoun",
         "هیدن" to "Hidden", "ماکان" to "Macan", "اندی" to "Andy", "شهره" to "Shohreh", "ستار" to "Sattar", "عارف" to "Aref",
         "فرامرز" to "Faramarz", "مازیار" to "Maziar", "زانیار" to "Zanyar", "ایهام" to "Eham", "پاپیون" to "Papion",
-        "ابراهیمزاده" to "Ebrahimzadeh", "اشرفزاده" to "Ashrafzadeh", "زندوکیلی" to "Zand Vakili", "صادقی" to "Sadeghi"
+        "ابراهیمزاده" to "Ebrahimzadeh", "اشرفزاده" to "Ashrafzadeh", "زندوکیلی" to "Zand Vakili", "صادقی" to "Sadeghi",
+        // ۲.۳۲.۴ (لاگ ۲.۳۲.۳: «بهرام» روی ۱۴۳ آهنگ پیدا نشد)
+        "بهرام" to "Bahram", "سالاری" to "Salari", "خواجهامیری" to "Khajeh Amiri", "علیشمس" to "Alishmas", "پویانمختاری" to "Pouyan Mokhtari",
+        "محسنیگانه" to "Mohsen Yeganeh", "حامیم" to "Hamim", "امیرتتلو" to "Amir Tataloo", "رضابهرام" to "Reza Bahram", "مهراد" to "Mehrad"
     )
     private fun n(s: String) = FaText.normJoined(s).replace('آ', 'ا').let { it } // «آ» در اسم‌ها گاهی بی‌کلاه نوشته می‌شود
     private val known: Map<String, String> = latin.keys.associateBy { n(it) }
@@ -35,6 +38,12 @@ object ArtistNames {
             if (joined != null) out.add(joined) else { out.add(w[i]); i++ }
         }
         return out.joinToString(" ")
+    }
+
+    /** ۲.۳۲.۴: شکل‌های جست‌وجو به‌اضافه‌ی املای «ي/ك» عربی (برچسب فایل‌هایی که با صفحه‌کلید عربی نوشته شده‌اند) */
+    fun searchForms(query: String): List<String> {
+        val v = variants(query)
+        return (v + v.map { it.replace('ی', 'ي').replace('ک', 'ك') }).distinct()
     }
 
     /** شکل‌های جست‌وجو: اسم چسبانده‌شده، بعد با اسم لاتین خواننده (اگر شناخته‌شده است) */

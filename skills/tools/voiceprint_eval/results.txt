@@ -1,0 +1,36 @@
+old L=1.0 clean gen=0.36±0.10 imp=0.15±0.10 EER=14.6%@0.26 | FRR(acc)=81.9% FAR(acc)= 0.1% grey g=81.2% i=64.5%
+old L=1.0 noisy gen=0.32±0.09 imp=0.22±0.09 EER=30.5%@0.27 | FRR(acc)=93.6% FAR(acc)= 0.3% grey g=93.6% i=87.8%
+old L=1.5 clean gen=0.45±0.09 imp=0.18±0.11 EER=11.0%@0.33 | FRR(acc)=50.0% FAR(acc)= 1.9% grey g=50.0% i=69.5%
+old L=1.5 noisy gen=0.34±0.09 imp=0.24±0.11 EER=30.9%@0.30 | FRR(acc)=88.5% FAR(acc)= 3.7% grey g=88.5% i=85.8%
+old L=2.5 clean gen=0.53±0.09 imp=0.21±0.12 EER= 9.6%@0.40 | FRR(acc)=23.0% FAR(acc)= 3.9% grey g=23.0% i=73.5%
+old L=2.5 noisy gen=0.39±0.10 imp=0.27±0.10 EER=26.1%@0.33 | FRR(acc)=70.3% FAR(acc)= 3.6% grey g=70.3% i=90.7%
+old L=4.0 clean gen=0.59±0.08 imp=0.23±0.14 EER= 7.1%@0.45 | FRR(acc)= 5.2% FAR(acc)= 7.6% grey g= 5.2% i=72.2%
+old L=4.0 noisy gen=0.44±0.09 imp=0.30±0.10 EER=22.3%@0.38 | FRR(acc)=58.5% FAR(acc)= 6.9% grey g=58.5% i=89.3%
+new L=1.0 clean gen=0.41±0.10 imp=0.16±0.11 EER=12.1%@0.29 | FRR(acc)=21.0% FAR(acc)= 5.2% grey g=16.0% i=15.6%
+new L=1.0 noisy gen=0.34±0.09 imp=0.21±0.09 EER=23.2%@0.28 | FRR(acc)=50.5% FAR(acc)= 8.3% grey g=37.4% i=28.9%
+new L=1.5 clean gen=0.49±0.08 imp=0.19±0.12 EER= 9.7%@0.37 | FRR(acc)= 6.6% FAR(acc)=12.9% grey g= 6.6% i=19.2%
+new L=1.5 noisy gen=0.38±0.10 imp=0.24±0.11 EER=24.7%@0.31 | FRR(acc)=38.3% FAR(acc)=16.6% grey g=28.1% i=29.3%
+new L=2.5 clean gen=0.56±0.07 imp=0.21±0.13 EER= 4.9%@0.44 | FRR(acc)= 0.7% FAR(acc)=17.4% grey g= 0.7% i=21.9%
+new L=2.5 noisy gen=0.43±0.09 imp=0.26±0.11 EER=17.7%@0.36 | FRR(acc)=13.7% FAR(acc)=21.2% grey g=10.5% i=32.7%
+new L=4.0 clean gen=0.61±0.07 imp=0.23±0.14 EER= 3.7%@0.48 | FRR(acc)= 0.0% FAR(acc)=25.9% grey g= 0.0% i=16.0%
+new L=4.0 noisy gen=0.47±0.09 imp=0.30±0.10 EER=16.9%@0.40 | FRR(acc)= 6.5% FAR(acc)=32.3% grey g= 3.7% i=36.2%
+old pairwise mean per owner: 0.25 (min 0.14)
+new acc thr mean 0.35 [0.34..0.39], LOO genuine mu 0.46 sd 0.10
+old L=1.0 clean gen=0.54±0.09 imp=0.13±0.08 EER= 3.0%@0.30 | FRR(acc)=14.3% FAR(acc)= 0.1% grey g=13.7% i=31.6%
+old L=1.0 noisy gen=0.37±0.09 imp=0.16±0.09 EER=12.4%@0.27 | FRR(acc)=86.9% FAR(acc)= 0.3% grey g=82.7% i=41.8%
+old L=1.5 clean gen=0.61±0.07 imp=0.13±0.09 EER= 0.6%@0.39 | FRR(acc)= 3.6% FAR(acc)= 0.0% grey g= 3.6% i=32.4%
+old L=1.5 noisy gen=0.43±0.10 imp=0.18±0.10 EER=10.7%@0.31 | FRR(acc)=50.9% FAR(acc)= 0.6% grey g=48.5% i=49.0%
+old L=2.5 clean gen=0.67±0.07 imp=0.14±0.09 EER= 0.1%@0.46 | FRR(acc)= 0.0% FAR(acc)= 0.3% grey g= 0.0% i=34.2%
+old L=2.5 noisy gen=0.50±0.09 imp=0.20±0.10 EER= 7.0%@0.36 | FRR(acc)=28.2% FAR(acc)= 1.3% grey g=26.8% i=54.8%
+old L=4.0 clean gen=0.71±0.06 imp=0.14±0.09 EER= 0.0%@0.48 | FRR(acc)= 0.0% FAR(acc)= 0.1% grey g= 0.0% i=36.0%
+old L=4.0 noisy gen=0.55±0.08 imp=0.21±0.10 EER= 3.6%@0.41 | FRR(acc)=15.0% FAR(acc)= 1.0% grey g=15.0% i=57.3%
+new L=1.0 clean gen=0.59±0.08 imp=0.14±0.09 EER= 1.8%@0.37 | FRR(acc)= 4.8% FAR(acc)= 0.6% grey g= 3.6% i= 4.8%
+new L=1.0 noisy gen=0.43±0.10 imp=0.16±0.10 EER= 9.5%@0.30 | FRR(acc)=50.0% FAR(acc)= 1.0% grey g=37.5% i= 8.4%
+new L=1.5 clean gen=0.65±0.07 imp=0.14±0.10 EER= 0.4%@0.44 | FRR(acc)= 0.0% FAR(acc)= 0.5% grey g= 0.0% i= 5.6%
+new L=1.5 noisy gen=0.50±0.10 imp=0.19±0.10 EER= 9.1%@0.33 | FRR(acc)=21.0% FAR(acc)= 2.8% grey g=13.8% i=10.0%
+new L=2.5 clean gen=0.71±0.06 imp=0.15±0.10 EER= 0.0%@0.49 | FRR(acc)= 0.0% FAR(acc)= 0.8% grey g= 0.0% i= 6.5%
+new L=2.5 noisy gen=0.58±0.10 imp=0.21±0.11 EER= 4.9%@0.41 | FRR(acc)= 7.0% FAR(acc)= 4.2% grey g= 4.2% i=12.9%
+new L=4.0 clean gen=0.75±0.05 imp=0.15±0.10 EER= 0.0%@0.52 | FRR(acc)= 0.0% FAR(acc)= 0.7% grey g= 0.0% i= 8.2%
+new L=4.0 noisy gen=0.64±0.08 imp=0.22±0.11 EER= 2.0%@0.46 | FRR(acc)= 1.8% FAR(acc)= 4.6% grey g= 1.8% i=15.8%
+old pairwise mean per owner: 0.49 (min 0.37)
+new acc thr mean 0.43 [0.36..0.45], LOO genuine mu 0.65 sd 0.08

@@ -1,4 +1,160 @@
-# Velora — Handoff for the next agent (after 2.30.0, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.32.5, 2026-12-20)
+
+> **۲.۳۲.۵ (versionCode 95):** رفع‌های لاگ گوشی ۲.۳۲.۴: «سارا + دستور» در یک نفس دیگر نصفه اجرا نمی‌شود (پیش‌صدا تا شروع اسم/جمله؛
+> رونویسیِ بی اولِ دستور هرگز اجرا نمی‌شود: یک بار رونویسی کامل، وگرنه فقط فرمان سریع پخش، وگرنه یک سؤال کوتاه)؛ بیدارباش بی دستور =
+> «جانم؟» و گوش دادن (هر بستن گفت‌وگو علتش را ثبت می‌کند)؛ آهنگ خود ولورا با پژواک خودش مکث نمی‌شود؛ درخواست دوم رونویسی/جواب از زمان‌های
+> واقعیِ ذخیره‌شده (فراخوانی کمتر)؛ سلام‌سازی پس‌زمینه با بیدارباش عقب می‌افتد؛ سلامِ شخص دیگر سؤال بله/نه نیست. **بازبینی ریشه‌ای**
+> قابلیت‌های موجود: نشانه‌ی اصلاح («نه » در «خونه»)، سبک («را » در «سارا»)، حال («فوت» در «فوتبال»)، کلید صدای ذخیره‌شده بعد از اصلاح تلفظ،
+> اسم خود دستیار در سلام، ثبت لحن. **شخصیت:** هفت حال تازه + نشانه‌ی نرم صدا، لحن/طول جواب بر اساس حال، چهار سطح خنده، قاعده‌های پرامپت.
+> جزئیات، فرضیه‌ها، کارهای انجام‌نشده و آزمون روی گوشی: `docs/specs/device-2.32.4-fixes.md` (تست `Device2325Test`). ظاهر دست نخورده.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+## 2.32.5 in one table (English)
+| what | where |
+|---|---|
+| Inline wake pre-roll (to name/utterance start), full pre-roll kept | `WakeCapture.kt` → `WakeLead.keepFromNameInline/keepFramesInline`; `WakeWordService` (`hitFullPre`, `wakeFullPcm`) |
+| Prefix-coverage wake verify + recovery (re-transcribe / safe local media / ask) | `ScreenPolicy.kt` → `WakeVerify.coversStart`, `Decision.MISSING_START`, `recover`; `AgentService` |
+| Empty/failed wake command → greeting + listen; session-end evidence | `Device2325.kt` → `WakeEmpty`, `SessionTrace`; `AgentService` (`stage`, stray-cancel guard, `endVoiceSession` caller) |
+| Own-echo pause gate, stricter AEC readiness, warm-up 3× | `Device2325.kt` → `OwnEchoPause`; `AudioCapture.captureWith`; `EchoReference.onsetReady` |
+| Adaptive persisted hedge (STT + quick), idle pool eviction | `FastWake.kt` → `SttLatency`; `Device2325.kt` → `AdaptiveHedge`; `GeminiClient`; `OnDeviceStt.kt` → `SttPolicy.hedgeAfter`; `Prefs.latencyState` |
+| Prefetch defer, greeting answers, person greeting | `PrefetchDefer`, `GreetAnswer`, `QuickKey` (`Device2325.kt`); `Speaker.prefetchQuick/quickFile`; `ContextGreeting` |
+| Audit fixes | `Natural.kt` → `CorrectionCue`, `UserMood.hit`; `StyleMirror.hasWord`; `ContextGreeting.isAssistant`; tone log in `AgentService.onReply` |
+| Personality gaps | `Natural.kt` → `UserMood` (new moods, `read`), `VoiceCue/VoiceCues/VoiceBaseline`, `ToneGuard` (+`Laugh`), `MoodHint`, `RetractCue`, `NaturalTalk.promptBlock`, `Expressive.LIVE_RULE` |
+| Spec, evidence logs | `docs/specs/personality-voice-spec.md`, `docs/specs/evidence/` |
+
+### Device check for 2.32.5
+See `docs/specs/device-2.32.4-fixes.md` §9.
+
+---
+
+## (previous) after 2.32.4
+
+> **۲.۳۲.۴ (versionCode 94):** رفع‌های لاگ گوشی ۲.۳۲.۳ (SM-A266B، اندروید ۱۷): رونویسی اول دیگر روی اتصال مرده‌ی مشترک گیر نمی‌کند
+> (درخواست دوم روی اتصال تازه، زود در شروع سرد)، پخش‌کننده‌ی داخلی: هر تغییر فوکوس ثبت، یک بار فوکوس دوباره، سرویس پیش‌زمینه‌ی
+> mediaPlayback (`PlayerService`) و نگهبان گیر کردن پخش؛ Spotify روی قفل ← همان آهنگ از خود گوشی؛ شروع حرف کاذب روی آهنگ تا AEC آماده
+> نیست؛ خط‌های `hit→…` فقط برای همان بیدارباش؛ صدای نصفه‌ی سلام ذخیره نمی‌شود. **پاک‌کننده‌ی نهایی گفتار** (`SpeechGuard`): نشانه،
+> تگ، شکلک، یادداشت برنامه و جمله‌ی دستورالعمل ابزار هرگز بلند خوانده نمی‌شود. تازه: سلام زمینه‌ای از حافظه (`ContextGreeting`)،
+> جواب‌های محلی متنوع (`Vary`)، سبک حرف زدن کاربر (`StyleMirror`) و یادگیری تدریجی حافظه (`LearnCues`) — همه پشت «گفت‌وگوی طبیعی».
+> جزئیات، فرضیه‌های اثبات‌نشده و آزمون‌ها: `docs/specs/device-2.32.3-fixes.md` (تست `Device2324Test`، `Speech2324Test`). ظاهر دست نخورده.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+---
+
+## (previous) after 2.32.3
+
+> **۲.۳۲.۳ (versionCode 93):** بازبینی ایستای ۲.۳۲.۰–۲.۳۲.۲ و رفع سه باگ قفل صدا/بیدارباش: دستورِ وسط سلام/جواب ولورا دیگر با صدای اسم
+> چسبانده و «تمیز» سنجیده نمی‌شود؛ صدای آلوده مهمان را نمی‌گیرد؛ سنجش دیررس لحظه‌ی بیدارباش دیگر بوق وسط گفت‌وگو نمی‌زند (یک تصمیم برای
+> هر بیدارباش). جزئیات و فهرست صادقانه‌ی موارد باز: `docs/specs/audit-2.32.3.md` (تست `Audit2323Test`). ظاهر دست نخورده.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+---
+
+## (previous) after 2.32.2
+
+> **۲.۳۲.۲ (versionCode 92):** «سارا» تنها → همان لحظه گوی + سلامِ ذخیره‌شده (پخش محلی) و گوش دادن؛ بی انتظار برای دستور و بی رونویسی ابری
+> اسم (`FastWake`)، سلام‌ها بی‌صدا از قبل ساخته می‌شوند، سکوت پایان حرف ۶۰۰–۷۰۰، مدل رونویسی سریع‌تر اول (`SttLatency`)، خط‌های `timing:`.
+> قفل صدا: صدای آلوده (حرف وسط جواب ولورا، اسم روی آهنگ) دیگر سنجیده نمی‌شود (`ClipAudit`)، فقط قاب‌های گفتار به CAM++، «صدای دیگر» فقط
+> روی صدای تمیز با ≥ ۲ ثانیه گفتار؛ شروع کوتاه/آلوده پذیرفته و با نوبت تمیز بعدی سنجیده می‌شود (**برای جمله‌ی کوتاه قفل عملاً باز است**)،
+> تطبیق نمایه از نوبت‌های تمیز واقعی. جزئیات و اعداد: `docs/specs/fast-wake-safe-lock-2.32.2.md` (تست `FastWake2322Test`). ظاهر دست نخورده.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+---
+
+## (previous) after 2.32.1
+
+> **۲.۳۲.۱ (versionCode 91):** اسم تنها («سارا») → سلام کوتاه و متنوع («جانم؟»…) و ~۸ ثانیه گوش دادن (روی قفل هم)، اسم دلخواه با
+> املاهای دیگر («ساره»، «Sara») در مرحله‌ی ۲، رد مرحله‌ی ۲ دیگر بی‌صدا نمی‌بندد (مگر جمله‌ی بلند بی‌اسم + Vosk نامطمئن)، قفل صدا: ادامه‌ی
+> کوتاه/روی آهنگِ صاحب گوشی پذیرفته، نوبت اسم تنها سنجیده نمی‌شود و دستور بعدش با «اسم + دستور» سنجیده می‌شود، خط موتور/نمایه در
+> «عیب‌یابی صدا»، پیام ثبت دوباره برای نمایه‌ی ناسازگار، hedge کوتاه‌تر و بریدن سکوت. جزئیات: `docs/specs/wake-greet-2.32.1.md`
+> (`WakeGreet.kt`, تست `WakeGreet2321Test`). ظاهر دست نخورده. **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+
+> **۲.۳۲.۰ (versionCode 90), قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای:** با کلید موجود «فقط به صدای من جواب بده» ولورا به هیچ صدای
+> دیگری جواب نمی‌دهد (بیدارباش پیش از بوق، هر نوبت، حرف وسط کار، جواب آره/نه)؛ صدای ناشناس بی‌صدا نادیده و فقط در «عیب‌یابی صدا»
+> (`owner-lock`) ثبت می‌شود. «به این صدا جواب بده» (فقط صاحب گوشیِ تأییدشده) صدای بعدی را ۵ دقیقه مجاز می‌کند؛ «دیگه به اون جواب نده»
+> لغوش می‌کند. موتور اصلی بردار صدا CAM++ روی sherpa-onnx شد (Vosk فقط پشتیبان)، ثبت صدا ۸ جمله، آستانه برای هر کاربر از پراکندگی
+> نمونه‌های خودش. **کاربر باید دوباره صدا ثبت کند.** ظاهر صفحه‌ی اصلی/گفت‌وگو/تنظیمات دست نخورده (فقط متن صفحه‌ی ثبت صدا).
+> گزارش کامل و سنجش‌ها: `docs/specs/voice-lock-2.32.0.md`. **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR به main — **هرگز merge نکن.**
+
+## 2.32.0 in one table
+| what | where |
+|---|---|
+| Design, root cause of weak scores, measured FRR/FAR, thresholds, user steps | `docs/specs/voice-lock-2.32.0.md` |
+| Pure logic: grant/revoke parser, 5-min pass (injectable clock), gate, guest policy, engine params, speech span | `OwnerLock.kt` (`GuestCommand`, `GuestPass`, `OwnerGate`, `GuestPolicy`, `SpkEngines`, `SpeechSpan`) |
+| Scoring/thresholds (centroid+max fusion, leave-one-out calibration, v2 profile `2#engine#…`) | `VoiceSecurity.kt` → `SpeakerVerify` |
+| CAM++ engine (sherpa-onnx AAR in `app/libs`, model download + SHA-256), Vosk fallback, hub wiring, guest timer | `SpeakerId.kt` (`SherpaSpeaker`, `SpeakerEmbedder.embedFor`, `VoiceSecurityHub.decideTurn/wakeHitIgnored/confirmAccepted/gate`) |
+| Wake-hit check before beep | `WakeWordService` (`hitCheckPending/hitIgnored`) |
+| Turn gating, guest commands, expiry speech | `AgentService` (`secDropped`, `guestCommandReply`, `onGuestEvent`, `decideDuringTask`, `listenYesNo(ownerOnly)`) |
+| 8-phrase enrolment | `VoiceEnrollActivity` |
+| Offline evaluation scripts + raw results | `skills/tools/voiceprint_eval/` |
+| Tests | 808 JVM tests / 88 classes green (new `OwnerLock232Test`, 22 tests); ICU check 251 literals + 78 static, 0 bad |
+
+### Device check for 2.32.0
+Re-enrol (8 phrases) → «آزمایش» a few sentences (look at «مرز پذیرش») → with «فقط به صدای من جواب بده» on: owner wake + commands;
+another person says the wake word / a command (no beep or silence, nothing spoken; log `owner-lock … IGNORED`); owner «به این صدا جواب
+بده» → guest asks the time / music → answered; guest «به علی زنگ بزن» → Velora asks the owner; after 5 min the expiry sentence; owner
+«دیگه به اون جواب نده». Send «کپی گزارش صدا» (look for `engine=campplus-zh-en-v1`, `accept=`, `owner-lock`).
+
+---
+
+## (previous) after 2.31.0
+
+> **۲.۳۱.۰ (versionCode 89), بازبینی پایداری بعد از ۲.۳۰.۱:** علت کرش‌های پشت‌سرهم ۲.۳۰.۱ و پیام «دسترسی را روشن کن» در حالی که
+> روشن بود، یک regex با «}» آزاد در `SpeechClean.kt` بود (JVM می‌پذیرد، ICU اندروید نه ⇒ سرویس دسترس‌پذیری می‌مرد و «روشن ولی قطع»
+> می‌ماند). رفع شد + لایه‌ی بی‌خطر `SafeSpeechText` + وضعیت یکپارچه‌ی `A11yCheck` + گزارش خطا روی گوشی (۵ تای آخر، «کپی/ارسال گزارش خطا»)
+> + زنجیره‌ی 429 (سقف دقیقه‌ای فقط مدل را کنار می‌گذارد؛ «سهمیه‌ی امروز تموم شد» فقط وقتی همه سقف روزانه دارند) + say/wait روی قفل سخت +
+> اعلان «پایان گفت‌وگو» + فوکوس صدا + محافظت میکروفون مسیر پشتیبان. همه‌ی regexها با خود ICU سنجیده می‌شوند
+> (`skills/tools/icu_regex_check.py`). ظاهر عوض نشده (فقط متن بنر/راه‌اندازی). گزارش: `docs/specs/audit-2.31.0.md`.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.30`، PR به main باز است — **هرگز merge نکن.**
+
+## 2.31.0 in one table
+| what | where |
+|---|---|
+| Root causes, fixes, deferred, device checklist | `docs/specs/audit-2.31.0.md` |
+| ICU-safe regexes (fix + guard) | `SpeechClean.kt` (`StageDirections`, `SafeSpeechText`); tests `RegexInventoryTest`, `V2302AuditTest`; real-ICU check `skills/tools/icu_regex_check.py all .` |
+| Accessibility status (one source) | `A11yCheck.kt` |
+| Crash reports | `CrashLog.kt`, `DastyarApp.safeHandler/recordRecovered`, «عیب‌یابی صدا» |
+| 429 chain | `ModelQuota.minuteCooldownMs/usable/allOut`, `GeminiClient` |
+| Tests | 786 JVM tests / 87 classes, all green (local `testDebugUnitTest`, aarch64 sandbox) |
+
+### Device check for 2.31.0
+See `docs/specs/audit-2.31.0.md` §5 (no crash, banner state, chat + voice, error count 0, 429 switching, strict lock say/music,
+audio focus after another app, notification «پایان گفت‌وگو»).
+
+### Current state (2.31.0)
+- Branch **`hark-2.30`** (based on 306502b = 2.30.1), pre-release **v2.31.0**, PR hark-2.30 → main **open, never merge without the user**.
+- Push without git: `skills/tools/push_gitdata.py "<msg>"` (branch from `VELORA_BRANCH`, default `hark-2.30`).
+- Signed by CI with the existing key (cert SHA-256 `6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4`).
+
+---
+
+## (previous) after 2.30.1
+
+> **۲.۳۰.۱ (versionCode 88), باگ گوشی:** ولورا یادداشت پنهان لحن را بلند می‌خواند («با لحن گرم و صمیمی گفته شود»).
+> علت: `Expressive.LIVE` در ۲.۳۰.۰ جلوی هر جمله‌ی غیرخنثی `⟦یادداشت لحن⟧` می‌گذاشت و همان به‌عنوان متن نوبت کاربر به Gemini Live می‌رفت.
+> حالا: هیچ یادداشتی در نوبت‌ها نیست (`LivePayload.turn` فقط متن)، لحن یک بار در دستورالعمل سیستم (Live خودش از معنی انتخاب می‌کند)،
+> پاک‌کن `StageDirections` روی همه‌ی متن‌های گفتاری و نمایشی، رونوشت صدای خروجی Live بررسی و هر نشت در «عیب‌یابی صدا» ثبت می‌شود
+> (`⚠ Live spoke a stage direction aloud`)، صدای گوشی فقط زیر و بمی/سرعت. به درخواست کاربر کل مسیر تلفظ هم بازبینی شد
+> (`docs/specs/pronunciation-audit-2.30.1.md`): اِعراب برای Live می‌ماند و برای صدای گوشی برداشته می‌شود، اضافه‌ی گفتاری، هم‌نگاره‌های بیشتر.
+> ظاهر دست نخورده. **روی گوشی آزموده نشده.** PR #17 همچنان باز؛ بدون تأیید کاربر merge نکن.
+
+## 2.30.1 in one table
+| what | where |
+|---|---|
+| Live payloads (setup with tone rule + `outputAudioTranscription`, turn = sentence only) | `LiveTts.kt` → `LivePayload`; tests `LivePayloadTest` |
+| Stage-direction sanitizer (display + speech + Live transcript leak check) | `SpeechClean.kt` → `StageDirections`; `Speaker.speakImpl`, `AgentService.onReply`, `ChatStore.add`; tests `StageDirectionsTest` |
+| Diacritics per engine (KEEP Live / STRIP phone), repair, ezafe | `SpeechClean.kt` → `Diacritics`, `Ezafe`; `Natural.kt` → `SpeechPrep.ezafe` + homographs; tests `PronunciationAuditTest` (also scans every diacritised literal in `src/main`) |
+| Audit report | `docs/specs/pronunciation-audit-2.30.1.md` |
+
+### Device check for 2.30.1
+Say something sad, a joke, good news → Velora must **not** say «لحن…»/«گفته شود»/«با خنده». Then «کپی گزارش صدا» and search for
+`stage direction` (`removed before speech` = model wrote one and it was stripped; `⚠ Live spoke…` = Live still voiced one → report).
+If the log shows `live … error: …transcription…` once, that model rejected output transcription and was reconnected without it (fine).
+Listen to the phone voice (turn internet off): «حتماً» should sound "hatman", «صفحه‌ی اول» "safhe-ye avval".
+
+---
+
+## (previous) after 2.30.0
 
 > **خلاصه‌ی فارسی:** نسخه‌ی **۲.۳۰.۰ (versionCode 87)** ساخته شد (کاربر گفت اگر دامنه بزرگ است ۲.۳۰.۰؛ با پیاده‌سازی حافظه و صدای احساسی همین شد).
 > در آن: ۱) با «قفل سخت» هم آهنگ و کنترل پخش روی صفحه‌ی قفل آزاد است (تأیید کاربر)، ۲) تنظیمات و منوی ≡ طبق پیش‌نمایش تأییدشده‌ی v2
@@ -56,13 +212,14 @@ Ask for the «عیب‌یابی صدا» / «کپی گزارش صدا» log afte
 appear word by word? `live transcript ready in …ms`); a joke and a sad sentence (does Live **read** the ⟦…⟧ note aloud or ignore it? real
 laughter? `tone <id>` lines); «ولورا رو وِلورا بخون» then a reply containing «ولورا»; the new settings pages + search + drawer; the
 launcher should show **one** Velora icon (re-check «دستیار دیجیتال پیش‌فرض» → Velora for the side key).
-If Live reads the note aloud: turn «گفت‌وگوی طبیعی» off as a stop-gap and rework `Expressive.LIVE` (plan-2.30 §6).
+~~If Live reads the note aloud…~~ It did (user, 2026-12-20 morning) → fixed in 2.30.1 (no per-turn note at all).
 
 ### B. Still open
 - A/B mic test on the device (which physical mic, levels at 0.3/1/2 m, false wakes from TV).
 - Optional notification listener for exact "who is playing" on the music card.
 - Use the live transcript's final text to skip the post-turn STT round-trip if its Persian quality is good (plan-2.30 §6).
 - OpenAI implementations of the seams (`ToneRenderer`, `LiveTranscriber`, `ContextTranscriber`) when the user decides (legal check first).
+  Any new speech engine must never receive tone as text: map tone to real engine parameters or to a once-per-session instruction.
 
 ## Rules recap
 Investigate → report → visual preview → user approval → implement → CI render compare ≥ 2 rounds → all tests → version bump → APK signed CN=Dastyar → commit/push → update `skills/README.md` + handoff. Be honest about what is untested or differs. Stuck > 2 times on one problem → stop and report.

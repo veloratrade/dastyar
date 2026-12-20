@@ -32,7 +32,7 @@ class V227SecurityTest {
     @Test fun ownerVerifiedStrangerRejected() {
         val p = SpeakerVerify.Profile((2L..5L).map { vec(it, owner, 0.6) })
         val thr = SpeakerVerify.acceptThreshold(p)
-        assertTrue(thr in SpeakerVerify.ACCEPT_MIN..SpeakerVerify.ACCEPT_MAX)
+        assertTrue(thr in p.params.acceptMin..p.params.acceptMax)
         val mine = vec(42, owner, 0.6)
         assertEquals(SpeakerVerify.Verdict.VERIFIED, SpeakerVerify.decide(SpeakerVerify.score(mine, p), 300, p))
         val other = vec(43, stranger, 0.6)
@@ -48,8 +48,8 @@ class V227SecurityTest {
     @Test fun uncertainBand() {
         val p = SpeakerVerify.Profile((2L..5L).map { vec(it, owner, 0.6) })
         val thr = SpeakerVerify.acceptThreshold(p)
-        assertEquals(SpeakerVerify.Verdict.UNSURE, SpeakerVerify.decide(thr - SpeakerVerify.REJECT_MARGIN / 2, 300, p))
-        assertEquals(SpeakerVerify.Verdict.REJECTED, SpeakerVerify.decide(thr - SpeakerVerify.REJECT_MARGIN - 0.01, 300, p))
+        assertEquals(SpeakerVerify.Verdict.UNSURE, SpeakerVerify.decide(thr - p.params.rejectMargin / 2, 300, p))
+        assertEquals(SpeakerVerify.Verdict.REJECTED, SpeakerVerify.decide(thr - p.params.rejectMargin - 0.01, 300, p))
     }
 
     @Test fun badEnrollSampleFound() {
@@ -72,7 +72,7 @@ class V227SecurityTest {
         val q = SpeakerVerify.decode(SpeakerVerify.encode(p))
         assertEquals(2, q.enrolled.size); assertEquals(owner[5], q.enrolled[0][5], 1e-4f)
         var a = q
-        repeat(9) { a = SpeakerVerify.adapt(a, vec(10L + it, owner, 0.5)) }
+        repeat(SpeakerVerify.ADAPT_MAX + 1) { a = SpeakerVerify.adapt(a, vec(10L + it, owner, 0.5)) }
         assertEquals(SpeakerVerify.ADAPT_MAX, a.adapted.size)
         assertEquals(2, SpeakerVerify.decode(SpeakerVerify.encode(a)).enrolled.size)
         assertTrue(SpeakerVerify.decode("").isEmpty)
