@@ -239,3 +239,10 @@ Reports: `docs/reports/audit-2.29.3.md`, `docs/reports/critic-review-release.md`
 - **The toolchain in /tmp is wiped between sessions** (2.30.1 re-fetched Temurin 17 aarch64, gradle 8.5, platform-34, build-tools r34 and the
   lzhiyong aapt2 in ~1 min; same URLs as above).
 
+
+### Pitfalls learned in 2.32.1 (wake greeting)
+- **Every path that ends a voice session must be audited, not just the obvious one.** The "wakes then shuts off" report had four separate
+  silent `break`s: stage-2 name reject, owner-lock gate on a bare-name wake turn, owner-lock on the short first command, empty name transcript.
+- **Custom wake names need fuzzy stage-2 matching** (Gemini writes «سارا» as «ساره»/«Sara»); keep the default name strict (its near words are real words).
+- **Don't score speaker vectors on music-contaminated audio** (ERLE < 3 dB): the owner scored −0.03. Pass `unreliableAudio` to the gate.
+- **Short fixed sentences**: `Speaker.speakQuick` caches the Live audio per voice and plays it locally next time.

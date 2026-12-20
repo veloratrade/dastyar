@@ -202,7 +202,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         speakImpl(text, onDone, force = true)
     }
 
-    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null) {
+    private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null, cacheFile: java.io.File? = null) {
         // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
         // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
         val dir = SafeSpeechText.clean(text) ?: StageDirections.Result(text, emptyList(), false)
@@ -236,10 +236,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
             val startEngine = engine
             if (engine == "live") {
                 // اولین «یه لحظه…» با Live گفته و صدایش برای پخش فوری دفعه‌های بعد نگه داشته می‌شود
-                val cap = if (t == clean(WorkNarrator.ACK)) java.io.ByteArrayOutputStream() else null
+                val cap = if (t == clean(WorkNarrator.ACK) || cacheFile != null) java.io.ByteArrayOutputStream() else null
                 // ۲.۳۰.۱: فقط متن (با اِعرابِ تعمیرشده)؛ لحن هیچ‌وقت به شکل متن به Live نمی‌رود (Live خودش از معنی انتخاب می‌کند)
-                ok = try { live.speak(Expressive.LIVE.render(if (cap != null) t else spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
-                if (ok && cap != null) saveAck(cap.toByteArray())
+                ok = try { live.speak(Expressive.LIVE.render(if (cap != null && cacheFile == null) t else spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                if (ok && cap != null) { if (cacheFile != null) saveCached(cacheFile, cap.toByteArray()) else saveAck(cap.toByteArray()) }
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
             }
@@ -274,6 +274,40 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private fun saveAck(pcm: ByteArray) {
         if (!AckAudio.keep(pcm.size, pcm.size >= AckAudio.MAX_BYTES)) return
         try { ackFile().writeBytes(pcm); log("ack: cached ${pcm.size / 48}ms for instant playback") } catch (_: Exception) {}
+    }
+
+    private fun saveCached(f: java.io.File, pcm: ByteArray) {
+        if (!AckAudio.keep(pcm.size, pcm.size >= AckAudio.MAX_BYTES)) return
+        try { f.parentFile?.mkdirs(); f.writeBytes(pcm); log("quick: cached ${pcm.size / 48}ms (${f.name})") } catch (_: Exception) {}
+    }
+
+    /** ۲.۳۲.۱: فایل صدای ذخیره‌شده‌ی یک جمله‌ی کوتاه ثابت (سلام بعد از اسم) برای همین گوینده */
+    private fun quickFile(spoken: String): java.io.File =
+        java.io.File(java.io.File(appContext.filesDir, "quick"), AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" + Integer.toHexString(spoken.hashCode()) + ".pcm")
+
+    /**
+     * ۲.۳۲.۱: جمله‌ی کوتاه ثابت (مثل «جانم؟») بی‌معطلی: اگر صدایش قبلاً از Live گرفته شده، محلی پخش می‌شود (~۵۰ میلی‌ثانیه، بدون شبکه)؛
+     * وگرنه مثل جمله‌ی عادی (Live یا پشتیبان‌ها) و صدای Live برای دفعه‌ی بعد نگه داشته می‌شود. [onDone] بعد از پایان پخش.
+     */
+    fun speakQuick(spoken: String, onDone: (() -> Unit)? = null) {
+        val f = quickFile(spoken)
+        val live = try { currentEngine() == "live" } catch (_: Exception) { false }
+        val pcm = if (live && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
+        if (pcm == null || pcm.size < AckAudio.MIN_BYTES / 2) { speakImpl(spoken, onDone, force = true, cacheFile = if (live) f else null); return }
+        val prev = job
+        halt()
+        val t0 = System.currentTimeMillis()
+        currentText = clean(spoken); speakStartedAt = t0
+        speakDeadline = SpeakWatchdog.deadlineMs(t0, currentText.length)
+        setSpeaking(true)
+        job = scope.launch {
+            if (prev != null) kotlinx.coroutines.withTimeoutOrNull(800) { prev.join() }
+            val played = playPcm24k(pcm)
+            log("latency: quick line ${if (played) "local" else "local failed"} finished after ${System.currentTimeMillis() - t0}ms")
+            if (!played && isActive) { setSpeaking(false); speakImpl(spoken, onDone, force = true); return@launch }
+            setSpeaking(false)
+            onDone?.invoke()
+        }.also { j -> j.invokeOnCompletion { if (job === j || job == null) isSpeaking = false } }
     }
 
     /**

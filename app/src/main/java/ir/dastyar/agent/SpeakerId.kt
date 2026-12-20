@@ -309,7 +309,7 @@ class VoiceSecurityHub(private val ctx: Context) {
      * تصمیم قفل برای یک نوبت صوتی ([OwnerGate]). CAPTURE_GUEST همین‌جا صدای مهمان را می‌گیرد و پنج دقیقه از همین لحظه شروع می‌شود.
      * هر تصمیم با امتیازها در «عیب‌یابی صدا» ثبت می‌شود (برچسب owner-lock).
      */
-    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String): OwnerGate.Decision {
+    fun decideTurn(c: TurnCheck?, newSession: Boolean, sessionSpeaker: OwnerGate.Who?, hasSpeech: Boolean, where: String, unreliableAudio: Boolean = false): OwnerGate.Decision {
         val on = lockOn()
         val p = if (on) SpeakerVerify.decode(prefs.voiceprint) else null
         val cal = p?.let { SpeakerVerify.calibrate(it) }
@@ -323,10 +323,10 @@ class VoiceSecurityHub(private val ctx: Context) {
             newSession = newSession, sessionSpeaker = sessionSpeaker,
             replay = ev?.replay == VoiceTrust.Replay.DUPLICATE, hasSpeech = hasSpeech,
             guestAccept = p?.params?.guestAccept ?: OwnerGate.GUEST_ACCEPT, guestAcceptShort = p?.params?.guestAcceptShort ?: OwnerGate.GUEST_ACCEPT_SHORT,
-            guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT))
+            guestReject = p?.params?.guestReject ?: OwnerGate.GUEST_REJECT, unreliableAudio = unreliableAudio))
         if (on) AudioDiag.log("owner-lock", "$where: ${d.who} (${d.reason}) score=${f2(ev?.score ?: Double.NaN)} frames=${ev?.frames ?: 0} " +
             "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} guest=${guest.phase}${if (c != null && !c.guestScore.isNaN()) " guestScore=${f2(c.guestScore)}" else ""}" +
-            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker")
+            "${if (guest.active()) " guestLeft=${guest.remainingMs() / 1000}s" else ""} newSession=$newSession prev=$sessionSpeaker${if (unreliableAudio) " audio=unreliable(own playback, weak AEC)" else ""} engine=${p?.engine ?: "—"}")
         when (d.who) {
             OwnerGate.Who.CAPTURE_GUEST -> {
                 guest.capture(c?.vector)
@@ -337,6 +337,39 @@ class VoiceSecurityHub(private val ctx: Context) {
             else -> {}
         }
         return d
+    }
+
+    /** ۲.۳۲.۱: نمایه‌ی ثبت‌شده با موتور این گوشی جور است؟ ([ProfileHealth]) */
+    fun profileHealth(): ProfileHealth.Status {
+        val raw = prefs.voiceprint
+        val p = SpeakerVerify.decode(raw)
+        val lib = if (p.engine == SpkEngines.CAMPP) SherpaSpeaker.libAvailable() else true
+        val model = if (p.engine == SpkEngines.CAMPP) SherpaSpeaker.isReady(ctx) else SpeakerModelFiles.isReady(ctx)
+        return ProfileHealth.check(prefs.speakerVerify, raw, p, lib, model)
+    }
+
+    /**
+     * ۲.۳۲.۱: یک خط روشن برای «عیب‌یابی صدا»: موتور در حال استفاده (CAM++/Vosk)، کتابخانه و مدل روی گوشی، نمایه (نسخه/موتور/طول
+     * بردار/تعداد نمونه) و آستانه‌ها. لاگ ۲.۳۲.۰ این را نداشت و از «score=-0.03» معلوم نبود CAM++ کار می‌کند یا نه.
+     */
+    fun engineLine(): String {
+        val raw = prefs.voiceprint
+        val p = SpeakerVerify.decode(raw)
+        val lib = SherpaSpeaker.libAvailable()
+        val camModel = SherpaSpeaker.isReady(ctx)
+        val voskModel = SpeakerModelFiles.isReady(ctx)
+        val inUse = when {
+            !prefs.speakerVerify -> "off (switch)"
+            p.isEmpty -> "none (no usable profile)"
+            p.engine == SpkEngines.CAMPP -> if (lib && camModel) "CAM++" else "CAM++ unavailable → turns answered unverified"
+            else -> if (voskModel) "Vosk (weak fallback)" else "Vosk unavailable → turns answered unverified"
+        }
+        val cal = if (p.isEmpty) null else SpeakerVerify.calibrate(p)
+        val h = profileHealth()
+        return "engine=$inUse lib=${if (lib) "loaded" else "missing"} campp-model=${if (camModel) "present" else "absent"} vosk-spk=${if (voskModel) "present" else "absent"} " +
+            "profile=v${p.version}/${p.engine}/dim${p.enrolled.firstOrNull()?.size ?: 0}/${p.enrolled.size}+${p.adapted.size} " +
+            "accept=${f2(cal?.accept ?: Double.NaN)} reject=${f2(cal?.reject ?: Double.NaN)} loo=${f2(cal?.mean ?: Double.NaN)}±${f2(cal?.sd ?: Double.NaN)}" +
+            "${if (!p.isEmpty && SpeakerVerify.weak(p)) " weak" else ""} health=${h.name.lowercase()}${if (h != ProfileHealth.Status.OK) " (${ProfileHealth.why(h)})" else ""}"
     }
 
     /** بردار صدا برای یک تکه صدا (لحظه‌ی بیدارباش یا جواب آره/نه)؛ null اگر قفل خاموش است */

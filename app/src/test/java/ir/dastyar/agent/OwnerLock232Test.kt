@@ -158,7 +158,8 @@ class OwnerLock232Test {
 
     @Test fun gateOwnerShortFollowUpOnlyInsideOwnSession() {
         assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.30, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER).who)   // «آره»
-        assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.25, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER).who)  // زیر مرز رد
+        // ۲.۳۲.۱: کوتاه و نامطمئن در گفت‌وگوی صاحب گوشی پذیرفته است حتی زیر مرز رد (بردار ۰٫۵ ثانیه‌ای قابل اعتماد نیست)
+        assertEquals(OwnerGate.Who.OWNER, inp(V.UNSURE, 0.25, frames = 45, newSession = false, prev = OwnerGate.Who.OWNER).who)
         assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.33, frames = 150, newSession = false, prev = OwnerGate.Who.OWNER).who) // بلند ولی تأییدنشده
         assertEquals(OwnerGate.Who.IGNORE, inp(V.UNSURE, 0.30, frames = 45, newSession = true).who)
         // مهمان فعال و صدا به او شبیه‌تر: ادامه‌ی کوتاه صاحب گوشی حساب نمی‌شود

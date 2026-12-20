@@ -162,7 +162,12 @@ object OwnerGate {
         /** آستانه‌های مهمان برای موتور فعلی ([SpkEngines]) */
         val guestAccept: Double = GUEST_ACCEPT,
         val guestAcceptShort: Double = GUEST_ACCEPT_SHORT,
-        val guestReject: Double = GUEST_REJECT
+        val guestReject: Double = GUEST_REJECT,
+        /**
+         * ۲.۳۲.۱: صدای نوبت برای بردار صدا قابل اعتماد نیست — روی پخش خود ولورا با حذف پژواک ناکافی (ERLE زیر ۳ دسی‌بل): بردار
+         * بیشتر مال آهنگ است تا گوینده (لاگ ۱۳:۳۰:۵۰: صاحب گوشی score=-0.03 روی آهنگ).
+         */
+        val unreliableAudio: Boolean = false
     )
 
     data class Decision(val who: Who, val reason: String) {
@@ -188,9 +193,16 @@ object OwnerGate {
         }
         // «به این صدا جواب بده»: صدای بعدیِ متفاوت (نه صاحب گوشیِ تأییدشده)
         if (i.guestAwaiting && i.hasSpeech && i.verdict != SpeakerVerify.Verdict.VERIFIED) return Decision(Who.CAPTURE_GUEST, "next different voice")
-        // ادامه‌ی کوتاهِ صاحب گوشی وسط گفت‌وگوی خودش («آره»، «بعدی»): کوتاه‌تر از آن است که بردار صدا قابل اعتماد باشد
-        if (!i.newSession && i.sessionSpeaker == Who.OWNER && short && i.verdict != SpeakerVerify.Verdict.REJECTED && s >= i.reject &&
-            !(i.guestActive && !i.guestScore.isNaN() && i.guestScore >= s)) return Decision(Who.OWNER, "owner short follow-up")
+        // ادامه‌ی کوتاهِ صاحب گوشی وسط گفت‌وگوی خودش («آره»، «بعدی»): کوتاه‌تر از آن است که بردار صدا قابل اعتماد باشد.
+        // ۲.۳۲.۱ (طبق مشخصات): نامطمئن پذیرفته است مگر «آشکارا صدای دیگر» (REJECTED، که فقط با گفتار کافی داده می‌شود) یا شبیه‌تر به مهمان.
+        // تا ۲.۳۲.۰ امتیاز هم باید ≥ مرز رد می‌بود و «بعدی»ی صاحب گوشی روی آهنگ (۰٫۵ ثانیه، score=-0.03) نادیده ماند.
+        val guestCloser = i.guestActive && !i.guestScore.isNaN() && (s.isNaN() || i.guestScore >= s)
+        if (!i.newSession && i.sessionSpeaker == Who.OWNER && !guestCloser) {
+            if (short && i.verdict != SpeakerVerify.Verdict.REJECTED) return Decision(Who.OWNER, "owner short follow-up")
+            // روی پخش خود ولورا با پژواک باقی‌مانده: بردار صدا بی‌اعتبار است؛ در گفت‌وگوی صاحب گوشی پذیرفته (پنجره‌ی ۷ ثانیه‌ای بعد از پخش)
+            if (i.unreliableAudio && !(i.verdict == SpeakerVerify.Verdict.REJECTED && i.frames >= UNRELIABLE_REJECT_FRAMES))
+                return Decision(Who.OWNER, "owner follow-up over own playback (audio not verifiable)")
+        }
         return Decision(Who.IGNORE, if (i.verdict == SpeakerVerify.Verdict.REJECTED) "other voice" else if (short) "too short to verify" else "not verified")
     }
 
@@ -219,6 +231,8 @@ object OwnerGate {
         return ownerScore >= reject
     }
 
+    /** روی پخش با پژواک باقی‌مانده: فقط رد با این‌قدر گفتار (۱٫۵ ثانیه) «آشکارا صدای دیگر» است */
+    const val UNRELIABLE_REJECT_FRAMES = 150
     /** کمتر از این تعداد قاب (۱۰ میلی‌ثانیه) در لحظه‌ی بیدارباش: قضاوت نمی‌شود */
     const val WAKE_MIN_FRAMES = 50
     /** آستانه‌های پیش‌فرض مهمان (موتور اصلی CAM++؛ هر موتور مقدار خودش را دارد: [SpkEngines]) */

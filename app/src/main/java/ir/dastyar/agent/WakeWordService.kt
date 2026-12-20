@@ -294,7 +294,7 @@ class WakeWordService : Service() {
                 var wakeMusic = false
                 var preRollMs = 0; var preRollAvailMs = 0; var preRollWhy = ""
                 val afterFinals = ArrayList<String>()
-                var hitFinal = false; var hitInline = false
+                var hitFinal = false; var hitInline = false; var hitStrong = false
                 // ۲.۲۴: روی پخش اپ دیگر (بی‌مرجع پژواک) بخش‌بندی با انرژی (PlaybackWakeGate)
                 var pgate: PlaybackWakeGate? = null
                 val firstFrames = pendingFirst; pendingFirst = null
@@ -407,6 +407,8 @@ class WakeWordService : Service() {
                             
                             hitFinal = final
                             val alts = WakeMatcher.parseAlternatives(json)
+                            // ۲.۳۲.۱: اسم در «بهترین» حدس نتیجه‌ی نهایی Vosk بود (مرحله‌ی ۱ مطمئن) → رد مرحله‌ی ۲ دیگر بی‌صدا بسته نمی‌شود (BareWake)
+                            hitStrong = WakeMatcher.strongHit(final, alts, prefs.wakePhrase)
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
                             // اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
                             val inline = WakeMatcher.hasWordsAfterWake(alts, prefs.wakePhrase)
@@ -473,7 +475,7 @@ class WakeWordService : Service() {
                             val nameOnly = w != null && w.nameOnly && !hitInline && after.isBlank()
                             AudioDiag.log("wake", "command capture done: ${pcm.size / 32}ms (pre-roll ${preRollMs}ms of ${preRollAvailMs}ms [$preRollWhy], after hit ${w?.capMs ?: 0}ms) " +
                                 "end=${w?.endReason} endSilence=${w?.endSilenceNow()}ms voiced=${w?.voicedMs}ms thr=${w?.thr?.toInt()} final=$hitFinal inline=$hitInline " +
-                                "nameOnly=$nameOnly, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
+                                "nameOnly=$nameOnly strong=$hitStrong, inline words after name=${after.isNotBlank()}${if (w?.startedByWords == true) " (command detected by vosk words, last word at ${w.lastWordAt}ms)" else ""}")
                             // ۲.۳۲: نتیجه‌ی سنجش لحظه‌ی بیدارباش هنوز نیامده؟ (دستور کوتاه) تا ۲ ثانیه صبر
                             var waited = 0
                             while (hitCheckPending && waited < 2000) { Thread.sleep(20); waited += 20 }
@@ -483,7 +485,8 @@ class WakeWordService : Service() {
                                 main.post { listening = false; MediaFocus.release(this@WakeWordService); resumeListening() }
                                 break
                             }
-                            main.post { onWakeDone(pcm, voskText, wm, nameOnly) }
+                            val strong = hitStrong
+                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong) }
                             break
                         }
                     }
@@ -562,7 +565,7 @@ class WakeWordService : Service() {
         else AgentService.listeners.toList().forEach { try { it.onWake() } catch (_: Throwable) {} }
     }
 
-    private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false) {
+    private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false) {
         listening = false
         loopThread = null
         val agent = AgentService.instance
@@ -575,7 +578,7 @@ class WakeWordService : Service() {
             main.postDelayed({ resumeListening() }, 5000)
             return
         }
-        val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly)
+        val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong)
         if (!started) {
             // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
             // نه این‌که ۱۵ ثانیه کر بماند

@@ -451,6 +451,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val primaryFailed = CompletableDeferred<Unit>()
         val planFailed = CompletableDeferred<Unit>()
         val failures = java.util.concurrent.atomic.AtomicInteger()
+        val hedgeAfter = SttPolicy.hedgeMs((wav.size - 44).coerceAtLeast(0) / 32L)
         coroutineScope {
             val jobs = all.mapIndexed { i, m ->
                 launch {
@@ -459,7 +460,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                         if (done.isCompleted) return@launch
                         logThinking("stt: ${plan.joinToString("+")} failed → backup $m")
                     } else if (i > 0) {
-                        withTimeoutOrNull(SttPolicy.HEDGE_MS) { primaryFailed.await() }
+                        withTimeoutOrNull(hedgeAfter) { primaryFailed.await() }
                         if (done.isCompleted) return@launch
                     }
                     try {

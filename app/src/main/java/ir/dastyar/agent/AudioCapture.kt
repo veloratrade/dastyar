@@ -562,7 +562,15 @@ object AudioCapture {
      * ۲.۲۹.۳: صدای فرستادنی برای رونویسی: بهره‌ی نرم‌افزاری تا ≈ −۲۰ dBFS (سقف +۱۸ dB) با محدودکننده ([SoftAgc]).
      * امنیت صدا (VoiceSecurityHub) و Vosk همان PCM خام را می‌گیرند.
      */
-    fun wavForStt(pcm: ByteArray, rate: Int = RATE): ByteArray {
+    fun wavForStt(pcm0: ByteArray, rate: Int = RATE): ByteArray {
+        // ۲.۳۲.۱: سکوت بلند اول/آخر ضبط‌های بلند فرستاده نمی‌شود (SttTrim؛ حاشیه‌ی نیم‌ثانیه‌ای دو طرف گفتار)
+        val pcm = try {
+            val sh = ShortArray(pcm0.size / 2) { ((pcm0[2 * it].toInt() and 0xff) or (pcm0[2 * it + 1].toInt() shl 8)).toShort() }
+            SttTrim.bounds(sh)?.let { b ->
+                AudioDiag.log("stt", "trimmed silence: ${pcm0.size / 32}ms → ${(b.last - b.first + 1) / 16}ms")
+                pcm0.copyOfRange(b.first * 2, (b.last + 1) * 2)
+            } ?: pcm0
+        } catch (_: Throwable) { pcm0 }
         val (out, r) = SoftAgc.processBytes(pcm)
         if (r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
         return wav(out, rate)

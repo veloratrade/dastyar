@@ -338,7 +338,7 @@ class AgentService : AccessibilityService() {
 
     /** true یعنی گفت‌وگو شروع شد (یا از قبل باز بود). */
     fun startVoiceSession(fromWake: Boolean = false, firstPcm: ByteArray? = null, firstVosk: String = "", wakeMusic: Boolean = false, wakeNameOnly: Boolean = false,
-                          ask: ShortcutAsk.Ask? = null): Boolean {
+                          ask: ShortcutAsk.Ask? = null, wakeStrong: Boolean = false): Boolean {
         if (sessionActive) return true
         if (EnrollGuard.active()) { speaker.log("session: refused (voice enrollment screen is open)"); MediaFocus.release(this); return false }
         // ۲.۲۷.۱: لاگ ۲.۲۷.۰: درخواستِ صف‌شده‌ی ۱۷:۰۷:۵۲ (گفت‌وگوی قبلی) ساعت ۱۷:۰۹:۵۶ وسط گفت‌وگوی تازه‌ی «آهنگ بذار» اجرا شد
@@ -372,8 +372,42 @@ class AgentService : AccessibilityService() {
         if (!keepPendingOnce && !runner.hasPendingQuestion) runner.clearPending()
         keepPendingOnce = false
         takeFocus()
+        // ۲.۳۲.۱: موتور تشخیص صدا، مدل، نمایه و آستانه‌ها در «عیب‌یابی صدا» (یک خط در هر گفت‌وگو)
+        if (prefs.speakerVerify) try { speaker.log("owner-lock: ${security.engineLine()}") } catch (_: Throwable) {}
+        val health = try { security.profileHealth() } catch (_: Throwable) { ProfileHealth.Status.OK }
         sessionJob = scope.launch {
             var turns = 0
+            // ۲.۳۲.۱: اسم تنها → سلام کوتاه و گوش دادن صبورانه (GreetFlow / WakeGreeting)
+            var greeted = false
+            var greetListen = false
+            var ignoredAfterGreet = 0
+            // صدای خود اسم (بیدارباشِ فقط اسم): برای سنجش صدای نوبت دستورِ بعدش به همان صدا چسبانده می‌شود (گفتار بیشتر ← تشخیص مطمئن‌تر)
+            var namePcmForGate: ByteArray? = null
+            suspend fun greet(why: String) {
+                val now = System.currentTimeMillis()
+                val line = WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt())
+                lastGreetId = line.id; lastGreetAt = now
+                greeted = true; greetListen = true
+                TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
+                setVoice("listening", line.shown)
+                speaker.log("wake: bare name ($why) → greeting «${line.shown}», then listening ${WakeGreeting.LISTEN_MS}ms")
+                if (!inPhoneCall()) {
+                    val t0 = System.currentTimeMillis()
+                    speaker.speakQuick(line.spoken)
+                    awaitSpeechEnd(false)
+                    speaker.log("latency: greeting done in ${System.currentTimeMillis() - t0}ms")
+                    // نمایه‌ی صدای ناسازگار: یک جمله‌ی روشن برای ثبت دوباره (هر ۱۲ ساعت یک بار)
+                    if (ProfileHealth.needsReenroll(health) && now - healthSaidAt > ProfileHealth.SAY_EVERY_MS) {
+                        healthSaidAt = now
+                        AudioDiag.log("owner-lock", "voice profile not usable (${ProfileHealth.why(health)}) → re-enroll prompt spoken + notification")
+                        try { notifyReenroll() } catch (_: Throwable) {}
+                        val (shown, spoken) = ProfileHealth.text(health)
+                        onReply(shown, spoken); awaitSpeechEnd(false)
+                    }
+                }
+                delay(150)
+                setVoice("listening", "گوش می‌دم…")
+            }
             // پیشنهاد ادامه‌ی کار نیمه‌کاره (فقط یک بار برای هر کار)
             var offerOpen = false
             suspend fun offerPending(): Boolean {
@@ -446,6 +480,7 @@ class AgentService : AccessibilityService() {
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
                             // وقتی پخش‌کننده‌ی ولورا به‌خاطر همین گفت‌وگو مکث است، بعد از جواب کوتاه‌تر منتظر می‌ماند تا آهنگ زودتر برگردد
                             waitForSpeechMs = if (runner.hasPendingQuestion) 20_000L
+                                else if (greetListen) WakeGreeting.LISTEN_MS
                                 else if (replyQ != null) ReplyQuestion.WAIT_MS
                                 else if (turns > 0 && MediaFocus.state == ListenHold.State.OWN_PAUSED) minOf(5000L, remaining).coerceAtLeast(3000L)
                                 else minOf(9000L, remaining).coerceAtLeast(3000L),
@@ -470,6 +505,9 @@ class AgentService : AccessibilityService() {
                         if (inPhoneCall()) { quietEnd = true; null }
                         else { sayFallback("${TurnFallback.MIC}\n(${e.message})", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE); micFailed = true; null }
                     }
+                    val afterGreeting = greetListen
+                    greetListen = false
+                    if (heard == null && afterGreeting) speaker.log("session: nothing said ${WakeGreeting.LISTEN_MS / 1000}s after the greeting → closing gently")
                     if (heard == null && mediaFollowUp) {
                         // کسی حرفی نزد: موزیک با صدای کامل ادامه دارد؛ گفت‌وگو بی‌صدا بسته و بیدارباش روی پخش آماده است
                         speaker.log("session: no follow-up over media; closing quietly (wake word armed under playback)")
@@ -490,7 +528,12 @@ class AgentService : AccessibilityService() {
                     // (کوتاه است؛ نوبت دستورِ بعدش بررسی می‌شود)
                     val wakeTurn = turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm
                     val nameOnlyTurn = wakeTurn && wakeNameOnly && queuedText == null
-                    val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, heard.pcm, wakeTurn) else null
+                    val gatePcm = namePcmForGate?.takeIf { !wakeTurn && sessionSpeaker == null && queuedText == null }?.let { n ->
+                        namePcmForGate = null
+                        AudioDiag.log("owner-lock", "first command after a bare-name wake: voice check on name + command (${n.size / 32}+${heard.pcm.size / 32}ms)")
+                        n + heard.pcm
+                    } ?: heard.pcm
+                    val secCheck = if (queuedText == null && !nameOnlyTurn) security.check(this, gatePcm, wakeTurn) else null
                     var secResult: VoiceSecurityHub.TurnCheck? = null
                     var secDone = false
                     lastGate = null
@@ -515,7 +558,9 @@ class AgentService : AccessibilityService() {
                         if (security.lockOn() && queuedText == null) {
                             val c = secAwait()
                             val newSession = sessionSpeaker == null
-                            val d = security.decideTurn(c, newSession, sessionSpeaker, hasSpeech, if (wakeTurn) "wake turn" else if (newSession) "first turn" else "turn ${turns + 1}")
+                            // ۲.۳۲.۱: روی پخش با حذف پژواک ناکافی، بردار صدا بیشتر مال آهنگ است (OwnerGate.unreliableAudio)
+                            val unreliable = mediaFollowUp && (heard.erleDb.isNaN() || heard.erleDb < FollowUpPolicy.AEC_CONVERGED_DB)
+                            val d = security.decideTurn(c, newSession, sessionSpeaker, hasSpeech, if (wakeTurn) "wake turn" else if (newSession) "first turn" else "turn ${turns + 1}", unreliable)
                             lastGate = d
                             if (d.answer) {
                                 sessionSpeaker = if (d.guest) OwnerGate.Who.GUEST else OwnerGate.Who.OWNER
@@ -544,12 +589,9 @@ class AgentService : AccessibilityService() {
                         } else null
                         AudioDiag.log("wake", "name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (${namePcm.size / 32}ms)")
                         TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
+                        namePcmForGate = namePcm
                         if (offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
-                        if (prefs.wakeSound != "none") {
-                            setVoice("listening", "بفرمایید…")
-                            val ms = Sounds.wake(this@AgentService)
-                            delay(ms + 120L)
-                        } else sayFallback(TurnFallback.NAME_ONLY, "بَله؟", TurnFallback.Drop.NAME_ONLY)
+                        greet("name only")
                         turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
                     }
                     SpeechLatency.mark("turn")
@@ -599,10 +641,23 @@ class AgentService : AccessibilityService() {
                     sttError = stt.error
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
+                    // ۲.۳۲.۱: نوبت بیدارباشی که فقط اسم است (یا رونویسی خالی): برای بردار صدا خیلی کوتاه است؛ قفل آن را نمی‌سنجد (لحظه‌ی اسم
+                    // پیش از بوق سنجیده شد و نوبت دستورِ بعدی با «اسم + دستور» کامل سنجیده می‌شود). تا ۲.۳۲.۰ «too short to verify» → بستن بی‌صدا.
+                    val wakeBare = wakeTurn && sttError == null && queuedText == null &&
+                        WakeMatcher.tokens(WakeMatcher.aliases(prefs.wakePhrase).fold(rawText) { t, a -> VoiceText.stripWake(t, a) }).isEmpty()
+                    if (wakeBare && security.lockOn()) { namePcmForGate = heard.pcm; AudioDiag.log("owner-lock", "wake turn is the bare name → not gated; the next command is checked with name + command") }
                     // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
-                    if (secDropped(rawText.isNotBlank() || sttError != null)) {
+                    if (!wakeBare && secDropped(rawText.isNotBlank() || sttError != null)) {
                         // ۲.۳۲: با قفل، نوبت نادیده هیچ صدایی ندارد: گفت‌وگوی تازه بی صدای پایان بسته می‌شود؛ وسط گفت‌وگو فقط ادامه
                         if (security.lockOn()) {
+                            if (!wakeTurn && sessionSpeaker == null &&
+                                GreetFlow.onFirstTurnIgnored(greeted, lastGate?.reason == "other voice", ignoredAfterGreet) == GreetFlow.Step.KEEP_LISTENING) {
+                                // گفت‌وگو با سلام شروع شد و صدا آشکارا دیگری نبود: بی‌جواب، ولی هنوز گوش می‌دهد (صاحب گوشی کامل‌تر بگوید)
+                                ignoredAfterGreet++
+                                speaker.log("owner-lock: first command after greeting not verified (${lastGate?.reason}) → still listening ($ignoredAfterGreet/${GreetFlow.MAX_UNSURE_AFTER_GREETING})")
+                                greetListen = true
+                                turns++; continue
+                            }
                             if (wakeTurn || sessionSpeaker == null) { quietEnd = true; break }
                             if (mediaFollowUp) { releaseFocus(); quietEnd = true; break }
                             // صدای دیگری وسط جواب ولورا حرف زد و جواب قطع شد: بقیه‌ی جواب برای صاحب گوشی گفته می‌شود
@@ -631,8 +686,9 @@ class AgentService : AccessibilityService() {
                         val nameText = try { withTimeoutOrNull(4000) { pendingName.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                         val why = if (nameText == null) null else WakeMatcher.verifyReason(nameText, prefs.wakePhrase)
                         AudioDiag.log("wake", "second-stage (name only, parallel): ${if (nameText == null) "no transcript → accepted" else if (why == null) "ok" else "failed: $why"} text=«${nameText ?: ""}»")
-                        if (nameText != null && why != null && WakeVerify.decide(wakeMusic, nameText) == WakeVerify.Decision.REJECT) {
-                            speaker.log("wake: second-stage rejected (name only: $why)")
+                        // ۲.۳۲.۱: سلام گفته شده و کاربر دستورش را گفته: فقط متن بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن رد می‌شود (GreetFlow.nameOnlyRejects)
+                        if (!wakeMusic && GreetFlow.nameOnlyRejects(nameText, why, wakeStrong)) {
+                            speaker.log("wake: second-stage rejected (name only: $why) text=«${nameText?.take(60)}»")
                             TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                             break
                         }
@@ -652,8 +708,16 @@ class AgentService : AccessibilityService() {
                                 turns++; lastActive = System.currentTimeMillis(); continue
                             }
                             WakeVerify.Decision.REJECT -> {
-                                // بیدار شدن بی‌جا (کلمه‌ی هم‌آوا یا صدای دیگر): چیزی اجرا نمی‌شود؛ با صدای پایان
-                                speaker.log("wake: second-stage rejected ($verifyWhy)")
+                                // ۲.۳۲.۱: متن خالی یا ۱–۲ کلمه (اسمِ بد نوشته‌شده) یا مرحله‌ی ۱ مطمئن → سلام و گوش دادن (متن بی‌اسم اجرا نمی‌شود);
+                                // فقط جمله‌ی بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن (مثلاً تلویزیون) مثل قبل بسته می‌شود. متن همیشه در لاگ.
+                                val step = GreetFlow.afterReject(rawText, wakeStrong)
+                                speaker.log("wake: second-stage rejected ($verifyWhy) text=«${rawText.take(60)}» strong=$wakeStrong → ${step.name.lowercase()}")
+                                if (step == GreetFlow.Step.GREET_THEN_LISTEN) {
+                                    if (security.lockOn() && sessionSpeaker == null) namePcmForGate = heard.pcm
+                                    if (turns == 0 && offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
+                                    greet("name not in transcript")
+                                    turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
+                                }
                                 TurnFallback.log(TurnFallback.Drop.WAKE_REJECTED)
                                 break
                             }
@@ -687,13 +751,8 @@ class AgentService : AccessibilityService() {
                         // فقط اسم: با «بله؟» معلوم شود که شنیده و حالا منتظر دستور است
                         // اگر کاری نیمه‌کاره مانده بود (گفت‌وگوی قبلی وسط کار قطع شد)، به‌جای بوق ادامه‌اش پیشنهاد می‌شود
                         if (turns == 0 && offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }
-                        if (prefs.wakeSound != "none") {
-                            // صدای «گوش می‌دم» (کوتاه‌تر از جمله و بدون خطر این‌که مدل صدا به «بله؟» جواب بدهد)
-                            TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
-                            setVoice("listening", "بفرمایید…")
-                            val ms = Sounds.wake(this@AgentService)
-                            delay(ms + 120L)
-                        } else sayFallback(TurnFallback.NAME_ONLY, "بَله؟", TurnFallback.Drop.NAME_ONLY)
+                        // ۲.۳۲.۱: به‌جای بوق دوم، سلام کوتاه و متنوع («جانم؟»…) و ~۸ ثانیه گوش دادن؛ اسمِ دوباره وسط گفت‌وگو: فقط «جانم؟»/«بله؟»
+                        greet(if (turns == 0) "wake transcript is only the name" else "name again mid-conversation")
                         turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue
                     }
                     if (mediaFollowUp) {
@@ -922,6 +981,10 @@ class AgentService : AccessibilityService() {
     /** ۲.۲۷: آخرین باری که «صدات رو نشناختم» گفته شد */
     @Volatile private var spkRejectSaidAt = 0L
     @Volatile private var reenrollSaidAt = 0L
+    /** ۲.۳۲.۱: آخرین سلام بعد از اسم (برای تنوع و کوتاه کردن صدا زدن‌های پشت‌سرهم) و آخرین بار گفتن «صدات رو دوباره ثبت کن» */
+    @Volatile private var lastGreetId = -1
+    @Volatile private var lastGreetAt = 0L
+    @Volatile private var healthSaidAt = 0L
 
     /** ۲.۲۸.۱: نمونه‌ی صدا ضعیف است → اعلان «صدات رو دوباره ثبت کن» (صفحه‌ی ثبت صدا)، بی‌وقفه در گفت‌وگو */
     private fun notifyReenroll() {
