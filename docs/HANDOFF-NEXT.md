@@ -1,11 +1,10 @@
-# Velora — Handoff for the next agent (after 2.29.3, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.30.0, 2026-12-20)
 
-> **خلاصه‌ی فارسی:** نسخه‌ی ۲.۲۹.۳ (versionCode 86) ساخته و امضا شد و به کاربر داده شد؛ هنوز روی گوشی تست نشده.
-> کاربر طرح تازه‌ی تنظیمات و منوی سه‌خط (پیش‌نمایش v2 با عددهای توخالی) را **تأیید کرد** (۲۰ دسامبر ۲۰۲۶).
-> کار بعدی به ترتیب: ۱) گرفتن نتیجه‌ی تست کاربر روی SM-A266B و رفع اشکال‌ها، ۲) پیاده‌سازی تنظیمات طبق پیش‌نمایش تأییدشده،
-> ۳) پیاده‌سازی مشخصات «حافظه، گفتگوی طبیعی و تلفظ فارسی» (`docs/specs/memory-conversation-persian-speech.md`).
-> این نسخه «نسخه‌ی شخصی» کاربر است (برای سایت خودش). نسخه‌ی فروشگاهی (کافه‌بازار/مایکت) بعداً و جدا ساخته می‌شود.
-> قبل از هر کاری `skills/README.md` و `docs/HANDOFF-2.29.3.md` را کامل بخوان. بدون تأیید صریح کاربر هرگز merge نکن.
+> **خلاصه‌ی فارسی:** نسخه‌ی **۲.۳۰.۰ (versionCode 87)** ساخته شد (کاربر گفت اگر دامنه بزرگ است ۲.۳۰.۰؛ با پیاده‌سازی حافظه و صدای احساسی همین شد).
+> در آن: ۱) با «قفل سخت» هم آهنگ و کنترل پخش روی صفحه‌ی قفل آزاد است (تأیید کاربر)، ۲) تنظیمات و منوی ≡ طبق پیش‌نمایش تأییدشده‌ی v2
+> با وضعیت واقعی گوشی و جستجوی واقعی، ۳) متن زنده‌ی کلمه‌به‌کلمه زیر اُرب (Gemini Live transcribe؛ فقط نمایش)، ۴) حافظه‌ی ساختاری،
+> گفت‌وگوی طبیعی، تلفظ فارسی و لحن احساسی با یک صدای ثابت (پشت کلید «گفت‌وگوی طبیعی»، پیش‌فرض روشن)، ۵) آیکون دوم «صحبت با ولورا»
+> از لانچر برداشته شد. **هیچ‌کدام روی گوشی آزموده نشده.** PR #17 باز است؛ **بدون تأیید صریح کاربر merge نکن.**
 
 ## Where things are
 | what | where |
@@ -16,11 +15,29 @@
 | Harsh market/critic review + 3-phase release plan | `docs/reports/critic-review-release.md` |
 | **Approved** settings + ≡ drawer design (v2, 10 pages) | `design/settings-preview/*.png`, generator `settings_preview.py`, before/after `compare_main.png` |
 | Next-version spec from the user (memory, natural Persian, pronunciation) | `docs/specs/memory-conversation-persian-speech.md` |
+| User spec: natural laughter / emotion / timing, ONE voice | `docs/specs/expressive-voice.md` |
+| Plan + what 2.30 implemented for both specs (Persian + English) | `docs/specs/plan-2.30.md` |
+| Settings/drawer implementation | `SettingsModel.kt` (catalog, real states, search), `VeloraSettings.kt` (drawn pages + drawer), `SettingsActivity.kt`, `SettingsDialogs.kt` |
+| Natural talk / memory kinds / speech text / tone | `Natural.kt`, `Memory.kt` (`FactKind`), `Speaker.speak(text, tone)`, `LiveTts` (`Expressive.LIVE_RULE`) |
+| Live transcript under the orb | `LiveTranscript.kt` (`LiveTranscriber`, `GeminiLiveTranscriber`), `AudioCapture.frameTap`, `AgentService.liveTranscriptBegin/End` |
 
 ## Current state
 - Branch `hark-2.29`, PR #17 **open — never merge without the user's explicit approval.**
-- 2.29.3 / versionCode 86 built from `b79f406`, signed CN=Dastyar (cert SHA-256 `6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4`), 721 unit tests green, CI renders identical to 2.29.2.
-- Delivered to the user 2026-12-20. **No device test yet** — the untested list is in `HANDOFF-2.29.3.md`.
+- **2.30.0 / versionCode 87** (see the final commit on the branch and the report). Signed by CI with the existing key (CN=Dastyar,
+  cert SHA-256 `6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4`) → installs over 2.29.3.
+- Unit tests: all green (747 JVM tests, 80 classes) locally on the aarch64 sandbox and in CI (`testReleaseUnitTest`).
+- CI renders: the 7 approved main/chat/personalise renders are **pixel-identical** to 2.29.3 (MAE 0.00). New settings/drawer renders vs the
+  approved PNGs (`compare_render.py`, round 2): main 3.2, voice 3.2, look 2.3, perm 2.5, call 1.5, bell 1.3, lock 2.8, info 1.7, drawer 2.1;
+  **AI 12.4** because of the extra row «گفت‌وگوی طبیعی» (rows shrink 64→~58 dp). Round 1 had two real bugs (see skills/README §5).
+- Delivered to the user 2026-12-20 overnight. **No device test yet.**
+
+### Known differences from the approved settings design (honest list)
+1. **56 items, not 55:** «گفت‌وگوی طبیعی» (AI › رفتار دستیار) is new and *not in the approved preview* — it is the kill switch for the 2.30 natural-talk layer the user asked to ship "behind a toggle, default on".
+2. «قفل سخت صفحه» description changed to «روی قفل فقط آهنگ و کنترل پخش» (user-approved behaviour change).
+3. States are real: the preview's sample showed the wake row as «نیاز به دسترسی» while mic+notifications were granted; the app shows the real switch (4 attention items in the sample instead of 5).
+4. Value editors (model, proxy, speed, voice, wake phrase, sliders, SIM…) open small standard Android dialogs — the preview did not specify editors.
+5. Footer under each page shows «N مورد، M مورد نیاز به دسترسی» (the preview's «وضعیت‌ها نمونه‌اند» only in the CI render). Main page footer = version.
+6. Pages that do not fit (very small screens, rows would be < 48 dp) scroll instead of shrinking further; on 411×891 dp (SM-A266B) everything fits by computation, not yet seen on the device.
 
 ## Decisions the user made (2026-12-20) — treat as rules
 1. **Market:** this build is the user's personal sideload build (for his own website). If they decide to publish, build a *separate* store build that complies with Cafe Bazaar and Myket rules (see critic review: no self-ADB/WRITE_SECURE_SETTINGS, no VPN/proxy text, privacy policy + consent, fewer permissions, target SDK). Google Play later, if ever.
@@ -28,33 +45,24 @@
 3. **Shortcut buttons** (call/music/alarm/message): tap = start listening with a short question. **Chat gear** = «شخصی‌سازی».
 4. **Orb:** gold Velora emblem is the default and one option; its colour follows the app accent; other orbs keep their tint.
 5. **Settings:** 8 sections incl. «تماس و پیام». Design = approved v2 previews: grouped inset lists, real controls (gold switches, value + chevron, sliders, swatches), status summary card with «بررسی», search, count/attention badges **hollow** (thin amber ring, dark centre, Persian digit in amber, 24 dp), «نیاز به دسترسی» chip hollow with «فعال‌سازی ›».
+7. **Strict lock + music (2.29.4/2.30, user-approved):** with «قفل سخت» on, play_media (audio kinds) and media_control are allowed on the lock screen; everything else needs unlock.
+8. **One launcher icon:** VoiceLaunchActivity has no MAIN/LAUNCHER (only ASSIST + VOICE_COMMAND). The side key reaches Velora through «دستیار دیجیتال پیش‌فرض».
+9. **Natural talk ships default-on behind a switch** (user, 2026-12-20: implement the plan in the same build; never merge before review).
 6. **Parked (user said «فعلاً نه»):** background SMS via `SmsManager` without opening the SMS app; Telegram via TDLib login; WhatsApp only via notification direct-reply. Do not build unless the user asks.
 
 ## Next tasks (in order)
-### A. Device feedback on 2.29.3
-Ask the user for results on the SM-A266B (and the «عیب‌یابی صدا» log). Fix what fails, one round per CI push, report honestly.
+### A. Device feedback on 2.30.0 (SM-A266B, Android 17)
+Ask for the «عیب‌یابی صدا» / «کپی گزارش صدا» log after: lock-screen music with «قفل سخت» on; a few voice turns (does the live transcript
+appear word by word? `live transcript ready in …ms`); a joke and a sad sentence (does Live **read** the ⟦…⟧ note aloud or ignore it? real
+laughter? `tone <id>` lines); «ولورا رو وِلورا بخون» then a reply containing «ولورا»; the new settings pages + search + drawer; the
+launcher should show **one** Velora icon (re-check «دستیار دیجیتال پیش‌فرض» → Velora for the side key).
+If Live reads the note aloud: turn «گفت‌وگوی طبیعی» off as a stop-gap and rework `Expressive.LIVE` (plan-2.30 §6).
 
-### B. Implement the approved settings + ≡ drawer (v2)
-- Match `design/settings-preview/*.png` as the pixel spec (README §2 rule 1). Same inventory: 8 sections, 55 items, the one-line Persian descriptions in the script.
-- Real states from the app (prefs, permission checks, accessibility, roles), not the sample states in the previews.
-- Search must actually filter the 55 items.
-- Known rough spots to improve during implementation: «صدا و گوی» rows are tight (~52 dp) to fit 12 items on one screen; drawer has empty space above the version line.
-- Every page fits one screen with 3-button nav; ≥ 11 sp; Vazirmatn; RTL; Persian digits.
-- Workflow: implement → CI `screens` job renders the new pages (add them to `ScreenRenderTest`) → compare with the approved PNGs at least two rounds (`compare_render.py`) → tests → bump version → signed APK (same key) → report.
-
-### C. Next-version spec: memory, natural conversation, Persian speech
-Implement `docs/specs/memory-conversation-persian-speech.md`. Investigate first, report a plan, get the user's approval, then build. Key points:
-- Structured long-term memory (facts / preferences / temporary / assumptions / outdated), updated on explicit corrections, never invented.
-- Natural spoken Persian, short sentences, no robotic stock phrases; handle interruptions and incomplete sentences.
-- TTS pipeline: separate display text from normalized speech text; context-based pronunciation (diacritics only where needed); user-corrected pronunciation dictionary persisted; no Arabic-style pronunciation of Persian words.
-- Resolve references to earlier conversations («همون پروژه قبلی», «مثل دفعه قبل») from memory/history; ask one short question only when missing.
-- Never claim an action succeeded unless it did.
-- Keep it provider-neutral (OpenAI later).
-
-### D. Still open from 2.29.3
-- Live word-by-word transcript under the orb (Gemini Live input transcription) — not started.
+### B. Still open
 - A/B mic test on the device (which physical mic, levels at 0.3/1/2 m, false wakes from TV).
 - Optional notification listener for exact "who is playing" on the music card.
+- Use the live transcript's final text to skip the post-turn STT round-trip if its Persian quality is good (plan-2.30 §6).
+- OpenAI implementations of the seams (`ToneRenderer`, `LiveTranscriber`, `ContextTranscriber`) when the user decides (legal check first).
 
 ## Rules recap
 Investigate → report → visual preview → user approval → implement → CI render compare ≥ 2 rounds → all tests → version bump → APK signed CN=Dastyar → commit/push → update `skills/README.md` + handoff. Be honest about what is untested or differs. Stuck > 2 times on one problem → stop and report.

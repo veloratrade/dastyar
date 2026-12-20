@@ -922,6 +922,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     override fun onReply(text: String) { runOnUiThread { liveHeard = ""; renderTranscript() } }
 
+    /** ۲.۳۰: متن زنده‌ی حرف کاربر زیر اُرب (همان جای «متن شنیده‌شده»؛ ظاهر بی‌تغییر) */
+    override fun onPartialTranscript(text: String) { runOnUiThread { if (voiceState == "listening" && text.isNotBlank()) { liveHeard = text; renderTranscript() } } }
+
     /** ۲.۲۹.۳: بیدارباش داخل اپ ← نشان سربرگ همین لحظه اُرب می‌شود (گوی شناور نشان داده نمی‌شود) */
     override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; setStatus("listening"); renderTranscript() } }
 

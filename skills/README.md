@@ -6,7 +6,8 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود** (طرح تأییدشده‌ی تنظیمات v2 با عددهای توخالی، مشخصات حافظه و تلفظ فارسی، تصمیم‌های کاربر).
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
 
@@ -31,6 +32,15 @@ Current state of the UI code (2.29.3, vc86 — look identical to the approved 2.
 | `SttContext.kt` (2.29.3) | provider-neutral context transcription: prompt + JSON parse + vocabulary, `ContextTranscriber` seam (Gemini impl in `GeminiClient`), `SttConfirm` (one short confirmation). |
 | `SoftAgc.kt` (2.29.3) | software gain to ≈ −20 dBFS (cap +18 dB) + soft limiter, applied in `AudioCapture.wavForStt` before STT only. |
 | `VeloraViews.kt` | `MockLayer`, `InkText` (ink-centred text like `compose.text`), `WaveBars`, `RingButton`, `NinePill`, small vector icons. |
+
+2.30 additions (same rules; settings pages are drawn like the preview script, not built from widgets):
+
+| file | what |
+|---|---|
+| `SettingsModel.kt` | `SettingsCatalog` (8 sections, 56 items, texts = `settings_preview.py`, checked by `SettingsModelTest`), `SettingsEnv` (real phone state; `SAMPLE` = the preview data for CI renders), `SettingsState.ctrl()` (control per item), `SettingsSearch` (Persian-normalised filter). |
+| `VeloraSettings.kt` | `SettingsPainter` (every primitive of the preview script in dp: card, hairline, chevron, gold switch, slider, hollow need-chip, hollow 24 dp count badge, line icons…), `SettingsCanvasView` (hit regions ≥ 48 dp, real touch, TalkBack via `ExploreByTouchHelper`, scroll only if a page cannot fit), `SettingsHomeView`, `SettingsSectionView`, `VeloraDrawerView`. |
+| `SettingsActivity.kt` | hosts the pages, real EditText over the drawn search field, dialogs for value editors; `SettingsEnvReader` reads prefs/permissions/roles. Intent extra `section` opens a page directly. |
+| `Natural.kt` / `LiveTranscript.kt` | provider-neutral natural-talk layer and live transcript (see `docs/specs/plan-2.30.md`). |
 
 `MainActivity` only wires live data (weather, clock, now playing, next alarm, transcript, task cards, confirm sheet) and
 callbacks into these classes; `ScreenRenderTest` renders the *same* classes. The old `LuxeHome`/`IosHome` widgets are no
@@ -129,8 +139,8 @@ Always report honestly what was compromised; if you loop more than twice on one 
   background thread when the accent changes.
 - Mixed Persian/Latin bubbles («Day Night 05 – ???») wrap per Android's Unicode bidi; PIL/raqm in `compose.py` reorders
   each wrapped line separately, so guillemets/order can differ slightly from the composite — the app's is the correct one.
-- Live transcript under the orb: the voice pipeline records the turn then transcribes it with Gemini, so the heard text
-  appears when the turn is recognised, not word by word.
+- Live transcript under the orb (2.30): partial words come from a separate transcription-only Live session fed by `AudioCapture.frameTap`;
+  the command itself is still understood from the recorded turn (display-only, so a failed live session changes nothing).
 
 ### Pitfalls learned in 2.29.3
 - **A full-screen layer that returns `true` on ACTION_DOWN swallows every control under it.** The orb scrim did that for
@@ -157,6 +167,22 @@ Always report honestly what was compromised; if you loop more than twice on one 
   job): not a code problem — `POST /repos/veloratrade/dastyar/actions/runs/<id>/rerun-failed-jobs` re-ran it green.
 - **Verify "no visual regression" two ways:** `compare_render.py` vs the approved composites (MAE per band) *and* a direct
   pixel diff against the previous version's CI renders (2.29.3 vs 2.29.2 artifact: 0.00 on all six screens).
+
+### Pitfalls learned in 2.30
+- **A helper that measures text with the drawing `TextPaint` corrupts the next draw.** `baselineK()` set `textSize = 100` on the shared paint
+  after `text()` had set the real size → the first text of each weight rendered at 100 px (CI round 1: huge «تنظیمات»). Measure with a separate paint.
+- **Opaque WebP art ignores alpha written with `setPixels`** unless `bitmap.setHasAlpha(true)` is called first (header fade came out fully opaque).
+- **Settings previews are 1080×2400 without a phone frame**: `compare_render.py` now compares them directly (`SETTINGS_PAIRS`); main/chat
+  still use the framed composites. Also diff against the previous CI artifact to prove the approved screens did not move (2.30: 0.00).
+- **Robolectric unit tests need some test-only jars online once** (conscrypt, snakeyaml…): the first `testDebugUnitTest` on a fresh sandbox
+  must run without `--offline`.
+- **Gradle build dir inside /workspace floods the file watcher**: symlink `app/build` → `/tmp/appbuild` (and add it to `.git/info/exclude`).
+- **Commit without git push**: `/workspace/work/v2294/push.py` uploads changed files as blobs → tree (base_tree = remote head) → commit → PATCH ref
+  (no force). Tag `remote-base` marks the last pushed local commit.
+- **Gemini Live facts (2026-12-20)**: `enable_affective_dialog` is only on Gemini 2.5 Flash Live (not on `gemini-4-live`); a dedicated
+  `gemini-3.5-transcribe-live` model streams `interimInputTranscription` (TEXT modality, fa-IR) — used for the live transcript.
+- **Pronunciation commands must not swallow normal commands**: «پیام رو بلند بخون» is not a pronunciation fix; only quoted or diacritised
+  targets (or «تلفظ …») are (`PronunciationLearn`, tests in `NaturalTalkTest`).
 
 ## 6. Recommendations
 

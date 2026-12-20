@@ -21,6 +21,10 @@ import kotlin.math.sqrt
 object AudioCapture {
     const val RATE = 16000
 
+    /** ۲.۳۰: قاب‌های صحبتِ نوبت (از شروع صحبت، همراه ۳۰۰ms پیش از آن) برای متن زنده‌ی زیر اُرب؛ فقط در ضبط نوبت عادی */
+    @Volatile var frameTap: ((ByteArray) -> Unit)? = null
+    private fun tap(b: ByteArray) { try { frameTap?.invoke(b) } catch (_: Throwable) {} }
+
     /** @param voicedMs میلی‌ثانیه‌های «بلند» (صحبت) در ضبط؛ برای تشخیص «صحبت واقعی ولی رونویسی خالی» از نویز */
     /** @param snr میانگین بلندی قاب‌های صحبت نسبت به کف نویز (روی موزیک: صدای آهنگ)؛ ۰ = نامعلوم. برای FollowUpPolicy */
     /**
@@ -209,7 +213,7 @@ object AudioCapture {
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
                     if (onset.feed(loud)) {
-                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it) }; pre.clear()
+                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it); tap(it) }; pre.clear()
                         for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
                         onsetRms = onsetLoud.filter { it > 0 }.let { if (it.isEmpty()) rms else it.average() }
                         val rawFloor = if (rawPre.size >= 5) rawPre.sorted()[rawPre.size / 4] else 0.0
@@ -220,7 +224,7 @@ object AudioCapture {
                     }
                     if (elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} peak=${dead.peak.toInt()})"); return@coroutineScope Attempt(null, false) }
                 } else {
-                    out.write(bytes)
+                    out.write(bytes); tap(bytes)
                     // ۲.۲۵: پخش‌کننده‌ی ولورا برای شنیدن همین حرف مکث کرد → کف صدا دیگر آهنگ نیست
                     if (pausedThr == 0.0 && ownPlayingAtStart && plan.playbackSafeEnd && elapsed % 100 == 0L && !LocalPlayer.isPlaying()) {
                         val pn = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0

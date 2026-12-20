@@ -421,7 +421,8 @@ class AgentService : AccessibilityService() {
                             onSpeechStart = { runOnMain { MediaFocus.duck(this@AgentService); setVoice("listening", "دارم گوش می‌دم…") } }
                         )
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) else try {
-                        AudioCapture.record(
+                        liveTranscriptBegin()
+                        try { AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
                             // ولی وقتی دستیار سؤالی پرسیده (مثلاً «همین علی‌ه؟») و منتظر جواب است، تا ۲۰ ثانیه صبر می‌کند
                             // وقتی پخش‌کننده‌ی ولورا به‌خاطر همین گفت‌وگو مکث است، بعد از جواب کوتاه‌تر منتظر می‌ماند تا آهنگ زودتر برگردد
@@ -432,7 +433,7 @@ class AgentService : AccessibilityService() {
                             onLevel = { lv -> runOnMain { overlay.setLevel(lv); listeners.toList().forEach { it.onLevel(lv) } } },
                             // ۲.۲۷.۱: آهنگ خود ولورا هنوز پخش می‌شود (مثلاً بعد از «آهنگ بذار»): همین که کاربر شروع کرد مکث، مثل نوبت روی موزیک
                             onSpeechStart = { runOnMain { if (LocalPlayer.isPlaying()) MediaFocus.duck(this@AgentService); setVoice("listening", "دارم گوش می‌دم…") } }
-                        )
+                        ) } finally { liveTranscriptEnd() }
                     } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
                         // اندروید میکروفونِ پس‌زمینه را بی‌صدا کرده (بعد از رفتن دستیار به اپ دیگر): یک بار دوباره نگهش دار و باز گوش بده
                         if (inPhoneCall()) { quietEnd = true; null }
@@ -1483,11 +1484,37 @@ class AgentService : AccessibilityService() {
         val turns = try { DastyarApp.app.chat.messages.takeLast(SttContext.MAX_TURNS).map { SttContext.Turn(if (it.role == "user") "user" else "assistant", it.text) } } catch (_: Throwable) { emptyList() }
         // واژه‌نامه (مخاطب‌ها، اپ‌ها) با پرس‌وجوی ContentResolver/PackageManager: بیرون از رشته‌ی اصلی
         val req = SttContext.Request(turns, pendingQuestion, kotlinx.coroutines.withContext(Dispatchers.IO) { sttVocabulary() }, wake)
+        lastVocab = req.vocabulary
         val r = (gemini as ContextTranscriber).transcribeInContext(AudioCapture.wavForStt(pcm), req)
         sttCtx = r
         AudioDiag.log("stt", "context: confidence=${"%.2f".format(r.confidence)} uncertain=${r.uncertain.joinToString { "${it.heard}→${it.guess}(${"%.2f".format(it.p)})" }} structured=${r.structured} vocab=${req.vocabulary.size} turns=${turns.size}")
         return r.text
     }
+    // ───── ۲.۳۰: متن زنده‌ی زیر اُرب (فقط نمایش؛ LiveTranscript.kt)
+    @Volatile private var lastVocab: List<String> = emptyList()
+    private val liveTranscriber: LiveTranscriber by lazy { GeminiLiveTranscriber(prefs) { speaker.log(it) } }
+    @Volatile private var liveSession: LiveTranscriber.Session? = null
+
+    private fun liveTranscriptBegin() {
+        liveTranscriptEnd()
+        if (!prefs.naturalTalk) return
+        val s = try { liveTranscriber.open((listOf(prefs.wakePhrase) + lastVocab).filter { it.isNotBlank() }.distinct()) { t ->
+            runOnMain { if (showOverlay()) overlay.showListening(t); listeners.toList().forEach { it.onPartialTranscript(t) } }
+        } } catch (_: Throwable) { null } ?: return
+        liveSession = s
+        val buf = java.io.ByteArrayOutputStream()
+        AudioCapture.frameTap = { b -> buf.write(b); if (buf.size() >= 3200) { s.feed(buf.toByteArray()); buf.reset() } }
+    }
+
+    private fun liveTranscriptEnd() {
+        AudioCapture.frameTap = null
+        val s = liveSession ?: return
+        liveSession = null
+        try { s.end() } catch (_: Throwable) {}
+        // نهایی شدن آخرین کلمه‌ها، بعد بستن (فراخوانی پاسخ این نوبت منتظر نمی‌ماند)
+        scope.launch { delay(1500); try { s.close() } catch (_: Throwable) {} }
+    }
+
     /** ۲.۲۹.۳: سؤال میان‌بری که نوبت اول این گفت‌وگو می‌پرسد */
     @Volatile private var shortcutAsk: ShortcutAsk.Ask? = null
 
@@ -1649,6 +1676,8 @@ class AgentService : AccessibilityService() {
         fun onTaskResult(text: String, success: Boolean) {}
         /** ۲.۲۹.۳: کلمه‌ی بیدارباش همین حالا شنیده شد و صفحه‌ی اصلی جلوست (نشان سربرگ فوراً اُرب شود) */
         fun onWake() {}
+        /** ۲.۳۰: متن زنده‌ی کلمه‌به‌کلمه‌ی حرف کاربر (فقط نمایش زیر اُرب) */
+        fun onPartialTranscript(text: String) {}
     }
 
     companion object {
