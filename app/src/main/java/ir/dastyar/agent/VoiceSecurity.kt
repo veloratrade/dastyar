@@ -503,6 +503,14 @@ object ReplayGuard {
 object VoiceTrust {
     enum class Replay { NONE, DUPLICATE, DEVICE_SPEECH }
 
+    /**
+     * ۲.۳۲.۴: قفل صدا نوبت را برای گفت‌وگوی صاحب گوشی پذیرفت («نه آشکارا صدای دیگر»، جمله‌ی کوتاه) ⇒ شواهد کار «رد» نیست، «نامطمئن» است
+     * (لاگ ۲.۳۲.۳، ۱۵:۰۴:۴۵: «task starts restricted … speaker=REJECTED score=0.31» برای جمله‌ی ۱٫۸ ثانیه‌ای خود صاحب گوشی).
+     * کارهای حساس همچنان «تأییدشده» می‌خواهند؛ این فقط «رد» نادرست را برنمی‌دارد.
+     */
+    fun ownerSessionEvidence(ev: Evidence, ownerAccepted: Boolean): Evidence =
+        if (ownerAccepted && ev.speaker == SpeakerVerify.Verdict.REJECTED) ev.copy(speaker = SpeakerVerify.Verdict.UNSURE) else ev
+
     data class Evidence(
         val speaker: SpeakerVerify.Verdict = SpeakerVerify.Verdict.OFF,
         val score: Double = Double.NaN,

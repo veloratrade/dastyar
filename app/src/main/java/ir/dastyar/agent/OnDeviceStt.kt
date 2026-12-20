@@ -48,6 +48,28 @@ object SttPolicy {
     /** مدل اول + حداکثر یک مدل پشتیبان برای ارسال هم‌زمان */
     fun plan(available: List<String>): List<String> = available.take(2)
 
+    /**
+     * ۲.۳۲.۴: درخواست دومِ رونویسی همیشه وجود دارد. لاگ ۲.۳۲.۳ (۱۵:۰۳:۲۱–۳۳): رونویسی اول بعد از روشن شدن گوشی ۱۰ ثانیه بی‌جواب ماند
+     * و خطا داد. وقتی فقط یک مدل در دسترس است، همان مدل یک بار دیگر روی اتصال تازه فرستاده می‌شود.
+     */
+    fun hedgePlan(available: List<String>): List<String> = when {
+        available.isEmpty() -> emptyList()
+        available.size == 1 -> listOf(available[0], available[0])
+        else -> available.take(2)
+    }
+
+    /** زمان درخواست دوم در شروع سرد (هنوز هیچ نمونه‌ی زمانی از مدل اول نیست) */
+    const val COLD_HEDGE_MS = 1500L
+
+    /**
+     * ۲.۳۲.۴: زمان درخواست دوم. در شروع سرد (کمتر از [SttLatency.MIN_SAMPLES] نمونه) زودتر، ۱٫۵ ثانیه: اولین اتصال بعد از بیکاری
+     * ممکن است مرده باشد و درخواست دوم (روی اتصال تازه) تنها راه جواب گرفتن است.
+     */
+    fun hedgeAfter(lat: SttLatency, primary: String, audioMs: Long): Long {
+        val byAudio = hedgeMs(audioMs)
+        return if (lat.typical(primary) == null) minOf(COLD_HEDGE_MS, byAudio) else lat.hedgeMs(primary, byAudio)
+    }
+
     /** ۲.۳۰.۲: مدل پشتیبان سوم، فقط وقتی هر دو مدل [plan] شکست خوردند (مثلاً هر دو 429) */
     fun backup(available: List<String>): List<String> = available.drop(2).take(1)
 

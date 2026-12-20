@@ -199,7 +199,8 @@ class AgentService : AccessibilityService() {
         // ۲.۲۷ (#11): گوشی قفل است (یا نوبت مشکوک به پخش صدای ضبط‌شده): مدل می‌داند فقط کارهای ساده بی‌باز کردن قفل انجام می‌شود
         security.beginTask()
         val secHint = security.hint()
-        if (secHint.isNotEmpty()) AudioDiag.log("security", "task starts restricted (locked=${security.locked()} ${security.current.describe()})")
+        // ۲.۳۲.۴: «restricted» یعنی گوشی قفل است (آهنگ و کنترل پخش با «قفل سخت» هم آزاد است)، نه این‌که صدای صاحب گوشی رد شد
+        if (secHint.isNotEmpty()) AudioDiag.log("security", "task starts restricted (locked=${security.locked()} strict=${prefs.lockStrict}: audio playback/media control stay allowed; ${security.current.describe()})")
         val taskHint = if (secHint.isEmpty()) hint else if (hint.isBlank()) secHint else "$hint\n$secHint"
         taskRunning = true
         notifyRunning(true)
@@ -390,12 +391,23 @@ class AgentService : AccessibilityService() {
             var ignoredAfterGreet = 0
             // صدای خود اسم (بیدارباشِ فقط اسم): برای سنجش صدای نوبت دستورِ بعدش به همان صدا چسبانده می‌شود (گفتار بیشتر ← تشخیص مطمئن‌تر)
             var namePcmForGate: ByteArray? = null
+            // ۲.۳۲.۴: سلامِ زمینه‌ای که سؤال بله/نه بود («دوباره «…» بذارم؟»): جواب نوبت بعد با یادداشت به مدل می‌رسد
+            var greetQ: String? = null
             suspend fun greet(why: String) {
                 val now = System.currentTimeMillis()
+                greetQ = null
+                // ۲.۳۲.۴: اول جمله‌ی زمینه‌ای (حافظه/ساعت/آخرین آهنگ…) که صدایش ذخیره است؛ وگرنه سلام عمومی (پایین)
+                val ctxLine = if (why != "name again mid-conversation") contextGreeting(now) else null
                 // ۲.۳۲.۲: فقط جمله‌هایی که صدایشان ذخیره است (پخش محلی فوری)؛ اگر هیچ‌کدام هنوز نیست: بی سلام گفتاری (بوق زده شد)،
                 // همین حالا گوش می‌دهد و صدای سلام‌ها در پس‌زمینه ساخته می‌شود. تا ۲.۳۲.۱ سلام اول هر جمله با Live (۲–۲٫۸ ثانیه).
                 val cachedIds = WakeGreeting.ALL.filter { speaker.quickCached(it.spoken) }.map { it.id }.toSet()
-                val line = WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt(), cachedIds)
+                val line = ctxLine?.let { WakeGreeting.Line(-100 - it.kind.ordinal, it.shown, it.spoken) }
+                    ?: WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt(), cachedIds)
+                if (ctxLine != null) {
+                    rememberGreet(ctxLine.key)
+                    if (ctxLine.asks) greetQ = ctxLine.shown
+                    AudioDiag.log("wake", "context greeting (${ctxLine.kind.name.lowercase()}) «${ctxLine.shown}»")
+                } else if (line != null) rememberGreet("generic:${line.id}")
                 greeted = true; greetListen = true
                 TurnFallback.log(TurnFallback.Drop.NAME_ONLY)
                 if (line == null) {
@@ -823,6 +835,7 @@ class AgentService : AccessibilityService() {
                     }
                     misses = 0
                     lastActive = System.currentTimeMillis()
+                    StageTiming.app.commandHeard()
                     // «بعدی/قبلی/قطع کن/پخش کن/صدا رو زیاد کن» وسط موزیک: محلی و فوری، بدون Gemini؛ گفت‌وگو بی‌صدا بسته می‌شود
                     // ۲.۲۷: نوبت پذیرفته شد: شواهدش برای سطح قفل این کار، اثر انگشتش برای ضد پخش دوباره
                     // ۲.۳۲: «به این صدا جواب بده» / «دیگه به اون جواب نده» (فقط صاحب گوشی، محلی و فوری)
@@ -834,7 +847,7 @@ class AgentService : AccessibilityService() {
                         onReply(shown, spoken)
                         awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                     }
-                    if (queuedText == null) security.accept(secAwait(), guestTurn = lastGate?.guest == true)
+                    if (queuedText == null) security.accept(secAwait(), guestTurn = lastGate?.guest == true, ownerAccepted = lastGate?.who == OwnerGate.Who.OWNER)
                     if (tryLocalMedia(text)) { if (turnQueue.isEmpty) { quietEnd = true; break } else { turns++; continue } }
                     // جواب به «ادامه‌ی …؟»
                     if (offerOpen) {
@@ -890,9 +903,19 @@ class AgentService : AccessibilityService() {
                             (if (verdict == null && text.length <= 16) " codepoints=${VoiceText.codepoints(text)}" else ""))
                         hint = (if (hint.isBlank()) "" else "$hint\n") + ReplyQuestion.hint(answeredQ, verdict)
                     }
-                    when (VoiceText.classifyTurn(text, runner.hasPendingQuestion || answeredQ != null, taskInProgress)) {
+                    // ۲.۳۲.۴: جواب سؤالِ سلام زمینه‌ای («دوباره «…» بذارم؟» ← «آره»)
+                    val greetAsked = greetQ
+                    if (greetAsked != null) {
+                        greetQ = null
+                        if (answeredQ == null) {
+                            val verdict = VoiceText.yesNoVerdict(text)
+                            AudioDiag.log("confirm", "context greeting answer verdict=${verdict ?: "unclear→model"} text=«$text»")
+                            hint = (if (hint.isBlank()) "" else "$hint\n") + ContextGreeting.answerHint(greetAsked, verdict)
+                        }
+                    }
+                    when (VoiceText.classifyTurn(text, runner.hasPendingQuestion || answeredQ != null || greetAsked != null, taskInProgress)) {
                         VoiceText.Turn.END_SESSION -> {
-                            speaker.speak("باشه، هَر وَقت کار داشتی صِدام کُن.")
+                            speaker.speak(Vary.app.pick("bye", Vary.GOODBYE, prefs.naturalTalk, (Math.random() * 1000).toInt()))
                             awaitSpeechEnd()
                             break
                         }
@@ -978,10 +1001,44 @@ class AgentService : AccessibilityService() {
     /** ۲.۳۲.۲: گفت‌وگو با صدای کوتاه/آلوده شروع شد و صاحب گوشی هنوز روی صدای تمیز تأیید نشده (OwnerGate.Decision.pending) */
     @Volatile private var sessionPending = false
 
-    /** ۲.۳۲.۲: صدای سلام‌های بعد از اسم تنها بی‌صدا ساخته و ذخیره شود (پخش محلی فوری از اولین بار) */
+    /**
+     * ۲.۳۲.۲: صدای سلام‌های بعد از اسم تنها بی‌صدا ساخته و ذخیره شود (پخش محلی فوری از اولین بار).
+     * ۲.۳۲.۴: با «گفت‌وگوی طبیعی»، جمله‌های زمینه‌ای (حافظه/ساعت/آخرین آهنگ) اول، و «یه لحظه…»های متنوع؛ صدای جمله‌های زمینه‌ای کهنه پاک می‌شود.
+     */
     fun prefetchGreetings() {
-        try { speaker.prefetchQuick(WakeGreeting.ALL.map { it.spoken }) { !sessionActive && !isRunning && !speaker.isSpeaking } } catch (_: Throwable) {}
+        try {
+            val ctx = if (prefs.naturalTalk && prefs.memoryEnabled) ContextGreeting.toPrefetch(ContextGreeting.candidates(greetContext(System.currentTimeMillis()))).map { it.spoken } else emptyList()
+            val generic = WakeGreeting.ALL.map { it.spoken } + (if (prefs.naturalTalk) Vary.ACKS.drop(1) else emptyList())
+            if (prefs.naturalTalk) speaker.pruneQuick(keep = ctx + generic, maxAgeMs = 3 * 86_400_000L)
+            speaker.prefetchQuick(ctx + generic) { !sessionActive && !isRunning && !speaker.isSpeaking }
+        } catch (_: Throwable) {}
     }
+
+    /** ۲.۳۲.۴: وضعیت فعلی برای سلام زمینه‌ای (از حافظه؛ بی شبکه) */
+    private fun greetContext(now: Long): ContextGreeting.Ctx {
+        val m = DastyarApp.app.memory
+        val c = m.context
+        val facts = try { m.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text } } catch (_: Throwable) { emptyList() }
+        val lastTalk = try { m.history.turns.lastOrNull()?.ts ?: 0L } catch (_: Throwable) { 0L }
+        return ContextGreeting.Ctx(now, java.time.LocalTime.now().hour, lastTalk, ContextGreeting.nameFrom(facts),
+            c.song?.value, c.song?.ts ?: 0L, c.contact?.value, c.contact?.ts ?: 0L, c.topic?.value, c.topic?.ts ?: 0L,
+            playerActive = LocalPlayer.active || MediaFocus.playbackActive(this),
+            formal = prefs.naturalTalk && try { m.style.formal } catch (_: Throwable) { false })
+    }
+
+    /** ۲.۳۲.۴: سلام زمینه‌ای ذخیره‌شده برای همین لحظه (null = سلام عمومی) */
+    private fun contextGreeting(now: Long): ContextGreeting.Cand? {
+        if (!prefs.naturalTalk || !prefs.memoryEnabled) return null
+        return try {
+            val cands = ContextGreeting.candidates(greetContext(now))
+            ContextGreeting.pick(cands, { speaker.quickCached(it.spoken) }, synchronized(greetKeys) { greetKeys.toList() },
+                if (lastGreetAt <= 0L) -1L else now - lastGreetAt, (Math.random() * 1000).toInt())
+        } catch (_: Throwable) { null }
+    }
+
+    /** ۲.۳۲.۴: کلید چند سلام آخر (تکرار نشوند) */
+    private val greetKeys = ArrayDeque<String>()
+    private fun rememberGreet(key: String) = synchronized(greetKeys) { greetKeys.addLast(key); while (greetKeys.size > 6) greetKeys.removeFirst() }
     /** ۲.۳۲: گوینده‌ی پذیرفته‌شده‌ی آخرین نوبت این گفت‌وگو (OWNER/GUEST؛ null = هنوز کسی پذیرفته نشده) */
     @Volatile private var sessionSpeaker: OwnerGate.Who? = null
     /** ۲.۳۲: تصمیم قفل برای نوبت فعلی */
@@ -1786,7 +1843,8 @@ class AgentService : AccessibilityService() {
 
     fun onReply(rawText: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
         // ۲.۳۰.۱: توضیح صحنه/لحن از خروجی مدل هرگز روی صفحه (گفت‌وگو، گوی، اعلان) دیده یا شنیده نمی‌شود
-        val shownDir = SafeSpeechText.clean(rawText) ?: StageDirections.Result(rawText, emptyList(), false)
+        // ۲.۳۲.۴: یادداشت برنامه/تگ/جمله‌ی دستورالعمل ابزار هرگز روی صفحه هم نمی‌آید
+        val shownDir = SafeSpeechText.clean(SafeSpeechText.forDisplay(rawText)) ?: StageDirections.Result(rawText, emptyList(), false)
         val speechDir = speech?.let { SafeSpeechText.clean(it) ?: StageDirections.Result(it, emptyList(), false) }
         val text = shownDir.text
         if (shownDir.found.isNotEmpty() || speechDir?.found?.isNotEmpty() == true)

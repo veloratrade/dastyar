@@ -131,14 +131,23 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private fun afterTurn(request: String) {
         val m = mem
         val natural = prefs.naturalTalk
+        // ۲.۳۲.۴: فقط نوبت تمیزِ صاحب گوشی سبک و حافظه‌ی خودکار را تغییر می‌دهد (نه مهمان، نه صدای آلوده/نامطمئن)
+        val sec = service.security.current
+        val owner = StyleMirror.mayLearn(sec.guest, sec.typed, sec.speaker, !service.security.lastClean, sec.replay != VoiceTrust.Replay.NONE)
+        if (natural && owner) try { m.observeStyle(request) } catch (_: Exception) {}
         // ۲.۳۰: اصلاح صریح («نه، اسمش سمانه‌ست»، «دیگه گیاه‌خوار نیستم») هم استخراج می‌شود تا نسخه‌ی قدیمی «قدیمی» علامت بخورد
-        val extract = FactCues.shouldExtract(request) || (natural && CorrectionCue.detect(request) && m.facts.items.isNotEmpty())
+        // ۲.۳۲.۴: یادگیری تدریجی (LearnCues): حرف درباره‌ی خودش/آدم‌هایش/ترجیح‌ها/کلمه‌های تازه، با سقف زمانی
+        val now = System.currentTimeMillis()
+        val lk = LearnCues.kind(request, natural)
+        val learn = owner && LearnCues.allow(lk, m.lastLearnAt, now) && (lk != LearnCues.Kind.CORRECTION || m.facts.items.isNotEmpty())
+        if (learn && lk != LearnCues.Kind.EXPLICIT) m.lastLearnAt = now
+        val extract = learn || (FactCues.shouldExtract(request) && !sec.guest)
         val summarize = try { m.needsSummary() } catch (_: Exception) { false }
         if (!extract && !summarize) return
         val reply = try { m.history.turns.lastOrNull()?.assistant.orEmpty() } catch (_: Exception) { "" }
         bg.launch {
             try {
-                if (extract) gemini.quickText(if (natural) FactCues.promptTyped(request, reply, m.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }) else FactCues.prompt(request, reply), maxTokens = 260)?.let { t ->
+                if (extract) gemini.quickText(if (natural) FactCues.promptTyped(request, reply, m.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }) + (if (lk == LearnCues.Kind.VOCAB || lk == LearnCues.Kind.SELF) LearnCues.VOCAB_RULE else "") else FactCues.prompt(request, reply), maxTokens = 260)?.let { t ->
                     val added = if (natural) m.addTypedFacts(FactCues.parseTyped(t)) else m.addAutoFacts(FactCues.parse(t))
                     if (added.isNotEmpty()) service.speaker.log("memory: auto-saved ${added.size} fact(s)")
                 }
@@ -180,7 +189,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val recent = if (continuing) emptyList() else if (memOn) try { mem.recentTurns() } catch (_: Exception) { emptyList() }
             else try { ChatHistory.pairs(DastyarApp.app.chat.messages, System.currentTimeMillis(), request) } catch (_: Exception) { emptyList() }
         // تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)؛ نوبت‌هایی که جدا رفته‌اند این‌جا تکرار نمی‌شوند
-        val memory = if (memOn) mem.systemBlock(skipRecent = if (continuing) MemoryStore.RECENT_TURNS else recent.size) else ""
+        val memory = if (memOn) mem.systemBlock(skipRecent = if (continuing) MemoryStore.RECENT_TURNS else recent.size, includeStyle = prefs.naturalTalk) else ""
         val coref = if (memOn) mem.resolve(request) else null
         // ۲.۳۰: «همون پروژه قبلی»، «مثل دفعه قبل»، «یادت هست چی تصمیم گرفتیم؟» ← نوبت‌های قبلی/حافظه، یا «حدس نزن، یک سؤال»
         val pastNote = if (memOn && prefs.naturalTalk && !continuing && PastReference.detect(request)) try {
@@ -227,7 +236,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             narrator.finalStarted(); memEnd(memOn, text); service.onReply(text, spk); return
         }
         // ۲.۲۵.۲: «هستی؟»، «سلام»، «صدامو داری؟»: جواب محلی، بی هیچ فراخوانی مدل
-        if (!continuing) LocalFacts.presence(request)?.let { (text, sp) ->
+        if (!continuing) LocalFacts.presence(request, prefs.naturalTalk, (Math.random() * 1000).toInt())?.let { (text, sp) ->
             narrator.finalStarted()
             service.speaker.log("latency: local presence ${System.currentTimeMillis() - turnStart}ms (no model call)")
             memEnd(memOn, text)
@@ -253,8 +262,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (r.startsWith(FinishGate.VERIFIED)) {
                 narrator.finalStarted()
                 val name = r.substringAfter("«").substringBefore("»")
-                memEnd(memOn, "$name رو باز کردم.")
-                service.onReply("$name رو باز کردم.", "$name رو باز کَردَم.")
+                val (said, sp) = Vary.app.pick("opened", Vary.openedApp(name), prefs.naturalTalk, (Math.random() * 1000).toInt())
+                memEnd(memOn, said)
+                service.onReply(said, sp)
                 return
             }
             // مبهم یا پیدا نشد: مدل از کاربر می‌پرسد (نتیجه در اولین قدم به مدل داده می‌شود)

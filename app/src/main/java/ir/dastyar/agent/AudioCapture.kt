@@ -177,6 +177,7 @@ object AudioCapture {
         var pausedThr = 0.0
         // ۲.۳۲.۲: تا کجای صدای ضبط‌شده پخش‌کننده‌ی ولورا هنوز صدا داشت (بایت)
         var ownUntil = 0
+        var warmHeldLogged = false
         AudioDiag.vad = "waiting"
         try {
             rec.startRecording()
@@ -220,7 +221,12 @@ object AudioCapture {
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
                     pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
-                    if (onset.feed(loud)) {
+                    // ۲.۳۲.۴: روی آهنگ خود ولورا تا حذف پژواک آماده نشده، فقط صدای آشکارا بلندتر از آهنگ شروع حرف است
+                    // (لاگ ۲.۳۲.۳، ۱۵:۰۴:۴۶: ۶۴۰ میلی‌ثانیه بعد از شروع ضبط، ERLE=0 و تأخیر قفل‌نشده؛ ته آهنگ «شروع حرف» شد، آهنگ مکث کرد و رونویسی خالی بود)
+                    val warmPlayback = ownPlayingAtStart && aec != null && LocalPlayer.isPlaying()
+                    val onsetOk = loud && AecWarmup.onsetAllowed(rms, gate.threshold(), warmPlayback, aec?.converged == true)
+                    if (loud && !onsetOk && !warmHeldLogged) { warmHeldLogged = true; AudioDiag.log("turn", "onset held: own AEC not converged yet (rms=${rms.toInt()} < ${(gate.threshold() * AecWarmup.FACTOR).toInt()}) — music echo, not speech") }
+                    if (onset.feed(onsetOk)) {
                         speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100); onSpeechStart(); pre.forEach { out.write(it); tap(it) }; pre.clear()
                         if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                         for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
@@ -692,4 +698,16 @@ object MicField {
         val p = pos?.takeIf { it.first > -3e38f }?.let { " pos=(%.3f,%.3f,%.3f)".format(it.first, it.second, it.third) } ?: ""
         return "${desc ?: "mic"} $loc $d$p"
     }
+}
+
+
+/**
+ * ۲.۳۲.۴: شروع حرف روی آهنگ خود ولورا وقتی حذف پژواک هنوز آماده نیست (منطق خالص، با تست). آن موقع آستانه از روی صدای آهنگ
+ * است و ته آهنگ از آن رد می‌شود؛ فقط صدایی [FACTOR] برابر آستانه (حرف نزدیک به گوشی ≈ ۴–۷ برابر) شروع حرف حساب می‌شود.
+ */
+object AecWarmup {
+    const val FACTOR = 2.5
+    const val CONVERGED_ERLE_DB = 3.0
+    fun onsetAllowed(rms: Double, threshold: Double, ownPlayback: Boolean, aecConverged: Boolean): Boolean =
+        !ownPlayback || aecConverged || rms >= threshold * FACTOR
 }

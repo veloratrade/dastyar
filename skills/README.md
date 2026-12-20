@@ -180,6 +180,21 @@ Always report honestly what was compromised; if you loop more than twice on one 
   stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
 - Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
 
+### Pitfalls learned in 2.32.4 (first 2.32.3 device log)
+- **A hedge on the same HTTP/2 client is not a hedge.** OkHttp multiplexes both requests on one pooled connection; a dead connection
+  after idle/boot swallows both. Send the second request on a client with its own `ConnectionPool` and evict the shared pool after a timeout.
+- **Silent exits hide the cause.** `awaitStarted` returned false with no log (focus loss → `pause()` → `userPaused`), and the player
+  had no log on focus changes or a stuck AudioTrack. Log every focus change and add a position watchdog before guessing.
+- **Android 17 background audio hardening** applies to all apps (any targetSdk): playback/focus without a visible activity or a proper
+  foreground service fails silently. Own-player playback now runs under a `mediaPlayback` FGS (`PlayerService`) started during the session.
+- **Unconverged own AEC = fake onsets.** In the first ~1 s over our own music the residual echo passes the music-calibrated threshold;
+  require 2.5× threshold until the delay locks (`AecWarmup`).
+- **Every spoken string needs one final sanitizer at the engine boundary** (`SpeechGuard` in `Expressive.render`, `LivePayload.turn`,
+  `tts.speak`). Digits do not make bracket content "real" for SSML tags; program notes and tool-result instructions can be echoed by
+  the model; `Speech2324Test.sourceScan_*` fails if a new speech path skips it. Never cache audio of text the guard would change.
+- Bump `VERSION_NAME`/`VERSION_CODE` defaults in `app/build.gradle.kts`; CI reads the name from there.
+- `StageTiming` treats `hitAt == 0` as "no hit": tests with an injected clock must not start at t=0.
+
 ### Pitfalls learned in 2.32 (owner-voice lock)
 - **Measure speaker models before tuning thresholds.** `vosk-model-spk-0.4` is an 8 kHz callhome *diarization* x-vector: EER 10–15 % quiet,
   23–31 % noisy on 1–2.5 s commands; no threshold makes it a lock. `skills/tools/voiceprint_eval/` reproduces the comparison in the sandbox

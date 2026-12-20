@@ -57,6 +57,18 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             .build()
 
         /**
+         * ۲.۳۲.۴: کلاینت درخواست دوم (hedge) با استخر اتصال جدا. با HTTP/2 هر دو درخواست رونویسی روی همان یک اتصالِ استخر مشترک
+         * می‌رفتند؛ اگر آن اتصال بعد از بیکاری/روشن شدن گوشی مرده بود هر دو گیر می‌کردند (لاگ ۲.۳۲.۳، ۱۵:۰۳:۲۱: ۱۰ ثانیه، خطا).
+         */
+        val FRESH_HTTP: OkHttpClient = SHARED_HTTP.newBuilder()
+            .connectTimeout(6, TimeUnit.SECONDS)
+            .connectionPool(okhttp3.ConnectionPool(2, 30, TimeUnit.SECONDS))
+            .build()
+
+        /** اتصال‌های استخر مشترک دور ریخته می‌شوند (بعد از رونویسیِ بی‌جواب) تا نوبت بعد اتصال تازه بگیرد */
+        fun dropStaleConnections() { try { SHARED_HTTP.connectionPool.evictAll() } catch (_: Throwable) {} }
+
+        /**
          * ۲.۲۵.۲: مسیر سریع (۱ تا ۴ کلمه) اگر تا این زمان جواب نداد، همان درخواست دوباره هم‌زمان فرستاده می‌شود و اولین جواب
          * استفاده می‌شود (لاگ ۲.۲۵.۱: ۴٫۹ و ۵٫۵ ثانیه برای مدل سریع؛ معمولاً ~۰٫۹ ثانیه).
          */
@@ -447,7 +459,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val chain = ModelQuota.quickChain(prefs.quickModel)
         val usableModels = usable(chain)
         // ۲.۳۲.۲: مدلی که اخیراً سریع‌تر رونویسی کرده اول (SttLatency)
-        val plan = SttLatency.stt.order(SttPolicy.plan(usableModels))
+        val plan = SttLatency.stt.order(SttPolicy.hedgePlan(usableModels))
         if (plan.isEmpty()) throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
         // ۲.۳۰.۲: مدل سوم زنجیره فقط وقتی هر دو مدل اول شکست خوردند (قبلاً با دو 429 رونویسی شکست می‌خورد و flash-lite-latest هرگز امتحان نمی‌شد)
         val backup = SttPolicy.backup(usableModels)
@@ -457,7 +469,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val planFailed = CompletableDeferred<Unit>()
         val failures = java.util.concurrent.atomic.AtomicInteger()
         // ۲.۳۲.۲: درخواست دوم بعد از ۱٫۴ برابر زمان معمول همان مدل (نه ۲٫۲ ثانیه‌ی ثابت برای همه)
-        val hedgeAfter = SttLatency.stt.hedgeMs(plan[0], SttPolicy.hedgeMs((wav.size - 44).coerceAtLeast(0) / 32L))
+        // ۲.۳۲.۴: در شروع سرد زودتر (SttPolicy.hedgeAfter) و روی اتصال تازه (FRESH_HTTP)
+        val hedgeAfter = SttPolicy.hedgeAfter(SttLatency.stt, plan[0], (wav.size - 44).coerceAtLeast(0) / 32L)
         val tStart = System.currentTimeMillis()
         coroutineScope {
             val jobs = all.mapIndexed { i, m ->
@@ -469,10 +482,11 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                     } else if (i > 0) {
                         withTimeoutOrNull(hedgeAfter) { primaryFailed.await() }
                         if (done.isCompleted) return@launch
+                        logThinking("stt: no answer from ${plan[0]} after ${System.currentTimeMillis() - tStart}ms → second request $m (fresh connection)")
                     }
                     try {
                         val t0 = System.currentTimeMillis()
-                        val t = transcribeWith(key, m, audio, prompt, structured)
+                        val t = transcribeWith(key, m, audio, prompt, structured, client = if (i > 0) FRESH_HTTP else http)
                         SttLatency.stt.record(m, System.currentTimeMillis() - t0)
                         if (done.complete(t)) {
                             lastSttPath = "gemini:$m" + if (i > 0) "+hedge(${hedgeAfter}ms)" else ""
@@ -492,13 +506,16 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             // (۱۷:۰۸:۲۷ و ۱۷:۱۵:۴۱ نوبت بی‌هیچ رونویسی رها شد). حالا بعد از SttPolicy.deadlineMs خطای «پاسخی نیامد» → مسیر خطای گفتار.
             val limit = SttPolicy.deadlineMs((wav.size - 44).coerceAtLeast(0) / 32L)
             try {
-                withTimeoutOrNull(limit) { done.await() } ?: throw GeminiException("تشخیص گفتار: پاسخی در ${limit / 1000} ثانیه نیامد (اتصال کند)")
+                withTimeoutOrNull(limit) { done.await() } ?: run {
+                    dropStaleConnections()
+                    throw GeminiException("تشخیص گفتار: پاسخی در ${limit / 1000} ثانیه نیامد (اتصال کند)")
+                }
             } finally { jobs.forEach { it.cancel() } }
         }
     }
 
     /** یک درخواست رونویسی روی [model] با زنجیره‌ی فکرِ کمینه؛ یک تلاش دوباره برای قطعی لحظه‌ای. */
-    private suspend fun transcribeWith(key: String, model: String, audio: String, prompt: String, structured: Boolean = false): String {
+    private suspend fun transcribeWith(key: String, model: String, audio: String, prompt: String, structured: Boolean = false, client: OkHttpClient = http): String {
         val want = ThinkingPolicy.Want.MINIMAL
         val chain = ThinkingPolicy.chain(model, want)
         var idx = acceptedIndex(model, want).coerceIn(0, chain.size)
@@ -519,7 +536,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                 .build()
             countCall(model)
             try {
-                val out = http.newCall(req).await().use { resp ->
+                val out = client.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
                     if (ModelQuota.isQuotaError(resp.code, text)) {
                         // ۲.۳۰.۲: 429 ⇒ همین مدل دوباره امتحان نمی‌شود (هم‌زمان مدل پشتیبان رونویسی را می‌گیرد)

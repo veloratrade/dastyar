@@ -385,6 +385,9 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     /** ERLE هموارشده‌ی همین ضبط (dB) */
     val erleDb: Double get() = stream.erleDb
 
+    /** ۲.۳۲.۴: حذف پژواک آماده است (تأخیر قفل شده، فیلتر گرم از ضبط قبل، یا ERLE دست‌کم ۳ دسی‌بل) */
+    val converged: Boolean get() = used && (stream.warm || stream.correction != 0 || stream.erleDb >= AecWarmup.CONVERGED_ERLE_DB)
+
     /**
      * ۲.۲۵.۲: حکم ویژگی‌های طیفی/زیروبم برای خواندن آخر: true اگر در بلوک‌های همین خواندن صدای کاربر بالای پژواک دیده شد؛
      * null وقتی AEC روشن نیست یا تشخیص‌گر هنوز جفت‌شدگی را یاد نگرفته.

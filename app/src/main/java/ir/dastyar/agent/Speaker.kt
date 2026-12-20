@@ -205,8 +205,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null, cacheFile: java.io.File? = null) {
         // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
         // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
-        val dir = SafeSpeechText.clean(text) ?: StageDirections.Result(text, emptyList(), false)
-        if (dir.found.isNotEmpty()) AudioDiag.log("voice", "stage direction removed before speech (${dir.found.size}): " + dir.found.joinToString(" | ") { "«${it.take(60)}»" })
+        // ۲.۳۲.۴: پاک‌کننده‌ی نهایی (SpeechGuard): توضیح صحنه + تگ + یادداشت برنامه + جمله‌ی دستورالعمل ابزار + نشانه/شکلک
+        val dir = SafeSpeechText.forSpeechResult(text)
+        if (dir.removed.isNotEmpty()) AudioDiag.log("voice", "not spoken (${dir.removed.size}): " + dir.removed.take(4).joinToString(" | ") { "«${it.take(60)}»" })
         val t = clean(dir.text)
         val spoken = spokenForm(t)
         val mood = if (prefs.naturalTalk) tone ?: Tone.NEUTRAL else Tone.NEUTRAL
@@ -292,7 +293,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun speakQuick(spoken: String, onDone: (() -> Unit)? = null, onStarted: (() -> Unit)? = null) {
         val f = quickFile(spoken)
         val live = try { currentEngine() == "live" } catch (_: Exception) { false }
-        val pcm = if (live && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
+        // ۲.۳۲.۴: جمله‌ای که پاک‌کننده‌ی گفتار عوضش می‌کند از صدای ذخیره‌شده پخش نمی‌شود (صدای قدیمی ممکن است نشانه را خوانده باشد)
+        val dirty = try { SpeechGuard.residue(spoken).isNotEmpty() } catch (_: Throwable) { false }
+        val pcm = if (live && !dirty && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
         if (pcm == null || pcm.size < AckAudio.MIN_BYTES / 2) { speakImpl(spoken, onDone, force = true, cacheFile = if (live) f else null); return }
         val prev = job
         halt()
@@ -317,6 +320,21 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     fun anyQuickCached(lines: List<String>): Boolean = lines.any { quickCached(it) }
 
+    /**
+     * ۲.۳۲.۴: صدای جمله‌های کوتاهِ ذخیره‌شده‌ای که دیگر لازم نیستند (سلام‌های زمینه‌ای کهنه) پاک می‌شود: هر فایل پوشه‌ی quick که
+     * در [keep] نیست و از [maxAgeMs] قدیمی‌تر است. فایل‌های [keep] (و صداهای دیگر) دست نمی‌خورند.
+     */
+    fun pruneQuick(keep: List<String>, maxAgeMs: Long) {
+        try {
+            val dir = java.io.File(appContext.filesDir, "quick")
+            val keepNames = keep.map { quickFile(it).name }.toSet()
+            val now = System.currentTimeMillis()
+            var n = 0
+            dir.listFiles()?.forEach { f -> if (f.name !in keepNames && now - f.lastModified() > maxAgeMs && f.delete()) n++ }
+            if (n > 0) log("quick: $n old greeting audio file(s) removed")
+        } catch (_: Throwable) {}
+    }
+
     @Volatile private var prefetching = false
 
     /**
@@ -335,11 +353,12 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 for (line in todo) {
                     if (!idle() || isSpeaking) break
                     val f = quickFile(line)
-                    val dir = SafeSpeechText.clean(line) ?: StageDirections.Result(line, emptyList(), false)
-                    val text = Expressive.LIVE.render(spokenForm(clean(dir.text)), Tone.NEUTRAL)
+                    val text = Expressive.LIVE.render(spokenForm(clean(SafeSpeechText.forSpeech(line))), Tone.NEUTRAL)
                     val cap = java.io.ByteArrayOutputStream()
                     val ok = try { live.speak(text, capture = cap, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
                     if (!ok) break
+                    // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود
+                    if (!live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
                     saveCached(f, cap.toByteArray()); made++
                 }
             } finally { prefetching = false; if (made > 0) log("quick: $made greeting(s) prepared in background for instant playback") }
@@ -351,6 +370,15 @@ class Speaker(context: Context, private val prefs: Prefs) {
      * وگرنه مثل جمله‌ی عادی با Live (و صدایش برای دفعه‌ی بعد نگه داشته می‌شود).
      */
     fun speakAck() {
+        // ۲.۳۲.۴: با «گفت‌وگوی طبیعی» هر بار همان «یه لحظه، دارم فکر می‌کنم…» نه؛ فقط از میان جمله‌هایی که صدایشان ذخیره است
+        if (prefs.naturalTalk) {
+            val cachedAlts = Vary.ACKS.drop(1).filter { quickCached(it) }
+            if (cachedAlts.isNotEmpty()) {
+                val opts = listOf(WorkNarrator.ACK) + cachedAlts
+                val pick = Vary.app.pick("ack", opts, true, (Math.random() * 1000).toInt())
+                if (pick != WorkNarrator.ACK) { speakQuick(pick); return }
+            }
+        }
         val f = ackFile()
         val pcm = if (currentEngine() == "live" && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
         if (pcm == null || pcm.size < AckAudio.MIN_BYTES) { speak(WorkNarrator.ACK); return }
@@ -481,7 +509,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
         try { tts.setPitch(tone.pitch); tts.setSpeechRate(profile().rate * tone.rate) } catch (_: Exception) {}
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
-        tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+        // ۲.۳۲.۴: آخرین لایه پیش از صدای گوشی (متن از Expressive.PLAIN آمده؛ این‌جا دوباره، تا هیچ مسیری بی‌پاک‌سازی نماند)
+        tts.speak(SafeSpeechText.forSpeech(text), TextToSpeech.QUEUE_FLUSH, null, id)
         // صبر تا تمام شود (با سقف؛ موتور کندِ گوشی گاهی دیر شروع می‌کند)
         val t0 = System.currentTimeMillis()
         kotlinx.coroutines.delay(300)

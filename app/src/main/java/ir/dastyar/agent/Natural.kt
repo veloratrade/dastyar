@@ -112,11 +112,11 @@ object Expressive {
      * [tone] عمداً نادیده گرفته می‌شود: لحن را مدل از معنی جمله و دستورالعمل سیستمِ یک‌باره انتخاب می‌کند.
      */
     val LIVE = object : ToneRenderer {
-        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.strip(text), Diacritics.Mode.KEEP)
+        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.KEEP)
     }
 
     /** صدای گوشی: فقط متن (بی توضیح صحنه، بی اِعراب که موتورهای گوشی جدا یا غلط می‌خوانند)؛ لحن فقط با [Tone.pitch]/[Tone.rate]. */
-    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.strip(text), Diacritics.Mode.STRIP) }
+    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.STRIP) }
 
     /** بخش لحنِ دستورالعمل سیستم Live (یک بار در setup؛ همان صدا برای همه‌ی جمله‌ها). هیچ یادداشت لحنی در نوبت‌ها فرستاده نمی‌شود. */
     const val LIVE_RULE = "حالت گفتن را خودت از معنی همان متن انتخاب کن: معمولاً گرم، خودمونی و طبیعی؛ برای خبر خوب کمی شادتر، " +
@@ -172,6 +172,8 @@ object NaturalTalk {
   amused فقط وقتی چیزی واقعاً خنده‌دار است یا کاربر شوخی کرده؛ کم و به‌جا. هرگز «هاها»، «ههه»، «(خنده)» یا شکلک در متن ننویس؛ خنده را موتور صدا با tone=amused واقعاً می‌سازد.
 - حافظه: فقط از چیزی که در بلوک حافظه یا گفت‌وگو هست بگو؛ هرگز چیزی را که آن‌جا نیست «یادم هست» نگو. «همون پروژه قبلی»، «مثل دفعه قبل»، «اون چیزی که گفتیم» را از تاریخچه و یادداشت حافظه پیدا کن؛ اگر نبود فقط یک سؤال کوتاه بپرس.
 - وقتی کاربر اطلاعات قبلی‌اش را اصلاح کرد («نه، اسمش سمانه‌ست نه سمیه»، «دیگه گیاه‌خوار نیستم») همان نوبت remember با replaces (جمله‌ی قدیمی) بزن. ترجیح‌ها kind=preference، چیزهای موقت kind=temporary (با days)، حدس خودت kind=assumption.
+- جواب‌هایت تکراری نباشد (۲.۳۲.۴): جمله‌ی شروع جواب‌های اخیر خودت را (در گفت‌وگوی بالا) دوباره عیناً نگو؛ برای تأیید یک کار ساده هر بار همان «انجام شد» نگو.
+  وقتی جواب کوتاه است و چیزی مرتبط در حافظه هست (اسم کاربر، آخرین آهنگ یا شخص، کار نیمه‌کاره، ترجیح‌ها)، حداکثر یک اشاره‌ی کوتاه و طبیعی به آن بکن؛ به‌زور و در هر جواب نه.
 - فیلد speech: فارسی درست و طبیعی؛ اِعراب فقط روی کلمه‌هایی که دو جور خوانده می‌شوند (مثل «کُشتی» در برابر «کِشتی»)، نه روی همه‌ی کلمه‌ها. تلفظ فارسی، نه عربی.
 """.trimIndent()
 }

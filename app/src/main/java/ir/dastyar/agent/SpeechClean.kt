@@ -230,4 +230,87 @@ object SafeSpeechText {
     fun clean(text: String): StageDirections.Result? = try { StageDirections.clean(text) } catch (e: Throwable) { report(e); null }
     fun strip(text: String): String = try { StageDirections.strip(text) } catch (e: Throwable) { report(e); text }
     fun spokenLeaks(transcript: String, sentText: String): List<String> = try { StageDirections.spokenLeaks(transcript, sentText) } catch (e: Throwable) { report(e); emptyList() }
+
+    /** ۲.۳۲.۴: پاک‌کننده‌ی نهایی گفتار ([SpeechGuard.forSpeech])؛ خطا ⇒ فقط [strip] */
+    fun forSpeech(text: String): String = try { SpeechGuard.forSpeech(text).text } catch (e: Throwable) { report(e); strip(text) }
+    fun forSpeechResult(text: String): SpeechGuard.Out = try { SpeechGuard.forSpeech(text) } catch (e: Throwable) { report(e); SpeechGuard.Out(strip(text), emptyList()) }
+    /** ۲.۳۲.۴: متن نمایش (گفت‌وگو/گوی): یادداشت برنامه، تگ و جمله‌ی دستورالعمل ابزار برداشته می‌شود؛ نشانه‌های قالب‌بندی می‌مانند */
+    fun forDisplay(text: String): String = try { SpeechGuard.forDisplay(text) } catch (e: Throwable) { report(e); text }
+}
+
+/**
+ * ۲.۳۲.۴: پاک‌کننده‌ی نهاییِ هر متنی که به صدا تبدیل می‌شود (Live، صدای گوشی، صدای ذخیره‌شده‌ی سلام/«یه لحظه…»). گزارش کاربر روی ۲.۳۲.۳:
+ * «جاهایی نشانه‌ها و یادداشت‌هایی که برای خودش نوشته شده را بلند می‌خواند». علاوه بر [StageDirections]:
+ *  - تگ‌های SSML/HTML («<break time="1s"/>»، «<speak>») — قبلاً چون عدد داشتند «محتوای واقعی» حساب می‌شدند؛
+ *  - یادداشت برنامه برای مدل («(یادداشت برنامه: …)»، «[note: …]»)؛
+ *  - جمله‌هایی که متن نتیجه‌ی ابزار/دستورالعمل مدل را تکرار می‌کنند («NOT_PLAYING: …»، «هرگز نگو …»، «ابزار دیگری نزن»، «success=false»)؛
+ *  - نشانه‌ها: ⟦ ⟧ 【 】 • ★ ✓ | ` ~ ^ و ستاره/خط‌زیر/# قالب‌بندی؛ شکلک‌ها (emoji، ZWJ، انتخاب‌گر گونه). نیم‌فاصله (U+200C) دست نمی‌خورد.
+ * منطق خالص، الگوها ICU-امن (تست Device2324Test و RegexInventoryTest).
+ */
+object SpeechGuard {
+    data class Out(val text: String, val removed: List<String>)
+
+    private val tags = Regex("</?[A-Za-z][A-Za-z0-9:_-]{0,20}(?:\\s[^<>\\n]{0,160})?/?>")
+    private val programNote = Regex("(?i)[(（\\[]\\s*(?:یادداشت(?:\\s*(?:برنامه|سیستم))?|note|system|instruction|hint)\\s*[:：][^)）\\]\\n]{0,400}[)）\\]]")
+    /** جمله‌ای که خطاب به مدل است، نه کاربر */
+    private val instruction = Regex("(?i)NOT_PLAYING|NOT_FOUND|LOCKED:|SUSPECT:|STALE:|REJECTED:|\\[تأییدشده\\]|success\\s*=|finish\\s*(?:با|\\(|with)|ask_user|media_control|play_media|read_screen|tap_xy|open_app\\(|" +
+        "ابزار دیگری|ابزار صفحه|هرگز نگو|یادداشت برنامه|صادقانه و کوتاه بگو|به کاربر (?:کوتاه )?بگو|کوتاه بگو:")
+    private val emoji = Regex("[\\x{1F000}-\\x{1FAFF}\\x{2600}-\\x{27BF}\\x{2B00}-\\x{2BFF}\\x{FE00}-\\x{FE0F}\\x{200D}\\x{20E3}\\x{E0020}-\\x{E007F}\\x{2190}-\\x{21FF}\\x{25A0}-\\x{25FF}]")
+    private val marks = Regex("[⟦⟧【】〔〕〖〗〘〙❰❱❮❯•·★☆✓✔✗✘|`~^\\\\]")
+    private val mdHeading = Regex("(?m)^[ \\t]*#{1,6}[ \\t]+")
+    private val mdBullet = Regex("(?m)^[ \\t]*(?:[-*+•▪]|\\d{1,2}[.)])[ \\t]+")
+    private val mdEmph = Regex("\\*{1,3}|_{2,}|#")
+    private val sentences = Regex("(?<=[.!?؟\\n])")
+
+    private fun dropInstructionSentences(t: String, removed: MutableList<String>): String {
+        if (!instruction.containsMatchIn(t)) return t
+        return t.split(sentences).filter { s ->
+            val bad = instruction.containsMatchIn(s)
+            if (bad && s.isNotBlank()) removed.add(s.trim().take(80))
+            !bad
+        }.joinToString("")
+    }
+
+    /** متن نهاییِ گفتار. [Out.text] خالی یعنی چیزی برای گفتن نماند (فقط یادداشت/نشانه بود). */
+    fun forSpeech(text: String): Out {
+        if (text.isEmpty()) return Out(text, emptyList())
+        val removed = ArrayList<String>()
+        var t = programNote.replace(text) { removed.add(it.value.take(80)); " " }
+        t = tags.replace(t) { removed.add(it.value.take(40)); " " }
+        val sd = StageDirections.clean(t)
+        removed.addAll(sd.found)
+        t = dropInstructionSentences(sd.text, removed)
+        t = emoji.replace(t) { removed.add("emoji"); " " }
+        t = marks.replace(t, " ")
+        t = mdHeading.replace(t, "")
+        t = mdBullet.replace(t, "")
+        t = mdEmph.replace(t, "")
+        t = t.replace(Regex("[ \\t\u00a0]+"), " ").replace(Regex(" *\\n *"), "\n").replace(Regex(" +([.,،؛:!?؟…])"), "$1").trim()
+        // فقط علامت ماند؟ چیزی گفته نمی‌شود
+        if (t.none { it.isLetterOrDigit() }) t = ""
+        return Out(t, removed.distinct())
+    }
+
+    /** متن نمایش: فقط چیزهایی که هرگز نباید به کاربر برسد (یادداشت برنامه، تگ، جمله‌ی دستورالعمل ابزار) */
+    fun forDisplay(text: String): String {
+        if (text.isEmpty()) return text
+        val removed = ArrayList<String>()
+        var t = programNote.replace(text, " ")
+        t = tags.replace(t, " ")
+        t = dropInstructionSentences(t, removed)
+        val out = t.replace(Regex("[ \\t]+"), " ").trim()
+        return if (out.isBlank()) text.trim() else out
+    }
+
+    /** برای تست‌ها: آیا متن هنوز چیزی دارد که نباید بلند خوانده شود؟ */
+    fun residue(spoken: String): List<String> {
+        val out = ArrayList<String>()
+        if (tags.containsMatchIn(spoken)) out.add("tag")
+        if (programNote.containsMatchIn(spoken)) out.add("program note")
+        if (instruction.containsMatchIn(spoken)) out.add("instruction")
+        if (emoji.containsMatchIn(spoken)) out.add("emoji")
+        if (marks.containsMatchIn(spoken) || spoken.contains('*') || spoken.contains('#')) out.add("marker")
+        if (StageDirections.find(spoken).isNotEmpty()) out.add("stage direction")
+        return out
+    }
 }

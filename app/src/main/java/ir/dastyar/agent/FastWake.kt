@@ -87,6 +87,12 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
     @Volatile private var endSilenceMs = 0L
 
     fun hit() { hitAt = now(); feedbackLogged = false; greetLogged = false; listenLogged = false }
+
+    /**
+     * ۲.۳۲.۴: اولین دستور واقعیِ این بیدارباش شنیده شد ⇒ خط‌های «hit→…» برای این بیدارباش تمام است. لاگ ۲.۳۲.۳: «hit→listening 15600ms»
+     * (۱۵:۰۴:۲۸) و «hit→greeting audio 23854ms» (۱۵:۰۴:۳۷، اسمِ دوباره وسط گفت‌وگو) از بیدارباشِ ۱۵:۰۴:۱۳ حساب شده بودند.
+     */
+    fun commandHeard() { feedbackLogged = true; greetLogged = true; listenLogged = true }
     private fun since(t: Long) = if (t <= 0L) -1L else now() - t
 
     /** بوق/گوی/سلام: اولین بازخورد (یک بار برای هر بیدارباش) */

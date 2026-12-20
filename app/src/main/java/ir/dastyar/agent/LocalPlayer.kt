@@ -35,6 +35,27 @@ import java.nio.ByteOrder
  * اگر فایلی با MediaCodec باز نشد، همان آهنگ با MediaPlayer (بدون مرجع AEC) پخش می‌شود.
  * موقع گوش دادن به دستور پخش کامل مکث می‌شود ([holdForListening]) و بعد ادامه پیدا می‌کند ([releaseHold]، [AssistantHold]).
  */
+/**
+ * ۲.۳۲.۴: تشخیص پخشی که «در حال پخش» است ولی جلو نمی‌رود (منطق خالص، با تست). [since] لحظه‌ای که جایگاه آخرین بار جلو رفت/ثابت شد.
+ */
+object StallCheck {
+    const val STALL_MS = 2500L
+    const val MAX_RECOVERIES = 1
+    data class Verdict(val stalled: Boolean, val since: Long)
+    fun feed(playing: Boolean, pos: Long, lastPos: Long, since: Long, now: Long): Verdict {
+        if (!playing || lastPos < 0 || pos > lastPos + 50) return Verdict(false, now)
+        val s = if (since <= 0L) now else since
+        return Verdict(now - s >= STALL_MS, s)
+    }
+}
+
+/** نام خوانای تغییر فوکوس صدا برای لاگ */
+object FocusNames {
+    fun name(c: Int): String = when (c) {
+        1 -> "GAIN"; -1 -> "LOSS"; -2 -> "LOSS_TRANSIENT"; -3 -> "LOSS_TRANSIENT_CAN_DUCK"; else -> c.toString()
+    }
+}
+
 object LocalPlayer {
     private var song: CodecSong? = null
     private var mp: MediaPlayer? = null
@@ -113,13 +134,25 @@ object LocalPlayer {
     suspend fun awaitStarted(timeoutMs: Long): Boolean {
         val t0 = System.currentTimeMillis()
         var idleSince = 0L
+        var retriedFocus = false
         while (System.currentTimeMillis() - t0 < timeoutMs) {
             when (ownState()) {
                 OwnPlayback.State.PLAYING -> { log("first audio confirmed after ${System.currentTimeMillis() - t0}ms"); return true }
                 OwnPlayback.State.FAILED -> { log("start failed while waiting"); return false }
-                OwnPlayback.State.PAUSED -> return false
+                OwnPlayback.State.PAUSED -> {
+                    // ۲.۳۲.۴: فوکوس صدا همین لحظه‌ی شروع به اپ دیگری رفت: یک بار فوکوس دوباره و ادامه (لاگ ۲.۳۲.۳، ۱۵:۰۵:۴۸: «شروع نکرد» در ۱۰۰ میلی‌ثانیه)
+                    val lost = lostFocusAt > 0 && lostFocusAt >= startRequestedAt
+                    log("start wait: paused after ${System.currentTimeMillis() - t0}ms (${if (lost) "audio focus lost right after start" else "paused by a command"})")
+                    if (lost && !retriedFocus) {
+                        retriedFocus = true
+                        resume()
+                        log("start wait: focus re-requested and resumed once (focus=${if (focusHeld) "granted" else "not granted"})")
+                        continue
+                    }
+                    return false
+                }
                 // بین شکست رمزگشا و جایگزینی MediaPlayer لحظه‌ای هیچ موتوری نیست؛ کمی صبر
-                OwnPlayback.State.IDLE -> { if (idleSince == 0L) idleSince = System.currentTimeMillis() else if (System.currentTimeMillis() - idleSince > 800 || queue.isEmpty()) return false }
+                OwnPlayback.State.IDLE -> { if (idleSince == 0L) idleSince = System.currentTimeMillis() else if (System.currentTimeMillis() - idleSince > 800 || queue.isEmpty()) { log("start wait: no engine (idle ${System.currentTimeMillis() - idleSince}ms, queue=${queue.size})"); return false } }
                 else -> idleSince = 0L
             }
             kotlinx.coroutines.delay(50)
@@ -142,17 +175,24 @@ object LocalPlayer {
         val am = ctx.getSystemService(AudioManager::class.java)
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setWillPauseWhenDucked(false).setOnAudioFocusChangeListener { c ->
+            // ۲.۳۲.۴: هر تغییر فوکوس در «عیب‌یابی صدا» (لاگ ۲.۳۲.۳: آهنگ بی‌هیچ ردی قطع می‌شد)
+            log("audio focus change ${FocusNames.name(c)} (playing=${isPlaying()}, ${sinceStartMs()}ms after start)")
             when (c) {
-                AudioManager.AUDIOFOCUS_LOSS -> { focusHeld = false; pause() }
+                AudioManager.AUDIOFOCUS_LOSS -> { focusHeld = false; lostFocusAt = System.currentTimeMillis(); pause() }
                 // فقط پخشی که به‌خاطر فوکوس مکث کرده بود بعداً ادامه پیدا می‌کند؛ «قطع کن»ِ کاربر با برگشتن فوکوس لغو نمی‌شود
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying()) { pauseEngine(); pausedByFocus = true; publish() }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> { focusDucked = true; applyVolume() }
                 AudioManager.AUDIOFOCUS_GAIN -> { focusHeld = true; focusDucked = false; applyVolume(); if (pausedByFocus && !hold.held) { pausedByFocus = false; resumeEngine(); publish() } }
             }
         }.build()
-        focusHeld = am.requestAudioFocus(focus!!) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        val fr = am.requestAudioFocus(focus!!)
+        focusHeld = fr == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+        if (!focusHeld) log("audio focus request ${if (fr == AudioManager.AUDIOFOCUS_REQUEST_FAILED) "FAILED (background audio restriction?)" else "result $fr"}")
+        lostFocusAt = 0L
         ensureSession(ctx)
-        return startAt(ctx, pos).also { publish() }
+        // ۲.۳۲.۴: سرویس پیش‌زمینه‌ی «پخش رسانه» (PlayerService) تا پخش بعد از بسته شدن گفت‌وگو هم مجاز بماند (اندروید ۱۷)
+        PlayerService.start(ctx.applicationContext)
+        return startAt(ctx, pos).also { publish(); watchStall() }
     }
 
     private var names: List<String> = emptyList()
@@ -258,6 +298,8 @@ object LocalPlayer {
 
     @Synchronized fun stop(ctx: Context) {
         hold.userAction()
+        stallJob?.let { main.removeCallbacks(it) }; stallJob = null
+        PlayerService.stop(ctx.applicationContext)
         song?.stop(); song = null
         EchoReference.setPlaying(false)
         mp?.let { try { it.stop(); it.release() } catch (_: Exception) {} }
@@ -273,8 +315,59 @@ object LocalPlayer {
 
     // ───── نشست رسانه و اعلان
 
-    private const val CH = "velora_player"
-    private const val NOTIF_ID = 7003
+    const val CHANNEL = "velora_player"
+    private const val CH = CHANNEL
+    const val NOTIF_ID = 7003
+
+    /** آخرین بار فوکوس صدا برای همیشه از دست رفت (اپ دیگری پخش کرد) */
+    @Volatile private var lostFocusAt = 0L
+
+    // ───── ۲.۳۲.۴: نگهبان گیر کردن پخش (لاگ ۲.۳۲.۳: آهنگ ۶–۷ ثانیه بعد از گفت‌وگو بی‌هیچ خطایی ساکت شد)
+    private var stallJob: Runnable? = null
+    private var stallLastPos = -1L
+    private var stallSince = 0L
+    private var stallRecovered = 0
+    private var stallSongStart = 0L
+
+    /** هر ثانیه: آهنگ «در حال پخش» است ولی جایگاه پخش جلو نمی‌رود ← در لاگ، و یک بار ساختن دوباره‌ی AudioTrack از همان‌جا */
+    private fun watchStall() {
+        stallJob?.let { main.removeCallbacks(it) }
+        stallLastPos = -1L; stallSince = 0L; stallSongStart = startRequestedAt; stallRecovered = 0
+        val r = object : Runnable {
+            override fun run() {
+                if (!active) { stallJob = null; return }
+                val now = System.currentTimeMillis()
+                // آهنگ تازه (بعدی/قبلی/شروع): شمارش بازیابی از نو
+                if (stallSongStart != startRequestedAt) { stallSongStart = startRequestedAt; stallRecovered = 0; stallLastPos = -1L; stallSince = 0L }
+                val posMs = positionMs()
+                val v = StallCheck.feed(isPlaying() && song != null, posMs, stallLastPos, stallSince, now)
+                stallLastPos = posMs; stallSince = v.since
+                if (v.stalled) {
+                    val fg = PlayerService.running
+                    log("playback stalled: position stuck at ${posMs}ms for ${now - v.since}ms while playing (media service=${if (fg) "on" else "off"}; Android background-audio restriction or audio route)")
+                    stallSince = now
+                    val ctx = appCtx
+                    if (ctx != null && stallRecovered < StallCheck.MAX_RECOVERIES) {
+                        val n = stallRecovered + 1
+                        if (!fg) PlayerService.start(ctx)
+                        regainFocus()
+                        synchronized(this@LocalPlayer) { if (song != null) startAt(ctx, pos, posMs) }
+                        stallSongStart = startRequestedAt; stallRecovered = n; stallLastPos = -1L; stallSince = 0L
+                        log("playback stalled → new audio track from ${posMs}ms (recovery $n/${StallCheck.MAX_RECOVERIES})")
+                    }
+                }
+                main.postDelayed(this, 1000)
+            }
+        }
+        stallJob = r
+        main.postDelayed(r, 1000)
+    }
+
+    /** ۲.۳۲.۴: اعلان رسانه‌ی فعلی (برای سرویس پیش‌زمینه)؛ null اگر نشست/صف نیست */
+    fun notification(ctx: Context): Notification? {
+        val s = session ?: return null
+        return try { buildNotification(ctx, s, isPlaying()) } catch (_: Throwable) { null }
+    }
     const val ACTION = "ir.dastyar.agent.PLAYER"
     const val EXTRA_CMD = "cmd"
 
@@ -312,6 +405,12 @@ object LocalPlayer {
             val nm = ctx.getSystemService(NotificationManager::class.java)
             if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
                 nm.createNotificationChannel(NotificationChannel(CH, "پخش‌کننده‌ی ولورا", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null); setShowBadge(false) })
+            nm.notify(NOTIF_ID, buildNotification(ctx, s, playing))
+        } catch (_: Exception) {}
+    }
+
+    private fun buildNotification(ctx: Context, s: MediaSession, playing: Boolean): Notification {
+        run {
             fun cmd(c: String, code: Int) = PendingIntent.getBroadcast(ctx, code,
                 Intent(ctx, LocalPlayerReceiver::class.java).setAction(ACTION).putExtra(EXTRA_CMD, c), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val talk = PendingIntent.getActivity(ctx, 41, VoiceLaunchActivity.talkIntent(ctx), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
@@ -328,8 +427,8 @@ object LocalPlayer {
                 .addAction(Notification.Action.Builder(null, "بعدی", cmd("next", 33)).build())
                 .addAction(Notification.Action.Builder(null, "صحبت با ولورا", talk).build())
                 .setStyle(Notification.MediaStyle().setMediaSession(s.sessionToken).setShowActionsInCompactView(1, 2, 3))
-            nm.notify(NOTIF_ID, b.build())
-        } catch (_: Exception) {}
+            return b.build()
+        }
     }
 
     /** از رشته‌ی پخش: وضعیت تازه (شروع واقعی صدا) در اعلان */

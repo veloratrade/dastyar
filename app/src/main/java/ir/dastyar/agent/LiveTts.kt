@@ -48,7 +48,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     /** زبان گفتار: «fa» برای فارسی (بدون آن، مدل‌های Live به‌طور پیش‌فرض با لهجه‌ی en-US شرطی می‌شوند). */
     private fun languageCode(): String = if (prefs.language.startsWith("fa")) "fa" else "en-US"
 
-    private fun style(): String = LivePayload.systemText(prefs.language.startsWith("fa"))
+    private fun style(): String = LivePayload.systemText(prefs.language.startsWith("fa"), strict = leakSeen)
+
+    /**
+     * ۲.۳۲.۴: رونوشت صدای خروجی نشان داد مدل Live چیزی جز متن (لحن/توضیح صحنه) گفت ⇒ از اتصال بعد دستورالعمل سخت‌گیرانه‌تر
+     * ([LivePayload.STRICT_FA]) و اتصال آماده‌ی فعلی بسته می‌شود تا همین دستورالعمل تازه برسد. تا پایان عمر برنامه می‌ماند.
+     */
+    @Volatile var leakSeen = false
+        private set
 
     /** ۲.۳۰.۱: مدل‌هایی که outputAudioTranscription را در setup نپذیرفتند؛ برای آن‌ها بی رونوشت وصل می‌شویم (صدا مهم‌تر است). */
     private val noTranscription = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -207,7 +214,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
     /** خروجی: تعداد بایت صدای پخش‌شده، یا ‎-1 اگر مدل در دسترس نبود. */
     /** [silent] (۲.۳۲.۲): فقط ساختن صدا برای ذخیره (سلام‌ها پیش از اولین استفاده)، بی پخش و بی مرجع پژواک */
+    /**
+     * ۲.۳۲.۴: آخرین جمله کامل و بی‌خطا تمام شد (turnComplete رسید، اتصال وسطش قطع نشد). لاگ ۲.۳۲.۳ (۱۵:۰۳:۵۱): صدای سلامی که با
+     * «Socket closed» تمام شد هم ذخیره می‌شد؛ ممکن بود نصفه باشد و برای همیشه نصفه پخش شود.
+     */
+    @Volatile var lastComplete = false
+        private set
+
     private suspend fun speakWith(model: String, text: String, deadline: Long, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Int {
+        lastComplete = false
         val t0 = System.currentTimeMillis()
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
@@ -333,6 +348,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             // همیشه یک اتصال گرمِ آماده برای جمله‌ی بعدِ همین گفت‌وگو
             if (inSession && played > 0 && spare == null) try { prewarm() } catch (_: Exception) {}
         }
+        lastComplete = played > 0 && setupError == null && sawTurnComplete
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
         val said = synchronized(heard) { heard.toString() }
@@ -341,6 +357,11 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             if (leaks.isNotEmpty()) {
                 val line = "⚠ Live spoke a stage direction aloud (${leaks.size}): " + leaks.joinToString(" | ") { "«${it.take(60)}»" }
                 log(line); AudioDiag.log("voice", line)
+                if (!leakSeen) {
+                    leakSeen = true
+                    AudioDiag.log("voice", "Live leak → stricter read-only instruction from the next connection (spare connection closed)")
+                    try { closeSpare() } catch (_: Exception) {}
+                }
             }
         }
         if (played == 0 && setupError != null) throw Exception(setupError)
@@ -430,6 +451,12 @@ object AckAudio {
  * لحن فقط یک بار در systemInstruction است؛ نوبت‌ها فقط متنِ گفتنی‌اند و هیچ یادداشت لحن، ⟦…⟧، «با لحن … گفته شود» یا دستورالعملی ندارند.
  */
 object LivePayload {
+    /** ۲.۳۲.۴: بعد از دیدن نشت در رونوشت (سخت‌گیرانه‌تر؛ هیچ مثالی از عبارت ممنوع که خودش خوانده شود) */
+    const val STRICT_FA = " فقط و فقط کلمه‌های متن رسیده را بخوان؛ هیچ کلمه‌ای درباره‌ی حالت، احساس یا شیوه‌ی گفتن اضافه نکن."
+    const val STRICT_EN = " Speak only the words of the received text; never add any word about manner, emotion or delivery."
+
+    fun systemText(fa: Boolean, strict: Boolean): String = systemText(fa) + if (!strict) "" else if (fa) STRICT_FA else STRICT_EN
+
     fun systemText(fa: Boolean): String = if (fa)
         "تو صدای ولورا هستی، صدای یک آدم واقعی، نه دستیار. هر متنی که می‌رسد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
         "به فارسی طبیعیِ تهرانی بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو. " + Expressive.LIVE_RULE
@@ -448,6 +475,6 @@ object LivePayload {
 
     /** یک نوبت: فقط متن گفتنی، پاک از هر توضیح صحنه (لایه‌ی دفاعی دوم؛ Speaker هم پیش‌تر پاک کرده). */
     fun turn(text: String): JSONObject = JSONObject().put("clientContent", JSONObject()
-        .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", SafeSpeechText.strip(text))))))
+        .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", SafeSpeechText.forSpeech(text))))))
         .put("turnComplete", true))
 }

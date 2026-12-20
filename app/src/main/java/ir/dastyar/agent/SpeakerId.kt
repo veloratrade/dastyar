@@ -509,9 +509,10 @@ class VoiceSecurityHub(private val ctx: Context) {
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */
-    fun accept(c: TurnCheck?, guestTurn: Boolean = false) {
-        if (c == null) { current = VoiceTrust.Evidence(if (speakerOn()) SpeakerVerify.Verdict.UNAVAILABLE else SpeakerVerify.Verdict.OFF, guest = guestTurn); return }
-        current = c.ev.copy(guest = guestTurn)
+    fun accept(c: TurnCheck?, guestTurn: Boolean = false, ownerAccepted: Boolean = false) {
+        if (c == null) { current = VoiceTrust.Evidence(if (speakerOn()) SpeakerVerify.Verdict.UNAVAILABLE else SpeakerVerify.Verdict.OFF, guest = guestTurn); lastClean = !speakerOn(); return }
+        current = VoiceTrust.ownerSessionEvidence(c.ev, ownerAccepted).copy(guest = guestTurn)
+        lastClean = !c.contaminated && c.clipWhy.isEmpty()
         if (guestTurn) { c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }; return }
         c.print?.let { if (c.ev.replay != VoiceTrust.Replay.DUPLICATE) ReplayStore.add(ctx, it) }
         val v = c.vector
@@ -524,7 +525,11 @@ class VoiceSecurityHub(private val ctx: Context) {
         }
     }
 
-    fun typed() { current = VoiceTrust.TYPED }
+    fun typed() { current = VoiceTrust.TYPED; lastClean = true }
+
+    /** ۲.۳۲.۴: صدای نوبت پذیرفته‌شده تمیز بود (نه روی آهنگ/وسط حرف ولورا) — برای یادگیری سبک/حافظه (StyleMirror.mayLearn) */
+    @Volatile var lastClean = true
+        private set
 
     fun restricted() = VoiceTrust.restricted(locked(), current)
 
