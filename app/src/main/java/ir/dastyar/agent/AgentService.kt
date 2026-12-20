@@ -505,7 +505,7 @@ class AgentService : AccessibilityService() {
                     }
                     if (!sessionActive) break
                     // ۲.۳۲.۱۳ §40: راهنمای یک‌باره‌ی اُرب بین دو نوبت (بعد از پایان حرف، پیش از گوش دادن؛ نه وقتی صدای کاربر منتظر است)
-                    if (OrbHint.sayNow(orbHintPending, turns, bargePcm != null, turnQueue.isNotEmpty()) && prefs.speakReplies && !inPhoneCall()) {
+                    if (OrbHint.sayNow(orbHintPending, turns, bargePcm != null, turnQueue.size > 0) && prefs.speakReplies && !inPhoneCall()) {
                         orbHintPending = false
                         if (!prefs.orbHintSaid) {
                             prefs.orbHintSaid = true
@@ -2138,7 +2138,7 @@ class AgentService : AccessibilityService() {
     /** ۲.۳۲.۱۰ §16: یک بار کوتاه «یه بار دیگه بگو» + امتیاز و بردار صدای همان جواب؛ «نه/ولش کن» ⇒ لغو */
     suspend fun secondUtterance(): SecondUtterance? {
         var pcm: ByteArray? = null
-        val text = askOnce(OwnerGate.SECOND_ASK_TEXT, OwnerGate.SECOND_ASK_SPOKEN) { pcm = it }
+        val text = askOnce(OwnerGate.SECOND_ASK_TEXT, OwnerGate.SECOND_ASK_SPOKEN, pcmOut = { pcm = it })
         val p = pcm ?: return null
         val cancelled = text != null && CancelRule.decide(text, pendingQuestion = true) == CancelRule.Kind.CANCEL
         val (score, vec) = withContext(Dispatchers.Default) { security.scoreVec(p) }

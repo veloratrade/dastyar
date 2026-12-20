@@ -63,7 +63,7 @@ class ActionExecutor(private val service: AgentService) {
     }
 
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long, request: String = "") { scope.newTask(id); transferName = null; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
+    fun newTask(id: Long, request: String = "") { scope.newTask(id); transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
 
     /** ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای همین کار (درخواست، کار نیمه‌کاره‌ی ادامه‌داده‌شده، جواب سؤال) — منبع قطعیت پیام */
     private val taskTexts = ArrayList<String>()
@@ -74,6 +74,10 @@ class ActionExecutor(private val service: AgentService) {
 
     /** ۲.۳۲.۱۳ §36: نام دارنده‌ی کارت مقصد که در همین کار روی صفحه دیده شد */
     @Volatile private var transferName: String? = null
+    /** ۲.۳۲.۱۳ §36: کاربر به همان یک بررسی اسم «آره» گفت (فقط همین؛ «آره» به سؤال‌های دیگر جای بررسی اسم را نمی‌گیرد) */
+    @Volatile private var transferConfirmed = false
+    /** ۲.۳۲.۱۳ §36: کاربر به بررسی اسم «نه» گفت یا جواب نداد ⇒ باقی همین انتقال بی سؤال دوباره زده نمی‌شود (زنجیره‌ی سؤال نه) */
+    @Volatile private var transferDeclined = false
     /** ۲.۳۲.۱۳ §36: نتیجه‌ی ردِ بی‌سؤال (دکمه‌ی انتقال بی اسم دارنده) برای همین اقدام؛ یک بار مصرف */
     @Volatile private var refusal: String? = null
     private fun takeRefusal(): String { val r = refusal; refusal = null; return r ?: REJECTED }
@@ -302,11 +306,15 @@ class ActionExecutor(private val service: AgentService) {
         if (risk == SafetyGuard.Risk.NONE && transfer == null) return true
         val effRisk = if (transfer != null) SafetyGuard.Risk.PAYMENT else risk
         lastRisk = effRisk
+        if (transfer != null && transferDeclined && !transfer.backOrEdit && CardTransfer.decide(transfer) != CardTransfer.D.RUN) {
+            AudioDiag.log("confirm", "transfer already declined in this task → not pressed, no second question"); return false
+        }
         // ۲.۳۲.۱۲/۱۳ §28 (ConfirmPolicy): تنها نقطه‌ی تصمیم برای همه‌ی ابزارها. مسیرهای مستقیم (تماس/پیامک/اشتراک) [policy] را خودشان ساخته‌اند؛
         // لمس روی صفحه این‌جا از متن خود کاربر و صفحه سنجیده می‌شود. «آره»ی قبلی همین اقدام در همین کار ⇒ هیچ سؤال دومی.
         val answered = scope.answered(effRisk)
         val pin = policy?.let { if (answered) it.copy(answeredOnce = true) else it } ?: when {
-            transfer != null -> ConfirmPolicy.In(SafetyGuard.Risk.PAYMENT, targetCertain = true, voiceOk = true, answeredOnce = answered, transfer = transfer)
+            // بررسی اسم را فقط «آره»ی خودِ بررسی اسم برمی‌دارد (نه «آره» به سؤال پرداختِ مدل، نه تأیید قبلی همین دکمه)
+            transfer != null -> ConfirmPolicy.In(SafetyGuard.Risk.PAYMENT, targetCertain = true, voiceOk = true, answeredOnce = transferConfirmed, transfer = transfer)
             screen != null -> {
                 val mc = if (risk == SafetyGuard.Risk.SEND_MESSAGE) MessageCertainty.of(texts, detail, screen) else null
                 val tc = if (risk in ConfirmPolicy.IDENTITY_ONLY) RiskTarget.certain(texts, screen, service.prefs.wakePhrase) else mc?.targetCertain == true
@@ -323,16 +331,17 @@ class ActionExecutor(private val service: AgentService) {
             AudioDiag.log("confirm", "policy ${d.name} risk=${effRisk.name.lowercase()} ask=${ask.name.lowercase()} answeredOnce=${pin.answeredOnce} gaps=${ConfirmPolicy.gaps(pin).joinToString(",") { it.name.lowercase() }.ifBlank { "none" }}" +
                 (transfer?.let { " transfer(name=${if (it.nameOnScreen != null) "on screen" else if (it.nameSeen != null) "seen" else "none"} commit=${it.commit} card=${it.cardFilled})" } ?: ""))
             when (d) {
-                ConfirmPolicy.D.RUN -> { ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(ConfirmScope.Key(effRisk, pkg, target), uses = it) }; return true }
+                ConfirmPolicy.D.RUN -> { if (transfer == null) ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(ConfirmScope.Key(effRisk, pkg, target), uses = it) }; return true }
                 ConfirmPolicy.D.REFUSE -> { refusal = CardTransfer.REFUSE_RESULT; return false }
                 else -> {}
             }
         }
-        // کار حساسِ مهمان را صاحب گوشی همین حالا با صدا تأیید کرد (VoiceSecurityHub.gate): دوباره پرسیده نمی‌شود
-        if (service.security.consumeOwnerApproval(execTool)) { scope.markAnswered(effRisk); return true }
+        val nameCheck = ask == ConfirmPolicy.Ask.NAME_CHECK
+        // کار حساسِ مهمان را صاحب گوشی همین حالا با صدا تأیید کرد (VoiceSecurityHub.gate): دوباره پرسیده نمی‌شود (بررسی اسم کارت به کارت همیشه پرسیده می‌شود)
+        if (!nameCheck && service.security.consumeOwnerApproval(execTool)) { scope.markAnswered(effRisk); return true }
         val key = ConfirmScope.Key(effRisk, pkg, target)
         // همین اقدام روی همین هدف که در همین کار تأیید شده (تا دو بار؛ تلاش دوباره دوباره نمی‌پرسد)
-        if (scope.consume(key)) return true
+        if (!nameCheck && scope.consume(key)) return true
         // کاربر همین را در همین کار رد کرده: دوباره پرسیده نمی‌شود
         if (scope.isRejected(key)) return false
         val text = buildString {
@@ -354,7 +363,10 @@ class ActionExecutor(private val service: AgentService) {
             }) to null
         }
         val ok = service.overlay.askConfirmation(text, spoken, effRisk, desc.ifBlank { effRisk.fa }, detail, failSpoken = fail)
-        if (ok) { scope.markAnswered(effRisk); ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(key, uses = it) } } else scope.reject(key)
+        if (ok) {
+            if (nameCheck) transferConfirmed = true
+            scope.markAnswered(effRisk); ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(key, uses = it) }
+        } else { scope.reject(key); if (nameCheck) transferDeclined = true }
         AudioDiag.log("confirm", "one question (${ask.name.lowercase()}) → ${if (ok) "yes: done without another question" else "no/unclear: not done"}")
         return ok
     }
