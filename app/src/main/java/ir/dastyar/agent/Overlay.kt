@@ -233,7 +233,7 @@ class Overlay(private val service: AgentService) {
 
     fun showRunning(request: String) = ui {
         orbMode = OrbView.Mode.THINKING; showCard()
-        title.text = quoted(request); status.text = "دارم فکر می‌کنم…"
+        title.text = quoted(request); status.text = WaitText.THINKING  // ۲.۳۲.۱۱ §25
         syncStop()
     }
 
@@ -242,7 +242,7 @@ class Overlay(private val service: AgentService) {
 
     fun setStatus(text: String) = ui {
         status.text = text
-        if (service.isRunning) orbMode = if (text.contains("فکر")) OrbView.Mode.THINKING else OrbView.Mode.WORKING
+        if (service.isRunning) orbMode = if (text.contains("فکر") || text == WaitText.THINKING) OrbView.Mode.THINKING else OrbView.Mode.WORKING  // ۲.۳۲.۱۱ §25: متن خالی = فکر
         // در حال کار روی اپ‌ها: گوی کوچک می‌شود و تاریکی برداشته می‌شود
         if (orbMode == OrbView.Mode.WORKING) stageOrNull()?.dock()
         syncStop()

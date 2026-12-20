@@ -42,16 +42,27 @@ object OwnPlaybackListen {
     /** کمترین سطح مرجع باند گفتار (RMS) که «آهنگ هست» حساب می‌شود */
     const val MIN_REF_RMS = 120.0
 
-    enum class Reason { NOT_OWN, LEARNING, VOICE, HOLD, RELEASE, IDLE }
-    data class In(val ownPlaying: Boolean, val learned: Boolean, val hits: Int, val ducked: Boolean, val duckedForMs: Long)
+    /** ۲.۳۲.۱۱ §24: بعد از برگشت به بلندی کامل، تا این مدت دوباره آرام نمی‌شود (AEC باید با بلندی کامل دوباره هم‌گرا شود) */
+    const val REARM_MS = 1500L
+    /** ۲.۳۲.۱۱ §24: ERLE زیر این (AEC چیزی کم نمی‌کند یا اضافه می‌کند) ⇒ نسبت خروجی/مرجع شاهد صدای کاربر نیست */
+    const val MIN_ERLE_DB = 0.0
+
+    enum class Reason { NOT_OWN, LEARNING, VOICE, HOLD, RELEASE, IDLE, REARM, AEC_UNTRUSTED }
+    data class In(val ownPlaying: Boolean, val learned: Boolean, val hits: Int, val ducked: Boolean, val duckedForMs: Long,
+                  /** ۲.۳۲.۱۱: از آخرین برگشت به بلندی کامل (Long.MAX_VALUE = هرگز) */
+                  val sinceReleaseMs: Long = Long.MAX_VALUE,
+                  /** ۲.۳۲.۱۱: ERLE همین ضبط (NaN = نامعلوم) */
+                  val erleDb: Double = Double.NaN)
     data class Out(val gain: Double, val reason: Reason)
 
-    /** تنها نقطه‌ی تصمیم */
+    /** تنها نقطه‌ی تصمیم. لاگ ۲.۳۲.۱۰ ۲۳:۴۶:۳۶–۲۳:۴۶:۵۵: آرام/کامل/آرام هر ~۴ ثانیه با ERLE≈−۲ dB (آرامِ پشت‌سرهم ۳ ms بعد از برگشت) */
     fun decide(i: In): Out = when {
         !i.ownPlaying -> Out(1.0, Reason.NOT_OWN)
         i.ducked && i.duckedForMs < DUCK_MS -> Out(DUCK_GAIN, Reason.HOLD)
         i.ducked -> Out(1.0, Reason.RELEASE)
         !i.learned -> Out(1.0, Reason.LEARNING)
+        i.sinceReleaseMs < REARM_MS -> Out(1.0, Reason.REARM)
+        i.hits >= TRIGGER_BLOCKS && !i.erleDb.isNaN() && i.erleDb < MIN_ERLE_DB -> Out(1.0, Reason.AEC_UNTRUSTED)
         i.hits >= TRIGGER_BLOCKS -> Out(DUCK_GAIN, Reason.VOICE)
         else -> Out(1.0, Reason.IDLE)
     }
@@ -128,14 +139,16 @@ object OwnPlaybackListen {
         private var duckedAt = 0L
         var lastReason = Reason.IDLE; private set
         /** بهره‌ی تازه، یا null اگر عوض نشد */
-        fun onBlock(out: DoubleArray, ref: DoubleArray, ownPlaying: Boolean): Double? {
+        private var releasedAt = Long.MIN_VALUE
+        fun onBlock(out: DoubleArray, ref: DoubleArray, ownPlaying: Boolean, erleDb: Double = Double.NaN): Double? {
             val now = clock()
             det.feed(out, ref, ducked)
-            val o = decide(In(ownPlaying, det.learned, det.hits, ducked, if (ducked) now - duckedAt else 0L))
+            val since = if (releasedAt == Long.MIN_VALUE) Long.MAX_VALUE else now - releasedAt
+            val o = decide(In(ownPlaying, det.learned, det.hits, ducked, if (ducked) now - duckedAt else 0L, since, erleDb))
             lastReason = o.reason
             val want = o.gain < 1.0
             if (want == ducked) return null
-            ducked = want; if (want) duckedAt = now
+            ducked = want; if (want) duckedAt = now else releasedAt = now
             return o.gain
         }
     }

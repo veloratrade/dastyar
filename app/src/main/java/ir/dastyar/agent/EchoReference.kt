@@ -390,6 +390,22 @@ class MicClock(private val rec: AudioRecord) {
  * AEC روی یک ضبط میکروفون (بیدارباش، نوبت گفت‌وگو یا barge-in) وقتی پخش‌کننده‌ی داخلی ولورا از بلندگو پخش می‌کند.
  * هزینه فقط وقتی پخش داخلی هست؛ وضعیت برای صفحه‌ی «عیب‌یابی صدا» منتشر می‌شود.
  */
+/** ۲.۳۲.۱۱ §24: یک خط لاگ آرام/کامل یک بار (چند ضبط هم‌زمان یک خط را دو بار می‌نوشتند) */
+object DuckLog {
+    private var last = ""; private var lastAt = 0L
+    private val at = HashMap<String, Long>()
+    @Synchronized fun once(line: String, windowMs: Long = 300): Boolean {
+        val now = System.currentTimeMillis()
+        if (line == last && now - lastAt < windowMs) return false
+        last = line; lastAt = now; return true
+    }
+    @Synchronized fun every(key: String, ms: Long): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - (at[key] ?: 0L) < ms) return false
+        at[key] = now; return true
+    }
+}
+
 class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: PlaybackEchoRef = EchoReference, variant: String = "") {
     private val clock = MicClock(rec)
     /** ۲.۲۵.۲: فیلتر، تأخیر و جفت‌شدگی بین ضبط‌ها می‌ماند (هر مرجع و بلندی جدا؛ [AecMemory]) */
@@ -407,14 +423,16 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     init {
         listen?.let { c ->
             stream.blockTap = { out, r ->
-                val g = c.onBlock(out, r, ref.live())
+                val g = c.onBlock(out, r, ref.live(), stream.erleDb)
                 if (c.ducked) LocalPlayer.listenKeep()
                 if (g != null) {
                     stream.holdAdaptation(12)
                     LocalPlayer.listenDuck(g, tag)
-                    val now = System.currentTimeMillis()
-                    if (g < 1.0 || now - duckLogAt > 1000) { duckLogAt = now
-                        AudioDiag.log(tag, "own music ${if (g < 1.0) "ducked −15dB (near-end voice +${"%.1f".format(c.det.lastExcessDb)}dB over the echo baseline)" else "back to full (${c.lastReason.name.lowercase()})"} ERLE≈${"%.1f".format(stream.erleDb)}dB") }
+                    // ۲.۳۲.۱۱ §24: فقط تغییر حالت لاگ می‌شود، و یک خط یکسان یک بار (لاگ ۲۳:۴۸:۴۶.۶۶۲ دو خط یکسان)
+                    val line = "own music ${if (g < 1.0) "ducked −15dB (near-end voice +${"%.1f".format(c.det.lastExcessDb)}dB over the echo baseline)" else "back to full (${c.lastReason.name.lowercase()})"} ERLE≈${"%.1f".format(stream.erleDb)}dB"
+                    if (DuckLog.once("$tag|$line")) AudioDiag.log(tag, line)
+                } else if (c.lastReason == OwnPlaybackListen.Reason.AEC_UNTRUSTED && DuckLog.every("$tag|untrusted", 5000)) {
+                    AudioDiag.log(tag, "own music not ducked: near-end evidence while AEC is not cancelling (ERLE≈${"%.1f".format(stream.erleDb)}dB < ${OwnPlaybackListen.MIN_ERLE_DB}dB)")
                 }
             }
         }

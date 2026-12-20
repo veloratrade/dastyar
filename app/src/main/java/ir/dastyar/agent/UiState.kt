@@ -137,7 +137,7 @@ object HomeStatus {
      */
     fun of(voice: String, running: Boolean, step: String?, wakeOn: Boolean, wakePhrase: String, voiceText: String = ""): View = when {
         voice == "listening" -> View("گوش می‌دم…", "حرفت رو بگو؛ برای توقف روی گوی بزن", Orb.LISTENING, true)
-        voice == "thinking" -> View("دارم فکر می‌کنم…", voiceText.ifBlank { "یه لحظه صبر کن" }, Orb.THINKING, false)
+        voice == "thinking" -> View(WaitText.THINKING, voiceText, Orb.THINKING, false)  // ۲.۳۲.۱۱ §25: فقط اُرب
         voice == "speaking" -> View("دارم جواب می‌دم…", "برای توقف، روی گوی بزن", Orb.SPEAKING, true)
         voice == "error" -> View("مشکلی پیش اومد", voiceText.ifBlank { "دوباره روی گوی بزن" }, Orb.ERROR, false)
         running -> View("دارم انجامش می‌دم…", step?.ifBlank { null } ?: "یه لحظه صبر کن", Orb.WORKING, false)

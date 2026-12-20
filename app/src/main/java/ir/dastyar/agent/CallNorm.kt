@@ -63,6 +63,8 @@ object CallNorm {
         // «یادت باشه» وسط جمله (بعد از زمان): «ساعت هفت و نیم یادت باشه به مامانم زنگ بزنی»
         Regex("\\s(یادت باشه|یادت نره)( که)?\\s").find(" $s ")?.let { s = (" $s ").replace(it.value, " ").trim(); lead = true }
         if (lead) pats.add("lead-filler"); if (tail) pats.add("tail-filler")
+        // ۲.۳۲.۱۱ §22: «نه، به سمانه زنگ بزن» — «نه» اول جمله اصلاح است، نه «ساعت نه» (لاگ ۲.۳۲.۱۰ ۲۳:۴۷:۱۸: «فردا ساعت ۹ صبح یا ۹ شب؟»)
+        ClockWords.stripCorrection(s)?.let { s = it; pats.add("correction") }
         // فعل‌های گفتاری
         val v0 = s
         s = s.replace(Regex("زنگ (?:می ?زنی|می ?زنید|می ?زنین|بزنی|بزنید|بزنین)(?= |$)"), "زنگ بزن")
@@ -93,8 +95,9 @@ object CallNorm {
             if (t.length > 2 && (t.endsWith("و")) && Relation.of(t.dropLast(1)) != null) { pats.add("obj-o"); t.dropLast(1) + " رو" } else t
         }
         // ساعت بی «ساعت» در اول جمله: «هفت و نیم به مامانم …»، «۷:۳۰ به …»، «هشت شب با …»
+        // ۲.۳۲.۱۱ §22 (ClockWords): واژه‌ی عددی تنها («نه به …»، «یه به …») ساعت نیست؛ رقم یا «و نیم/صبح/شب…» لازم است
         Regex("^((?:[0-9]{1,2}|${hourWords})(?: و (?:نیم|ربع|[0-9]{1,2} دقیقه))?(?: (?:صبح|ظهر|بعدازظهر|عصر|غروب|شب))?|[0-9]{1,2}:[0-9]{2}) (به|با) ").find(s)?.let { m ->
-            if (!s.startsWith("ساعت")) { s = "ساعت $s"; pats.add("bare-clock") }
+            if (!s.startsWith("ساعت") && ClockWords.explicitBareClock(m.groupValues[1])) { s = "ساعت $s"; pats.add("bare-clock") }
         }
         return Norm(s.replace(Regex("\\s+"), " ").trim(), pats.distinct(), simX?.second)
     }

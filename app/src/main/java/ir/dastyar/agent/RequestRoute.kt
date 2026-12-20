@@ -278,12 +278,10 @@ object RouteLog {
 }
 
 object QuickTurn {
-    enum class Next { REPLY_LOCAL, REJECTED, CALL_FALLBACK, CALL_BLOCKED, CALL_SENT, TASK }
+    enum class Next { REPLY_LOCAL, REPLY_FAILED, REJECTED, CALL_FALLBACK, CALL_BLOCKED, CALL_SENT, TASK }
 
-    private fun ok(res: String): Boolean = !(res.startsWith("خطا") || res.startsWith("رد") || res.startsWith("STALE") || res.startsWith("NEED_") ||
-        res.startsWith("AMBIGUOUS") || res.startsWith("MULTIPLE") || res.startsWith("BAD_CHOICE") || res.startsWith("NOT_") || res.startsWith("SMART_CALL_UNAVAILABLE") ||
-        res.startsWith(CallGuard.ALREADY_CALLED) || res.startsWith(CallGuard.NO_CALL_COMMAND) || res.startsWith("finish پذیرفته نشد") ||
-        res == REJECTED_TEXT || res.startsWith("اجرا نشد"))
+    /** ۲.۳۲.۱۱ §18: موفق فقط با [ToolOutcome] (یک قانون؛ قبلاً فهرست پیشوندهای شکست بود و «SIM_UNANSWERED» در آن نبود ⇒ «انجام شد.» — لاگ ۲۳:۴۸:۰۱) */
+    private fun ok(res: String): Boolean = ToolOutcome.success(res)
 
     const val REJECTED_TEXT = ActionExecutorTexts.REJECTED
 
@@ -296,10 +294,16 @@ object QuickTurn {
         if (results.any { it.second.startsWith(CallGuard.ALREADY_CALLED) || it.second.startsWith(CallGuard.NO_CALL_COMMAND) }) return Next.CALL_BLOCKED
         // تماس فرستاده شد ولی شروعش هنوز دیده نشد: مسیر کار با صفحه‌ی شماره‌گیر کاری نمی‌کند (خطر تماس دوباره با تپ)
         if (results.any { (it.first == "place_call" || it.first == "smart_call") && it.second.startsWith("NOT_CONFIRMED") }) return Next.CALL_SENT
+        // ۲.۳۲.۱۱ §18: نتیجه‌ی ناموفقی که جمله‌ی کاربرش را خودش دارد («زنگ نزدم؛ بگو با سیم یک یا دو.») همان گفته می‌شود، بی مدل
+        if (results.any { ToolOutcome.of(it.second, rejectedText).let { o -> o.kind == ToolOutcome.Kind.FAILED && o.line != null } }) return Next.REPLY_FAILED
         if (results.any { it.first in handoff }) return Next.TASK
         if (results.all { ok(it.second) }) return Next.REPLY_LOCAL
         return Next.TASK
     }
+
+    /** جمله‌ی نتیجه‌ی ناموفق برای [Next.REPLY_FAILED] */
+    fun failedLine(results: List<Pair<String, String>>, rejectedText: String = REJECTED_TEXT): String =
+        results.firstNotNullOfOrNull { ToolOutcome.of(it.second, rejectedText).takeIf { o -> o.kind == ToolOutcome.Kind.FAILED }?.line } ?: ToolOutcome.FAILED_LINE
 
     /** جواب صادقانه بعد از SMART_CALL_UNAVAILABLE: (متن، گفتار) */
     fun fallbackReply(result: String): Pair<String, String> {

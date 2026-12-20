@@ -586,8 +586,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             if (shot != null) parts.put(JSONObject().put("inlineData", JSONObject().put("mimeType", "image/jpeg").put("data", shot)))
             contents.put(JSONObject().put("role", "user").put("parts", parts))
 
-            service.overlay.setStatus("در حال فکر کردن…")
-            service.notifyStep("در حال فکر کردن…")
+            // ۲.۳۲.۱۱ §25 (WaitText): متن «در حال فکر» روی صفحه نیست؛ انتظار = انیمیشن اُرب
+            service.overlay.setStatus(WaitText.THINKING)
+            service.notifyStep(WaitText.THINKING)
             val t0 = System.currentTimeMillis()
             val ticker = kotlinx.coroutines.CoroutineScope(kotlin.coroutines.coroutineContext).launch {
                 // ۲.۳۲.۹ §10 (WaitSpeech): هرگز «دارم فکر می‌کنم»؛ یک بوق نرم (اُرب در حال کار است) و فقط برای کار روی گوشی بعد از ۴ ثانیه یک «یه لحظه»
@@ -605,8 +606,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     if (now - lastStatus < 1000) continue
                     lastStatus = now
                     val sec = (System.currentTimeMillis() - t0) / 1000
-                    val msg = if (sec < 15) "در حال فکر کردن… $sec ثانیه" else "اینترنت کند است… $sec ثانیه"
-                    service.overlay.setStatus(msg); service.notifyStep(msg)
+                    val msg = WaitText.tick(sec)
+                    if (msg.isNotEmpty()) { service.overlay.setStatus(msg); service.notifyStep(msg) }
                 }
             }
             val model = ModelRoute.model(quick, light, prefs.quickModel, prefs.model)
@@ -710,6 +711,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                             FinishGate.Verdict.ACCEPT -> {}
                         }
                         if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
+                        // ۲.۳۲.۱۱ §18: آخرین اقدام واقعی ناموفق بود ولی مدل success=true گفت ⇒ جمله و موفقیت از نتیجه‌ی ابزار
+                        ToolOutcome.finish(claimed, StepLabels.clean(call.args.optString("message")), call.args.optString("speech"), lastAct.takeIf { it.isNotBlank() })?.let { (t, sp, ok) ->
+                            AudioDiag.log("turn", "finish claimed success after a failed action → «${TurnText.clip(t)}» (success=$ok)")
+                            memEnd(memOn, t, success = ok, args = call.args)
+                            service.onReply(t.trim(), sp, success = ok, userText = request)
+                            return
+                        }
                         val msg = StepLabels.clean(call.args.optString("message")).ifBlank { "انجام شد." }
                         if (unbackedClaim(msg + " " + call.args.optString("speech"), turnStart, memOn)) return
                         val sp = call.args.optString("speech")
@@ -810,11 +818,29 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 QuickTurn.Next.REPLY_LOCAL -> {
                     narrator.finalStarted()
                     val last = results.last().second
-                    val msg = if (last.startsWith(FinishGate.VERIFIED)) last.removePrefix(FinishGate.VERIFIED).trim() else "انجام شد."
+                    // ۲.۳۲.۱۱ §18: تماس موفق ⇒ همان جمله‌ی تماس («دارم به X زنگ می‌زنم.»)؛ نه متن توضیحی برنامه
+                    val lastCall = results.last().first
+                    if (lastCall.name == "place_call" || lastCall.name == "smart_call") {
+                        CallIntent.reply(CallIntent.Call(service.actions.comm.lastTarget?.name ?: lastCall.args.optString("who"), lastCall.args.optString("goal")), last, ActionExecutor.REJECTED)?.let { rep ->
+                            memEnd(memOn, rep.text, success = rep.success)
+                            service.onReply(rep.text, rep.speech, speak = rep.speak, success = rep.success)
+                            return
+                        }
+                    }
+                    val msg = if (last.startsWith(FinishGate.VERIFIED)) ToolOutcome.of(last).line ?: "انجام شد." else "انجام شد."
                     memEnd(memOn, msg)
                     // ۲.۳۲.۹ (ActionReply): پخش تأییدشده بی گفتار، بقیه کوتاه (QuickSpeech)
                     val spA = ActionReply.spoken(results.last().first.name, last.startsWith(FinishGate.VERIFIED), msg)
                     service.onReply(msg, if (msg == "انجام شد.") "اَنجام شُد." else spA, speak = spA != null)
+                    return
+                }
+                QuickTurn.Next.REPLY_FAILED -> {
+                    // ۲.۳۲.۱۱ §18: نتیجه‌ی ناموفق با جمله‌ی خودش (لاگ ۲۳:۴۸:۰۱: SIM_UNANSWERED ⇒ «انجام شد.»)
+                    narrator.finalStarted()
+                    val line = QuickTurn.failedLine(results.map { it.first.name to it.second })
+                    AudioDiag.log("turn", "tool outcome FAILED → «${TurnText.clip(line)}» (no model call)")
+                    memEnd(memOn, line, success = false)
+                    service.onReply(line, if (line == ToolOutcome.FAILED_LINE) ToolOutcome.FAILED_SPOKEN else null, success = false)
                     return
                 }
                 QuickTurn.Next.REJECTED -> {

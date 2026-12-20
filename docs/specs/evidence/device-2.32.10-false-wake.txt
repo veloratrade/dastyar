@@ -1,0 +1,1273 @@
+Velora 2.32.10 (100) — audio diagnostics
+device: samsung SM-A266B, Android 17 (SDK 37)
+wake: enabled=true sensitivity=100 screenOff=true ownAec=true listenVolume=100%
+platform effects: AEC=true NS=true
+now: mic=VOICE_RECOGNITION aec=true ns=false agc=false owner=wake aec=false delay=25.4ms ERLE=4.7dB vad=— lastWake=name not in 7 guesses (top score ۲۶۴٫۹۸, closest word distance 2) lastStt=17 نویسه از 1940ms صدا (gemini:gemini-3.5-flash-lite)
+security: ownerLock(speakerVerify)=true enrolled=true engine=campplus-zh-en-v1 v2 samples=8+12 model=true antiReplay=true lockStrict=true accept=0.45 reject=0.33 loo=0.80±0.04 guest=IDLE
+player: active=true playing=false engine=codec+AudioTrack held=false
+accessibility: state=RUNNING enabledInSettings=true bound=true restrictedSettings=unknown
+crashes: 0 (fatal 0)
+----
+23:43:39.285 [schedule] rearm reason=BOOT armed=0 orphans=0 exact=true
+23:43:39.306 [schedule] rearm reason=APP_START armed=0 orphans=0 exact=true
+23:43:39.836 [a11y] state=STARTING enabledInSettings=true bound=false restrictedSettings=unknown
+23:43:40.264 [a11y] service connected (2.32.10)
+23:43:41.782 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:43:41.955 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+23:43:41.955 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:43:47.089 [wake] final: name in guess #1/1, score gap 0.00 [voiced -29.5 dBFS, peak -12.7 dBFS, clipped 0.00%]
+23:43:47.089 [app] wake: hit (final)
+23:43:47.089 [wake] HIT (final) music=false ownPaused=false off
+23:43:47.371 [owner-lock] wake hit: continue score=0.63 frames=88 reject=0.33 guest=IDLE (1900ms audio, 199ms)
+23:43:47.579 [app] timing: hit→feedback 480ms (beep + orb)
+23:43:47.625 [wake] command capture done: 2400ms (pre-roll 1900ms of 5200ms [vosk name start 3.63s, was 2000ms, inline], after hit 500ms) end=silence endSilence=450ms voiced=0ms thr=300 final=true inline=true nameOnly=false strong=true, inline words after name=false
+23:43:47.800 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+7 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:43:47.908 [wake] plan: serial=orb→beep→wait_for_command→cloud_stt_wake_clip parallel=speaker_check
+23:43:47.976 [gain] stt gain +8.6dB (voiced -28.6 → -20.0 dBFS)
+23:43:47.981 [stt] hedge after 2000ms (adaptive, 12 samples of gemini-3.1-flash-lite, 2400ms audio)
+23:43:48.361 [security] turn check: speaker=VERIFIED score=0.62 frames=92 replay=NONE replayScore=0.29 lowBand=-13.4dB (2400ms audio, spk compute 75ms, thr=0.45 reject<0.33)
+23:43:49.941 [app] latency: stt 1981ms (2400ms audio) path=gemini:gemini-3.1-flash-lite
+23:43:49.942 [app] timing: end-of-speech→stt 2766ms (end-of-speech wait 450ms)
+23:43:49.943 [stt] path=gemini:gemini-3.1-flash-lite chars=9 audio=2400ms text=«سارا سلام»
+23:43:50.170 [owner-lock] wake turn: OWNER (owner verified) score=0.62 frames=92 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:43:50.208 [app] owner-lock: OWNER (owner verified) score=0.62 frames=92 audio=2400ms clean=yes lowBand=-13.4dB tiers: low≥0.45 sensitive≥0.55 learned=6/12
+23:43:50.210 [wake] second-stage ok (9 chars, 2400ms audio) text=«سارا سلام» vosk=«سارا سلام»
+23:43:50.235 [turn] transcript shown=«—» stt=«سلام» → stt (no live transcript)
+23:43:50.369 [security] voiceprint pool: 1 learned sample(s) disagreed with the enrolment anchors → removed
+23:43:50.380 [security] voiceprint learn: skip (frames 92 < 120) score=0.62 anchors=0.58 bar=0.55 learned=6/12 today=0/6 (profile saved)
+23:43:50.492 [duplex] mic open while working (task=true)
+23:43:50.537 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+23:43:50.540 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (0/2))
+23:43:50.674 [app] latency: local presence 4ms (no model call)
+23:43:50.688 [turn] reply «سلام! بفرما.» (success=true)
+23:43:50.752 [voice] tone neutral (model=none, mood=none, userText=false)
+23:43:50.771 [app] speak: 15 chars
+23:43:50.774 [barge-vad] onset hold: Velora's own sound (earcon until +-2764ms, ref=-1, speaking 4ms) → no barge-in yet
+23:43:50.846 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:43:51.602 [app] live gemini-4-live first audio in 758ms
+23:43:51.603 [app] latency: wake→first audio 4230ms
+23:43:51.603 [app] timing: end-of-speech→first audio 4428ms (stt→first audio 1662ms)
+23:43:51.693 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+23:43:52.601 [barge-vad] stats mic p50=53 p90=12461 max=18431 ref p50=12712 thr p50=489 coupling=1.02 floor=0 ERLE=0.5dB raw=12320 echoRatio=1.16
+23:43:54.014 [barge-vad] candidate onset rms=1022 raw=349 thr=439 ref=633 voiced=60ms/360ms zcr=0.28 coupling=0.43 ERLE=6.6dB mode=energy nearEnd=false aligned=true
+23:43:54.082 [app] live gemini-4-live voice=Leda → 113280 bytes in 3238ms 
+23:43:54.113 [barge-vad] candidate confirmed rms=788 raw=213 thr=509 ref=-1 voiced=160ms/360ms zcr=0.16 coupling=0.43 ERLE=6.6dB mode=energy nearEnd=false aligned=true
+23:43:54.115 [app] duplex: user speech confirmed (windowed VAD) → listening during task cut=98ms
+23:43:54.467 [barge-vad] decision: barge-in confirmed (160ms voiced within 360ms, 492ms after speech onset) on VOICE_RECOGNITION mode=energy ERLE=6.6dB aec=own (frames=176 maxMic=18431 maxMic/thr=8.97 onsets=1 cancels=0) TTS AEC ERLE≈6.6dB delay=0.0ms track=true resyncs=1 transfers=13 dtFrozen=11blk warm=false diverged=2blk resets=0
+23:43:54.838 [barge-vad] interrupt capture end: silence after 700ms (vosk words=0, voiced=160ms)
+23:43:54.991 [barge-vad] AEC own: effective ERLE 6.6dB (NLMS 6.6dB, input coupling 0.48, echo frames=109, decided by feature=55 energy=62 frames)
+23:43:54.993 [duplex] interrupt dropped (only 160ms voiced)
+23:43:55.512 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+23:43:55.553 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:43:55.573 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:43:56.488 [app] live transcript ready in 978ms
+23:43:58.915 [turn] speech onset at 3320ms (noise=28 thr=150 rms=1089 prior=0)
+23:44:00.956 [turn] capture end: silence, 2340ms audio, voiced=1440ms snr=41.5 rawSnr=9.4
+23:44:01.404 [security] turn check: speaker=VERIFIED score=0.71 frames=143 replay=NONE replayScore=0.31 lowBand=-8.5dB (2340ms audio, spk compute 85ms, thr=0.45 reject<0.33)
+23:44:02.329 [gain] stt gain +9.8dB (voiced -29.8 → -20.0 dBFS)
+23:44:02.335 [stt] hedge after 2000ms (adaptive, 13 samples of gemini-3.1-flash-lite, 2340ms audio)
+23:44:04.339 [app] stt: no answer from gemini-3.1-flash-lite after 2003ms → second request gemini-3.5-flash-lite (fresh connection)
+23:44:04.898 [stt] context: confidence=1.00 uncertain= structured=true vocab=76 turns=6
+23:44:04.900 [app] latency: stt 3822ms (2340ms audio) path=gemini:gemini-3.1-flash-lite
+23:44:04.901 [app] timing: end-of-speech→stt 4563ms (end-of-speech wait 700ms)
+23:44:04.902 [stt] path=gemini:gemini-3.1-flash-lite chars=24 audio=2340ms text=«می‌تونی برام آهنگ بذاری؟»
+23:44:05.070 [owner-lock] turn 2: OWNER (owner verified) score=0.71 frames=143 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+23:44:05.104 [app] owner-lock: OWNER (owner verified) score=0.71 frames=143 audio=2340ms clean=yes lowBand=-8.5dB tiers: low≥0.45 sensitive≥0.55 learned=6/12
+23:44:05.124 [turn] transcript shown=«می‌تونی برام آهنگ بذاری؟» stt=«می‌تونی برام آهنگ بذاری؟» → stt (same text)
+23:44:05.269 [security] voiceprint learn: add (add) score=0.71 anchors=0.68 bar=0.55 learned=7/12 today=1/6 (profile saved)
+23:44:05.343 [mood] read none (none, signals=0, voice=normal/quiet 2.8w/s -28dBFS)
+23:44:05.381 [duplex] mic open while working (task=true)
+23:44:05.441 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (measuring own NLMS (1/2))
+23:44:05.573 [app] route: quick (device command (5 words))
+23:44:05.574 [turn] route quick (device command (5 words)) text=«می‌تونی برام آهنگ بذاری؟»
+23:44:06.953 [barge-vad] onset hold: Velora's own sound (earcon until +211ms, ref=-1, speaking 16183ms) → no barge-in yet
+23:44:07.573 [barge-vad] stats mic p50=33 p90=255 max=2199 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=29 echoRatio=1.00
+23:44:09.574 [barge-vad] stats mic p50=29 p90=44 max=163 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=61 echoRatio=1.00
+23:44:09.598 [app] speak: 9 chars
+23:44:09.606 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:44:09.628 [app] latency: step 1 quick gemini-3.5-flash-lite model=4028ms screen=8ms total=4078ms
+23:44:09.650 [action] agreement: play_media(آهنگ‌های گوشی) vs «می‌تونی برام آهنگ بذاری؟» → NOT executed (no matching intent in the transcript); ask «آهنگ‌های گوشی رو بذارم؟»
+23:44:09.650 [app] action: play_media not executed — does not match the transcript (no matching intent in the transcript); asked once
+23:44:09.671 [turn] reply «آهنگ‌های گوشی رو بذارم؟» (success=true)
+23:44:09.731 [voice] tone neutral (model=none, mood=none, userText=false)
+23:44:09.752 [app] speak: 25 chars
+23:44:10.956 [app] live gemini-4-live ready in 1120ms
+23:44:11.575 [barge-vad] stats mic p50=32 p90=54 max=77 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=35 echoRatio=1.00
+23:44:11.620 [app] live gemini-4-live first audio in 1783ms
+23:44:11.622 [app] latency: turn→first audio 10544ms
+23:44:11.622 [app] timing: end-of-speech→first audio 11284ms (stt→first audio 6721ms)
+23:44:11.714 [barge-tts] own AEC on (timestamps: track=false, mic=true, warm start: filter + delay 0.0ms from the last capture)
+23:44:13.573 [barge-vad] stats mic p50=1922 p90=4446 max=14725 ref p50=12836 thr p50=7249 coupling=0.29 floor=0 ERLE=7.5dB raw=1033 echoRatio=0.47
+23:44:13.695 [barge-vad] candidate onset rms=905 raw=44 thr=350 ref=18 voiced=60ms/360ms zcr=0.16 coupling=0.28 ERLE=7.5dB mode=energy nearEnd=false aligned=true
+23:44:13.706 [app] live gemini-4-live voice=Leda → 94562 bytes in 3869ms 
+23:44:13.712 [barge-vad] end: assistant stopped speaking, frames=407 maxMic=14725 maxMic/thr=28.90 onsets=1 cancels=0
+23:44:13.750 [barge-vad] AEC own: effective ERLE 7.5dB (NLMS 7.5dB, input coupling 0.88, echo frames=97, decided by feature=71 energy=27 frames)
+23:44:14.335 [confirm] reply asks yes/no (23 chars) → listening for the answer up to 15000ms
+23:44:14.342 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=15000ms max=30000ms
+23:44:14.385 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:44:14.405 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:44:14.611 [turn] speech onset at 180ms (noise=46 thr=150 rms=509 prior=23)
+23:44:15.045 [app] live transcript ready in 706ms
+23:44:15.412 [turn] capture end: silence, 980ms audio, voiced=200ms snr=7.2 rawSnr=0.0
+23:44:15.503 [gain] stt gain +18.0dB (voiced -43.4 → -25.4 dBFS)
+23:44:15.518 [stt] hedge after 2433ms (adaptive, 14 samples of gemini-3.1-flash-lite, 980ms audio)
+23:44:15.766 [security] turn check: speaker=UNSURE score=0.30 frames=27 replay=NONE lowBand=1.5dB (980ms audio, spk compute 33ms, thr=0.45 reject<0.33)
+23:44:16.971 [stt] context: confidence=1.00 uncertain= structured=true vocab=76 turns=6
+23:44:16.973 [app] latency: stt 1477ms (980ms audio) path=gemini:gemini-3.1-flash-lite
+23:44:16.974 [app] timing: end-of-speech→stt 2211ms (end-of-speech wait 700ms)
+23:44:16.974 [stt] path=gemini:gemini-3.1-flash-lite chars=3 audio=980ms text=«آره»
+23:44:17.129 [owner-lock] turn 3: REPEAT (too short to verify → ask to repeat once) score=0.30 frames=27 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=short sessionVerified=true
+23:44:17.161 [app] owner-lock: REPEAT (too short to verify → ask to repeat once) score=0.30 frames=27 audio=980ms clean=yes lowBand=1.5dB tiers: low≥0.45 sensitive≥0.55 learned=7/12
+23:44:17.161 [app] owner-lock: turn ignored (too short to verify → ask to repeat once) speaker=UNSURE score=0.30 frames=27 replay=NONE
+23:44:17.162 [owner-lock] repeat plan: say_repeat (ownPlaybackDirty=false playing=false blank=false)
+23:44:21.019 [app] latency: quick line local finished after 3822ms
+23:44:21.102 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:44:21.190 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:44:21.240 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:44:21.432 [turn] speech onset at 180ms (noise=58 thr=152 rms=2485 prior=29)
+23:44:21.869 [app] live transcript ready in 775ms
+23:44:22.533 [turn] capture end: silence, 1280ms audio, voiced=500ms snr=30.7 rawSnr=0.0
+23:44:22.600 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+23:44:22.631 [session] ended: stage=listen turns=3 cancelled=true quiet=false
+23:44:23.477 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:44:23.657 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+23:44:23.657 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:44:25.513 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+23:44:30.506 [wake] final: name in guess #1/7, score gap 0.00 [voiced -25.8 dBFS, peak -10.3 dBFS, clipped 0.00%]
+23:44:30.506 [app] wake: hit (final)
+23:44:30.506 [wake] HIT (final) music=false ownPaused=false off
+23:44:30.519 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+23:44:30.542 [app] timing: hit→feedback 24ms (orb, cached greeting next)
+23:44:30.613 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+7 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:44:30.681 [wake] plan: serial=orb→greeting_local→listen parallel=none
+23:44:30.688 [wake] name only, stage-1 confident → cloud name check skipped
+23:44:30.688 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+23:44:30.794 [wake] context greeting (time) «بیدارم، بگو.»
+23:44:30.795 [app] wake: bare name (name only) → greeting «بیدارم، بگو.» (cached), then listening 8000ms
+23:44:30.881 [app] timing: hit→greeting audio 362ms
+23:44:32.603 [app] latency: quick line local finished after 1791ms
+23:44:32.622 [app] latency: greeting done in 1827ms
+23:44:32.692 [app] timing: hit→listening 2173ms
+23:44:32.701 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:44:32.767 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:44:32.800 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:44:33.741 [app] live transcript ready in 1051ms
+23:44:34.978 [turn] speech onset at 2140ms (noise=20 thr=150 rms=2022 prior=36)
+23:44:36.914 [turn] capture end: silence, 2240ms audio, voiced=1340ms snr=65.4 rawSnr=55.5
+23:44:36.990 [owner-lock] first command after a bare-name wake: voice check on the command only (2240ms; name 1400ms not joined, scored on its own)
+23:44:37.098 [gain] stt gain +7.6dB (voiced -27.6 → -20.0 dBFS)
+23:44:37.142 [stt] hedge after 2290ms (adaptive, 15 samples of gemini-3.1-flash-lite, 2240ms audio)
+23:44:37.353 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=11.8dB (1400ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+23:44:37.502 [security] turn check: speaker=VERIFIED score=0.68 frames=134 replay=NONE replayScore=0.29 lowBand=-8.7dB (2240ms audio, spk compute 80ms, thr=0.45 reject<0.33)
+23:44:39.435 [app] stt: no answer from gemini-3.1-flash-lite after 2293ms → second request gemini-3.5-flash-lite (fresh connection)
+23:44:39.720 [stt] context: confidence=0.95 uncertain= structured=true vocab=76 turns=6
+23:44:39.722 [app] latency: stt 2631ms (2240ms audio) path=gemini:gemini-3.1-flash-lite
+23:44:39.723 [app] timing: end-of-speech→stt 3432ms (end-of-speech wait 700ms)
+23:44:39.723 [stt] path=gemini:gemini-3.1-flash-lite chars=21 audio=2240ms text=«آهنگ‌های گوشی‌مو بذار»
+23:44:39.859 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+23:44:39.931 [owner-lock] first turn: OWNER (owner verified) score=0.68 frames=134 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:44:39.964 [app] owner-lock: OWNER (owner verified) score=0.68 frames=134 audio=2240ms clean=yes lowBand=-8.7dB tiers: low≥0.45 sensitive≥0.55 learned=7/12
+23:44:39.981 [turn] transcript shown=«آهنگ‌های گوشیمو بذار.» stt=«آهنگ‌های گوشی‌مو بذار» → stt (same text)
+23:44:40.131 [security] voiceprint learn: add (add) score=0.68 anchors=0.60 bar=0.55 learned=8/12 today=2/6 (profile saved)
+23:44:40.285 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+23:44:40.285 [player] route IN_APP_PLAYER (locked=false)
+23:44:40.310 [player] start #0 via codec
+23:44:40.347 [player] media playback service in foreground
+23:44:40.753 [player] first buffer playing after 443ms (AEC reference live=true)
+23:44:40.789 [player] first audio confirmed after 453ms
+23:44:40.790 [app] local song: «گوشیمو» via auto → [تأییدشده] «Khiyaboona – Shadmehr Aghili ft Morteza Pashaei 
+23:44:40.897 [session] ended: stage=after-stt turns=1 cancelled=false quiet=true
+23:44:41.070 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:44:41.212 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=true)
+23:44:41.212 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=true
+23:44:41.293 [wake] own AEC on (timestamps: track=true, mic=true)
+23:44:41.301 [app] wake: playback started (stage-1 sensitivity 100)
+23:44:41.506 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+23:44:43.314 [wake] AEC delay locked at 32.7 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+23:44:46.117 [wake] own music ducked −15dB (near-end voice +15.1dB over the echo baseline) ERLE≈2.3dB
+23:44:46.642 [player] paused for listening
+23:44:46.661 [app] wake: hit (partial) under playback; Velora player paused
+23:44:46.661 [wake] HIT (partial) music=true ownPaused=true ERLE≈1.1dB delay=32.7ms track=true resyncs=0 transfers=64 dtFrozen=20blk warm=false
+23:44:46.662 [wake] command threshold from the long-term floor 20 (last 3s p25 286 was speech)
+23:44:46.953 [owner-lock] wake hit: continue score=0.37 frames=157 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (3300ms audio, 211ms)
+23:44:46.954 [focus] Velora player paused for listening
+23:44:46.954 [app] wake under playback: Velora player paused for listening
+23:44:47.005 [app] timing: hit→feedback 333ms (beep + orb)
+23:44:47.211 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:44:48.566 [wake] command capture done: 5200ms (pre-roll 3300ms of 5500ms [energy cut], after hit 1900ms) end=silence endSilence=900ms voiced=300ms thr=300 final=false inline=false nameOnly=true strong=false, inline words after name=false
+23:44:48.566 [wake] wake clip under playback: voice check uses only audio after the pause (3600ms of 5200ms skipped)
+23:44:48.579 [app] session: focus already held (OWN_PAUSED)
+23:44:48.657 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+8 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:44:48.740 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+23:44:48.752 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (5200ms)
+23:44:48.839 [app] wake: bare name (name only) → greeting «جانم؟» (cached), then listening 8000ms
+23:44:48.863 [gain] stt gain +2.9dB (voiced -22.9 → -20.1 dBFS)
+23:44:48.868 [stt] hedge after 3319ms (adaptive, 16 samples of gemini-3.1-flash-lite, 5200ms audio)
+23:44:48.916 [app] timing: hit→greeting audio 2244ms
+23:44:51.243 [app] latency: quick line local finished after 2386ms
+23:44:51.279 [app] latency: greeting done in 2440ms
+23:44:51.353 [app] timing: hit→listening 4680ms
+23:44:51.356 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:44:51.437 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:44:51.496 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:44:52.192 [app] stt: no answer from gemini-3.1-flash-lite after 3323ms → second request gemini-3.5-flash-lite (fresh connection)
+23:44:54.016 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+23:44:54.019 [turn] capture end: cancelled, 0ms audio, voiced=0ms snr=0.0 rawSnr=0.0
+23:44:54.059 [session] ended: stage=listen turns=1 cancelled=true quiet=false
+23:44:54.760 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:44:54.824 [app] live transcript ready in 3474ms
+23:44:54.854 [player] resumed after listening
+23:44:54.894 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+23:44:54.894 [focus] released OWN_PAUSED resumedOwn=true
+23:44:54.918 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+23:44:54.918 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:44:54.952 [wake] own AEC on (timestamps: track=true, mic=true)
+23:44:54.956 [app] wake: playback started (stage-1 sensitivity 100)
+23:44:54.956 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:44:55.829 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+23:44:56.019 [wake] AEC delay locked at 21.3 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+23:44:57.573 [player] paused for listening
+23:44:57.578 [focus] Velora player paused for listening
+23:44:57.579 [app] session: focus Velora player paused for listening
+23:44:57.628 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:44:57.639 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+8 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:44:58.312 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+23:44:58.365 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:44:58.402 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:44:58.718 [turn] speech onset at 300ms (noise=30 thr=150 rms=3409 prior=15)
+23:44:59.059 [app] live transcript ready in 748ms
+23:45:02.799 [turn] capture end: silence, 4380ms audio, voiced=2900ms snr=32.5 rawSnr=0.0
+23:45:02.939 [gain] stt gain +9.4dB (voiced -29.4 → -20.0 dBFS)
+23:45:02.957 [stt] hedge after 4005ms (adaptive, 17 samples of gemini-3.1-flash-lite, 4380ms audio)
+23:45:03.365 [security] turn check: speaker=VERIFIED score=0.77 frames=296 replay=NONE replayScore=0.25 lowBand=-8.9dB (4380ms audio, spk compute 157ms, thr=0.45 reject<0.33)
+23:45:06.966 [app] stt: no answer from gemini-3.1-flash-lite after 4008ms → second request gemini-3.5-flash-lite (fresh connection)
+23:45:09.705 [stt] context: confidence=0.95 uncertain= structured=true vocab=76 turns=6
+23:45:09.707 [app] latency: stt 6778ms (4380ms audio) path=gemini:gemini-3.1-flash-lite
+23:45:09.708 [app] timing: end-of-speech→stt 7526ms (end-of-speech wait 700ms)
+23:45:09.708 [stt] path=gemini:gemini-3.1-flash-lite chars=32 audio=4380ms text=«آخرین آهنگی که تو پلی‌لیستم دارم»
+23:45:09.886 [owner-lock] first turn: OWNER (owner verified) score=0.77 frames=296 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:45:09.924 [app] owner-lock: OWNER (owner verified) score=0.77 frames=296 audio=4380ms clean=yes lowBand=-8.9dB tiers: low≥0.45 sensitive≥0.55 learned=8/12
+23:45:09.944 [turn] transcript shown=«آخرین آهنگی که تو پلی‌لیستم دارم.» stt=«آخرین آهنگی که تو پلی‌لیستم دارم» → stt (same text)
+23:45:10.084 [security] voiceprint learn: add (add) score=0.77 anchors=0.73 bar=0.55 learned=9/12 today=3/6 (profile saved)
+23:45:10.154 [mood] read none (none, signals=0, voice=normal/normal 2.1w/s -27dBFS)
+23:45:10.196 [duplex] mic open while working (task=true)
+23:45:10.268 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+23:45:10.343 [app] route: quick (device command (7 words))
+23:45:10.344 [turn] route quick (device command (7 words)) text=«آخرین آهنگی که تو پلی‌لیستم دارم»
+23:45:11.734 [barge-vad] onset hold: Velora's own sound (earcon until +209ms, ref=-1, speaking 22878ms) → no barge-in yet
+23:45:12.238 [app] latency: step 1 quick gemini-3.5-flash-lite model=1886ms screen=6ms total=1915ms
+23:45:12.352 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+23:45:12.352 [player] route IN_APP_PLAYER (locked=false)
+23:45:12.382 [player] start #0 via codec
+23:45:12.383 [barge-vad] stats mic p50=28 p90=116 max=1047 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=25 echoRatio=1.00
+23:45:12.415 [player] media playback service in foreground
+23:45:12.526 [player] first buffer playing after 145ms (AEC reference live=true)
+23:45:12.533 [barge] own AEC on (timestamps: track=false, mic=true)
+23:45:12.554 [player] first audio confirmed after 152ms
+23:45:12.555 [action] play_media (query=آهنگ‌های گوشی) → [تأییدشده] «Khodahafez – Erfan Tahmasbi» از آهنگ‌های خود گوش…
+23:45:12.651 [turn] reply ««Khodahafez – Erfan Tahmasbi» از آهنگ‌های خود گوشی در پس‌زمینه با پخش‌کننده‌ی دا…» (success=true)
+23:45:12.774 [barge-vad] end: assistant stopped speaking, frames=120 maxMic=1047 maxMic/thr=2.14 onsets=0 cancels=0
+23:45:13.484 [app] focus: playback restored (OWN_PAUSED)
+23:45:13.484 [focus] released OWN_PAUSED resumedOwn=false
+23:45:13.485 [app] session: media started; listening 7000ms for a follow-up over playback
+23:45:13.492 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+23:45:13.543 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+23:45:13.575 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:45:13.610 [turn] own AEC on (timestamps: track=true, mic=true)
+23:45:14.614 [turn] onset held: own AEC not converged yet (rms=228 < 450) — music echo, not speech
+23:45:14.814 [turn] speech onset at 1220ms (noise=24 thr=150 rms=545 prior=0)
+23:45:15.632 [turn] AEC delay locked at 52.6 ms (GCC locks=3, track timestamps=true; filter shifted, not reset)
+23:45:17.634 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+23:45:17.651 [turn] own playback NOT paused: only 300ms speech evidence (< 400ms) — likely its own echo
+23:45:17.652 [turn] capture end: cancelled, 3140ms audio, voiced=2560ms snr=51.1 rawSnr=25.8 aec=ERLE≈2.1dB delay=52.6ms track=true resyncs=0 transfers=16 dtFrozen=53blk warm=false
+23:45:17.652 [turn] own playback audible in the first 3140ms of this turn (excluded from the voice check)
+23:45:17.693 [session] ended: stage=listen turns=1 cancelled=true quiet=false
+23:45:18.415 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:45:18.578 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+23:45:18.579 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:45:23.491 [wake] final: no result
+23:45:26.114 [wake] final: name in guess #1/4, score gap 0.00 [voiced -21.0 dBFS, peak -6.8 dBFS, clipped 0.00%]
+23:45:26.114 [app] wake: hit (final)
+23:45:26.114 [wake] HIT (final) music=false ownPaused=false off
+23:45:26.126 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+23:45:26.176 [app] timing: hit→feedback 50ms (orb, cached greeting next)
+23:45:26.280 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+9 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:45:26.363 [wake] plan: serial=orb→greeting_local→listen parallel=none
+23:45:26.370 [player] audio focus change LOSS_TRANSIENT (playing=false, 13989ms after start)
+23:45:26.373 [wake] name only, stage-1 confident → cloud name check skipped
+23:45:26.374 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+23:45:26.455 [app] wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+23:45:26.548 [app] timing: hit→greeting audio 422ms
+23:45:27.773 [app] latency: quick line local finished after 1301ms
+23:45:27.777 [app] latency: greeting done in 1322ms
+23:45:27.841 [app] timing: hit→listening 1715ms
+23:45:27.845 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:45:27.945 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:45:27.987 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:45:28.231 [turn] speech onset at 220ms (noise=38 thr=150 rms=4507 prior=19)
+23:45:28.656 [app] live transcript ready in 815ms
+23:45:29.352 [turn] capture end: silence, 1340ms audio, voiced=480ms snr=44.9 rawSnr=0.0
+23:45:29.458 [owner-lock] first command after a bare-name wake: voice check on the command only (1340ms; name 1400ms not joined, scored on its own)
+23:45:29.594 [gain] stt gain +4.1dB (voiced -24.1 → -20.1 dBFS)
+23:45:29.609 [stt] hedge after 3974ms (adaptive, 12 samples of gemini-3.5-flash-lite, 1340ms audio)
+23:45:29.901 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=8.9dB (1400ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+23:45:30.014 [security] turn check: speaker=VERIFIED score=0.58 frames=57 replay=NONE lowBand=-15.1dB (1340ms audio, spk compute 56ms, thr=0.45 reject<0.33)
+23:45:30.977 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+23:45:31.901 [stt] context: confidence=0.50 uncertain=پارسا کوچک→پارسا کوچک(0.50) structured=true vocab=76 turns=6
+23:45:31.903 [app] latency: stt 2318ms (1340ms audio) path=gemini:gemini-3.5-flash-lite
+23:45:31.903 [app] timing: end-of-speech→stt 3145ms (end-of-speech wait 700ms)
+23:45:31.904 [stt] path=gemini:gemini-3.5-flash-lite chars=10 audio=1340ms text=«پارسا کوچک»
+23:45:32.048 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+23:45:32.120 [owner-lock] first turn: OWNER (owner verified) score=0.58 frames=57 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:45:32.159 [app] owner-lock: OWNER (owner verified) score=0.58 frames=57 audio=1340ms clean=yes lowBand=-15.1dB tiers: low≥0.45 sensitive≥0.55 learned=9/12
+23:45:32.175 [turn] transcript shown=«پخش کن.» stt=«پارسا کوچک» → ask (intent differs: shown=PLAY stt=none)
+23:45:32.175 [app] turn: shown text and transcript disagree (intent differs: shown=PLAY stt=none) → nothing executed, asked once
+23:45:32.227 [turn] reply «منظورت «پخش کن.» بود؟» (success=true)
+23:45:32.273 [voice] tone neutral (model=none, mood=none, userText=false)
+23:45:32.289 [app] speak: 23 chars
+23:45:32.332 [app] live gemini-4-live ready in 0ms (prewarmed)
+23:45:33.053 [app] live gemini-4-live first audio in 721ms
+23:45:33.054 [app] latency: wake→first audio 6924ms
+23:45:33.054 [app] timing: end-of-speech→first audio 4296ms (stt→first audio 1151ms)
+23:45:35.060 [app] live gemini-4-live voice=Leda → 88322 bytes in 2727ms 
+23:45:35.125 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+23:45:35.228 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:45:35.264 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:45:35.689 [turn] speech onset at 400ms (noise=47 thr=150 rms=3763 prior=23)
+23:45:35.889 [app] live transcript ready in 769ms
+23:45:37.611 [turn] capture end: silence, 2220ms audio, voiced=440ms snr=52.6 rawSnr=0.0
+23:45:37.742 [gain] stt gain +5.5dB (voiced -25.5 → -20.0 dBFS)
+23:45:37.757 [stt] hedge after 4159ms (adaptive, 13 samples of gemini-3.5-flash-lite, 2220ms audio)
+23:45:38.075 [security] turn check: speaker=VERIFIED score=0.53 frames=65 replay=NONE lowBand=-13.6dB (2220ms audio, spk compute 58ms, thr=0.45 reject<0.33)
+23:45:41.300 [stt] context: confidence=0.83 uncertain=آره→سارا(0.83) structured=true vocab=76 turns=6
+23:45:41.301 [app] latency: stt 3567ms (2220ms audio) path=gemini:gemini-3.5-flash-lite
+23:45:41.301 [app] timing: end-of-speech→stt 4533ms (end-of-speech wait 920ms)
+23:45:41.301 [stt] path=gemini:gemini-3.5-flash-lite chars=4 audio=2220ms text=«سارا»
+23:45:41.337 [owner-lock] turn is only the name «سارا» → not gated (nothing to execute); the next command is checked
+23:45:41.417 [app] wake: bare name (name again mid-conversation) → greeting «جانم؟» (cached), then listening 8000ms
+23:45:43.892 [app] latency: quick line local finished after 2461ms
+23:45:43.952 [app] latency: greeting done in 2535ms
+23:45:44.028 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:45:44.112 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:45:44.155 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:45:44.780 [app] live transcript ready in 760ms
+23:45:47.316 [turn] speech onset at 3120ms (noise=17 thr=150 rms=1412 prior=29)
+23:45:49.254 [turn] capture end: silence, 2240ms audio, voiced=1300ms snr=116.1 rawSnr=36.8
+23:45:49.390 [gain] stt gain +4.9dB (voiced -24.9 → -20.0 dBFS)
+23:45:49.407 [stt] hedge after 4200ms (adaptive, 14 samples of gemini-3.5-flash-lite, 2240ms audio)
+23:45:49.734 [security] turn check: speaker=VERIFIED score=0.70 frames=134 replay=NONE replayScore=0.33 lowBand=-14.1dB (2240ms audio, spk compute 76ms, thr=0.45 reject<0.33)
+23:45:51.804 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+23:45:51.808 [session] ended: stage=stt turns=3 cancelled=true quiet=false
+23:45:52.472 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:45:52.583 [player] audio focus change GAIN (playing=false, 40202ms after start)
+23:45:52.601 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+23:45:52.601 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:45:56.427 [wake] final: name in guess #1/1, score gap 0.00 [voiced -27.5 dBFS, peak -10.9 dBFS, clipped 0.00%]
+23:45:56.427 [app] wake: hit (final)
+23:45:56.427 [wake] HIT (final) music=false ownPaused=false off
+23:45:56.431 [wake] bare name (vosk final, name is guess #1, nothing after it) → greeting now; no wait for a command, no cloud name check (1400ms)
+23:45:56.450 [app] timing: hit→feedback 19ms (orb, cached greeting next)
+23:45:56.537 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+9 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:45:56.617 [wake] plan: serial=orb→greeting_local→listen parallel=none
+23:45:56.620 [player] audio focus change LOSS_TRANSIENT (playing=false, 44239ms after start)
+23:45:56.623 [wake] name only, stage-1 confident → cloud name check skipped
+23:45:56.623 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (1400ms)
+23:45:56.698 [app] wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+23:45:56.764 [app] timing: hit→greeting audio 332ms
+23:45:57.903 [app] latency: quick line local finished after 1192ms
+23:45:57.912 [app] latency: greeting done in 1212ms
+23:45:57.979 [app] timing: hit→listening 1548ms
+23:45:57.983 [turn] capture start ownPlaying=false otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:45:58.122 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:45:58.161 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:45:58.496 [turn] speech onset at 280ms (noise=28 thr=150 rms=1937 prior=14)
+23:45:58.679 [app] live transcript ready in 701ms
+23:45:59.955 [turn] capture end: silence, 1740ms audio, voiced=860ms snr=48.7 rawSnr=0.0
+23:46:00.075 [owner-lock] first command after a bare-name wake: voice check on the command only (1740ms; name 1400ms not joined, scored on its own)
+23:46:00.198 [gain] stt gain +7.5dB (voiced -27.5 → -20.0 dBFS)
+23:46:00.218 [stt] hedge after 4200ms (adaptive, 14 samples of gemini-3.5-flash-lite, 1740ms audio)
+23:46:00.481 [security] turn check: speaker=UNSURE frames=0 replay=NONE (no x-vector: too little speech) lowBand=-8.6dB (1400ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+23:46:00.571 [security] turn check: speaker=VERIFIED score=0.75 frames=92 replay=NONE lowBand=-11.4dB (1740ms audio, spk compute 65ms, thr=0.45 reject<0.33)
+23:46:01.119 [app] wake: arm=SKIP (inCall=false, session=true, task=false)
+23:46:02.470 [stt] context: confidence=0.90 uncertain= structured=true vocab=76 turns=6
+23:46:02.472 [app] latency: stt 2280ms (1740ms audio) path=gemini:gemini-3.5-flash-lite
+23:46:02.472 [app] timing: end-of-speech→stt 3097ms (end-of-speech wait 700ms)
+23:46:02.472 [stt] path=gemini:gemini-3.5-flash-lite chars=9 audio=1740ms text=«آهنگ بذار»
+23:46:02.613 [owner-lock] wake name check: speaker=UNSURE frames=0 replay=NONE → not verified
+23:46:02.673 [owner-lock] first turn: OWNER (owner verified) score=0.75 frames=92 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:46:02.707 [app] owner-lock: OWNER (owner verified) score=0.75 frames=92 audio=1740ms clean=yes lowBand=-11.4dB tiers: low≥0.45 sensitive≥0.55 learned=9/12
+23:46:02.720 [turn] transcript shown=«آهنگ بذار.» stt=«آهنگ بذار» → stt (same text)
+23:46:02.855 [security] voiceprint learn: skip (frames 92 < 120) score=0.75 anchors=0.71 bar=0.55 learned=9/12 today=3/6
+23:46:02.954 [duplex] mic open while working (task=true)
+23:46:03.019 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+23:46:03.101 [app] route: local play_media (fast intent, no model call)
+23:46:03.102 [turn] route local play_media (fast intent) text=«آهنگ بذار»
+23:46:03.203 [player] local music: locked=false background=true tracks=143 generic=true player=com.sec.android.app.music routes=IN_APP_PLAYER
+23:46:03.203 [player] route IN_APP_PLAYER (locked=false)
+23:46:03.221 [player] start #0 via codec
+23:46:03.256 [player] media playback service in foreground
+23:46:03.363 [player] first buffer playing after 142ms (AEC reference live=true)
+23:46:03.375 [barge] own AEC on (timestamps: track=false, mic=true)
+23:46:03.391 [player] first audio confirmed after 151ms
+23:46:03.398 [action] play_media → [تأییدشده] «Shodam Majnon Mashor ~ UpMusics.Com» از آهنگ‌های…
+23:46:03.428 [turn] reply «پخش «Shodam Majnon Mashor ~ UpMusics.Com»» (success=true)
+23:46:03.515 [barge-vad] onset hold: Velora's own sound (earcon until +608ms, ref=1069, speaking 6805ms) → no barge-in yet
+23:46:03.536 [barge-vad] end: assistant stopped speaking, frames=20 maxMic=81 maxMic/thr=0.17 onsets=0 cancels=0
+23:46:04.229 [app] session: media started; listening 7000ms for a follow-up over playback
+23:46:04.233 [player] audio focus change GAIN (playing=true, 1012ms after start)
+23:46:04.234 [turn] capture start ownPlaying=true otherAudible=false held=IDLE sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=true wait=7000ms max=10000ms
+23:46:04.285 [app] capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=true otherAudible=false
+23:46:04.333 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:46:04.375 [turn] own AEC on (timestamps: track=true, mic=true)
+23:46:05.017 [turn] onset held: own AEC not converged yet (rms=192 < 450) — music echo, not speech
+23:46:05.557 [turn] speech onset at 1200ms (noise=39 thr=150 rms=1213 prior=0)
+23:46:06.818 [turn] own music ducked −15dB (near-end voice +9.8dB over the echo baseline) ERLE≈3.8dB
+23:46:07.188 [turn] speech evidence 400ms over own playback → pausing it now
+23:46:07.193 [player] paused for listening
+23:46:07.235 [focus] Velora player paused for listening
+23:46:07.256 [turn] own playback paused mid-speech → end-of-speech threshold 320 (was 150, onset rms=680)
+23:46:07.979 [turn] capture end: silence, 2720ms audio, voiced=1860ms snr=49.6 rawSnr=23.6 pausedThr=320 aec=ERLE≈0.8dB delay=0.0ms track=true resyncs=0 transfers=38 dtFrozen=32blk warm=false
+23:46:07.980 [turn] own playback audible in the first 1920ms of this turn (excluded from the voice check)
+23:46:08.091 [stt] contaminated clip → context without recent songs/turns (vocab 76→76, turns 6→0)
+23:46:08.094 [gain] stt gain +3.3dB (voiced -23.3 → -20.0 dBFS)
+23:46:08.107 [stt] hedge after 4200ms (adaptive, 15 samples of gemini-3.5-flash-lite, 2720ms audio)
+23:46:08.347 [owner-lock] own-playback clip: whole clip scored 0.38 frames=161 → unsure (only a VERIFIED score counts; Velora's own music can only lower it)
+23:46:08.449 [security] turn check: speaker=UNSURE frames=0 replay=NONE replayScore=0.16 (no x-vector: too little speech) lowBand=-15.4dB (2720ms audio, spk compute 0ms, thr=0.45 reject<0.33)
+23:46:08.449 [owner-lock] clip audit: own playback in the first 1920ms → scored 2220ms later (clean part 500ms) → contaminated (never 'other voice')
+23:46:10.544 [stt] context: confidence=0.83 uncertain=سارا→سارا(0.83) structured=true vocab=76 turns=0
+23:46:10.545 [app] latency: stt 2462ms (2720ms audio) path=gemini:gemini-3.5-flash-lite
+23:46:10.546 [app] timing: end-of-speech→stt 3101ms (end-of-speech wait 600ms)
+23:46:10.546 [stt] path=gemini:gemini-3.5-flash-lite chars=4 audio=2720ms text=«سارا»
+23:46:10.585 [owner-lock] turn is only the name «سارا» → not gated (nothing to execute); the next command is checked
+23:46:10.675 [app] wake: bare name (name again mid-conversation) → greeting «جانم؟» (cached), then listening 8000ms
+23:46:13.127 [app] latency: quick line local finished after 2431ms
+23:46:13.207 [app] latency: greeting done in 2531ms
+23:46:13.285 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:46:13.364 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:46:13.402 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:46:14.019 [app] live transcript ready in 741ms
+23:46:15.643 [turn] speech onset at 2200ms (noise=21 thr=150 rms=225 prior=17)
+23:46:18.618 [turn] capture end: silence, 3280ms audio, voiced=2380ms snr=84.8 rawSnr=45.3
+23:46:18.751 [gain] stt gain +6.2dB (voiced -26.2 → -20.0 dBFS)
+23:46:18.765 [stt] hedge after 4200ms (adaptive, 16 samples of gemini-3.5-flash-lite, 3280ms audio)
+23:46:19.134 [security] turn check: speaker=VERIFIED score=0.84 frames=232 replay=NONE replayScore=0.20 lowBand=-13.9dB (3280ms audio, spk compute 119ms, thr=0.45 reject<0.33)
+23:46:20.869 [stt] context: confidence=0.82 uncertain=چیکار→چیکار(0.70) structured=true vocab=76 turns=6
+23:46:20.870 [app] latency: stt 2127ms (3280ms audio) path=gemini:gemini-3.5-flash-lite
+23:46:20.871 [app] timing: end-of-speech→stt 2772ms (end-of-speech wait 600ms)
+23:46:20.871 [stt] path=gemini:gemini-3.5-flash-lite chars=39 audio=3280ms text=«متوجه شدی چیکار کنی؟ آهنگ قبلی رو بذار.»
+23:46:21.050 [owner-lock] turn 4: OWNER (owner verified) score=0.84 frames=232 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+23:46:21.086 [app] owner-lock: OWNER (owner verified) score=0.84 frames=232 audio=3280ms clean=yes lowBand=-13.9dB tiers: low≥0.45 sensitive≥0.55 learned=9/12
+23:46:21.107 [turn] transcript shown=«متوجه شدی چیکار کنی؟ آهنگ قبلی رو بذار.» stt=«متوجه شدی چیکار کنی؟ آهنگ قبلی رو بذار.» → stt (same text)
+23:46:21.263 [security] voiceprint learn: add (add) score=0.84 anchors=0.80 bar=0.55 learned=10/12 today=4/6 (profile saved)
+23:46:21.281 [app] focus: playback restored (OWN_PAUSED)
+23:46:21.281 [focus] released OWN_PAUSED resumedOwn=false
+23:46:21.335 [app] local song: «متوجه شدی چیکار کنی قبلی» via auto → NOT_FOUND: آهنگ «متوجه شدی چیکار کنی قبلی» روی خود گوشی پیدا
+23:46:21.343 [mood] read none (none, signals=0, voice=normal/normal 3.4w/s -23dBFS)
+23:46:21.389 [duplex] mic open while working (task=true)
+23:46:21.454 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+23:46:21.524 [app] route: quick (device command (8 words))
+23:46:21.525 [turn] route quick (device command (8 words)) text=«متوجه شدی چیکار کنی؟ آهنگ قبلی رو بذار.»
+23:46:22.624 [session] endVoiceSession(userStopped=true) from MainActivity$buildHome$1.scrimTap:120
+23:46:22.698 [session] ended: stage=task turns=3 cancelled=true quiet=false
+23:46:23.309 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:46:23.327 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+23:46:23.440 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+23:46:23.440 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:46:26.980 [wake] final: name not in 2 guesses (top score 196.45, closest word distance 4) [voiced -25.5 dBFS, peak -10.2 dBFS, clipped 0.00%] guesses «آهنگ قبلی و میخوام» | «آهنگ قبلی و می‌خوام»
+23:46:32.847 [player] start #142 via codec
+23:46:32.955 [player] first buffer playing after 108ms (AEC reference live=true)
+23:46:33.034 [wake] own AEC on (timestamps: track=false, mic=true)
+23:46:33.441 [app] wake: playback started (stage-1 sensitivity 100)
+23:46:33.441 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:46:34.376 [player] start #0 via codec
+23:46:34.460 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:46:34.494 [player] first buffer playing after 118ms (AEC reference live=true)
+23:46:35.077 [player] start #1 via codec
+23:46:35.143 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:46:35.214 [player] first buffer playing after 137ms (AEC reference live=true)
+23:46:36.835 [wake] own music ducked −15dB (near-end voice +14.7dB over the echo baseline) ERLE≈-2.0dB
+23:46:36.862 [player] start #2 via codec
+23:46:36.944 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:46:36.973 [player] first buffer playing after 111ms (AEC reference live=true)
+23:46:37.035 [wake] own music ducked −15dB (near-end voice +8.4dB over the echo baseline) ERLE≈-2.0dB
+23:46:38.443 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:46:41.037 [wake] own music back to full (release) ERLE≈0.2dB
+23:46:41.040 [wake] own music ducked −15dB (near-end voice +8.2dB over the echo baseline) ERLE≈-0.0dB
+23:46:43.470 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:46:45.040 [wake] own music back to full (release) ERLE≈-0.8dB
+23:46:45.134 [wake] own music ducked −15dB (near-end voice +10.9dB over the echo baseline) ERLE≈-0.9dB
+23:46:47.146 [wake] final: name not in 3 guesses (top score 136.87, closest word distance 3) (playback) aec ERLE≈-1dB [voiced -19.6 dBFS, peak -4.1 dBFS, clipped 0.00%] guesses «هشت» | «» | «داشت»
+23:46:48.129 [wake] final: name not in 1 guesses (top score 20.41, closest word distance 4) (playback) aec ERLE≈1dB [voiced -17.8 dBFS, peak -3.5 dBFS, clipped 0.00%] guesses «چی»
+23:46:48.440 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:46:49.135 [wake] own music back to full (release) ERLE≈5.4dB
+23:46:53.476 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:46:55.035 [wake] own music ducked −15dB (near-end voice +11.3dB over the echo baseline) ERLE≈9.7dB
+23:46:56.317 [player] paused for listening
+23:46:56.327 [app] wake: hit (partial) under playback; Velora player paused
+23:46:56.328 [wake] HIT (partial) music=true ownPaused=true ERLE≈9.7dB delay=0.0ms track=true resyncs=12 transfers=110 dtFrozen=366blk warm=false diverged=2blk resets=0
+23:46:56.328 [wake] command threshold from the long-term floor 346 (last 3s p25 1137 was speech)
+23:46:56.421 [wake] own music back to full (not_own) ERLE≈9.7dB
+23:46:56.443 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:46:56.733 [owner-lock] wake hit: continue score=0.42 frames=117 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (3300ms audio, 261ms)
+23:46:56.741 [focus] Velora player paused for listening
+23:46:56.744 [app] wake under playback: Velora player paused for listening
+23:46:57.019 [app] timing: hit→feedback 653ms (beep + orb)
+23:46:58.389 [wake] command capture done: 5500ms (pre-roll 3300ms of 3400ms [energy cut], after hit 2200ms) end=silence endSilence=900ms voiced=200ms thr=300 final=false inline=false nameOnly=true strong=false, inline words after name=false
+23:46:58.389 [wake] wake clip under playback: voice check uses only audio after the pause (3600ms of 5500ms skipped)
+23:46:58.415 [app] session: focus already held (OWN_PAUSED)
+23:46:58.525 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+10 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+23:46:58.631 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+23:46:58.656 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (5500ms)
+23:46:58.726 [app] speak: 41 chars
+23:46:58.773 [stt] hedge after 4200ms (adaptive, 17 samples of gemini-3.5-flash-lite, 5500ms audio)
+23:47:01.432 [app] live gemini-4-live ready in 2678ms (prewarmed)
+23:47:02.139 [app] live gemini-4-live first audio in 3386ms
+23:47:02.139 [app] latency: wake→first audio 5395ms
+23:47:02.139 [app] timing: end-of-speech→first audio 4650ms
+23:47:05.984 [app] live gemini-4-live voice=Leda → 178560 bytes in 7230ms 
+23:47:06.053 [app] timing: hit→listening 9686ms
+23:47:06.055 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+23:47:06.141 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:47:06.183 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:47:06.411 [turn] speech onset at 180ms (noise=32 thr=150 rms=2427 prior=16)
+23:47:06.968 [app] live transcript ready in 916ms
+23:47:08.551 [turn] capture end: silence, 2320ms audio, voiced=1600ms snr=46.5 rawSnr=0.0
+23:47:08.673 [owner-lock] first command after a bare-name wake: voice check on the command only (2320ms; name 5500ms not joined, scored on its own — name not clean, not used)
+23:47:08.732 [gain] stt gain +5.9dB (voiced -25.9 → -20.0 dBFS)
+23:47:08.737 [stt] hedge after 4200ms (adaptive, 18 samples of gemini-3.5-flash-lite, 2320ms audio)
+23:47:09.218 [security] turn check: speaker=VERIFIED score=0.74 frames=162 replay=NONE replayScore=0.32 lowBand=-11.8dB (2320ms audio, spk compute 119ms, thr=0.45 reject<0.33)
+23:47:12.939 [app] stt: no answer from gemini-3.5-flash-lite after 4202ms → second request gemini-3.1-flash-lite (fresh connection)
+23:47:17.494 [stt] context: confidence=0.85 uncertain=زمان→سمانه(0.60) structured=true vocab=76 turns=6
+23:47:17.499 [app] latency: stt 8771ms (2320ms audio) path=gemini:gemini-3.5-flash-lite
+23:47:17.500 [app] timing: end-of-speech→stt 9427ms (end-of-speech wait 600ms)
+23:47:17.500 [stt] path=gemini:gemini-3.5-flash-lite chars=20 audio=2320ms text=«نه، به زمان زنگ بزن.»
+23:47:17.743 [owner-lock] first turn: OWNER (owner verified) score=0.74 frames=162 accept=0.45 reject=0.33 guest=IDLE newSession=true prev=null engine=campplus-zh-en-v1 evidence=verified sessionVerified=false
+23:47:17.783 [app] owner-lock: OWNER (owner verified) score=0.74 frames=162 audio=2320ms clean=yes lowBand=-11.8dB tiers: low≥0.45 sensitive≥0.55 learned=10/12
+23:47:17.785 [wake] second-stage (name only, parallel): ok text=«سارا»
+23:47:17.815 [turn] transcript shown=«نه، به سمانه زنگ بزن.» stt=«نه، به زمان زنگ بزن.» → stt (same intent (none))
+23:47:18.004 [security] voiceprint learn: add (add) score=0.74 anchors=0.66 bar=0.55 learned=11/12 today=5/6 (profile saved)
+23:47:18.102 [mood] read none (none, signals=0, voice=normal/normal 3.1w/s -23dBFS)
+23:47:18.147 [duplex] mic open while working (task=true)
+23:47:18.225 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (0/2))
+23:47:18.335 [schedule] parse pats=bare-clock decision=schedule:Ask(AM_PM)
+23:47:18.355 [app] route: local schedule (Ask) (no model call)
+23:47:18.372 [turn] reply «فردا ساعت ۹ صبح یا ۹ شب؟» (success=true)
+23:47:18.375 [voice] tone neutral (model=none, mood=none, userText=false)
+23:47:18.392 [app] speak: 28 chars
+23:47:18.412 [barge-vad] onset hold: Velora's own sound (earcon until +-21137ms, ref=-1, speaking 20ms) → no barge-in yet
+23:47:18.433 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:47:18.996 [app] live gemini-4-live first audio in 564ms
+23:47:18.996 [app] latency: turn→first audio 10274ms
+23:47:18.996 [app] timing: end-of-speech→first audio 10923ms (stt→first audio 1496ms)
+23:47:19.034 [barge-tts] own AEC on (timestamps: track=false, mic=true)
+23:47:20.333 [barge-vad] stats mic p50=612 p90=5906 max=9823 ref p50=11203 thr p50=8083 coupling=0.55 floor=0 ERLE=-4.0dB raw=3866 echoRatio=1.21
+23:47:21.765 [app] live gemini-4-live voice=Leda → 128162 bytes in 3332ms 
+23:47:21.792 [barge-vad] end: assistant stopped speaking, frames=173 maxMic=9823 maxMic/thr=11.69 onsets=0 cancels=0
+23:47:21.905 [barge-vad] AEC platform: effective ERLE 8.5dB (NLMS 2.0dB, input coupling 0.42, echo frames=116, decided by feature=97 energy=29 frames)
+23:47:22.504 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=20000ms max=30000ms
+23:47:22.601 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:47:22.632 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:47:23.329 [app] live transcript ready in 838ms
+23:47:32.295 [turn] speech onset at 9640ms (noise=25 thr=150 rms=1080 prior=20)
+23:47:34.432 [turn] capture end: silence, 2440ms audio, voiced=1640ms snr=68.2 rawSnr=26.1
+23:47:34.585 [gain] stt gain +9.9dB (voiced -29.9 → -20.0 dBFS)
+23:47:34.598 [stt] hedge after 4200ms (adaptive, 19 samples of gemini-3.5-flash-lite, 2440ms audio)
+23:47:35.030 [security] turn check: speaker=VERIFIED score=0.75 frames=172 replay=NONE replayScore=0.31 lowBand=-8.1dB (2440ms audio, spk compute 106ms, thr=0.45 reject<0.33)
+23:47:37.003 [stt] context: confidence=0.83 uncertain= structured=true vocab=76 turns=6
+23:47:37.005 [app] latency: stt 2434ms (2440ms audio) path=gemini:gemini-3.5-flash-lite
+23:47:37.006 [app] timing: end-of-speech→stt 3107ms (end-of-speech wait 600ms)
+23:47:37.007 [stt] path=gemini:gemini-3.5-flash-lite chars=21 audio=2440ms text=«همی الان بهش زنگ بزن.»
+23:47:37.295 [owner-lock] turn 3: OWNER (owner verified) score=0.75 frames=172 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+23:47:37.337 [app] owner-lock: OWNER (owner verified) score=0.75 frames=172 audio=2440ms clean=yes lowBand=-8.1dB tiers: low≥0.45 sensitive≥0.55 learned=11/12
+23:47:37.358 [turn] transcript shown=«همین الان بهش زنگ بزن.» stt=«همی الان بهش زنگ بزن.» → stt (same intent (none))
+23:47:37.579 [security] voiceprint learn: add (add) score=0.75 anchors=0.64 bar=0.55 learned=12/12 today=6/6 (profile saved)
+23:47:37.648 [mood] read none (none, signals=0, voice=normal/normal 3.0w/s -27dBFS)
+23:47:37.699 [duplex] mic open while working (task=true)
+23:47:37.766 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (1/2))
+23:47:37.780 [schedule] parse pats=- decision=none:no-callee
+23:47:37.827 [app] route: quick (device command (5 words))
+23:47:37.827 [turn] route quick (device command (5 words)) text=«همی الان بهش زنگ بزن.»
+23:47:39.124 [barge-vad] onset hold: Velora's own sound (earcon until +206ms, ref=-1, speaking 20732ms) → no barge-in yet
+23:47:39.881 [barge-vad] stats mic p50=27 p90=127 max=1182 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=26 echoRatio=1.00
+23:47:40.381 [app] latency: step 1 quick gemini-3.5-flash-lite model=2551ms screen=3ms total=2581ms
+23:47:40.506 [app] owner-lock: tier=sensitive tool=place_call ALLOW (sensitive: 0.84 ≥ bar 0.55) bar=0.55 accept=0.45 history=8
+23:47:41.882 [barge-vad] stats mic p50=23 p90=31 max=37 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=22 echoRatio=1.00
+23:47:43.880 [barge-vad] stats mic p50=21 p90=30 max=69 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=26 echoRatio=1.00
+23:47:43.969 [call] resolve match=strong n=1 top=exact:1.00 rel=- contacts=817
+23:47:43.995 [app] speak: 23 chars
+23:47:44.023 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:47:44.053 [barge-vad] end: assistant stopped speaking, frames=308 maxMic=1182 maxMic/thr=2.41 onsets=0 cancels=0
+23:47:44.720 [app] live gemini-4-live first audio in 697ms
+23:47:44.721 [app] latency: turn→first audio 10150ms
+23:47:44.721 [app] timing: end-of-speech→first audio 10822ms (stt→first audio 7715ms)
+23:47:46.802 [app] live gemini-4-live voice=Leda → 96000 bytes in 2779ms 
+23:47:46.966 [confirm] listening for yes/no (attempt 1)
+23:47:46.969 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=9000ms max=30000ms
+23:47:47.026 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:47:47.048 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:47:47.280 [turn] speech onset at 180ms (noise=28 thr=150 rms=1931 prior=14)
+23:47:48.560 [turn] capture end: silence, 1460ms audio, voiced=380ms snr=42.6 rawSnr=0.0
+23:47:48.677 [app] confirm: attempt 1 captured 1460ms voiced=380ms snr=42.6 ownAudio=0ms
+23:47:49.070 [owner-lock] confirm answer ACCEPT (verified) ownerOnly=false sessionVerified=true contaminated=false speaker=VERIFIED score=0.49 frames=40 replay=NONE reject=0.33
+23:47:49.072 [app] confirm: voice ACCEPT (verified score=0.49 frames=40)
+23:47:49.081 [gain] stt gain +9.3dB (voiced -29.3 → -20.6 dBFS)
+23:47:49.085 [stt] hedge after 4200ms (adaptive, 20 samples of gemini-3.5-flash-lite, 1460ms audio)
+23:47:51.148 [stt] path=gemini:gemini-3.5-flash-lite chars=3 audio=1460ms text=«آره»
+23:47:51.161 [confirm] verdict=yes by local:text (3 chars via gemini:gemini-3.5-flash-lite)
+23:47:51.180 [call] stage=permission CALL_PHONE=granted interactive=true
+23:47:51.214 [call] stage=sim ask (sims=2, no default, nothing remembered)
+23:47:51.299 [app] speak: 47 chars
+23:47:51.445 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:47:52.019 [app] live gemini-4-live first audio in 574ms
+23:47:57.079 [app] live gemini-4-live voice=Leda → 234722 bytes in 5634ms 
+23:47:57.196 [ask] listening for one answer: «با کدوم سیم‌کارت؟ ۱ (ایرانسل) یا ۲ (همراه اول)»
+23:47:57.199 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:47:57.269 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:47:57.301 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:47:57.533 [turn] speech onset at 200ms (noise=35 thr=150 rms=1475 prior=17)
+23:47:59.414 [turn] capture end: silence, 2080ms audio, voiced=1060ms snr=26.4 rawSnr=0.0
+23:47:59.518 [app] ask: captured 2080ms voiced=1060ms ownAudio=0ms
+23:47:59.521 [gain] stt gain +9.5dB (voiced -29.5 → -20.0 dBFS)
+23:47:59.531 [stt] hedge after 4200ms (adaptive, 21 samples of gemini-3.5-flash-lite, 2080ms audio)
+23:48:01.207 [stt] path=gemini:gemini-3.5-flash-lite chars=21 audio=2080ms text=«یک کارته دو زنگ بزنم.»
+23:48:01.208 [app] ask: answer 21 chars
+23:48:01.212 [call] stage=sim answer=unclear
+23:48:01.213 [action] place_call (who=سمانه) → SIM_UNANSWERED: سیم‌کارت معلوم نشد؛ زنگ نزدم. به کاربر کوتاه…
+23:48:01.269 [turn] reply «انجام شد.» (success=true)
+23:48:01.332 [voice] tone neutral (model=none, mood=none, userText=false)
+23:48:01.365 [app] speak: 11 chars
+23:48:01.423 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:48:01.517 [barge-vad] listening (VOICE_RECOGNITION aec=true ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=platform (measuring platform AEC (1/2))
+23:48:01.593 [barge-vad] onset hold: Velora's own sound (earcon until +348ms, ref=-1, speaking 229ms) → no barge-in yet
+23:48:02.061 [app] live gemini-4-live first audio in 638ms
+23:48:02.133 [barge-tts] own AEC on (timestamps: track=true, mic=true)
+23:48:03.168 [barge-tts] AEC delay locked at 38.1 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+23:48:03.570 [app] live gemini-4-live voice=Leda → 71040 bytes in 2147ms 
+23:48:03.575 [barge-vad] stats mic p50=2069 p90=5723 max=9731 ref p50=9221 thr p50=2154 coupling=0.86 floor=171 ERLE=-0.3dB raw=28 echoRatio=1.44
+23:48:03.594 [barge-vad] end: assistant stopped speaking, frames=101 maxMic=9731 maxMic/thr=11.42 onsets=0 cancels=0
+23:48:03.713 [barge-vad] AEC platform: effective ERLE 4.2dB (NLMS -0.3dB, input coupling 0.53, echo frames=62, decided by feature=55 energy=13 frames)
+23:48:04.303 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+23:48:04.398 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:48:04.429 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:48:05.036 [app] live transcript ready in 740ms
+23:48:07.103 [turn] speech onset at 2640ms (noise=18 thr=150 rms=413 prior=22)
+23:48:08.713 [turn] capture end: silence, 1920ms audio, voiced=1000ms snr=76.6 rawSnr=19.3
+23:48:08.952 [gain] stt gain +8.2dB (voiced -28.2 → -20.0 dBFS)
+23:48:08.966 [stt] hedge after 4200ms (adaptive, 22 samples of gemini-3.5-flash-lite, 1920ms audio)
+23:48:09.454 [security] turn check: speaker=VERIFIED score=0.74 frames=108 replay=NONE replayScore=0.44 lowBand=-9.9dB (1920ms audio, spk compute 131ms, thr=0.45 reject<0.33)
+23:48:11.738 [stt] context: confidence=0.95 uncertain= structured=true vocab=76 turns=6
+23:48:11.739 [app] latency: stt 2814ms (1920ms audio) path=gemini:gemini-3.5-flash-lite
+23:48:11.739 [app] timing: end-of-speech→stt 3565ms (end-of-speech wait 700ms)
+23:48:11.739 [stt] path=gemini:gemini-3.5-flash-lite chars=12 audio=1920ms text=«زنگ نزدی که.»
+23:48:11.946 [owner-lock] turn 4: OWNER (owner verified) score=0.74 frames=108 accept=0.45 reject=0.33 guest=IDLE newSession=false prev=OWNER engine=campplus-zh-en-v1 evidence=verified sessionVerified=true
+23:48:11.996 [app] owner-lock: OWNER (owner verified) score=0.74 frames=108 audio=1920ms clean=yes lowBand=-9.9dB tiers: low≥0.45 sensitive≥0.55 learned=12/12
+23:48:12.009 [turn] transcript shown=«زنگ نزدی که.» stt=«زنگ نزدی که.» → stt (same text)
+23:48:12.182 [security] voiceprint learn: skip (frames 108 < 120) score=0.74 anchors=0.57 bar=0.55 learned=12/12 today=6/6
+23:48:12.254 [mood] read none (none, signals=0, voice=normal/normal 3.0w/s -25dBFS)
+23:48:12.314 [duplex] mic open while working (task=true)
+23:48:12.371 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (effective ERLE own=7.5dB platform=8.5dB)
+23:48:12.446 [schedule] parse pats=- decision=none:no-callee
+23:48:12.489 [app] route: quick (short (3 words))
+23:48:12.489 [turn] route quick (short (3 words)) text=«زنگ نزدی که.»
+23:48:13.755 [barge-vad] onset hold: Velora's own sound (earcon until +207ms, ref=-1, speaking 12391ms) → no barge-in yet
+23:48:13.805 [app] latency: step 1 quick gemini-3.5-flash-lite model=1311ms screen=3ms total=1344ms
+23:48:13.911 [app] owner-lock: tier=sensitive tool=place_call ALLOW (sensitive: 0.84 ≥ bar 0.55) bar=0.55 accept=0.45 history=9
+23:48:14.476 [barge-vad] stats mic p50=30 p90=131 max=1216 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=17 echoRatio=1.00
+23:48:16.480 [barge-vad] stats mic p50=22 p90=28 max=33 ref p50=-1 thr p50=489 coupling=0.60 floor=0 raw=23 echoRatio=1.00
+23:48:16.668 [call] resolve match=strong n=1 top=exact:1.00 rel=- contacts=817
+23:48:16.695 [app] speak: 23 chars
+23:48:16.759 [app] live gemini-4-live ready in 1ms (prewarmed)
+23:48:16.798 [barge-vad] end: assistant stopped speaking, frames=216 maxMic=1216 maxMic/thr=2.48 onsets=0 cancels=0
+23:48:17.395 [app] live gemini-4-live first audio in 637ms
+23:48:17.396 [app] latency: turn→first audio 8472ms
+23:48:17.397 [app] timing: end-of-speech→first audio 9223ms (stt→first audio 5658ms)
+23:48:19.276 [call] stage=permission CALL_PHONE=granted interactive=true
+23:48:19.307 [call] stage=sim ask (sims=2, no default, nothing remembered)
+23:48:19.414 [app] speak: 47 chars
+23:48:20.768 [app] live gemini-4-live ready in 1282ms
+23:48:21.433 [app] live gemini-4-live first audio in 1947ms
+23:48:26.596 [app] live gemini-4-live voice=Leda → 241922 bytes in 7109ms 
+23:48:26.684 [ask] listening for one answer: «با کدوم سیم‌کارت؟ ۱ (ایرانسل) یا ۲ (همراه اول)»
+23:48:26.686 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=8000ms max=30000ms
+23:48:26.759 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:48:26.797 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:48:32.356 [turn] speech onset at 5520ms (noise=18 thr=150 rms=622 prior=16)
+23:48:33.996 [turn] capture end: silence, 1940ms audio, voiced=760ms snr=47.2 rawSnr=13.1
+23:48:34.046 [app] ask: captured 1940ms voiced=760ms ownAudio=0ms
+23:48:34.067 [gain] stt gain +13.5dB (voiced -33.5 → -20.0 dBFS)
+23:48:34.073 [stt] hedge after 4200ms (adaptive, 23 samples of gemini-3.5-flash-lite, 1940ms audio)
+23:48:36.141 [stt] path=gemini:gemini-3.5-flash-lite chars=17 audio=1940ms text=«سیستم کارت هو دو.»
+23:48:36.142 [app] ask: answer 17 chars
+23:48:36.145 [call] stage=sim answer=unclear
+23:48:36.146 [action] place_call (who=سمانه) → SIM_UNANSWERED: سیم‌کارت معلوم نشد؛ زنگ نزدم. به کاربر کوتاه…
+23:48:36.203 [turn] reply «انجام شد.» (success=true)
+23:48:36.267 [voice] tone neutral (model=none, mood=none, userText=false)
+23:48:36.307 [app] speak: 11 chars
+23:48:36.425 [app] live gemini-4-live ready in 0ms (prewarmed)
+23:48:36.443 [barge-vad] listening (VOICE_RECOGNITION aec=false ns=false ownNLMS=true) rule=150ms voiced in 360ms onset=60ms hangover=240ms minAbs=350 echoK=1.6 — PCM reference + own NLMS AEC; platform AEC/NS off (it suppresses near-end in double talk); gemini-live VAD n/a (TTS-only session); AEC mode=own (effective ERLE own=7.5dB platform=8.5dB)
+23:48:36.517 [barge-vad] onset hold: Velora's own sound (earcon until +361ms, ref=-1, speaking 210ms) → no barge-in yet
+23:48:37.086 [app] live gemini-4-live first audio in 660ms
+23:48:37.138 [barge-tts] own AEC on (timestamps: track=false, mic=true, warm start: filter + delay 0.0ms from the last capture)
+23:48:38.161 [barge-tts] AEC delay locked at 51.1 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+23:48:38.375 [app] live gemini-4-live voice=Leda → 58082 bytes in 1949ms 
+23:48:38.400 [barge-vad] end: assistant stopped speaking, frames=95 maxMic=15580 maxMic/thr=11.29 onsets=0 cancels=0
+23:48:38.513 [barge-vad] AEC own: effective ERLE 0.0dB (NLMS 0.0dB, input coupling 0.57, echo frames=57, decided by feature=47 energy=10 frames)
+23:48:39.122 [turn] capture start ownPlaying=false otherAudible=false held=OWN_PAUSED sources=VOICE_RECOGNITION/MIC/VOICE_COMMUNICATION aec=false wait=5000ms max=30000ms
+23:48:39.210 [app] capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+23:48:39.247 [turn] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=true agc=false)
+23:48:39.920 [app] live transcript ready in 807ms
+23:48:40.531 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=false, voice=listening, queue=0, request=«زنگ نزدی که.»)
+23:48:40.534 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:333
+23:48:40.540 [turn] capture end: cancelled, 0ms audio, voiced=0ms snr=0.0 rawSnr=0.0
+23:48:40.606 [session] ended: stage=listen turns=4 cancelled=true quiet=false
+23:48:41.325 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+23:48:41.414 [player] resumed after listening
+23:48:41.465 [app] focus: playback restored (OWN_PAUSED, Velora player resumed)
+23:48:41.465 [focus] released OWN_PAUSED resumedOwn=true
+23:48:41.575 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=true, ownAec=false)
+23:48:41.576 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+23:48:41.716 [wake] own AEC on (timestamps: track=true, mic=true)
+23:48:41.744 [app] wake: playback started (stage-1 sensitivity 100)
+23:48:41.744 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:48:42.807 [wake] AEC delay locked at 25.4 ms (GCC locks=2, track timestamps=true; filter shifted, not reset)
+23:48:42.929 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+23:48:46.559 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:48:46.662 [wake] own music ducked −15dB (near-end voice +6.1dB over the echo baseline) ERLE≈6.4dB
+23:48:50.736 [wake] own music back to full (release) ERLE≈2.4dB
+23:48:50.737 [wake] own music ducked −15dB (near-end voice +19.9dB over the echo baseline) ERLE≈2.4dB
+23:48:51.659 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:48:52.008 [wake] final: name not in 4 guesses (top score 120.14, closest word distance 2) (playback) aec ERLE≈2dB [voiced -20.6 dBFS, peak -4.7 dBFS, clipped 0.00%] guesses «» | «فارس» | «است» | «پارس»
+23:48:54.868 [wake] own music back to full (release) ERLE≈8.4dB
+23:48:54.959 [wake] own music ducked −15dB (near-end voice +6.2dB over the echo baseline) ERLE≈7.9dB
+23:48:56.653 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:48:57.373 [player] start #3 via codec
+23:48:57.403 [wake] own music back to full (not_own) ERLE≈-0.9dB
+23:48:57.408 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:48:57.600 [player] first buffer playing after 228ms (AEC reference live=true)
+23:48:57.603 [wake] own music ducked −15dB (near-end voice +18.1dB over the echo baseline) ERLE≈-1.3dB
+23:49:01.601 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:49:01.700 [wake] own music back to full (release) ERLE≈5.5dB
+23:49:01.702 [wake] own music ducked −15dB (near-end voice +12.7dB over the echo baseline) ERLE≈5.3dB
+23:49:05.740 [wake] own music back to full (release) ERLE≈4.4dB
+23:49:06.745 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:49:07.065 [wake] own music ducked −15dB (near-end voice +11.0dB over the echo baseline) ERLE≈0.4dB
+23:49:11.139 [wake] own music back to full (release) ERLE≈-0.2dB
+23:49:11.141 [wake] own music ducked −15dB (near-end voice +12.2dB over the echo baseline) ERLE≈-0.3dB
+23:49:11.739 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:49:12.368 [wake] final: name not in 7 guesses (top score 133.03, closest word distance 2) (playback) aec ERLE≈-1dB [voiced -23.1 dBFS, peak -8.9 dBFS, clipped 0.00%] guesses «داره» | «» | «داری» | «نه» | «سه دو»
+23:49:15.238 [wake] own music back to full (release) ERLE≈1.3dB
+23:49:15.239 [wake] own music ducked −15dB (near-end voice +13.0dB over the echo baseline) ERLE≈1.3dB
+23:49:16.754 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:49:16.885 [wake] final: name not in 6 guesses (top score 135.70, closest word distance 3) (playback) aec ERLE≈2dB [voiced -22.1 dBFS, peak -5.0 dBFS, clipped 0.00%] guesses «شاید خصوص» | «که شاید خصوص» | «شورای خصوصی» | «خصوص» | «شش خصوص»
+23:49:19.240 [wake] own music back to full (release) ERLE≈-1.4dB
+23:49:19.243 [wake] own music ducked −15dB (near-end voice +14.1dB over the echo baseline) ERLE≈-1.4dB
+23:49:21.745 [wake] own player started → same source VOICE_RECOGNITION, mic kept open (AEC follows the live reference)
+23:49:22.059 [wake] final: name not in 7 guesses (top score 153.00, closest word distance 3) (playback) aec ERLE≈3dB [voiced -19.2 dBFS, peak -2.8 dBFS, clipped 0.00%] guesses «وقتی» | «» | «اگه وقت شد» | «که» | «تخت»
+23:49:23.340 [wake] own music back to full (release) ERLE≈3.2dB
+23:49:23.342 [wake] own music ducked −15dB (near-end voice +13.6dB over the echo baseline) ERLE≈3.2dB
+23:49:24.446 [wake] final: name not in 7 guesses (top score 62.65, closest word distance 3) (playback) aec ERLE≈3dB [voiced -25.1 dBFS, peak -11.3 dBFS, clipped 0.00%] guesses «چیزیش» | «چی شد» | «شد» | «شهید» | «اسمش»
+23:49:25.540 [wake] own music back to full (not_own) ERLE≈4.7dB
+23:49:25.550 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:49:25.740 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:49:26.818 [wake] final: name not in 5 guesses (top score 78.99, closest word distance 4) aec ERLE≈5dB [voiced -20.5 dBFS, peak -5.0 dBFS, clipped 0.00%] guesses «پیش» | «» | «پیش بود» | «کشتی» | «که»
+23:49:31.975 [wake] final: name not in 7 guesses (top score 207.36, closest word distance 2) aec ERLE≈5dB [voiced -23.0 dBFS, peak -8.5 dBFS, clipped 0.00%] guesses «و کند مشکل یک وقتی زنگ میزنه» | «و کن را واژگون به یک وقتی زنگ میزنه» | «و که را واژگون به یک وقتی زنگ میزنه» | «و کند را واژگون به یک وقتی زنگ میزنه» | «و کن را مشکل یک وقتی زنگ میزنه»
+23:49:37.747 [wake] final: name not in 2 guesses (top score 273.48, closest word distance 2) aec ERLE≈5dB [voiced -24.2 dBFS, peak -10.9 dBFS, clipped 0.00%] guesses «اون هی تایید گرفتن رو از ساوه» | «اون نهایی تایید گرفتن رو از ساوه»
+23:49:44.712 [wake] final: name not in 7 guesses (top score 381.01, closest word distance 3) aec ERLE≈5dB [voiced -25.0 dBFS, peak -13.0 dBFS, clipped 0.00%] guesses «خیلی تایید می‌گیرد این و درستش کن و همچن» | «خیلی تایید میگره این و درستش کن و همچنین» | «خیلی تایید میگیره این و درستش کن و همچنی» | «خیلی تایید میگره اینو درستش کن و همچنین » | «خیلی تایید میگیره اینو درستش کن و همچنین»
+23:49:52.296 [wake] final: name not in 7 guesses (top score 443.22, closest word distance 2) aec ERLE≈5dB [voiced -25.0 dBFS, peak -12.6 dBFS, clipped 0.00%] guesses «نه دو بار داره مینوس فکر می‌کنم من هم دن» | «نه دو بار داره مینوس فکر می‌کنم من هم به» | «نه دو بار داره مینوس فکر می‌کنم من هم با» | «نه دو بار داره مینوس فکر می‌کنم من هم دن» | «نه دو بار داره مینوس فکر می‌کنم منو هم د»
+23:49:59.840 [wake] final: name not in 2 guesses (top score 457.02, closest word distance 2) aec ERLE≈5dB [voiced -22.6 dBFS, peak -8.8 dBFS, clipped 0.00%] guesses «و همچنین آره زنگ نزد گفت انجام دادم ولی » | «و همچنین آره زنگ زد گفت انجام دادم ولی ز»
+23:50:04.777 [wake] final: no result aec ERLE≈5dB
+23:50:09.784 [wake] final: no result aec ERLE≈5dB
+23:50:58.860 [app] wake: playback started (stage-1 sensitivity 100)
+23:50:58.861 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:51:00.089 [player] audio focus change LOSS_TRANSIENT (playing=false, 122714ms after start)
+23:51:02.619 [player] audio focus change GAIN (playing=false, 125247ms after start)
+23:51:02.867 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:51:05.360 [wake] final: name not in 3 guesses (top score 170.51, closest word distance 4) aec ERLE≈5dB [voiced -12.8 dBFS, peak 0.0 dBFS, clipped 0.04%] guesses «» | «نه» | «و»
+23:51:10.275 [wake] final: no result aec ERLE≈5dB
+23:51:26.783 [player] audio focus change LOSS_TRANSIENT (playing=false, 149411ms after start)
+23:51:26.858 [app] wake: playback started (stage-1 sensitivity 100)
+23:51:26.858 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:51:28.427 [wake] energy onset over playback (level=11834 floor=1873) → fresh segment
+23:51:29.232 [player] audio focus change GAIN (playing=false, 151860ms after start)
+23:51:29.396 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:51:29.474 [player] audio focus change LOSS_TRANSIENT (playing=false, 152102ms after start)
+23:51:30.318 [app] wake: playback started (stage-1 sensitivity 100)
+23:51:30.318 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:51:30.487 [player] audio focus change GAIN (playing=false, 153115ms after start)
+23:51:30.500 [wake] final: name not in 7 guesses (top score 52.75, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.7 dBFS, peak 0.0 dBFS, clipped 0.26%] guesses «من دلم میخواد چی» | «من به من دلم میخواد چی» | «من دلم میخواد» | «من به من دلم میخواد» | «من دلم می‌خواد چی»
+23:51:30.640 [player] audio focus change LOSS_TRANSIENT (playing=false, 153268ms after start)
+23:51:31.554 [player] audio focus change GAIN (playing=false, 154182ms after start)
+23:51:32.328 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:51:32.555 [player] audio focus change LOSS_TRANSIENT (playing=false, 155183ms after start)
+23:51:33.319 [app] wake: playback started (stage-1 sensitivity 100)
+23:51:33.319 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:51:33.731 [player] audio focus change GAIN (playing=false, 156359ms after start)
+23:51:33.986 [player] audio focus change LOSS_TRANSIENT (playing=false, 156614ms after start)
+23:51:35.462 [player] audio focus change GAIN (playing=false, 158090ms after start)
+23:51:35.472 [player] audio focus change LOSS_TRANSIENT (playing=false, 158100ms after start)
+23:51:37.600 [player] audio focus change GAIN (playing=false, 160228ms after start)
+23:51:37.643 [player] audio focus change LOSS_TRANSIENT (playing=false, 160271ms after start)
+23:51:40.555 [wake] final: name not in 7 guesses (top score 113.93, closest word distance 3) (playback) aec ERLE≈5dB [voiced -15.4 dBFS, peak 0.0 dBFS, clipped 0.05%] guesses «خواهد شد» | «» | «خوب شد» | «یا نه» | «خب»
+23:51:41.964 [wake] energy onset over playback (level=8637 floor=920) → fresh segment
+23:51:44.825 [wake] final (energy-gated): name not in 7 guesses (top score 82.65, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.21%] guesses «شما که است» | «شما چی است» | «شما که اساسا» | «که است» | «شما است»
+23:51:44.930 [wake] energy onset over playback (level=4794 floor=920) → fresh segment
+23:51:46.625 [player] audio focus change GAIN (playing=false, 169253ms after start)
+23:51:46.679 [player] audio focus change LOSS_TRANSIENT (playing=false, 169307ms after start)
+23:51:47.943 [wake] final (energy-gated): name not in 7 guesses (top score 99.93, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.42%] guesses «به سبک نفر از شانس» | «به سبک نفر از کامل شانس» | «به سبک نفر از کامل شد» | «به سبک نفر از کار شانس» | «به سبک عناصر از شانس»
+23:51:48.251 [wake] energy onset over playback (level=5052 floor=929) → fresh segment
+23:51:49.975 [wake] final: name not in 2 guesses (top score 53.58, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.4 dBFS, peak 0.0 dBFS, clipped 0.35%] guesses «سکوت» | «ساکت»
+23:51:51.077 [wake] final (energy-gated): name not in 7 guesses (top score 47.29, closest word distance 3) (playback) aec ERLE≈5dB [voiced -16.6 dBFS, peak -3.7 dBFS, clipped 0.00%] guesses «آروم اون» | «آروم و نه» | «آروم و» | «آرون» | «رومونه»
+23:51:51.246 [wake] energy onset over playback (level=3299 floor=929) → fresh segment
+23:51:54.015 [wake] final (energy-gated): name not in 2 guesses (top score 100.94, closest word distance 2) (playback) aec ERLE≈5dB [voiced -8.8 dBFS, peak 0.0 dBFS, clipped 0.64%] guesses «پس باید برم سر» | «پس باید برم»
+23:51:54.253 [wake] energy onset over playback (level=7994 floor=929) → fresh segment
+23:51:57.219 [wake] final (energy-gated): name not in 6 guesses (top score 98.77, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.8 dBFS, peak 0.0 dBFS, clipped 1.35%] guesses «رونق رو شکل» | «اونم جور شدنیه» | «چون شخم» | «چون شکلی» | «چون شکل»
+23:51:57.284 [wake] energy onset over playback (level=12584 floor=929) → fresh segment
+23:51:58.809 [wake] final: name not in 3 guesses (top score 53.10, closest word distance 3) (playback) aec ERLE≈5dB [voiced -8.4 dBFS, peak 0.0 dBFS, clipped 0.77%] guesses «سه» | «سی» | «»
+23:52:00.100 [wake] final (energy-gated): name not in 6 guesses (top score 43.34, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.6 dBFS, peak 0.0 dBFS, clipped 1.42%] guesses «آروم» | «آروم شد» | «برو شکر» | «و رو شکر» | «برو»
+23:52:00.256 [wake] energy onset over playback (level=8068 floor=929) → fresh segment
+23:52:02.900 [wake] final: name not in 7 guesses (top score 73.24, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.8 dBFS, peak 0.0 dBFS, clipped 1.37%] guesses «شوش شوش» | «شورش» | «شش شش» | «چون» | «شوش»
+23:52:02.967 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:52:03.271 [wake] energy onset over playback (level=2707 floor=929) → fresh segment
+23:52:06.243 [wake] final (energy-gated): name not in 5 guesses (top score 83.46, closest word distance 3) (playback) aec ERLE≈5dB [voiced -8.2 dBFS, peak 0.0 dBFS, clipped 0.79%] guesses «» | «بله» | «میکنه» | «اون» | «می‌کند»
+23:52:06.280 [wake] energy onset over playback (level=7253 floor=929) → fresh segment
+23:52:09.035 [wake] final (energy-gated): name not in 2 guesses (top score 79.48, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.7 dBFS, peak 0.0 dBFS, clipped 0.40%] guesses «» | «است»
+23:52:09.278 [wake] energy onset over playback (level=7063 floor=929) → fresh segment
+23:52:11.366 [player] audio focus change GAIN (playing=false, 193994ms after start)
+23:52:11.498 [player] audio focus change LOSS_TRANSIENT (playing=false, 194126ms after start)
+23:52:11.994 [wake] final (energy-gated): name not in 2 guesses (top score 84.60, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.23%] guesses «» | «و»
+23:52:12.248 [wake] energy onset over playback (level=4258 floor=929) → fresh segment
+23:52:14.121 [wake] final (energy-gated): name not in 4 guesses (top score 77.70, closest word distance 5) (playback) aec ERLE≈5dB [voiced -16.5 dBFS, peak -4.4 dBFS, clipped 0.00%] guesses «میخوام» | «نمیخوام» | «می‌خوام» | «نمی‌خوام»
+23:52:14.439 [wake] energy onset over playback (level=2661 floor=929) → fresh segment
+23:52:17.260 [player] audio focus change GAIN (playing=false, 199888ms after start)
+23:52:17.597 [wake] final (energy-gated): name not in 7 guesses (top score 93.96, closest word distance 3) (playback) aec ERLE≈5dB [voiced -12.7 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «همه چی خوب انجام داده» | «همه چیز خوب انجام داده» | «همه چی برگردم» | «همه چیز برگردم» | «همه چی خوب انجام داد»
+23:52:17.602 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:52:19.055 [player] audio focus change LOSS_TRANSIENT (playing=false, 201683ms after start)
+23:52:20.487 [app] wake: playback started (stage-1 sensitivity 100)
+23:52:20.488 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:52:23.643 [wake] energy onset over playback (level=7601 floor=2874) → fresh segment
+23:52:26.326 [wake] final (energy-gated): name not in 2 guesses (top score 81.22, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.24%] guesses «شاید» | «شاید نام»
+23:52:28.552 [wake] energy onset over playback (level=7106 floor=3067) → fresh segment
+23:52:30.312 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:52:31.639 [wake] energy onset over playback (level=7455 floor=3265) → fresh segment
+23:52:32.922 [wake] final: name not in 7 guesses (top score 39.75, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.1 dBFS, peak -0.0 dBFS, clipped 0.02%] guesses «وسوسه» | «وسپس» | «از است» | «وسوسه زیر» | «اسب است»
+23:52:34.181 [wake] final (energy-gated): name not in 2 guesses (top score 41.00, closest word distance 4) (playback) aec ERLE≈5dB [voiced -8.3 dBFS, peak 0.0 dBFS, clipped 0.94%] guesses «» | «نه»
+23:52:34.651 [wake] energy onset over playback (level=6051 floor=3265) → fresh segment
+23:52:37.411 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:52:42.262 [player] audio focus change GAIN (playing=false, 224890ms after start)
+23:52:42.440 [wake] final: no result (playback) aec ERLE≈5dB
+23:52:42.519 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:52:52.814 [player] audio focus change LOSS_TRANSIENT (playing=false, 235442ms after start)
+23:52:53.520 [app] wake: playback started (stage-1 sensitivity 100)
+23:52:53.520 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:52:58.569 [wake] energy onset over playback (level=6329 floor=2488) → fresh segment
+23:53:01.256 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:02.979 [wake] energy onset over playback (level=5255 floor=2488) → fresh segment
+23:53:04.005 [wake] final (energy-gated): name not in 3 guesses (top score 46.95, closest word distance 4) (playback) aec ERLE≈5dB [voiced -16.2 dBFS, peak -3.8 dBFS, clipped 0.00%] guesses «و» | «» | «نه»
+23:53:04.451 [wake] energy onset over playback (level=7945 floor=2494) → fresh segment
+23:53:05.262 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:05.968 [wake] energy onset over playback (level=6463 floor=2516) → fresh segment
+23:53:08.414 [wake] final (energy-gated): name not in 2 guesses (top score 81.21, closest word distance 4) (playback) aec ERLE≈5dB [voiced -15.2 dBFS, peak -3.3 dBFS, clipped 0.00%] guesses «» | «و»
+23:53:08.520 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:53:09.046 [player] audio focus change GAIN (playing=false, 251674ms after start)
+23:53:12.791 [player] audio focus change LOSS_TRANSIENT (playing=false, 255419ms after start)
+23:53:13.464 [wake] final: no result aec ERLE≈5dB
+23:53:13.529 [app] wake: playback started (stage-1 sensitivity 100)
+23:53:13.529 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:53:15.674 [wake] energy onset over playback (level=2452 floor=932) → fresh segment
+23:53:18.654 [wake] final (energy-gated): name not in 7 guesses (top score 107.89, closest word distance 3) (playback) aec ERLE≈5dB [voiced -20.9 dBFS, peak -1.9 dBFS, clipped 0.00%] guesses «این این یه ویدیو دکتر مهندس» | «این این یه ویدیو عشق دکتر مهندس» | «این این یه ویدیوی دکتر مهندس» | «این این یه ویدیو دکتر مهندس سلام» | «این این یه ویدیو دکتر مهندس کلمه»
+23:53:19.682 [wake] energy onset over playback (level=2836 floor=855) → fresh segment
+23:53:20.763 [wake] final: name not in 5 guesses (top score 31.36, closest word distance 2) (playback) aec ERLE≈5dB [voiced -15.6 dBFS, peak 0.0 dBFS, clipped 0.01%] guesses «در» | «داد» | «» | «نه» | «اما»
+23:53:22.417 [wake] final (energy-gated): name not in 2 guesses (top score 41.80, closest word distance 4) (playback) aec ERLE≈5dB [voiced -14.5 dBFS, peak -0.0 dBFS, clipped 0.04%] guesses «چشم» | «»
+23:53:22.877 [wake] energy onset over playback (level=2927 floor=855) → fresh segment
+23:53:24.508 [wake] final (energy-gated): name not in 5 guesses (top score 43.19, closest word distance 4) (playback) aec ERLE≈5dB [voiced -20.5 dBFS, peak -5.3 dBFS, clipped 0.00%] guesses «» | «نه» | «قربان» | «دو» | «دکتر»
+23:53:25.357 [wake] energy onset over playback (level=3440 floor=542) → fresh segment
+23:53:26.438 [wake] final: name not in 3 guesses (top score 30.38, closest word distance 3) (playback) aec ERLE≈5dB [voiced -13.3 dBFS, peak -0.5 dBFS, clipped 0.00%] guesses «دفتر» | «در» | «»
+23:53:28.099 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:28.347 [wake] energy onset over playback (level=6360 floor=542) → fresh segment
+23:53:31.125 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:31.354 [wake] energy onset over playback (level=1448 floor=542) → fresh segment
+23:53:34.132 [wake] final (energy-gated): name not in 2 guesses (top score 76.00, closest word distance 4) (playback) aec ERLE≈5dB [voiced -19.2 dBFS, peak -1.9 dBFS, clipped 0.00%] guesses «» | «بله»
+23:53:34.348 [wake] energy onset over playback (level=2999 floor=542) → fresh segment
+23:53:37.106 [wake] final (energy-gated): name not in 2 guesses (top score 79.30, closest word distance 4) (playback) aec ERLE≈5dB [voiced -18.6 dBFS, peak -5.3 dBFS, clipped 0.00%] guesses «» | «هشت»
+23:53:37.345 [wake] energy onset over playback (level=1371 floor=542) → fresh segment
+23:53:40.197 [wake] final (energy-gated): name not in 3 guesses (top score 87.52, closest word distance 4) (playback) aec ERLE≈5dB [voiced -12.1 dBFS, peak -0.1 dBFS, clipped 0.00%] guesses «» | «فقط» | «نه»
+23:53:40.352 [wake] energy onset over playback (level=4656 floor=542) → fresh segment
+23:53:43.202 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:43.346 [wake] energy onset over playback (level=1986 floor=542) → fresh segment
+23:53:44.785 [wake] final: name not in 4 guesses (top score 44.01, closest word distance 4) (playback) aec ERLE≈5dB [voiced -15.4 dBFS, peak -0.3 dBFS, clipped 0.00%] guesses «بد نیست» | «من نیست» | «نیست» | «بدی نیست»
+23:53:46.134 [wake] final (energy-gated): name not in 5 guesses (top score 46.02, closest word distance 4) (playback) aec ERLE≈5dB [voiced -14.2 dBFS, peak -0.4 dBFS, clipped 0.00%] guesses «» | «تو» | «شخص» | «چشم» | «که»
+23:53:46.674 [wake] energy onset over playback (level=3195 floor=542) → fresh segment
+23:53:49.412 [wake] final (energy-gated): name not in 2 guesses (top score 87.87, closest word distance 3) (playback) aec ERLE≈5dB [voiced -17.2 dBFS, peak -0.2 dBFS, clipped 0.00%] guesses «سوسک» | «»
+23:53:49.653 [wake] energy onset over playback (level=2809 floor=542) → fresh segment
+23:53:52.555 [wake] final (energy-gated): name not in 2 guesses (top score 84.03, closest word distance 3) (playback) aec ERLE≈5dB [voiced -18.1 dBFS, peak -1.0 dBFS, clipped 0.00%] guesses «» | «کجا»
+23:53:52.657 [wake] energy onset over playback (level=3850 floor=542) → fresh segment
+23:53:55.426 [wake] final (energy-gated): name not in 2 guesses (top score 84.61, closest word distance 4) (playback) aec ERLE≈5dB [voiced -15.9 dBFS, peak -0.0 dBFS, clipped 0.01%] guesses «» | «چی»
+23:53:55.657 [wake] energy onset over playback (level=2806 floor=542) → fresh segment
+23:53:58.578 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:53:58.645 [wake] energy onset over playback (level=8480 floor=542) → fresh segment
+23:53:59.402 [player] audio focus change GAIN (playing=false, 302030ms after start)
+23:53:59.520 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:54:01.352 [wake] final: name not in 1 guesses (top score 100.84, closest word distance 4) aec ERLE≈5dB [voiced -12.3 dBFS, peak 0.0 dBFS, clipped 0.03%] guesses «یه و»
+23:54:03.680 [player] audio focus change LOSS_TRANSIENT (playing=false, 306308ms after start)
+23:54:04.366 [player] audio focus change GAIN (playing=false, 306994ms after start)
+23:54:05.484 [wake] final: name not in 7 guesses (top score 149.42, closest word distance 2) aec ERLE≈5dB [voiced -13.1 dBFS, peak 0.0 dBFS, clipped 0.14%] guesses «کیا یامان چیه اسم» | «کیاییان اون چیه اسم» | «کیاییان مون چیه اسم» | «کیاییان چیه اسم» | «کیایی اما اون چیه اسم»
+23:54:07.409 [player] audio focus change LOSS_TRANSIENT (playing=false, 310037ms after start)
+23:54:07.526 [app] wake: playback started (stage-1 sensitivity 100)
+23:54:07.526 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:54:07.761 [player] audio focus change GAIN (playing=false, 310389ms after start)
+23:54:08.519 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:54:09.145 [wake] final: name not in 7 guesses (top score 120.34, closest word distance 2) aec ERLE≈5dB [voiced -13.4 dBFS, peak 0.0 dBFS, clipped 0.25%] guesses «یا نه» | «میاد» | «روی آن» | «یالا» | «ریال»
+23:54:10.530 [player] audio focus change LOSS_TRANSIENT (playing=false, 313158ms after start)
+23:54:11.252 [wake] final: name not in 1 guesses (top score 98.90, closest word distance 3) aec ERLE≈5dB [voiced -13.8 dBFS, peak 0.0 dBFS, clipped 0.08%] guesses «اشرف»
+23:54:11.519 [app] wake: playback started (stage-1 sensitivity 100)
+23:54:11.519 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:54:14.447 [player] audio focus change GAIN (playing=false, 317075ms after start)
+23:54:15.539 [app] wake: playback stopped (stage-1 sensitivity 100)
+23:54:18.016 [wake] final: name not in 7 guesses (top score 228.20, closest word distance 2) aec ERLE≈5dB [voiced -10.0 dBFS, peak 0.0 dBFS, clipped 0.32%] guesses «با دانا مورد شده و آن دیگه چی بوده» | «سینما با دانا مورد شده و آن دیگه چی بوده» | «سیما با دانا مورد شده و آن دیگه چی بوده» | «شما با دانا مورد شده و آن دیگه چی بوده» | «و دانا مورد شده و آن دیگه چی بوده»
+23:54:18.145 [player] audio focus change LOSS_TRANSIENT (playing=false, 320773ms after start)
+23:54:19.522 [app] wake: playback started (stage-1 sensitivity 100)
+23:54:19.523 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+23:54:21.856 [wake] final: name not in 7 guesses (top score 108.48, closest word distance 3) (playback) aec ERLE≈5dB [voiced -12.2 dBFS, peak 0.0 dBFS, clipped 0.13%] guesses «همانطور و تجربه شدم» | «همان‌طور و تجربه شدم» | «همانطور که جویا شدم» | «مامان در و تجربه شدم» | «مامان درست جویا شدم»
+23:54:24.004 [wake] final: name not in 1 guesses (top score 46.85, closest word distance 3) (playback) aec ERLE≈5dB [voiced -8.4 dBFS, peak 0.0 dBFS, clipped 0.78%] guesses «شاید»
+23:54:27.764 [wake] energy onset over playback (level=13421 floor=4537) → fresh segment
+23:54:29.217 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:54:33.932 [wake] final: name not in 7 guesses (top score 110.85, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.6 dBFS, peak 0.0 dBFS, clipped 0.24%] guesses «ساعت سی هشت سیاسی که نه» | «ساعت سی هشت سیاسی که ممکن است» | «ساعت هشت سی و نه» | «ساعت سی هشت سی و نه» | «ساعت سی هشت یا سی و نه»
+23:54:35.649 [wake] final: name not in 1 guesses (top score 44.18, closest word distance 3) (playback) aec ERLE≈5dB [voiced -10.3 dBFS, peak 0.0 dBFS, clipped 0.16%] guesses «عشق ممنوع بشه»
+23:54:49.897 [wake] final: name not in 7 guesses (top score 183.86, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.2 dBFS, peak 0.0 dBFS, clipped 0.41%] guesses «ناسا و و نوشته کسی میان شرایط نوری» | «ناسا و دمشق کسی میان شرایط نوری» | «ناسا و و مثل کسی میان شرایط نوری» | «ناسا و و نوشته کسی نیاز شرایط نوری» | «ناسا و دمشق کسی نیاز شرایط نوری»
+23:54:51.072 [wake] energy onset over playback (level=14100 floor=4654) → fresh segment
+23:54:53.370 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:54:54.444 [wake] energy onset over playback (level=7702 floor=3412) → fresh segment
+23:54:55.138 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:54:55.396 [wake] energy onset over playback (level=9511 floor=3412) → fresh segment
+23:54:58.226 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:54:58.429 [wake] energy onset over playback (level=9927 floor=3412) → fresh segment
+23:55:01.061 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:55:01.611 [wake] energy onset over playback (level=8387 floor=3412) → fresh segment
+23:55:04.023 [wake] final: name not in 2 guesses (top score 64.77, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.27%] guesses «چه» | «چی»
+23:55:04.474 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:55:06.335 [wake] energy onset over playback (level=6641 floor=3486) → fresh segment
+23:55:09.110 [wake] final (energy-gated): name not in 2 guesses (top score 76.94, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.0 dBFS, peak 0.0 dBFS, clipped 0.20%] guesses «چی» | «»
+23:55:09.529 [wake] energy onset over playback (level=7068 floor=3486) → fresh segment
+23:55:11.241 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:55:11.456 [wake] energy onset over playback (level=12298 floor=3486) → fresh segment
+23:55:12.056 [wake] final (energy-gated): name not in 6 guesses (top score 34.93, closest word distance 3) (playback) aec ERLE≈5dB [voiced -8.1 dBFS, peak 0.0 dBFS, clipped 0.79%] guesses «وی» | «» | «سه» | «به» | «هی»
+23:55:14.132 [wake] final: name not in 5 guesses (top score 70.36, closest word distance 2) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.43%] guesses «نباش خیلی کرد» | «نباش خیلی کمک کرد» | «نباش خیلی کار کرد» | «نباش خیلی خواهد کرد» | «نباش خیلی کم است»
+23:55:17.715 [wake] energy onset over playback (level=9030 floor=4629) → fresh segment
+23:55:20.468 [wake] final (energy-gated): name not in 2 guesses (top score 69.16, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.4 dBFS, peak 0.0 dBFS, clipped 0.65%] guesses «» | «نیست»
+23:55:20.707 [wake] energy onset over playback (level=11024 floor=4629) → fresh segment
+23:55:22.311 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:55:32.611 [wake] final: no result (playback) aec ERLE≈5dB
+23:55:36.744 [wake] energy onset over playback (level=14555 floor=6640) → fresh segment
+23:55:37.964 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:55:43.104 [wake] final: no result (playback) aec ERLE≈5dB
+23:55:52.067 [wake] final: name not in 1 guesses (top score 99.22, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.09%] guesses «چی»
+23:55:54.455 [wake] energy onset over playback (level=8200 floor=3402) → fresh segment
+23:55:55.993 [wake] final (energy-gated): name not in 7 guesses (top score 67.58, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.71%] guesses «امشب شب یلداست میگیره» | «امشب شب یلدا سیره» | «شب شب یلداست میگیره» | «امشب شب یلدا میگیره» | «امشب شب یلداست می‌گیره»
+23:56:01.437 [wake] final: name not in 1 guesses (top score 157.60, closest word distance 5) (playback) aec ERLE≈5dB [voiced -13.0 dBFS, peak 0.0 dBFS, clipped 0.21%] guesses «بفرمایید»
+23:56:02.506 [wake] energy onset over playback (level=7403 floor=937) → fresh segment
+23:56:04.820 [wake] final: name not in 2 guesses (top score 94.17, closest word distance 4) (playback) aec ERLE≈5dB [voiced -13.1 dBFS, peak 0.0 dBFS, clipped 0.02%] guesses «محمد علیزاده دزدی کردی» | «محمد علیزاده دزدی کردیم»
+23:56:05.233 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:05.502 [wake] energy onset over playback (level=3120 floor=937) → fresh segment
+23:56:07.040 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:07.306 [wake] energy onset over playback (level=5737 floor=937) → fresh segment
+23:56:09.649 [wake] final: name not in 3 guesses (top score 68.13, closest word distance 2) (playback) aec ERLE≈5dB [voiced -13.4 dBFS, peak 0.0 dBFS, clipped 0.04%] guesses «چرا گوش کن» | «چرا فروشگاه» | «چرا»
+23:56:10.014 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:10.297 [wake] energy onset over playback (level=6984 floor=937) → fresh segment
+23:56:13.098 [wake] final (energy-gated): name not in 7 guesses (top score 104.93, closest word distance 2) (playback) aec ERLE≈5dB [voiced -10.3 dBFS, peak 0.0 dBFS, clipped 0.27%] guesses «مگه سه تا بچه» | «مگه سنگ تا سه بچه» | «اگه سه تا بچه» | «اگه سنگ تا سه بچه» | «مگه سنگ تا بچه»
+23:56:13.656 [wake] energy onset over playback (level=6724 floor=513) → fresh segment
+23:56:16.346 [wake] final (energy-gated): name not in 2 guesses (top score 78.13, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.20%] guesses «» | «چی»
+23:56:16.595 [wake] energy onset over playback (level=8091 floor=513) → fresh segment
+23:56:19.351 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:19.610 [wake] energy onset over playback (level=5140 floor=513) → fresh segment
+23:56:22.437 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:22.612 [wake] energy onset over playback (level=4066 floor=513) → fresh segment
+23:56:25.673 [wake] final (energy-gated): name not in 7 guesses (top score 104.16, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.49%] guesses «چی بگویم چه خبر تو شاید شما کمک کند» | «چی بگویم چه خبر تو شرایط میخوام کمی» | «چی بگویم چه خبر تو شایسته و سوم کمی» | «چی بگویم چه خبر تو شایسته و خونه کمی» | «چی بگویم چه خبر تو شاید شما کمک کنیم»
+23:56:25.709 [wake] energy onset over playback (level=7528 floor=513) → fresh segment
+23:56:28.411 [wake] final (energy-gated): name not in 4 guesses (top score 82.36, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.7 dBFS, peak 0.0 dBFS, clipped 0.20%] guesses «چی» | «» | «چون» | «چه»
+23:56:28.657 [wake] energy onset over playback (level=2219 floor=513) → fresh segment
+23:56:31.439 [wake] final (energy-gated): name not in 7 guesses (top score 93.03, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.2 dBFS, peak 0.0 dBFS, clipped 1.59%] guesses «سکس» | «سبز» | «» | «سپس» | «سکس است»
+23:56:31.660 [wake] energy onset over playback (level=12480 floor=513) → fresh segment
+23:56:34.414 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:34.657 [wake] energy onset over playback (level=8359 floor=513) → fresh segment
+23:56:37.391 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:37.667 [wake] energy onset over playback (level=11282 floor=513) → fresh segment
+23:56:40.387 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:40.699 [wake] energy onset over playback (level=13073 floor=513) → fresh segment
+23:56:43.519 [wake] final (energy-gated): name not in 2 guesses (top score 81.88, closest word distance 2) (playback) aec ERLE≈5dB [voiced -7.4 dBFS, peak 0.0 dBFS, clipped 1.17%] guesses «» | «سر»
+23:56:43.673 [wake] energy onset over playback (level=8623 floor=513) → fresh segment
+23:56:46.701 [wake] final (energy-gated): name not in 7 guesses (top score 93.06, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.0 dBFS, peak 0.0 dBFS, clipped 0.69%] guesses «رقص شمشیر» | «رقص رقص انرژی و» | «رقص سنجی و» | «رقص شمشیر و» | «رقص شنیدی»
+23:56:46.737 [wake] energy onset over playback (level=2881 floor=513) → fresh segment
+23:56:49.600 [wake] final (energy-gated): name not in 5 guesses (top score 85.86, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.8 dBFS, peak 0.0 dBFS, clipped 0.24%] guesses «باشه» | «شد» | «» | «چی» | «زود باش»
+23:56:49.695 [wake] energy onset over playback (level=15167 floor=513) → fresh segment
+23:56:52.415 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:52.730 [wake] energy onset over playback (level=8029 floor=513) → fresh segment
+23:56:55.494 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:56:56.712 [wake] energy onset over playback (level=13674 floor=720) → fresh segment
+23:56:59.710 [wake] final (energy-gated): name not in 5 guesses (top score 75.36, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.4 dBFS, peak 0.0 dBFS, clipped 0.12%] guesses «جایزه بگیر» | «زندگی» | «اگه» | «وی» | «»
+23:56:59.743 [wake] energy onset over playback (level=5453 floor=720) → fresh segment
+23:57:02.438 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:02.707 [wake] energy onset over playback (level=3660 floor=720) → fresh segment
+23:57:05.623 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:05.713 [wake] energy onset over playback (level=6738 floor=720) → fresh segment
+23:57:07.951 [wake] final: name not in 7 guesses (top score 67.78, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.9 dBFS, peak 0.0 dBFS, clipped 0.06%] guesses «ببینید» | «ببینین» | «ببین» | «ببینیم» | «ببینی»
+23:57:08.506 [wake] final (energy-gated): name not in 1 guesses (top score 20.30, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak -0.1 dBFS, clipped 0.04%] guesses «نیست»
+23:57:08.706 [wake] energy onset over playback (level=4362 floor=720) → fresh segment
+23:57:11.596 [wake] final (energy-gated): name not in 7 guesses (top score 94.18, closest word distance 2) (playback) aec ERLE≈5dB [voiced -11.0 dBFS, peak 0.0 dBFS, clipped 0.04%] guesses «بیشتری صرف کنیم برای کوچک» | «بیشتری صرف کنیم برای کوچکی» | «بیشتری صرف کنیم برای سر کوچک» | «بیشتری صرف کنیم بره سر کوچک» | «بیشتری صرف کنیم برای سر کوچکی»
+23:57:11.699 [wake] energy onset over playback (level=1441 floor=720) → fresh segment
+23:57:14.439 [wake] final (energy-gated): name not in 2 guesses (top score 87.74, closest word distance 4) (playback) aec ERLE≈5dB [voiced -11.4 dBFS, peak 0.0 dBFS, clipped 0.06%] guesses «» | «نه»
+23:57:14.724 [wake] energy onset over playback (level=5592 floor=720) → fresh segment
+23:57:17.246 [wake] final: name not in 2 guesses (top score 69.57, closest word distance 3) (playback) aec ERLE≈5dB [voiced -12.1 dBFS, peak -0.0 dBFS, clipped 0.01%] guesses «همسر رفقا» | «همسرم رفقا»
+23:57:17.411 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:17.740 [wake] energy onset over playback (level=6994 floor=720) → fresh segment
+23:57:20.429 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:20.738 [wake] energy onset over playback (level=5026 floor=720) → fresh segment
+23:57:23.442 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:23.702 [wake] energy onset over playback (level=3536 floor=720) → fresh segment
+23:57:26.503 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:26.733 [wake] energy onset over playback (level=3140 floor=720) → fresh segment
+23:57:29.414 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:29.732 [wake] energy onset over playback (level=5969 floor=720) → fresh segment
+23:57:32.487 [wake] final (energy-gated): name not in 1 guesses (top score 93.37, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.0 dBFS, peak 0.0 dBFS, clipped 0.21%] guesses «سلام»
+23:57:32.723 [wake] energy onset over playback (level=7993 floor=720) → fresh segment
+23:57:35.686 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:35.736 [wake] energy onset over playback (level=6260 floor=720) → fresh segment
+23:57:37.355 [wake] final: name not in 6 guesses (top score 50.46, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.39%] guesses «که» | «شش که» | «شش» | «چی» | «»
+23:57:38.445 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:38.704 [wake] energy onset over playback (level=1420 floor=720) → fresh segment
+23:57:40.376 [wake] final: name not in 7 guesses (top score 46.38, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.5 dBFS, peak 0.0 dBFS, clipped 0.41%] guesses «کیک» | «کلیک» | «که» | «کیک را» | «کسی که»
+23:57:41.475 [wake] final (energy-gated): name not in 2 guesses (top score 40.45, closest word distance 4) (playback) aec ERLE≈5dB [voiced -8.1 dBFS, peak 0.0 dBFS, clipped 0.79%] guesses «کسی» | «چه کسی»
+23:57:41.716 [wake] energy onset over playback (level=3977 floor=720) → fresh segment
+23:57:44.741 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:44.796 [wake] energy onset over playback (level=8658 floor=720) → fresh segment
+23:57:48.206 [wake] final (energy-gated): name not in 4 guesses (top score 74.74, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.31%] guesses «بس کن» | «داشت» | «از» | «»
+23:57:48.262 [wake] energy onset over playback (level=7234 floor=720) → fresh segment
+23:57:49.417 [wake] final: name not in 4 guesses (top score 32.00, closest word distance 3) (playback) aec ERLE≈5dB [voiced -10.7 dBFS, peak 0.0 dBFS, clipped 0.13%] guesses «خانم هاست» | «بله خانم هاست» | «من خانم هاست» | «من»
+23:57:50.534 [wake] final: name not in 5 guesses (top score 26.31, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.3 dBFS, peak 0.0 dBFS, clipped 0.10%] guesses «بکش» | «به بکش» | «به چی» | «بکشه» | «که»
+23:57:50.932 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:51.201 [wake] energy onset over playback (level=6936 floor=720) → fresh segment
+23:57:53.915 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:54.241 [wake] energy onset over playback (level=7322 floor=720) → fresh segment
+23:57:56.928 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:57:57.238 [wake] energy onset over playback (level=12644 floor=720) → fresh segment
+23:57:59.948 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:00.203 [wake] energy onset over playback (level=10425 floor=720) → fresh segment
+23:58:02.958 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:03.206 [wake] energy onset over playback (level=13066 floor=720) → fresh segment
+23:58:05.934 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:06.206 [wake] energy onset over playback (level=8059 floor=720) → fresh segment
+23:58:08.970 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:09.210 [wake] energy onset over playback (level=5289 floor=720) → fresh segment
+23:58:11.982 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:12.204 [wake] energy onset over playback (level=5985 floor=720) → fresh segment
+23:58:14.923 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:15.206 [wake] energy onset over playback (level=6139 floor=720) → fresh segment
+23:58:17.916 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:18.206 [wake] energy onset over playback (level=9481 floor=720) → fresh segment
+23:58:20.950 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:21.208 [wake] energy onset over playback (level=6681 floor=720) → fresh segment
+23:58:23.929 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:24.211 [wake] energy onset over playback (level=12716 floor=720) → fresh segment
+23:58:26.924 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:27.201 [wake] energy onset over playback (level=7381 floor=720) → fresh segment
+23:58:29.917 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:30.210 [wake] energy onset over playback (level=9950 floor=720) → fresh segment
+23:58:32.929 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:33.205 [wake] energy onset over playback (level=11910 floor=720) → fresh segment
+23:58:35.921 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:36.195 [wake] energy onset over playback (level=1928 floor=720) → fresh segment
+23:58:38.934 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:39.231 [wake] energy onset over playback (level=4257 floor=720) → fresh segment
+23:58:42.080 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:58:42.199 [wake] energy onset over playback (level=11753 floor=720) → fresh segment
+23:58:44.960 [wake] final (energy-gated): name not in 6 guesses (top score 87.54, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.45%] guesses «سیصد» | «تیتر» | «ساعتی» | «سیطرۀ» | «سیتاک»
+23:58:45.202 [wake] energy onset over playback (level=4398 floor=720) → fresh segment
+23:58:47.995 [wake] final (energy-gated): name not in 2 guesses (top score 98.84, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.41%] guesses «محمد طاهری» | «سکس محمد طاهری»
+23:58:48.534 [wake] energy onset over playback (level=4803 floor=720) → fresh segment
+23:58:51.446 [wake] final (energy-gated): name not in 7 guesses (top score 121.69, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.5 dBFS, peak 0.0 dBFS, clipped 0.09%] guesses «نیاز جنسی که داشت و هر پسری می‌کنیم» | «نیاز جنسی کلاس و هر پسری می‌کنیم» | «نیاز جنسی که است و هر پسری می‌کنیم» | «نیاز جنسی که هر پسری می‌کنیم» | «نیاز جنسی که داشت و هر پسری می‌کنی»
+23:58:51.530 [wake] energy onset over playback (level=4578 floor=720) → fresh segment
+23:58:53.041 [wake] final: name not in 2 guesses (top score 48.79, closest word distance 5) (playback) aec ERLE≈5dB [voiced -13.5 dBFS, peak -0.0 dBFS, clipped 0.00%] guesses «برچسب‌ها» | «برچسب»
+23:58:54.398 [wake] final (energy-gated): name not in 7 guesses (top score 33.96, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.5 dBFS, peak 0.0 dBFS, clipped 0.29%] guesses «کمی» | «کنی» | «این کمی» | «این کیه» | «این کنی»
+23:58:54.504 [wake] energy onset over playback (level=3776 floor=720) → fresh segment
+23:58:57.298 [wake] final (energy-gated): name not in 7 guesses (top score 90.90, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.12%] guesses «موضوع اینه که میمیره» | «موضوع اینه که می‌میری» | «اینک نمی‌میری» | «موضوع اینه که می‌میره» | «اینک میمیره»
+23:58:57.519 [wake] energy onset over playback (level=9555 floor=720) → fresh segment
+23:58:58.915 [wake] final: name not in 5 guesses (top score 45.64, closest word distance 4) (playback) aec ERLE≈5dB [voiced -13.0 dBFS, peak -0.0 dBFS, clipped 0.02%] guesses «خیلی خوش اومدی» | «تو خیلی خوش اومدی» | «خوش اومدی» | «خیلی خوش اومدین» | «تو خیلی خوش اومدین»
+23:59:00.216 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:00.499 [wake] energy onset over playback (level=2154 floor=720) → fresh segment
+23:59:03.268 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:03.500 [wake] energy onset over playback (level=3825 floor=720) → fresh segment
+23:59:06.238 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:06.533 [wake] energy onset over playback (level=3262 floor=720) → fresh segment
+23:59:09.224 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:09.503 [wake] energy onset over playback (level=1621 floor=720) → fresh segment
+23:59:10.417 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:11.849 [wake] energy onset over playback (level=5715 floor=918) → fresh segment
+23:59:14.561 [wake] final (energy-gated): name not in 2 guesses (top score 74.91, closest word distance 3) (playback) aec ERLE≈5dB [voiced -16.8 dBFS, peak -0.4 dBFS, clipped 0.00%] guesses «» | «عرضه»
+23:59:14.836 [wake] energy onset over playback (level=6204 floor=918) → fresh segment
+23:59:17.522 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:17.815 [wake] energy onset over playback (level=4565 floor=918) → fresh segment
+23:59:20.635 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:20.805 [wake] energy onset over playback (level=3956 floor=918) → fresh segment
+23:59:23.560 [wake] final (energy-gated): name not in 7 guesses (top score 134.11, closest word distance 4) (playback) aec ERLE≈5dB [voiced -13.9 dBFS, peak 0.0 dBFS, clipped 0.03%] guesses «تو که خودت میدونی» | «تو که خودت می‌دونی» | «تو چه خودت میدونی» | «تو خودت میدونی» | «خودت میدونی»
+23:59:23.809 [wake] energy onset over playback (level=5615 floor=918) → fresh segment
+23:59:26.435 [wake] final: name not in 2 guesses (top score 114.46, closest word distance 4) (playback) aec ERLE≈5dB [voiced -11.0 dBFS, peak 0.0 dBFS, clipped 0.30%] guesses «شادکام چیکار کرده» | «چه شادکام چیکار کرده»
+23:59:26.578 [wake] final (energy-gated): name not in 6 guesses (top score 12.68, closest word distance 3) (playback) aec ERLE≈5dB [voiced -20.9 dBFS, peak -5.9 dBFS, clipped 0.00%] guesses «بدم» | «عدم» | «زدم» | «» | «دادم»
+23:59:26.822 [wake] energy onset over playback (level=4181 floor=918) → fresh segment
+23:59:29.594 [wake] final (energy-gated): name not in 7 guesses (top score 131.83, closest word distance 2) (playback) aec ERLE≈5dB [voiced -10.6 dBFS, peak 0.0 dBFS, clipped 0.29%] guesses «میاد ازت دارم سنگه کاش می‌شد» | «میاد ازت دارم سنگه کاش» | «میاد از هم دارم سنگه کاش می‌شد» | «میاد ازت دارم سنگ کاش می‌شد» | «میاد ازت دارم سنگه کاشت»
+23:59:29.818 [wake] energy onset over playback (level=4826 floor=918) → fresh segment
+23:59:32.581 [wake] final (energy-gated): name not in 4 guesses (top score 149.02, closest word distance 2) (playback) aec ERLE≈5dB [voiced -7.9 dBFS, peak 0.0 dBFS, clipped 0.98%] guesses «چون جرم سرقت این سنگ زنی نصفش» | «چرا جرم سرقت این سنگ زنی نصفش» | «چون جرم سرقت این سنگ زنی نصف» | «چرا جرم سرقت این سنگ زنی نصف»
+23:59:32.811 [wake] energy onset over playback (level=3771 floor=918) → fresh segment
+23:59:35.658 [wake] final (energy-gated): name not in 7 guesses (top score 109.10, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.1 dBFS, peak 0.0 dBFS, clipped 0.53%] guesses «وی شرقی ایران سلام صبح بخیر» | «بیشتری سلام صبح بخیر» | «بی‌تابی می‌ری سلام صبح بخیر» | «شرقی ایران سلام صبح بخیر» | «بیشتری اینم سلام صبح بخیر»
+23:59:35.824 [wake] energy onset over playback (level=7145 floor=918) → fresh segment
+23:59:38.637 [wake] final (energy-gated): name not in 7 guesses (top score 115.39, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.2 dBFS, peak 0.0 dBFS, clipped 0.16%] guesses «که اگر سنگ امین خیابان شد» | «که اگر این سنگ امین خیابان شد» | «که اگر سنگ امین خیابون شد» | «که اگر این سنگ امین خیابون شد» | «که اگر سنگ امنیم خیابان شد»
+23:59:38.817 [wake] energy onset over playback (level=6244 floor=918) → fresh segment
+23:59:41.799 [wake] final (energy-gated): name not in 7 guesses (top score 101.08, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.58%] guesses «محققان غریبه اساسنامه» | «محققان غریبه اساسنامه سر» | «محققان غریبه اساسنامه صبح» | «کاروان غریبه اساسنامه» | «محققان غریق اساسنامه»
+23:59:42.624 [wake] energy onset over playback (level=4234 floor=860) → fresh segment
+23:59:44.457 [wake] final (energy-gated): name not in 1 guesses (top score 97.29, closest word distance 3) (playback) aec ERLE≈5dB [voiced -10.0 dBFS, peak 0.0 dBFS, clipped 0.31%] guesses «دوست داشتن زیاد است»
+23:59:44.811 [wake] energy onset over playback (level=2125 floor=850) → fresh segment
+23:59:47.715 [wake] final (energy-gated): name not in 7 guesses (top score 126.13, closest word distance 2) (playback) aec ERLE≈5dB [voiced -9.9 dBFS, peak 0.0 dBFS, clipped 0.42%] guesses «میدونی چرا شمعی نه سولاریوم است» | «می‌دونی چرا شمعی نه سولاریوم است» | «وی بیان چرا شمعی نه سولاریوم است» | «میدونی چرا شمعی نه از غلامیان است» | «میدونی چرا شمعی نه سولونیوس است»
+23:59:47.804 [wake] energy onset over playback (level=9628 floor=850) → fresh segment
+23:59:50.608 [wake] final (energy-gated): name not in 6 guesses (top score 133.37, closest word distance 2) (playback) aec ERLE≈5dB [voiced -12.6 dBFS, peak 0.0 dBFS, clipped 0.10%] guesses «سه انگار سرت پریده» | «سفته انگار سرت پریده» | «سه هفته انگار سرت پریده» | «صفحه انگار سرت پریده» | «سه هنگام از سرت پریده»
+23:59:50.904 [wake] energy onset over playback (level=3857 floor=850) → fresh segment
+23:59:53.461 [wake] final: name not in 5 guesses (top score 99.39, closest word distance 3) (playback) aec ERLE≈5dB [voiced -9.6 dBFS, peak 0.0 dBFS, clipped 0.45%] guesses «حالم خوش نیست» | «خوش نیست» | «این میان خوش نیست» | «این خوش نیست» | «این حالم خوش نیست»
+23:59:53.696 [wake] final (energy-gated): name not in 6 guesses (top score 11.47, closest word distance 2) (playback) aec ERLE≈5dB [voiced -14.5 dBFS, peak -3.2 dBFS, clipped 0.00%] guesses «نداره» | «در» | «» | «به نظر» | «نظر»
+23:59:53.945 [wake] energy onset over playback (level=8956 floor=850) → fresh segment
+23:59:54.723 [wake] final (energy-gated): name not in 1 guesses (top score 56.11, closest word distance 5) (playback) aec ERLE≈5dB [voiced -11.8 dBFS, peak 0.0 dBFS, clipped 0.02%] guesses «دلیلش»
+23:59:55.646 [wake] energy onset over playback (level=7046 floor=850) → fresh segment
+23:59:57.570 [wake] final: name not in 7 guesses (top score 79.96, closest word distance 4) (playback) aec ERLE≈5dB [voiced -12.4 dBFS, peak 0.0 dBFS, clipped 0.12%] guesses «به افتخار شد» | «افتخار شد» | «به افتخار شو» | «به افتخار شون» | «افتخار شو»
+23:59:58.360 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+23:59:58.902 [wake] energy onset over playback (level=5834 floor=860) → fresh segment
+00:00:00.627 [wake] final: name not in 3 guesses (top score 53.48, closest word distance 4) (playback) aec ERLE≈5dB [voiced -10.8 dBFS, peak 0.0 dBFS, clipped 0.30%] guesses «تو» | «توش» | «»
+00:00:01.630 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:01.900 [wake] energy onset over playback (level=4554 floor=860) → fresh segment
+00:00:04.650 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:04.907 [wake] energy onset over playback (level=3048 floor=860) → fresh segment
+00:00:07.686 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:07.907 [wake] energy onset over playback (level=2672 floor=860) → fresh segment
+00:00:10.631 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:10.905 [wake] energy onset over playback (level=3809 floor=860) → fresh segment
+00:00:13.687 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:13.898 [wake] energy onset over playback (level=7185 floor=860) → fresh segment
+00:00:16.668 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:16.905 [wake] energy onset over playback (level=2539 floor=860) → fresh segment
+00:00:19.637 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:19.899 [wake] energy onset over playback (level=9737 floor=860) → fresh segment
+00:00:22.647 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:22.947 [wake] energy onset over playback (level=4843 floor=860) → fresh segment
+00:00:25.619 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:25.936 [wake] energy onset over playback (level=4615 floor=860) → fresh segment
+00:00:28.672 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:28.928 [wake] energy onset over playback (level=3172 floor=860) → fresh segment
+00:00:31.660 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:32.002 [wake] energy onset over playback (level=3628 floor=877) → fresh segment
+00:00:34.713 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:35.043 [wake] energy onset over playback (level=9483 floor=877) → fresh segment
+00:00:37.731 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:38.041 [wake] energy onset over playback (level=3855 floor=877) → fresh segment
+00:00:40.717 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:41.043 [wake] energy onset over playback (level=7808 floor=877) → fresh segment
+00:00:43.755 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:44.008 [wake] energy onset over playback (level=4145 floor=877) → fresh segment
+00:00:46.754 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:47.003 [wake] energy onset over playback (level=4389 floor=877) → fresh segment
+00:00:49.727 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:50.049 [wake] energy onset over playback (level=3971 floor=877) → fresh segment
+00:00:51.932 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:52.238 [wake] energy onset over playback (level=6943 floor=877) → fresh segment
+00:00:54.923 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:55.210 [wake] energy onset over playback (level=7263 floor=877) → fresh segment
+00:00:57.987 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:00:58.238 [wake] energy onset over playback (level=4155 floor=877) → fresh segment
+00:00:58.793 [player] audio focus change GAIN (playing=false, 721421ms after start)
+00:00:59.456 [app] wake: playback stopped (stage-1 sensitivity 100)
+00:01:43.247 [wake] final: no result aec ERLE≈5dB
+00:01:48.215 [wake] final: no result aec ERLE≈5dB
+00:01:53.200 [wake] final: no result aec ERLE≈5dB
+00:02:12.169 [player] audio focus change LOSS_TRANSIENT (playing=false, 794797ms after start)
+00:02:12.279 [app] wake: playback started (stage-1 sensitivity 100)
+00:02:12.280 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+00:02:15.509 [wake] energy onset over playback (level=7722 floor=3839) → fresh segment
+00:02:18.070 [wake] final (energy-gated): name not in 7 guesses (top score 65.80, closest word distance 2) (playback) aec ERLE≈5dB [voiced -11.7 dBFS, peak 0.0 dBFS, clipped 0.13%] guesses «این یارو هم ببینید» | «این یارو هم ببینیم» | «این یارو با هم ببینیم» | «این یارو باهم ببینیم» | «این یه رو هم ببینید»
+00:02:19.068 [wake] energy onset over playback (level=9076 floor=3823) → fresh segment
+00:02:21.818 [wake] final (energy-gated): name not in 3 guesses (top score 78.66, closest word distance 3) (playback) aec ERLE≈5dB [voiced -8.9 dBFS, peak 0.0 dBFS, clipped 0.67%] guesses «» | «سکس» | «سی»
+00:02:22.417 [wake] energy onset over playback (level=10433 floor=3949) → fresh segment
+00:02:23.938 [wake] final (energy-gated): name not in 7 guesses (top score 64.21, closest word distance 2) (playback) aec ERLE≈5dB [voiced -7.4 dBFS, peak 0.0 dBFS, clipped 1.47%] guesses «سایت رسمی و نه» | «رسمی و نه» | «سایت رسمی و» | «سایت رسمی نه» | «باید رسمی و نه»
+00:02:30.862 [wake] energy onset over playback (level=10526 floor=4716) → fresh segment
+00:02:33.568 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:02:33.865 [wake] energy onset over playback (level=9446 floor=4716) → fresh segment
+00:02:36.651 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:02:37.076 [wake] energy onset over playback (level=9000 floor=4748) → fresh segment
+00:02:39.872 [wake] final (energy-gated): name not in 3 guesses (top score 74.05, closest word distance 4) (playback) aec ERLE≈5dB [voiced -7.2 dBFS, peak 0.0 dBFS, clipped 1.42%] guesses «چه» | «چی» | «چی شد»
+00:02:40.082 [wake] energy onset over playback (level=14180 floor=4748) → fresh segment
+00:02:41.791 [wake] final (energy-gated): name not in 2 guesses (top score 59.58, closest word distance 4) (playback) aec ERLE≈5dB [voiced -8.8 dBFS, peak 0.0 dBFS, clipped 0.49%] guesses «» | «وی»
+00:02:42.071 [wake] energy onset over playback (level=9195 floor=4748) → fresh segment
+00:02:44.793 [wake] final (energy-gated): name not in 2 guesses (top score 91.28, closest word distance 4) (playback) aec ERLE≈5dB [voiced -7.7 dBFS, peak 0.0 dBFS, clipped 0.95%] guesses «چی» | «»
+00:02:45.284 [wake] energy onset over playback (level=9142 floor=4980) → fresh segment
+00:02:46.982 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:02:47.171 [wake] energy onset over playback (level=14727 floor=4980) → fresh segment
+00:02:49.887 [wake] final (energy-gated): name not in 2 guesses (top score 89.89, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.2 dBFS, peak 0.0 dBFS, clipped 1.56%] guesses «» | «سه»
+00:02:55.368 [wake] final: name not in 7 guesses (top score 118.91, closest word distance 3) (playback) aec ERLE≈5dB [voiced -7.9 dBFS, peak 0.0 dBFS, clipped 0.85%] guesses «هیچ تو» | «هیچ دو» | «هیچ تا» | «هیچ داد» | «هیچ دور شدیم»
+00:02:59.481 [wake] energy onset over playback (level=10296 floor=4086) → fresh segment
+00:03:02.189 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:02.471 [wake] energy onset over playback (level=13091 floor=4086) → fresh segment
+00:03:05.180 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:05.467 [wake] energy onset over playback (level=9244 floor=4086) → fresh segment
+00:03:08.184 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:08.497 [wake] energy onset over playback (level=10644 floor=4086) → fresh segment
+00:03:11.321 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:11.467 [wake] energy onset over playback (level=10419 floor=4086) → fresh segment
+00:03:12.119 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:12.572 [wake] energy onset over playback (level=8447 floor=4086) → fresh segment
+00:03:13.373 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:03:16.655 [app] wake: playback stopped (stage-1 sensitivity 100)
+00:03:16.887 [player] audio focus change GAIN (playing=false, 859515ms after start)
+00:03:18.596 [wake] final: no result aec ERLE≈5dB
+00:04:14.139 [wake] final: no result aec ERLE≈5dB
+00:04:19.076 [wake] final: no result aec ERLE≈5dB
+00:04:43.722 [player] audio focus change LOSS_TRANSIENT (playing=false, 946350ms after start)
+00:04:44.638 [app] wake: playback started (stage-1 sensitivity 100)
+00:04:44.638 [wake] other playback without echo reference → energy-gated segmentation (limitation: no AEC for other apps)
+00:05:14.581 [wake] final: no result (playback) aec ERLE≈5dB
+00:05:19.570 [wake] final: no result (playback) aec ERLE≈5dB
+00:05:24.562 [wake] final: no result (playback) aec ERLE≈5dB
+00:05:33.888 [wake] energy onset over playback (level=14091 floor=3830) → fresh segment
+00:05:35.205 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:05:35.571 [wake] energy onset over playback (level=11973 floor=3559) → fresh segment
+00:05:36.295 [wake] final (energy-gated): name not in 2 guesses (top score 41.98, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.5 dBFS, peak 0.0 dBFS, clipped 0.47%] guesses «چی شد» | «چی»
+00:05:36.772 [wake] energy onset over playback (level=12325 floor=3521) → fresh segment
+00:05:37.921 [wake] final (energy-gated): name not in 3 guesses (top score 36.98, closest word distance 4) (playback) aec ERLE≈5dB [voiced -9.8 dBFS, peak 0.0 dBFS, clipped 0.37%] guesses «» | «تو» | «چی»
+00:05:39.175 [wake] energy onset over playback (level=6782 floor=2504) → fresh segment
+00:05:41.623 [wake] final: name not in 5 guesses (top score 68.08, closest word distance 3) (playback) aec ERLE≈5dB [voiced -11.1 dBFS, peak 0.0 dBFS, clipped 0.32%] guesses «چی» | «است» | «است که» | «تو چی» | «»
+00:05:41.908 [wake] final (energy-gated): no result (playback) aec ERLE≈5dB
+00:05:44.517 [wake] energy onset over playback (level=11316 floor=2511) → fresh segment
+00:05:46.713 [wake] final (energy-gated): name not in 7 guesses (top score 86.83, closest word distance 2) (playback) aec ERLE≈5dB [voiced -8.0 dBFS, peak 0.0 dBFS, clipped 1.08%] guesses «سفر پارتم انتشار» | «سکس پارتی انتشار» | «سبز آرتم انتشار» | «سه تا پارتم انتشار» | «سفر آرتم انتشار»
+00:05:47.082 [wake] energy onset over playback (level=11346 floor=2511) → fresh segment
+00:05:48.095 [wake] final (energy-gated): name not in 5 guesses (top score 58.21, closest word distance 3) (playback) aec ERLE≈5dB [voiced -6.8 dBFS, peak 0.0 dBFS, clipped 1.92%] guesses «عشق عشق عشق» | «عشق عشق» | «به عشق عشق عشق» | «به عشق عشق» | «عشق»
+00:05:48.870 [app] wake: hit (partial) under playback
+00:05:48.873 [wake] HIT (partial) music=true ownPaused=false ERLE≈4.7dB delay=25.4ms track=true resyncs=14 transfers=198 dtFrozen=1140blk warm=false diverged=26blk resets=0
+00:05:49.112 [owner-lock] wake hit: continue score=— frames=0 reject=0.33 guest=IDLE audio=playback (not judged here; the command turn is gated) (1200ms audio, 133ms)
+00:05:49.132 [focus] other app paused (transient focus)
+00:05:49.132 [app] wake under playback: other app paused (transient focus)
+00:05:49.409 [app] timing: hit→feedback 519ms (beep + orb)
+00:05:50.863 [wake] command capture done: 3200ms (pre-roll 1200ms of 1200ms [energy cut], after hit 2000ms) end=silence endSilence=900ms voiced=300ms thr=1200 final=false inline=false nameOnly=true strong=false, inline words after name=false
+00:05:50.863 [wake] wake clip under playback: voice check uses only audio after the pause (1500ms of 3200ms skipped)
+00:05:50.874 [app] session: focus already held (OTHER_PAUSED)
+00:05:51.002 [app] owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+00:05:51.131 [wake] plan: serial=orb→beep→wait_for_command→greeting_local→listen parallel=cloud_name_check
+00:05:51.151 [wake] name only (no speech after the name) → command turn starts now; second-stage check runs in parallel (3200ms)
+00:05:51.250 [wake] context greeting (time) «بیدارم، بگو.»
+00:05:51.252 [app] wake: bare name (name only) → greeting «بیدارم، بگو.» (cached), then listening 8000ms
+00:05:51.289 [stt] hedge after 4139ms (adaptive, 24 samples of gemini-3.5-flash-lite, 3200ms audio)
+00:05:51.299 [app] timing: hit→greeting audio 2409ms
+00:05:51.775 [session] stopAgent from floating orb long-press (task running=false, session=true, speaking=true, voice=listening, queue=0, request=«زنگ نزدی که.»)
+00:05:51.780 [session] endVoiceSession(userStopped=true) from AgentService.stopAgent:333
+00:05:51.801 [session] ended: stage=wake clip turns=0 cancelled=true quiet=false
+00:05:51.987 [wake] active mic: 14 mainbody unknown-dir (VOICE_RECOGNITION aec=true ns=false agc=false)
+00:05:52.121 [app] wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+00:05:52.121 [wake] listening VOICE_RECOGNITION aec=true ns=false agc=false ownAec=false
+00:05:52.439 [app] wake: arm=SKIP (inCall=false, session=false, task=false)
+00:05:52.587 [app] focus: playback restored (OTHER_PAUSED)
+00:05:52.587 [focus] released OTHER_PAUSED resumedOwn=false
+00:05:52.588 [app] focus: assistant focus change 1 (nothing torn down)
+00:06:00.909 [wake] final: name not in 4 guesses (top score 174.65, closest word distance 2) [voiced -29.6 dBFS, peak -19.2 dBFS, clipped 0.00%] guesses «و به یه مشکل دیگه که داره» | «و به به یه مشکل دیگه که داره» | «و ببین یه مشکل دیگه که داره» | «و بعد یه مشکل دیگه که داره»
+00:06:10.384 [wake] final: name not in 7 guesses (top score 555.51, closest word distance 3) [voiced -28.3 dBFS, peak -6.8 dBFS, clipped 0.00%] guesses «همین الان خودش بیدار میشه یهو بیدار می‌ش» | «به همین الان خودش بیدار میشه یهو بیدار م» | «همین الان خودش بیدار میشه یهو بیدار می‌ش» | «به همین الان خودش بیدار میشه یهو بیدار م» | «همین الان خودش بیدار میشه یه هو بیدار می»
+00:06:17.479 [wake] final: name not in 7 guesses (top score 264.98, closest word distance 2) [voiced -32.7 dBFS, peak -10.9 dBFS, clipped 0.00%] guesses «سعی کنید عیب‌یابی براش بفرستم» | «سعی کنید عیب‌یابی عمرش به فریزر» | «سعی کنید عیب‌یابی عمرش فریزر» | «سعی کنید عیب‌یابی براش بفرستیم» | «سعی کنید عیب‌یابی هم براش بفرستم»

@@ -443,6 +443,20 @@ class VoiceSecurityHub(private val ctx: Context) {
         return d.first to "${d.second} score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { f2(it) } ?: "—"} frames=${c?.ev?.frames ?: 0}"
     }
 
+    /**
+     * ۲.۳۲.۱۱ §21: جواب بله/نه به هر سؤال ولورا که در نوبت عادی رسید — همان [ConfirmGate.decide]، با سنجش همان نوبت (بی سنجش دوباره).
+     */
+    fun confirmFromTurn(c: TurnCheck?, sessionVerified: Boolean, lowRisk: Boolean): Pair<ConfirmGate.D, String> {
+        if (!lockOn()) return ConfirmGate.D.ACCEPT to "lock off"
+        val strict = guest.active()
+        val cal = SpeakerVerify.calibrate(SpeakerVerify.decode(prefs.voiceprint))
+        val ev = c?.ev
+        val d = ConfirmGate.decide(ConfirmGate.In(true, strict, sessionVerified, ev?.speaker ?: SpeakerVerify.Verdict.UNSURE, ev?.score ?: Double.NaN, ev?.frames ?: 0,
+            cal.reject, c?.contaminated == true, c?.guestScore ?: Double.NaN, lowRisk))
+        AudioDiag.log("owner-lock", "yes/no turn ${d.first} (${d.second}) lowRisk=$lowRisk sessionVerified=$sessionVerified ${ev?.describe() ?: "no check"}")
+        return d
+    }
+
     /** جواب «آره/نه» برای کار حساس از چه کسی بود؟ true = پذیرفته ([OwnerGate.confirmAccepted]) */
     fun confirmAccepted(pcm: ByteArray, ownerOnly: Boolean): Boolean {
         if (!lockOn()) return true
@@ -656,6 +670,22 @@ class VoiceSecurityHub(private val ctx: Context) {
 
     fun typed() { current = VoiceTrust.TYPED; lastClean = true }
 
+    @Volatile private var sensitiveOkTool: String? = null
+    @Volatile private var sensitiveOkAt = 0L
+
+    /**
+     * ۲.۳۲.۱۱ §20: صدای همین درخواست برای [tool] کافی است (بی «زنگ بزنم؟»): تایپ خود صاحب گوشی، یا قفل روشن و پله‌ی حساس همین الان ALLOW داد
+     * (CAM++)، یا موتور بی پله‌ی حساس و نوبت VERIFIED. قفل خاموش ⇒ false (صدایی سنجیده نشده؛ تأیید می‌ماند). مهمان ⇒ false.
+     */
+    fun voiceOkFor(tool: String): Boolean {
+        if (current.guest) return false
+        if (current.typed) return true
+        if (!lockOn()) return false
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (!p.isEmpty && SensitiveBar.applies(p.engine)) return sensitiveOkTool == tool && System.currentTimeMillis() - sensitiveOkAt < 60_000L
+        return current.speaker == SpeakerVerify.Verdict.VERIFIED
+    }
+
     private val ownerScores = ArrayDeque<Double>()
     @Volatile private var reenrollSuggested = false
     /** ۲.۳۲.۹: یک بار true وقتی ProfileHealth ثبت دوباره را پیشنهاد کرد */
@@ -710,6 +740,7 @@ class VoiceSecurityHub(private val ctx: Context) {
                     d = OwnerGate.forAction(base.copy(second = r?.score ?: Double.NaN, combined = comb, secondCancelled = r?.cancelled == true))
                     if (d.first == OwnerGate.ActionD.ALLOW) { sessionBest = maxOf(if (sb.isNaN()) 0.0 else sb, bar); sessionBestAt = System.currentTimeMillis() }
                 }
+                if (d.first == OwnerGate.ActionD.ALLOW) { sensitiveOkTool = tool; sensitiveOkAt = System.currentTimeMillis() }
                 AgentService.instance?.speaker?.log("owner-lock: tier=sensitive tool=$tool ${d.first.name} (${d.second}) bar=${"%.2f".format(java.util.Locale.US, bar)} accept=${"%.2f".format(java.util.Locale.US, acc)} history=${ownerHistory().size}")
                 if (d.first == OwnerGate.ActionD.DENY) return if (d.second.contains("cancelled")) OwnerGate.SENSITIVE_CANCELLED else OwnerGate.SENSITIVE_DENIED
             }

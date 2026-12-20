@@ -33,7 +33,9 @@ object MediaCommands {
 
     private fun words(n: String) = n.split(' ').filter { it.isNotBlank() }
 
-    fun parse(text: String): Cmd? {
+    fun parse(text0: String): Cmd? {
+        // ۲.۳۲.۱۱ §23 (CommandClause): چند جمله ⇒ فرمان فقط از جمله‌ی آخر («متوجه شدی چیکار کنی؟ آهنگ قبلی رو بذار.»)
+        val text = CommandClause.of(text0)
         // ۲.۳۲.۷ قانون ۴: جمله‌ی منفی/لغو هرگز فرمان پخش محلی نیست
         if (CancelRule.blocksLocal(text)) return null
         val n = (" " + VoiceText.normFa(text) + " ").replace(" یه کم ", " یکم ").replace(" یک کم ", " یکم ").trim()
@@ -74,7 +76,9 @@ object MediaCommands {
      * «آهنگ شادمهر رو پخش کن»، «بذار آهنگ گوگوش»، «یه آهنگ از ابی بذار»، «سیاوش قمیشی رو پلی کن» → اسم آهنگ/خواننده.
      * با «بذار/بزن» فقط وقتی کلمه‌ی آهنگ/موزیک هم هست (تا «زنگ بذار» آهنگ حساب نشود). null یعنی درخواست آهنگ تازه نیست.
      */
-    fun parseSong(text: String): String? {
+    fun parseSong(text0: String): String? {
+        // ۲.۳۲.۱۱ §23: اسم آهنگ هرگز از چند جمله ساخته نمی‌شود (لاگ ۲.۳۲.۱۰ ۲۳:۴۶:۲۱: «متوجه شدی چیکار کنی قبلی» ⇒ NOT_FOUND)
+        val text = CommandClause.of(text0)
         if (CancelRule.blocksLocal(text)) return null
         val n = VoiceText.normFa(text)
         if (n.isBlank() || parse(text) != null) return null

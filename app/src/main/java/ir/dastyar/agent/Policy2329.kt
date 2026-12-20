@@ -37,7 +37,9 @@ object TurnIntent {
     private val mediaNoun = setOf("اهنگ", "اهنگو", "اهنگه", "اهنگی", "اهنگیو", "اهنگشو", "اهنگش", "اهنگا", "اهنگای", "اهنگهای", "اهنگها", "موزیک", "موزیکو", "موسیقی", "ترانه", "ترک", "ترکو",
         "پادکست", "پادکستو", "ویدیو", "ویدئو", "فیلم", "کلیپ", "رادیو", "song", "music", "podcast")
     private val playStrong = setOf("پخش", "پخشش", "پخششو", "پلی", "پلیش", "play")
-    private val playSoft = setOf("بذار", "بزار", "بذارش", "بزارش", "بذارم", "بزارم", "بذارین", "بزارین", "بزن", "بزنش", "بزنم", "بخون", "بخونه", "ادامه")
+    private val playSoft = setOf("بذار", "بزار", "بذارش", "بزارش", "بذارم", "بزارم", "بذارین", "بزارین", "بزن", "بزنش", "بزنم", "بخون", "بخونه", "ادامه",
+        // ۲.۳۲.۱۱: درخواست مؤدبانه/پرسشی («می‌تونی برام آهنگ بذاری؟» — لاگ ۲.۳۲.۱۰ ۲۳:۴۴:۰۹: «no matching intent» ⇒ سؤال اضافه)
+        "بذاری", "بزاری", "بذارید", "بزارید", "میذاری", "میزاری", "میذارین", "میزارین", "بذاریش", "بزاریش", "بخونی")
     private val notMedia = setOf("زنگ", "الارم", "آلارم", "تایمر", "یاداور", "یادآور", "یاداوری", "هشدار", "ساعت", "پیام", "قرار")
     private val volNoun = setOf("صدا", "صداشو", "صدای", "صدارو", "صداش", "صداو", "ولوم", "ولومو", "صدارا")
     private val upW = setOf("زیاد", "زیادش", "زیادتر", "زیادترش", "بلند", "بلندش", "بلندتر", "بلندترش", "بالا", "بالاتر", "بیشتر", "بیشترش", "up")
@@ -102,7 +104,8 @@ object FinalTranscript {
 
     const val MAX_ASK_WORDS = 8
 
-    fun question(shown: String): String = "منظورت «${shown.trim()}» بود؟"
+    /** ۲.۳۲.۱۱: همان متنی که روی صفحه دیده شد، بی نقطه/علامت آخر (لاگ ۲.۳۲.۱۰ ۲۳:۴۵:۳۲: «منظورت «پخش کن.» بود؟») */
+    fun question(shown: String): String = "منظورت «${shown.trim().trimEnd('.', '!', '؟', '?', '،', '؛', ' ')}» بود؟"
     const val REPEAT = "مطمئن نیستم درست شنیده باشم؛ یه بار دیگه بگو."
     const val REPEAT_SPOKEN = "مُطمَئِن نیستَم دُرُست شِنیده باشَم؛ یه بارِ دیگه بِگو."
 
@@ -365,7 +368,9 @@ object ConfirmGate {
     data class In(
         val lockOn: Boolean, val ownerOnly: Boolean, val sessionVerified: Boolean,
         val verdict: SpeakerVerify.Verdict, val score: Double, val frames: Int, val reject: Double,
-        val contaminated: Boolean = false, val guestScore: Double = Double.NaN
+        val contaminated: Boolean = false, val guestScore: Double = Double.NaN,
+        /** ۲.۳۲.۱۱ §21: سؤالِ کارِ کم‌خطر (پخش، باز کردن…) — نه تماس/پیام/حذف/پرداخت */
+        val lowRisk: Boolean = false
     )
 
     const val ASK_AGAIN_SHOWN = "صدات واضح نبود؛ آره یا نه؟"
@@ -388,6 +393,8 @@ object ConfirmGate {
         if (clearlyOther) return D.IGNORE to "other voice (below reject on ${i.frames} clean frames)"
         if (!i.sessionVerified) return D.ASK_AGAIN to "task not started by a verified owner turn"
         if (scored && i.score >= i.reject) return D.ACCEPT to "continuity: verified owner's task, score ≥ reject"
+        // ۲.۳۲.۱۱ §21: «آره» کوتاه (زیر ۸۰ قاب، قابل سنجش نیست) به سؤالِ کار کم‌خطر در کار صاحب گوشیِ تأییدشده (لاگ ۲.۳۲.۱۰ ۲۳:۴۴:۱۷: ۲۷ قاب ⇒ REPEAT)
+        if (i.lowRisk && !i.contaminated && i.frames < SpeakerVerify.MIN_FRAMES) return D.ACCEPT to "low-risk question in the verified owner's task (${i.frames} frames, too short to judge)"
         return D.ASK_AGAIN to if (i.contaminated) "overlaps Velora's own sound" else if (i.score.isNaN()) "no voiceprint (too little speech)" else "too short to tell"
     }
 }

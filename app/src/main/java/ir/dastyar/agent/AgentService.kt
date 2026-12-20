@@ -784,6 +784,22 @@ class AgentService : AccessibilityService() {
                     val wakeBare = wakeTurn && sttError == null && queuedText == null &&
                         (WakeMatcher.tokens(NameOnly.stripAll(rawText, prefs.wakePhrase)).isEmpty() || NameOnly.isNameOnly(rawText, prefs.wakePhrase))
                     if (wakeBare && security.lockOn()) { namePcmForGate = heard.pcm; AudioDiag.log("owner-lock", "wake turn is the bare name → not gated; the next command is checked on its own") }
+                    // ۲.۳۲.۱۱ §21 (YesNoTurn): جواب بله/نه به هر سؤال خود ولورا (تأیید اقدام، «منظورت … بود؟»، سؤال مدل) با همان قانون تأیید §11
+                    // (ConfirmGate)، نه دروازه‌ی نوبت. لاگ ۲.۳۲.۱۰ ۲۳:۴۴:۱۷: «آره» به «آهنگ‌های گوشی رو بذارم؟» (۲۷ قاب) ⇒ REPEAT.
+                    if (!wakeBare && !nameOnlyMid && queuedText == null && sttError == null && security.lockOn() &&
+                        YesNoTurn.applies(lastQuestion() != null || sttConfirmPending != null || runner.hasPendingQuestion, rawText)) {
+                        val (yd, ywhy) = security.confirmFromTurn(secAwait(), sessionVerified, YesNoTurn.lowRisk(lastQuestion() ?: lastReplyText))
+                        speaker.log("owner-lock: yes/no answer ${yd.name} ($ywhy)")
+                        when (yd) {
+                            ConfirmGate.D.ACCEPT -> { gateDone = false; if (sessionSpeaker == null) sessionSpeaker = OwnerGate.Who.OWNER }
+                            ConfirmGate.D.ASK_AGAIN -> if (!yesNoAgainAsked) {
+                                yesNoAgainAsked = true
+                                sayFallback(ConfirmGate.ASK_AGAIN_SHOWN, ConfirmGate.ASK_AGAIN_SPOKEN, TurnFallback.Drop.NOISE)
+                                greetListen = true; lastActive = System.currentTimeMillis(); turns++; continue
+                            } else gateDone = true
+                            ConfirmGate.D.IGNORE -> gateDone = true
+                        }
+                    } else yesNoAgainAsked = false
                     // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
                     if (!wakeBare && !nameOnlyMid && secDropped(rawText.isNotBlank() || sttError != null)) {
                         // ۲.۳۲.۷: قفل نامطمئن ⇒ فقط یک بار «صدات رو نشناختم…» و گوش دادن (هیچ اجرا/جوابی)
@@ -1252,6 +1268,8 @@ class AgentService : AccessibilityService() {
     @Volatile private var lastGateCheck: VoiceSecurityHub.TurnCheck? = null
     /** ۲.۳۲.۷: همین حالا «صدات رو نشناختم، دوباره بگو» گفته شد؛ نوبت بعد دوباره پرسیده نمی‌شود (OwnerGate.Input.retried) */
     @Volatile private var repeatAsked = false
+    /** ۲.۳۲.۱۱ §21: «صدات واضح نبود؛ آره یا نه؟» یک بار برای هر سؤال */
+    @Volatile private var yesNoAgainAsked = false
 
     /**
      * ۲.۳۲.۲: صدای سلام‌های بعد از اسم تنها بی‌صدا ساخته و ذخیره شود (پخش محلی فوری از اولین بار).
