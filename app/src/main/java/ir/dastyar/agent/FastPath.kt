@@ -290,6 +290,8 @@ object FastIntent {
         data class AlarmLater(val hour: Int, val minute: Int, val whenLabel: String) : Intent()
         /** آهنگ بی‌اسم: آهنگ‌های گوشی (درهم) */
         object PlayAny : Intent()
+        /** ۲.۳۲.۶: «اسکرین‌شات بگیر» / «عکس از صفحه» (ScreenshotIntent) */
+        object Screenshot : Intent()
     }
 
     private val playNoun = setOf("آهنگ", "اهنگ", "موزیک", "موسیقی", "آهنگی", "اهنگی", "موزیکی", "ترانه", "music", "song")
@@ -302,6 +304,7 @@ object FastIntent {
         if (n.isBlank()) return null
         val w = n.split(' ').filter { it.isNotBlank() && !WakeName.isName(it) }
         if (w.isEmpty() || w.size > 12) return null
+        if (ScreenshotIntent.matches(t)) return Intent.Screenshot
         // «یه آهنگ بذار» / «موزیک پخش کن»: فقط کلمه‌های پخش و پرکننده
         if (w.any { it in playNoun } && w.any { it in playVerb } && w.all { it in playNoun || it in playVerb || it in playFill }) return Intent.PlayAny
         timer(n)?.let { return Intent.Timer(it) }

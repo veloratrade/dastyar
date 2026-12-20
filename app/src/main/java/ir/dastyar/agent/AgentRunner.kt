@@ -418,6 +418,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         // ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار» بی‌مدل
         if (!continuing && pick == null) localFast(request)?.let { (call, done) ->
             service.speaker.log("route: local ${call.name} (fast intent, no model call)")
+            AudioDiag.log("turn", "route local ${call.name} (fast intent) text=«${TurnText.clip(request)}»")
             val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
             log(call.name, service.foregroundPackage() ?: "", r)
             memTool(memOn, call, r)
@@ -502,6 +503,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val quickSystem by lazy { Tools.quickPrompt(prefs, memory) }
         AckTiming.markRoute()
         service.speaker.log("route: ${mode.name.lowercase()} (${if (continuing) "continuing task" else RequestRoute.why(request)})${if (light) " light → ${prefs.quickModel}" else ""}")
+        AudioDiag.log("turn", "route ${mode.name.lowercase()} (${if (continuing) "continuing task" else RequestRoute.why(request)}) text=«${TurnText.clip(request)}»")
         // جواب نهایی روی اتصال Live گرم گفته شود (نه setup تازه بعد از فکر مدل)
         if (mode == RequestRoute.Mode.TASK) service.speaker.prewarm()
 
@@ -1003,6 +1005,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             // آهنگ: روی خود آهنگ حرف زده نمی‌شود (مثل پخش محلیِ وسط موزیک)
             FastIntent.Intent.PlayAny -> FunctionCall(null, "play_media", JSONObject().put("query", "").put("kind", "music").put("description", "پخش آهنگ")) to
                 { _: String -> Triple(LocalPlayer.title.takeIf { it.isNotBlank() }?.let { "پخش «$it»" } ?: "پخش شد.", null, false) }
+            // ۲.۳۲.۶: اسکرین‌شات بی مدل (لاگ ۲.۳۲.۵: «اسکرین‌شات بگیر» به مدل و در نهایت آهنگ رسید)
+            FastIntent.Intent.Screenshot -> FunctionCall(null, "global_action", JSONObject().put("action", "screenshot").put("description", "اسکرین‌شات")) to
+                { _: String -> Triple("اسکرین‌شات گرفتم و توی گالری ذخیره شد.", "اسکرین‌شات گرفتم.", true) }
             null -> null
         }
     }

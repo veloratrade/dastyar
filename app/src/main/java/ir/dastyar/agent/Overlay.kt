@@ -71,7 +71,7 @@ class Overlay(private val service: AgentService) {
     private val stage by lazy {
         OrbStage(service, service.prefs, raiseCard = { raiseCard() },
             idle = { !service.sessionActive && !service.isRunning },
-            onTalk = { service.talkNow() }) { service.stopAgent("متوقف شد."); hideNow(force = true) }
+            onTalk = { service.talkNow() }) { service.stopAgent("متوقف شد.", "floating orb long-press"); hideNow(force = true) }
     }
     private var stageMade = false
     private fun stageOrNull(): OrbStage? = if (stageMade) stage else null

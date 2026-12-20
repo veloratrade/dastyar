@@ -68,7 +68,19 @@ object SttPolicy {
     fun hedgeAfter(lat: SttLatency, primary: String, audioMs: Long, now: Long = System.currentTimeMillis()): Long {
         val byAudio = hedgeMs(audioMs)
         // ۲.۳۲.۵: زود فقط در شروع سرد واقعی (هیچ نمونه‌ای، حتی ذخیره‌شده) یا تا ۱۰ دقیقه بعد از یک بی‌جوابی؛ وگرنه از زمان‌های واقعی اخیر
-        return if (lat.typical(primary) == null || lat.recentTimeout(now)) minOf(COLD_HEDGE_MS, byAudio) else lat.hedgeMs(primary, byAudio, audioMs)
+        // ۲.۳۲.۶: زود (۱٫۵ ثانیه) فقط تا ۱۰ دقیقه بعد از یک بی‌جوابی واقعی؛ بی هیچ نمونه (بعد از نصب) پیش‌فرض ۲٫۵ ثانیه؛ از اولین نمونه تطبیقی
+        return when (hedgeReason(lat, primary, now)) {
+            "after-timeout" -> minOf(COLD_HEDGE_MS, byAudio)
+            "seeded" -> maxOf(SttLatency.SEED_STT_MS, byAudio).coerceAtMost(SttLatency.HEDGE_MAX_MS)
+            else -> lat.hedgeMs(primary, byAudio, audioMs)
+        }
+    }
+
+    /** ۲.۳۲.۶: چرا این زمان (برای لاگ): after-timeout / seeded / adaptive */
+    fun hedgeReason(lat: SttLatency, primary: String, now: Long = System.currentTimeMillis()): String = when {
+        lat.recentTimeout(now) -> "after-timeout"
+        lat.samples(primary) < SttLatency.HEDGE_MIN_SAMPLES -> "seeded"
+        else -> "adaptive"
     }
 
     /** ۲.۳۰.۲: مدل پشتیبان سوم، فقط وقتی هر دو مدل [plan] شکست خوردند (مثلاً هر دو 429) */

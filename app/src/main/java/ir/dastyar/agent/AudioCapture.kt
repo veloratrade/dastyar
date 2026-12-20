@@ -401,7 +401,7 @@ object AudioCapture {
                     val thrNow = det.threshold(ref)
                     val erleNow = if (ttsAec.used) ttsAec.erleDb else if (ownAec.used) ownAec.erleDb else null
                     if (stats.feed(rms, ref, thrNow)) AudioDiag.log(tag, "stats ${stats.window(det.coupling(), det.floor(), erleNow)}")
-                    val ev = det.feed(rms, ref)
+                    val ev = if (selfHold(ref)) OwnVoiceGate.Event.NONE else det.feed(rms, ref)
                     if (ev != OwnVoiceGate.Event.NONE && events++ < 30)
                         AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} run=${det.runMs}ms" +
                             " coupling=${"%.2f".format(det.coupling())}${if (erleNow != null) " ERLE=${"%.1f".format(erleNow)}dB" else ""}")
@@ -447,6 +447,7 @@ object AudioCapture {
         onLevel: (Float) -> Unit, onOnset: () -> Unit, onCancel: () -> Unit, playbackRef: () -> Double,
         gate: DuplexPolicy.Gate, onSpeaker: Boolean, haveRef: Boolean
     ): Result? = withContext(Dispatchers.IO) {
+        var heldLogged = false
         val ownAecPref = try { DastyarApp.app.prefs.ownAec } catch (_: Throwable) { true }
         val plan = BargeMic.plan(onSpeaker, haveRef, ownAecPref)
         if (plan.platformEffects && needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
@@ -528,7 +529,10 @@ object AudioCapture {
                     // ۲.۲۵.۲: ERLE و حکم ویژگی‌های طیفی/زیروبم در هر قاب (BargeVad با ERLE کم به حالت FEATURE می‌رود)
                     val near = if (ttsAec.used) ttsAec.nearEndNow() else if (ownAec.used) ownAec.nearEndNow() else null
                     val f = BargeVad.Frame(rms, raw, ref, BargeVad.zcr(buf, n), ttsAec.used || ownAec.used, erleNow ?: Double.NaN, near)
-                    val ev = vad.feed(f)
+                    // ۲.۳۲.۶ (A): صدای خود ولورا که در مرجع نیست (امضای «پایان کار») یا ۸۰۰ میلی‌ثانیه‌ی اول حرفش بی مرجع زنده: شروع حرف پذیرفته نمی‌شود
+                    val held = selfHold(ref)
+                    if (held && !heldLogged) { heldLogged = true; AudioDiag.log(tag, "onset hold: Velora's own sound (earcon until +${Sounds.ownSoundUntil - System.currentTimeMillis()}ms, ref=${ref.toInt()}, speaking ${try { System.currentTimeMillis() - DastyarApp.app.speaker.speakStartedAt } catch (_: Throwable) { -1 }}ms) → no barge-in yet") }
+                    val ev = if (held) BargeVad.Event.NONE else vad.feed(f)
                     if (ref > BargeVad.REF_ACTIVE) { if (vad.lastMode == BargeVad.Mode.FEATURE) featureFrames++ else energyFrames++ }
                     if (ev != BargeVad.Event.NONE && events++ < 30)
                         AudioDiag.log(tag, "candidate ${ev.name.lowercase()} rms=${rms.toInt()} raw=${raw.toInt()} thr=${thrNow.toInt()} ref=${ref.toInt()} voiced=${vad.voicedMs}ms/${vad.windowMs}ms " +
@@ -587,6 +591,12 @@ object AudioCapture {
         val voskWords = if (vosk == null) -1 else maxOf(voskText.split(' ').count { it.isNotBlank() }, iend?.words ?: 0)
         if (!triggered || out.size() < RATE / 2) null else Result(out.toByteArray(), voiced, voskWords = voskWords, voskText = voskText)
     }
+
+    /** ۲.۳۲.۶ (A): [SelfSoundHold] با وضعیت فعلی صدای ولورا */
+    private fun selfHold(ref: Double): Boolean = try {
+        val sp = DastyarApp.app.speaker
+        SelfSoundHold.hold(System.currentTimeMillis(), Sounds.ownSoundUntil, sp.isSpeaking, sp.speakStartedAt, ref)
+    } catch (_: Throwable) { false }
 
     private fun platformAecPref(): Boolean = try { DastyarApp.app.prefs.platformAecBarge } catch (_: Throwable) { true }
 

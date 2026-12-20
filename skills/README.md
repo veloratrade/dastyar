@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -179,6 +179,15 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
   stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
 - Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
+### Pitfalls learned in 2.32.6 (2.32.5 device logs)
+- **Strip every occurrence of the name, not the first.** «سارا سارا» became the one-word request «سارا» (`NameOnly.stripAll`).
+- **Every Velora sound must be in the barge-in reference or gated.** The 620 ms "done" earcon played right before `speak` and was taken for the
+  user (`voice stopped at 11%`); `Sounds.ownSoundUntil` + `SelfSoundHold`.
+- **Context-biased STT on contaminated audio can invent commands**; the model's own `uncertain` list is a signal — re-check actions plainly.
+- **Log the words, not just counts.** 2.32.5 logged `chars=9` and `name not in 7 guesses` without text or level; nothing could be decided.
+- **A hedge that wins starves the primary of samples**; requiring 3 primary samples kept the 1.5 s cold hedge for many turns.
+- **Push with a User-Agent header**: the git-data push without `User-Agent: hark` hung until the shell timeout; with it, 27 blobs took 13 s.
 
 ### Pitfalls learned in 2.32.5 (2.32.4 device log + audit)
 - **Persian cue lists must match whole words.** Substring checks made «نه » fire inside «خونه»، «را » inside «سارا»، «فوت» inside «فوتبال».

@@ -46,6 +46,9 @@ object Sounds {
     /** ۲.۲۶ (#9): صدای امضا در پایان کار (اگر روشن باشد) */
     fun done(ctx: Context) { play(ctx, R.raw.velora_earcon_done) }
 
+    /** ۲.۳۲.۶ (A): تا این لحظه صدای خود ولورا (امضا/بوق/پایان) پخش می‌شود و در مرجع barge-in نیست (SelfSoundHold) */
+    @Volatile var ownSoundUntil = 0L
+
     /** نگه داشتن ارجاع تا پایان پخش، تا GC وسط صدا پاکش نکند. */
     private val live = java.util.Collections.synchronizedSet(mutableSetOf<MediaPlayer>())
 
@@ -61,7 +64,7 @@ object Sounds {
             mp.setOnCompletionListener { live.remove(it); it.release() }
             mp.setOnErrorListener { p, _, _ -> live.remove(p); p.release(); true }
             mp.prepare(); mp.start()
-            mp.duration.coerceIn(0, 2000)
+            mp.duration.coerceIn(0, 2000).also { ownSoundUntil = maxOf(ownSoundUntil, System.currentTimeMillis() + it) }
         } catch (_: Exception) { 0 }
     }
 

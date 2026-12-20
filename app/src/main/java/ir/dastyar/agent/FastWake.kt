@@ -161,6 +161,8 @@ class SttLatency(private val alpha: Double = 0.35) {
     @Synchronized fun markTimeout(now: Long = System.currentTimeMillis()) { lastTimeoutAt = now }
     fun recentTimeout(now: Long = System.currentTimeMillis()): Boolean = lastTimeoutAt > 0 && now - lastTimeoutAt < AdaptiveHedge.AFTER_TIMEOUT_MS
 
+    @Synchronized fun samples(model: String): Int = count[model] ?: 0
+
     @Synchronized fun typical(model: String): Double? = if ((count[model] ?: 0) >= MIN_SAMPLES) ewma[model] else null
 
     /** ترتیب [plan]: سریع‌تر اول، فقط وقتی هر دو دست‌کم [MIN_SAMPLES] نمونه دارند و تفاوت معنادار است */
@@ -176,7 +178,8 @@ class SttLatency(private val alpha: Double = 0.35) {
      * بین [min] و [max] (۲ تا ۴٫۲ ثانیه برای رونویسی). تا ۲.۳۲.۴: ۱٫۴ × میانگین نمایی، کف ۱٫۶.
      */
     @Synchronized fun hedgeMs(primary: String, fallback: Long, audioMs: Long = 0L, min: Long = HEDGE_MIN_MS, max: Long = HEDGE_MAX_MS): Long {
-        if ((count[primary] ?: 0) < MIN_SAMPLES) return fallback
+        // ۲.۳۲.۶: از اولین نمونه (نه سومین): لاگ ۲.۳۲.۵ بعد از نصب ۴ درخواست دوم رونویسی در یک دقیقه (مدل اول هر بار «باخت» و فقط یک نمونه می‌گرفت)
+        if ((count[primary] ?: 0) < HEDGE_MIN_SAMPLES) return fallback
         val w = window[primary]?.toList().orEmpty()
         if (w.isEmpty()) return ((ewma[primary] ?: return fallback) * AdaptiveHedge.MARGIN).toLong().coerceIn(min, max)
         // نمونه‌های بی طول صدا (مسیر سریع) با طول همین درخواست هم‌وزن‌اند
@@ -219,6 +222,11 @@ class SttLatency(private val alpha: Double = 0.35) {
 
     companion object {
         const val MIN_SAMPLES = 3
+        /** ۲.۳۲.۶: زمان درخواست دوم از همین تعداد نمونه (ترتیب مدل‌ها هنوز [MIN_SAMPLES]) */
+        const val HEDGE_MIN_SAMPLES = 1
+        /** ۲.۳۲.۶: بی هیچ نمونه (اولین اجرا بعد از نصب) و بی بی‌جوابیِ اخیر: پیش‌فرض معقول به‌جای ۱٫۵ / ۲٫۵ ثانیه */
+        const val SEED_STT_MS = 2500L
+        const val QUICK_SEED_MS = 3500L
         const val HEDGE_MIN_MS = 2000L
         const val HEDGE_MAX_MS = 4200L
         /** مسیر سریع (جواب مدل): کف ۲٫۵ و سقف ۶ ثانیه */
