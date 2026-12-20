@@ -535,7 +535,10 @@ class WakeWordService : Service() {
         val agent = AgentService.instance
         if (agent == null) {
             MediaFocus.release(this)
-            notifyText("«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
+            val st = A11yCheck.state(this)
+            A11yCheck.logIfChanged(this, st)
+            notifyText(if (st == A11yCheck.State.ENABLED_NOT_RUNNING) "«کنترل صفحه» روشن است ولی اجرا نمی‌شود؛ در دسترس‌پذیری یک بار خاموش و روشنش کنید."
+                else "«کنترل صفحه» خاموش است؛ برای روشن کردن بزنید.")
             main.postDelayed({ resumeListening() }, 5000)
             return
         }

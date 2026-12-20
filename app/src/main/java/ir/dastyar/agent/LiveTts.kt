@@ -334,7 +334,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
         val said = synchronized(heard) { heard.toString() }
         if (said.isNotBlank()) {
-            val leaks = StageDirections.spokenLeaks(said, text)
+            val leaks = SafeSpeechText.spokenLeaks(said, text)
             if (leaks.isNotEmpty()) {
                 val line = "⚠ Live spoke a stage direction aloud (${leaks.size}): " + leaks.joinToString(" | ") { "«${it.take(60)}»" }
                 log(line); AudioDiag.log("voice", line)
@@ -445,6 +445,6 @@ object LivePayload {
 
     /** یک نوبت: فقط متن گفتنی، پاک از هر توضیح صحنه (لایه‌ی دفاعی دوم؛ Speaker هم پیش‌تر پاک کرده). */
     fun turn(text: String): JSONObject = JSONObject().put("clientContent", JSONObject()
-        .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", StageDirections.strip(text))))))
+        .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", SafeSpeechText.strip(text))))))
         .put("turnComplete", true))
 }

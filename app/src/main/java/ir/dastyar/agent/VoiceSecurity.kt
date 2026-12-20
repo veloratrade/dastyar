@@ -220,10 +220,15 @@ object LockTier {
      * @param restricted گوشی قفل است یا نوبت مشکوک به پخش صدای ضبط‌شده بود ([VoiceTrust.restricted])
      * @param strict تنظیم «هیچ کاری روی صفحه‌ی قفل»
      */
-    fun gate(tier: Tier, restricted: Boolean, speaker: SpeakerVerify.Verdict, strict: Boolean = false, media: Boolean = false): Gate {
+    /** ۲.۳۰.۲: ابزارهایی که روی گوشی هیچ اثری ندارند (حتی با «قفل سخت» آزاد) */
+    val HARMLESS = setOf("say", "wait")
+
+    fun gate(tier: Tier, restricted: Boolean, speaker: SpeakerVerify.Verdict, strict: Boolean = false, media: Boolean = false, harmless: Boolean = false): Gate {
         if (!restricted) return Gate.ALLOW
         // ۲.۲۹.۴ (تأیید کاربر): حتی با «قفل سخت»، پخش آهنگ/صدا و کنترل پخش روی صفحه‌ی قفل آزاد است؛ بقیه باز کردن قفل می‌خواهد.
-        if (strict) return if (media && tier == Tier.OPEN) Gate.ALLOW else Gate.NEED_UNLOCK
+        // ۲.۳۰.۲: «say» (جمله‌ی کوتاه همراه کار) و «wait» هیچ کاری روی گوشی نمی‌کنند؛ قبلاً با «قفل سخت» همین‌ها هم صفحه‌ی
+        // باز کردن قفل را بالا می‌آوردند (مثلاً «باشه، الان پخش می‌کنم» پیش از play_media).
+        if (strict) return if ((media || harmless) && tier == Tier.OPEN) Gate.ALLOW else Gate.NEED_UNLOCK
         return when (tier) {
             Tier.OPEN -> Gate.ALLOW
             Tier.CONTACT_CALL -> if (speaker == SpeakerVerify.Verdict.VERIFIED || speaker == SpeakerVerify.Verdict.OFF) Gate.ALLOW else Gate.NEED_UNLOCK

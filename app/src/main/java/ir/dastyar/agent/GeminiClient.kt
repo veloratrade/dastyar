@@ -118,11 +118,28 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
     private val kv by lazy { prefs.memKV() }
     private fun today() = ModelQuota.pacificDay(System.currentTimeMillis())
 
-    @Synchronized private fun exhaustedToday(): Set<String> {
-        val day = try { ModelQuota.exhausted(kv.get(ModelQuota.K_EXHAUSTED), today()) } catch (_: Exception) { emptySet() }
-        val cool = try { ModelQuota.cooling(kv.get(ModelQuota.K_COOLDOWN), System.currentTimeMillis()) } catch (_: Exception) { emptySet() }
-        return day + cool
+    @Synchronized private fun dayOut(): Set<String> = try { ModelQuota.exhausted(kv.get(ModelQuota.K_EXHAUSTED), today()) } catch (_: Exception) { emptySet() }
+    @Synchronized private fun coolingNow(): Set<String> = try { ModelQuota.cooling(kv.get(ModelQuota.K_COOLDOWN), System.currentTimeMillis()) } catch (_: Exception) { emptySet() }
+
+    /** ۲.۳۰.۲: مدل‌های این درخواست (ModelQuota.usable): خنک‌شده‌های کوتاه آخر صف، نه حذف؛ تمام‌شده‌های امروز حذف. */
+    private fun usable(chain: List<String>): List<String> = ModelQuota.usable(chain, dayOut(), coolingNow())
+
+    /** ۲.۳۰.۲: 429 دقیقه‌ای ⇒ همین مدل چند ثانیه (retryDelay سرور) کنار می‌رود و درخواست بی‌معطلی سراغ مدل بعدی زنجیره می‌رود. */
+    private fun minuteQuota(model: String, body: String, why: String) {
+        val ms = ModelQuota.minuteCooldownMs(body)
+        val now = System.currentTimeMillis()
+        try { synchronized(this) { kv.put(ModelQuota.K_COOLDOWN, ModelQuota.markCooldown(kv.get(ModelQuota.K_COOLDOWN), model, now + ms, now)) } } catch (_: Exception) {}
+        skipWhy[model] = "$why, cooldown ${ms / 1000}s"
+        logThinking("model: $model 429/minute ($why) → next model; this one rests ${ms / 1000}s")
     }
+
+    /** خطای نهایی وقتی هیچ مدلی از [chain] جواب نداد (ModelQuota.allOut) */
+    private fun allOutError(chain: List<String>, anyQuota: Boolean, last: GeminiException?, prefix: String = ""): GeminiException =
+        when (ModelQuota.allOut(chain, dayOut(), anyQuota)) {
+            ModelQuota.AllOut.DAY -> GeminiException(prefix + ModelQuota.TODAY_TEXT, quotaToday = true)
+            ModelQuota.AllOut.MINUTE -> GeminiException(prefix + ModelQuota.MINUTE_TEXT)
+            ModelQuota.AllOut.BUSY -> last ?: GeminiException(prefix + "سرور Gemini شلوغ است. کمی بعد امتحان کنید.")
+        }
 
     /** چرا هر مدل کنار رفته (برای گزارش صدا؛ فقط در حافظه) */
     private val skipWhy = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -162,8 +179,6 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         try { kv.put(ModelQuota.K_USAGE, ModelQuota.addUsage(kv.get(ModelQuota.K_USAGE), today(), model)) } catch (_: Exception) {}
     }
 
-    /** اولین مدل در دسترس امروز از زنجیره‌ی [primary] */
-    private fun pick(primary: String): String? = ModelQuota.available(ModelQuota.quickChain(primary), exhaustedToday()).firstOrNull()
 
     private fun acceptedIndex(model: String, want: ThinkingPolicy.Want): Int {
         val k = ThinkingPolicy.cacheKey(model, want)
@@ -199,33 +214,42 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         if (prefs.apiKey.isBlank()) throw GeminiException("کلید API وارد نشده است. از تنظیمات واردش کنید.")
         // 429 روزانه، 5xx یا بی‌پاسخی: مدل بعدی زنجیره تا نیمه‌شب PT
         val chain = if (quick) ModelQuota.quickChain(model) else ModelQuota.taskChain(model)
-        val models = ModelQuota.available(chain, exhaustedToday())
-        var quotaHit = models.size < chain.size
+        val models = usable(chain)
+        var quotaHit = false
+        var lastErr: GeminiException? = null
         // مدل اصلی کنار گذاشته شده: دلیلش در گزارش صدا (قبلاً بی‌صدا روی مدل lite می‌رفت)
-        chain.firstOrNull()?.takeIf { it !in models }?.let { logThinking("model: $it not used (${skipWhy[it] ?: "unavailable today"}) → ${models.firstOrNull() ?: "none"}") }
+        chain.firstOrNull()?.takeIf { it != models.firstOrNull() }?.let { logThinking("model: $it not used first (${skipWhy[it] ?: "unavailable today"}) → ${models.firstOrNull() ?: "none"}") }
         for ((i, m) in models.withIndex()) {
-            if (i > 0) logThinking("fallback: using $m after ${models[i - 1]} (${skipWhy[models[i - 1]] ?: "failed"})")
+            if (i > 0) logThinking("fallback: using $m after ${models[i - 1]} (${skipWhy[models[i - 1]] ?: lastErr?.message?.take(60) ?: "failed"})")
             // امضای فکر مدل دیگر برای این مدل معتبر نیست
             val c = if (i > 0) JSONArray(contents.toString()).also { ModelHistory.forOtherModel(it) } else contents
-            val outcome = if (quick && i == 0) hedged(m) { generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = false) }
-                else generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0)
+            val last = i == models.lastIndex
+            // ۲.۳۰.۲: خطای غیرسهمیه‌ای یک مدل (۴۰۰/۴۰۳، دو بار قطع اتصال، پاسخ خراب) قبلاً کل زنجیره را رها می‌کرد؛ حالا مدل بعدی
+            val outcome = try {
+                if (quick && i == 0) hedged(m) { generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = false, last = last) }
+                else generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0, last = last)
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: GeminiException) { Outcome.Failed(e) }
             when (val r = outcome) {
                 is Outcome.Ok -> { lastModel = m; return r.turn }
                 Outcome.Quota -> quotaHit = true
                 Outcome.Unavailable -> {}
+                is Outcome.Failed -> { lastErr = r.e; skipWhy[m] = "error: ${r.e.message?.take(60)}" }
             }
         }
-        if (quotaHit) throw GeminiException(ModelQuota.TODAY_TEXT, quotaToday = true)
-        throw GeminiException("سرور Gemini شلوغ است. کمی بعد امتحان کنید.")
+        throw allOutError(chain, quotaHit, lastErr)
     }
 
     /** اولین جواب موفق از یک یا (بعد از [QUICK_HEDGE_MS]) دو درخواست هم‌زمان */
     private suspend fun hedged(model: String, call: suspend () -> Outcome): Outcome = coroutineScope {
-        val a = async { call() }
+        // خطای هر درخواست به Outcome.Failed تبدیل می‌شود تا شکست یکی، دیگری (یا مدل بعدی) را از بین نبرد
+        suspend fun safe(): Outcome = try { call() } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: GeminiException) { Outcome.Failed(e) }
+        val a = async { safe() }
         val early = withTimeoutOrNull(QUICK_HEDGE_MS) { a.await() }
         if (early != null) return@coroutineScope early
+        // 429 همین مدل در این فاصله: درخواست دوم به همان مدل فقط سهمیه را بیشتر می‌سوزاند
+        if (model in coolingNow()) return@coroutineScope a.await()
         logThinking("quick: no answer from $model after ${QUICK_HEDGE_MS}ms → hedged second request")
-        val b = async { call() }
+        val b = async { safe() }
         val first = kotlinx.coroutines.selects.select<Pair<Int, Outcome>> { a.onAwait { 0 to it }; b.onAwait { 1 to it } }
         val result = if (first.second is Outcome.Ok) first.second else (if (first.first == 0) b else a).await()
         a.cancel(); b.cancel()
@@ -240,6 +264,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         object Quota : Outcome()
         /** خطای سرور، بی‌پاسخی یا مدل جایگزینی که وجود ندارد */
         object Unavailable : Outcome()
+        /** ۲.۳۰.۲: خطای دیگر این مدل (۴۰۰/۴۰۳/اتصال/پاسخ خراب) — مدل بعدی زنجیره امتحان می‌شود */
+        class Failed(val e: GeminiException) : Outcome()
     }
 
     /** آخرین مدلی که جواب داد (برای گزارش) */
@@ -253,7 +279,7 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
 
     private suspend fun generateOn(
         systemInstruction: String, contents: JSONArray, tools: JSONArray, model: String,
-        think: ThinkingPolicy.Want, maxOutputTokens: Int?, fallback: Boolean
+        think: ThinkingPolicy.Want, maxOutputTokens: Int?, fallback: Boolean, last: Boolean = true
     ): Outcome = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
 
@@ -288,8 +314,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                     val text = resp.body?.string().orEmpty()
                     if (ModelQuota.isQuotaError(resp.code, text)) {
                         if (ModelQuota.isPerMinute(text)) {
-                            if (attempt <= 1) { delay(2500L); return@use null }
-                            skipWhy[model] = "429/minute"
+                            // ۲.۳۰.۲: مدل بعدی هست ⇒ بی‌معطلی سراغش (قبلاً ۲٫۵ ثانیه صبر و دوباره همین مدل)؛ فقط آخرین مدل یک بار صبر می‌کند
+                            if (last && attempt <= 1) { skipWhy[model] = "429/minute"; delay(2500L); return@use null }
+                            minuteQuota(model, text, "429/minute")
                             return@withContext Outcome.Quota
                         }
                         skip(model, resp.code, text, false, if (ModelQuota.isPerDay(text)) "429/day" else "429")
@@ -413,15 +440,25 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
     /** همان مسیر رونویسی (مدل اصلی + پشتیبان هم‌زمان، سقف زمانی کل) برای هر دو نوع پرامپت */
     private suspend fun transcribeHedged(key: String, wav: ByteArray, prompt: String, structured: Boolean): String = coroutineScope {
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
-        val plan = SttPolicy.plan(ModelQuota.available(ModelQuota.quickChain(prefs.quickModel), exhaustedToday()))
+        val chain = ModelQuota.quickChain(prefs.quickModel)
+        val usableModels = usable(chain)
+        val plan = SttPolicy.plan(usableModels)
         if (plan.isEmpty()) throw GeminiException("تشخیص گفتار: ${ModelQuota.TODAY_TEXT}", quotaToday = true)
+        // ۲.۳۰.۲: مدل سوم زنجیره فقط وقتی هر دو مدل اول شکست خوردند (قبلاً با دو 429 رونویسی شکست می‌خورد و flash-lite-latest هرگز امتحان نمی‌شد)
+        val backup = SttPolicy.backup(usableModels)
+        val all = plan + backup
         val done = CompletableDeferred<String>()
         val primaryFailed = CompletableDeferred<Unit>()
+        val planFailed = CompletableDeferred<Unit>()
         val failures = java.util.concurrent.atomic.AtomicInteger()
         coroutineScope {
-            val jobs = plan.mapIndexed { i, m ->
+            val jobs = all.mapIndexed { i, m ->
                 launch {
-                    if (i > 0) {
+                    if (i >= plan.size) {
+                        planFailed.await()
+                        if (done.isCompleted) return@launch
+                        logThinking("stt: ${plan.joinToString("+")} failed → backup $m")
+                    } else if (i > 0) {
                         withTimeoutOrNull(SttPolicy.HEDGE_MS) { primaryFailed.await() }
                         if (done.isCompleted) return@launch
                     }
@@ -430,7 +467,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                         if (done.complete(t)) lastSttPath = "gemini:$m" + if (i > 0) "+hedge" else ""
                     } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) {
                         if (i == 0) primaryFailed.complete(Unit)
-                        if (failures.incrementAndGet() >= plan.size) done.completeExceptionally(e)
+                        val n = failures.incrementAndGet()
+                        if (n >= plan.size) planFailed.complete(Unit)
+                        if (n >= all.size) done.completeExceptionally(if (e is GeminiException && e.message?.contains("429") == true) allOutError(chain, true, e, "تشخیص گفتار: ") else e)
                     }
                 }
             }
@@ -468,9 +507,13 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             try {
                 val out = http.newCall(req).await().use { resp ->
                     val text = resp.body?.string().orEmpty()
-                    if (ModelQuota.isQuotaError(resp.code, text)) skip(model, resp.code, text, false, "stt ${resp.code}")
+                    if (ModelQuota.isQuotaError(resp.code, text)) {
+                        // ۲.۳۰.۲: 429 ⇒ همین مدل دوباره امتحان نمی‌شود (هم‌زمان مدل پشتیبان رونویسی را می‌گیرد)
+                        if (ModelQuota.isPerMinute(text)) minuteQuota(model, text, "stt 429/minute") else skip(model, resp.code, text, false, "stt ${resp.code}")
+                        throw GeminiException("تشخیص گفتار: خطای 429 روی $model")
+                    }
                     if (ThinkingPolicy.isThinkingError(resp.code, text) && idx < chain.size) { idx++; return@use null }
-                    if ((resp.code == 429 || resp.code >= 500) && attempt < 2) { delay(600); return@use null }
+                    if (resp.code >= 500 && attempt < 2) { delay(600); return@use null }
                     if (!resp.isSuccessful) throw GeminiException("تشخیص گفتار: خطای ${resp.code}: ${errorMessage(text)}")
                     rememberIndex(model, want, idx)
                     val parts = try { JSONObject(text).optJSONArray("candidates")?.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") } catch (_: Exception) { null }
@@ -510,7 +553,24 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
     private suspend fun quickTextRaw(prompt: String, maxTokens: Int, temperature: Double): String? = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) return@withContext null
-        val model = pick(prefs.quickModel) ?: return@withContext null
+        // ۲.۳۰.۲: 429 روی مدل اول ⇒ مدل بعدی زنجیره (قبلاً null ⇒ تأیید «آره/نه» unclear و پرسش دوباره)
+        for (model in usable(ModelQuota.quickChain(prefs.quickModel))) {
+            when (val r = quickTextOn(key, model, prompt, maxTokens, temperature)) {
+                QuickResult.Quota -> continue
+                is QuickResult.Text -> return@withContext r.text
+                QuickResult.Fail -> return@withContext null
+            }
+        }
+        null
+    }
+
+    private sealed class QuickResult {
+        class Text(val text: String) : QuickResult()
+        object Quota : QuickResult()
+        object Fail : QuickResult()
+    }
+
+    private suspend fun quickTextOn(key: String, model: String, prompt: String, maxTokens: Int, temperature: Double): QuickResult {
         val want = ThinkingPolicy.Want.MINIMAL
         val chain = ThinkingPolicy.chain(model, want)
         var idx = acceptedIndex(model, want).coerceIn(0, chain.size)
@@ -525,14 +585,17 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             try {
                 http.newCall(req).await().use { resp ->
                     val raw = resp.body?.string().orEmpty()
-                    if (ModelQuota.isQuotaError(resp.code, raw)) skip(model, resp.code, raw, false, "quick ${resp.code}")
+                    if (ModelQuota.isQuotaError(resp.code, raw)) {
+                        if (ModelQuota.isPerMinute(raw)) minuteQuota(model, raw, "quick 429/minute") else skip(model, resp.code, raw, false, "quick ${resp.code}")
+                        return QuickResult.Quota
+                    }
                     if (ThinkingPolicy.isThinkingError(resp.code, raw) && idx < chain.size) { idx++; null }
-                    else if (!resp.isSuccessful) return@withContext null
+                    else if (!resp.isSuccessful) return if (resp.code >= 500) QuickResult.Quota else QuickResult.Fail
                     else { rememberIndex(model, want, idx); answerText(raw) }
-                }?.let { return@withContext it }
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return@withContext null }
+                }?.let { return QuickResult.Text(it) }
+            } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { return QuickResult.Fail }
         }
-        null
+        return QuickResult.Fail
     }
 
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */

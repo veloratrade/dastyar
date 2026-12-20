@@ -25,7 +25,7 @@ class ChatStore(private val prefs: Prefs) {
     @Synchronized
     fun add(role: String, raw: String) {
         // ۲.۳۰.۱: پیام ولورا هرگز توضیح صحنه/لحن («(با خنده)»، «با لحن گرم … گفته شود») نشان نمی‌دهد، از هر مسیری که آمده باشد
-        val text = if (role == "assistant") StageDirections.strip(raw) else raw
+        val text = if (role == "assistant") SafeSpeechText.strip(raw) else raw
         if (text.isBlank()) return
         items.add(ChatMessage(role, text.trim()))
         while (items.size > 80) items.removeAt(0)

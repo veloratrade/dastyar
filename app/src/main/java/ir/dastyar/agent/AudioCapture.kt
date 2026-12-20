@@ -301,10 +301,15 @@ object AudioCapture {
         if (needAec && !AcousticEchoCanceler.isAvailable() && playbackRef() < 0) return@withContext null
         val minBuf = AudioRecord.getMinBufferSize(RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
         val frame = RATE / 50
-        val rec = AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
-        if (rec.state != AudioRecord.STATE_INITIALIZED) {
-            rec.release()
+        // ۲.۳۱: سازنده‌ی AudioRecord ممکن است پرتاب کند (اجازه‌ی میکروفون گرفته شده، بافر نامعتبر) — مسیر پشتیبان نباید سرویس را بکشد
+        val rec = try {
+            AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, RATE, AudioFormat.CHANNEL_IN_MONO,
+                AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf, frame * 2 * 10))
+        } catch (e: Throwable) {
+            AudioDiag.log("barge", "VOICE_COMMUNICATION open threw ${e.javaClass.simpleName} → no barge-in this time"); null
+        }
+        if (rec == null || rec.state != AudioRecord.STATE_INITIALIZED) {
+            rec?.release()
             // ۲.۲۵: قبلاً بی‌صدا null می‌داد و حلقه‌ی گفت‌وگوی هم‌زمان هر ۶۰ میلی‌ثانیه دوباره امتحان می‌کرد (هیچ ردی در لاگ نبود)
             val now = System.currentTimeMillis()
             if (now - bargeOpenFailLoggedAt > 5000) { bargeOpenFailLoggedAt = now; AudioDiag.log("barge-vad", "VOICE_COMMUNICATION would not open (mic busy?) → no barge-in this time") }
@@ -338,7 +343,7 @@ object AudioCapture {
         OwnCapture.begin()
         bargeOpen = true
         try {
-            rec.startRecording()
+            try { rec.startRecording() } catch (e: IllegalStateException) { AudioDiag.log(tag, "startRecording failed (mic busy?) → no barge-in this time"); return@withContext null }
             while (isActive) {
                 if (!triggered && !stillSpeaking()) { AudioDiag.log(tag, "end: $endWhy, ${stats.summary()}"); return@withContext null }
                 val n = rec.read(buf, 0, frame)

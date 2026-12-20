@@ -1,4 +1,35 @@
-# Velora — Handoff for the next agent (after 2.30.1, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.31.0, 2026-12-20)
+
+> **۲.۳۱.۰ (versionCode 89), بازبینی پایداری بعد از ۲.۳۰.۱:** علت کرش‌های پشت‌سرهم ۲.۳۰.۱ و پیام «دسترسی را روشن کن» در حالی که
+> روشن بود، یک regex با «}» آزاد در `SpeechClean.kt` بود (JVM می‌پذیرد، ICU اندروید نه ⇒ سرویس دسترس‌پذیری می‌مرد و «روشن ولی قطع»
+> می‌ماند). رفع شد + لایه‌ی بی‌خطر `SafeSpeechText` + وضعیت یکپارچه‌ی `A11yCheck` + گزارش خطا روی گوشی (۵ تای آخر، «کپی/ارسال گزارش خطا»)
+> + زنجیره‌ی 429 (سقف دقیقه‌ای فقط مدل را کنار می‌گذارد؛ «سهمیه‌ی امروز تموم شد» فقط وقتی همه سقف روزانه دارند) + say/wait روی قفل سخت +
+> اعلان «پایان گفت‌وگو» + فوکوس صدا + محافظت میکروفون مسیر پشتیبان. همه‌ی regexها با خود ICU سنجیده می‌شوند
+> (`skills/tools/icu_regex_check.py`). ظاهر عوض نشده (فقط متن بنر/راه‌اندازی). گزارش: `docs/specs/audit-2.31.0.md`.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.30`، PR به main باز است — **هرگز merge نکن.**
+
+## 2.31.0 in one table
+| what | where |
+|---|---|
+| Root causes, fixes, deferred, device checklist | `docs/specs/audit-2.31.0.md` |
+| ICU-safe regexes (fix + guard) | `SpeechClean.kt` (`StageDirections`, `SafeSpeechText`); tests `RegexInventoryTest`, `V2302AuditTest`; real-ICU check `skills/tools/icu_regex_check.py all .` |
+| Accessibility status (one source) | `A11yCheck.kt` |
+| Crash reports | `CrashLog.kt`, `DastyarApp.safeHandler/recordRecovered`, «عیب‌یابی صدا» |
+| 429 chain | `ModelQuota.minuteCooldownMs/usable/allOut`, `GeminiClient` |
+| Tests | 786 JVM tests / 87 classes, all green (local `testDebugUnitTest`, aarch64 sandbox) |
+
+### Device check for 2.31.0
+See `docs/specs/audit-2.31.0.md` §5 (no crash, banner state, chat + voice, error count 0, 429 switching, strict lock say/music,
+audio focus after another app, notification «پایان گفت‌وگو»).
+
+### Current state (2.31.0)
+- Branch **`hark-2.30`** (based on 306502b = 2.30.1), pre-release **v2.31.0**, PR hark-2.30 → main **open, never merge without the user**.
+- Push without git: `skills/tools/push_gitdata.py "<msg>"` (branch from `VELORA_BRANCH`, default `hark-2.30`).
+- Signed by CI with the existing key (cert SHA-256 `6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4`).
+
+---
+
+## (previous) after 2.30.1
 
 > **۲.۳۰.۱ (versionCode 88), باگ گوشی:** ولورا یادداشت پنهان لحن را بلند می‌خواند («با لحن گرم و صمیمی گفته شود»).
 > علت: `Expressive.LIVE` در ۲.۳۰.۰ جلوی هر جمله‌ی غیرخنثی `⟦یادداشت لحن⟧` می‌گذاشت و همان به‌عنوان متن نوبت کاربر به Gemini Live می‌رفت.

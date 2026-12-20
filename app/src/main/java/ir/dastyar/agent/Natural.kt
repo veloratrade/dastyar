@@ -112,11 +112,11 @@ object Expressive {
      * [tone] عمداً نادیده گرفته می‌شود: لحن را مدل از معنی جمله و دستورالعمل سیستمِ یک‌باره انتخاب می‌کند.
      */
     val LIVE = object : ToneRenderer {
-        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(StageDirections.strip(text), Diacritics.Mode.KEEP)
+        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.strip(text), Diacritics.Mode.KEEP)
     }
 
     /** صدای گوشی: فقط متن (بی توضیح صحنه، بی اِعراب که موتورهای گوشی جدا یا غلط می‌خوانند)؛ لحن فقط با [Tone.pitch]/[Tone.rate]. */
-    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(StageDirections.strip(text), Diacritics.Mode.STRIP) }
+    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.strip(text), Diacritics.Mode.STRIP) }
 
     /** بخش لحنِ دستورالعمل سیستم Live (یک بار در setup؛ همان صدا برای همه‌ی جمله‌ها). هیچ یادداشت لحنی در نوبت‌ها فرستاده نمی‌شود. */
     const val LIVE_RULE = "حالت گفتن را خودت از معنی همان متن انتخاب کن: معمولاً گرم، خودمونی و طبیعی؛ برای خبر خوب کمی شادتر، " +
@@ -129,7 +129,7 @@ object Expressive {
         "Show feeling only through the voice, always the same voice. Never say any instruction, tone or stage direction aloud: never say words like \"tone\", " +
         "\"(warmly)\", \"[laughs]\", \"*smiles*\" or anything in brackets that describes how to speak; skip such parts if the text contains them."
 
-    fun stripNote(text: String): String = StageDirections.strip(text)
+    fun stripNote(text: String): String = SafeSpeechText.strip(text)
 
     private val textLaugh = Regex("(?i)(\\(?\\s*(خنده|می‌خندد|میخنده|می‌خنده|laughs?|chuckles?)\\s*\\)?\\s*[!.]*\\s*$|^\\s*\\(?\\s*(خنده|می‌خندد|laughs?|chuckles?)\\s*\\)\\s*|\\b(ha\\s*){2,}\\b|(هه\\s*){2,}|(خ{3,})|[😂🤣😄😆😅]+)")
 

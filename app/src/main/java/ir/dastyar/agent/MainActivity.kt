@@ -128,7 +128,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             override fun shortcut(s: HomeWidgets.Shortcut) = this@MainActivity.shortcut(s)
             override fun mic() = startVoice()
             override fun send() { performHaptic(); sendHome() }
-            override fun a11y() = Perms.openA11y(this@MainActivity)
+            override fun a11y() = A11yCheck.guide(this@MainActivity)
         })
         homePage = main.root
         cardsBox = UiKit.column(this).apply { setPadding(0, 0, 0, dp(8)) }
@@ -234,7 +234,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         AgentService.listeners.add(this)
         app.chat.addListener(chatListener)
         app.speaker.speakingListeners.add(speakListener)
-        main.showA11y(!Perms.a11y(this))
+        refreshA11yBanner()
         val svc = AgentService.instance
         running = svc?.isRunning == true
         if (!running && board.active != null) board.finish(success = true, now = System.currentTimeMillis())
@@ -757,10 +757,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             startActivity(Intent(this, SettingsActivity::class.java)); return false
         }
         val svc = AgentService.instance
-        if (svc == null) {
-            Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
-            Perms.openA11y(this); return false
-        }
+        if (svc == null) { A11yCheck.guide(this); return false }
         liveHeard = ""
         svc.startTask(t, fromApp = true)
         showLive("در حال فکر کردن…")
@@ -818,8 +815,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         }
         val svc = AgentService.instance
         if (svc == null) {
-            Toast.makeText(this, "اول «کنترل صفحه» (دسترس‌پذیری) را روشن کنید", Toast.LENGTH_LONG).show()
-            Perms.openA11y(this); return null
+            // ۲.۳۰.۲: پیام درست برای «روشن ولی اجرا نمی‌شود» (خاموش/روشن) و «خاموش» (با راهنمای تنظیمات محدودشده)
+            A11yCheck.guide(this); return null
         }
         return svc
     }
@@ -870,7 +867,18 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     // ───────────── رویدادهای سرویس
 
-    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { main.showA11y(!connected) } }
+    override fun onServiceStateChanged(connected: Boolean) { runOnUiThread { if (::main.isInitialized) refreshA11yBanner() } }
+
+    /**
+     * ۲.۳۰.۲: بنر «کنترل صفحه» از یک منبع (A11yCheck): خاموش، یا روشن ولی اجرا نمی‌شود (متن جدا). در چند ثانیه‌ی اول بعد از
+     * شروع فرایند (اندروید هنوز سرویس را وصل می‌کند) بنر نشان داده نمی‌شود و یک بار دیگر بررسی می‌شود.
+     */
+    private fun refreshA11yBanner() {
+        val st = A11yCheck.state(this)
+        A11yCheck.logIfChanged(this, st)
+        main.showA11y(st == A11yCheck.State.DISABLED || st == A11yCheck.State.ENABLED_NOT_RUNNING, A11yCheck.bannerText(st))
+        if (st == A11yCheck.State.STARTING) homePage.postDelayed({ if (::main.isInitialized && !isFinishing) refreshA11yBanner() }, 2500)
+    }
 
     override fun onTaskStart(request: String) {
         runOnUiThread { liveHeard = ""; lastSuccess = true; board.start(request, System.currentTimeMillis()); running = true; renderHome() }

@@ -127,6 +127,45 @@ object ModelQuota {
         o.remove(model); return o.toString()
     }
 
+    // ───── ۲.۳۰.۲ (بازبینی): 429 دقیقه‌ای و زنجیره‌ی پشتیبان
+    // گوشی کاربر (SM-A266B): gemini-3.5-flash-lite مدام 429 می‌داد. 429 دقیقه‌ای قبلاً هیچ اثری نداشت (مدل هر بار دوباره امتحان
+    // می‌شد، با ۲٫۵ ثانیه صبر روی همان مدل و یک درخواست موازی دیگر به همان مدل)، و وقتی همه 429 دقیقه‌ای می‌دادند
+    // کاربر «سهمیه‌ی امروز تموم شد؛ فردا» می‌شنید که درست نبود.
+    const val COOLDOWN_MINUTE_DEFAULT_MS = 30_000L
+    const val COOLDOWN_MINUTE_MIN_MS = 5_000L
+    const val COOLDOWN_MINUTE_MAX_MS = 60_000L
+    /** متن خطای سقف دقیقه‌ای (TurnFallback آن را «فعلاً تموم شده؛ کمی بعد» می‌گوید، نه «فردا») */
+    const val MINUTE_TEXT = "سهمیه‌ی دقیقه‌ای Gemini (429) پر شده؛ چند ثانیه بعد دوباره بگو."
+
+    /** مدت کنار گذاشتن مدل بعد از 429 دقیقه‌ای: retryDelay خود سرور («"retryDelay": "37s"») در بازه‌ی ۵ تا ۶۰ ثانیه، وگرنه ۳۰ ثانیه. */
+    fun minuteCooldownMs(body: String): Long {
+        val m = Regex("\"retryDelay\"\\s*:\\s*\"(\\d+(?:\\.\\d+)?)s\"").find(body) ?: return COOLDOWN_MINUTE_DEFAULT_MS
+        val ms = ((m.groupValues[1].toDoubleOrNull() ?: return COOLDOWN_MINUTE_DEFAULT_MS) * 1000).toLong()
+        return ms.coerceIn(COOLDOWN_MINUTE_MIN_MS, COOLDOWN_MINUTE_MAX_MS)
+    }
+
+    /**
+     * مدل‌هایی که این درخواست امتحان می‌کند: بدون تمام‌شده‌های امروز و بدون کنارگذاشته‌های کوتاه؛ ولی اگر همه فقط «کوتاه» کنار رفته‌اند
+     * (سقف دقیقه‌ای، 5xx، بی‌پاسخی) باز هم امتحان می‌شوند — کنار گذاشتن کوتاه فقط ترتیب را عوض می‌کند و کاربر هرگز بی هیچ تلاشی
+     * جواب «تموم شد» نمی‌گیرد. خنک‌شده‌ها آخر صف می‌آیند.
+     */
+    fun usable(chain: List<String>, dayExhausted: Set<String>, cooling: Set<String>): List<String> {
+        val notDay = chain.filter { it !in dayExhausted }
+        val fresh = notDay.filter { it !in cooling }
+        return fresh + notDay.filter { it in cooling }
+    }
+
+    /**
+     * چرا هیچ مدلی جواب نداد: «سهمیه‌ی امروز تموم شد؛ فردا» فقط وقتی همه‌ی مدل‌های زنجیره واقعاً سقف روزانه دارند؛
+     * اگر دست‌کم یکی فقط 429 (دقیقه‌ای/بی‌نشانه) داد ⇒ MINUTE («کمی بعد»)؛ وگرنه BUSY.
+     */
+    enum class AllOut { DAY, MINUTE, BUSY }
+    fun allOut(chain: List<String>, dayExhausted: Set<String>, anyQuota: Boolean): AllOut = when {
+        chain.isNotEmpty() && chain.all { it in dayExhausted } -> AllOut.DAY
+        anyQuota -> AllOut.MINUTE
+        else -> AllOut.BUSY
+    }
+
     /** شمارش فراخوانی‌های امروز به تفکیک مدل */
     fun addUsage(json: String?, today: String, model: String): String {
         val old = try { JSONObject(json ?: "{}") } catch (_: Exception) { JSONObject() }

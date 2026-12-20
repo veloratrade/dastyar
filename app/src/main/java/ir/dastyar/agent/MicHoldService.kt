@@ -20,6 +20,14 @@ class MicHoldService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // ۲.۳۰.۲: «پایان گفت‌وگو» از اعلان اول رسیدگی می‌شود. قبلاً اول startForeground(میکروفون) دوباره زده می‌شد؛ اگر اندروید
+        // آن را از پس‌زمینه رد می‌کرد، سرویس بی‌آن‌که گفت‌وگو را ببندد تمام می‌شد و دکمه کاری نمی‌کرد.
+        if (intent?.action == "stop") {
+            try { AgentService.instance?.endVoiceSession(userStopped = true) } catch (_: Throwable) {}
+            held = false
+            try { stopForeground(STOP_FOREGROUND_REMOVE) } catch (_: Throwable) {}
+            stopSelf(); return START_NOT_STICKY
+        }
         val nm = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(CH) == null)
             nm.createNotificationChannel(NotificationChannel(CH, "گفت‌وگوی صوتی", NotificationManager.IMPORTANCE_LOW).apply { setSound(null, null) })
@@ -41,10 +49,6 @@ class MicHoldService : Service() {
             held = false
             try { if (Build.VERSION.SDK_INT >= 34) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE) } catch (_: Exception) {}
             stopSelf(); return START_NOT_STICKY
-        }
-        if (intent?.action == "stop") {
-            AgentService.instance?.endVoiceSession(userStopped = true)
-            stopSelf()
         }
         return START_NOT_STICKY
     }

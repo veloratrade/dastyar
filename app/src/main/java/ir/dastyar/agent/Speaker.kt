@@ -29,7 +29,7 @@ import java.util.concurrent.TimeUnit
  */
 class Speaker(context: Context, private val prefs: Prefs) {
     private val appContext = context.applicationContext
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + DastyarApp.safeHandler("Speaker"))
     private var job: Job? = null
     private var track: AudioTrack? = null
 
@@ -189,7 +189,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     fun speak(text: String, tone: Tone?, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false, tone = tone)
 
     /** متن گفتاری (گفت‌وگوی طبیعی روشن): همان متن نمایش با تلفظ درست؛ خطا ⇒ همان متن */
-    private fun spokenForm(t: String): String = if (!prefs.naturalTalk) t else try { SpeechPrep.prepare(t, PronunciationDict.decode(prefs.pronunciationDict)) } catch (_: Exception) { t }
+    private fun spokenForm(t: String): String = if (!prefs.naturalTalk) t else try { SpeechPrep.prepare(t, PronunciationDict.decode(prefs.pronunciationDict)) } catch (_: Throwable) { t }
 
     /**
      * ۲.۲۹.۱: پیش‌نمایش صدا در تنظیمات (انتخاب صدا/«تست صدا»). لاگ ۲.۲۸.۲ (۲۱:۴۱:۵۰، ۲۱:۴۱:۵۶، ۲۱:۴۱:۵۸): «duplicate skipped (47 chars)»
@@ -205,7 +205,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
     private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null) {
         // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
         // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
-        val dir = StageDirections.clean(text)
+        val dir = SafeSpeechText.clean(text) ?: StageDirections.Result(text, emptyList(), false)
         if (dir.found.isNotEmpty()) AudioDiag.log("voice", "stage direction removed before speech (${dir.found.size}): " + dir.found.joinToString(" | ") { "«${it.take(60)}»" })
         val t = clean(dir.text)
         val spoken = spokenForm(t)

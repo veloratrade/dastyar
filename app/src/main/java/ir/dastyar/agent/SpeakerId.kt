@@ -239,7 +239,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val tier = LockTier.classify(tool, args?.optString("who").orEmpty(), kind, action)
         val locked = locked()
         val restricted = VoiceTrust.restricted(locked, current)
-        val g = LockTier.gate(tier, restricted, current.speaker, prefs.lockStrict, media = LockTier.isMedia(tool, kind, action))
+        val g = LockTier.gate(tier, restricted, current.speaker, prefs.lockStrict, media = LockTier.isMedia(tool, kind, action), harmless = tool in LockTier.HARMLESS)
         if (g == LockTier.Gate.ALLOW) return null
         AudioDiag.log("security", "tool $tool tier=$tier needs unlock (locked=$locked ${current.describe()}${if (unlockDeclined) ", already declined in this task" else ""})")
         // گوشی باز است ولی نوبت هم‌زمان با پخش گفتار از خود گوشی بود: باز کردن قفل چیزی را ثابت نمی‌کند؛ کار حساس انجام نمی‌شود

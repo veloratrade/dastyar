@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -168,6 +168,18 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Verify "no visual regression" two ways:** `compare_render.py` vs the approved composites (MAE per band) *and* a direct
   pixel diff against the previous version's CI renders (2.29.3 vs 2.29.2 artifact: 0.00 on all six screens).
 
+### Pitfalls learned in 2.31 (crash audit)
+- **Android regex = ICU, not the JVM.** A pattern that compiles in JVM unit tests can crash on the phone. ICU rejects a bare `}` or `{`
+  that is not a `{n,m}` quantifier (2.30.1: `\\{([^{}\\n]{1,70})}` → `ExceptionInInitializerError` on first use → every chat/speech
+  crashed). Always escape both braces. `RegexInventoryTest` lints all static + literal regexes; before a release also run
+  `python3 skills/tools/icu_regex_check.py all .` (after `testDebugUnitTest`, which writes `app/build/regex-inventory.txt`) — it compiles
+  them with the real ICU library. `Regex("a" + b)` literals are only covered by the inventory (reflection), not by the source scan.
+- **A crashing accessibility service stays "ON" in Android Settings but unbound** until the user toggles it. Never read only
+  `ENABLED_ACCESSIBILITY_SERVICES`; use `A11yCheck.state()` (running vs enabled-not-running).
+- **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
+  stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
+- Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
 ### Pitfalls learned in 2.30
 - **A helper that measures text with the drawing `TextPaint` corrupts the next draw.** `baselineK()` set `textSize = 100` on the shared paint
   after `text()` had set the real size → the first text of each weight rendered at 100 px (CI round 1: huge «تنظیمات»). Measure with a separate paint.
@@ -177,7 +189,7 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Robolectric unit tests need some test-only jars online once** (conscrypt, snakeyaml…): the first `testDebugUnitTest` on a fresh sandbox
   must run without `--offline`.
 - **Gradle build dir inside /workspace floods the file watcher**: symlink `app/build` → `/tmp/appbuild` (and add it to `.git/info/exclude`).
-- **Commit without git push**: `/workspace/work/v2294/push.py` uploads changed files as blobs → tree (base_tree = remote head) → commit → PATCH ref
+- **Commit without git push**: `skills/tools/push_gitdata.py` (= `/workspace/work/v2294/push.py`; target branch `VELORA_BRANCH`, default `hark-2.30`) uploads changed files as blobs → tree (base_tree = remote head) → commit → PATCH ref
   (no force). Tag `remote-base` marks the last pushed local commit.
 - **Gemini Live facts (2026-12-20)**: `enable_affective_dialog` is only on Gemini 2.5 Flash Live (not on `gemini-4-live`); a dedicated
   `gemini-3.5-transcribe-live` model streams `interimInputTranscription` (TEXT modality, fa-IR) — used for the live transcript.

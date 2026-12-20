@@ -36,7 +36,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** ۲.۲۸: نمونه‌های مشترک موتور زمان‌بندی (پایگاه + کلید Keystore) و scope پس‌زمینه */
 object Schedule {
-    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + ir.dastyar.agent.DastyarApp.safeHandler("Schedule"))
     @Volatile private var repo: TaskRepository? = null
 
     fun repo(ctx: Context): TaskRepository = repo ?: synchronized(this) {

@@ -166,7 +166,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             ir.dastyar.agent.schedule.ScheduleIntent.analyze(request, java.time.LocalDateTime.now(),
                 SimChoice.KNOWN_CARRIERS + (SimProbe.list(service)?.map { it.carrier }?.filter { it.isNotBlank() }.orEmpty()))
         } catch (e: CancellationException) { throw e } catch (_: Exception) { null } else null
-        val pendingQ = pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS
+        // ۲.۳۰.۲: عکس فوری از سؤال باز (clearSession از رشته‌ی دیگر بین این خط و ساختن contents، `pending!!` را NPE می‌کرد)
+        val pendingSnap = pending; val pendingCallSnap = pendingCall
+        val pendingQ = pendingSnap != null && pendingCallSnap != null && System.currentTimeMillis() - pendingAt < PENDING_MS
         ana?.let { AudioDiag.log("schedule", it.logLine() + (if (pendingQ) " pendingQuestion=true" else "") + (if (it.sim != null) " simInRequest=true" else "")) }
         // لاگ ۲.۲۸.۰: دستور کامل تماس وقتی مدل سؤالی پرسیده بود («continuing task») اصلاً به مسیر محلی نمی‌رسید
         val freshCall = ana != null && (ana.parsed != null || ana.immediate != null)
@@ -185,7 +187,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             "\n" + PastReference.note(PastReference.find(request, mem.history.turns.toList(), mem.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }, mem.sessionSummary, now), now)
         } catch (_: Exception) { "" } else ""
         val corefNote = (coref?.let { "\n(${it.hint})" } ?: "") + pastNote
-        val contents: JSONArray = if (continuing) pending!! else JSONArray().also { c ->
+        val contents: JSONArray = if (continuing) pendingSnap!! else JSONArray().also { c ->
             recent.forEach { (u, a) ->
                 c.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", u))))
                 c.put(JSONObject().put("role", "model").put("parts", JSONArray().put(JSONObject().put("text", a))))
@@ -205,7 +207,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
         val system = Tools.systemPrompt(prefs, memory)
         var lastCalls: List<Pair<FunctionCall, String>> =
-            if (continuing) listOf(pendingCall!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)" + (if (hint.isNotBlank()) "\n$hint" else "") + corefNote) else emptyList()
+            if (continuing) listOf(pendingCallSnap!! to "پاسخ کاربر: $request\n(اگر این پاسخ ربطی به سؤالت ندارد، آن را یک درخواست جدید حساب کن و کار قبلی را ول کن.)" + (if (hint.isNotBlank()) "\n$hint" else "") + corefNote) else emptyList()
         var lastResult = if (continuing) "پاسخ کاربر: $request" else ""
         // متن کامل درخواست (بدون بریدن) همیشه اول همین نوبت به مدل می‌رسد
         var firstUserText = if (continuing) "" else "درخواست کاربر: $request" + (if (hint.isNotBlank()) "\n$hint" else "") + corefNote

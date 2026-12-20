@@ -143,14 +143,14 @@ object LocalPlayer {
         val attrs = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build()
         focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN).setAudioAttributes(attrs).setWillPauseWhenDucked(false).setOnAudioFocusChangeListener { c ->
             when (c) {
-                AudioManager.AUDIOFOCUS_LOSS -> pause()
+                AudioManager.AUDIOFOCUS_LOSS -> { focusHeld = false; pause() }
                 // فقط پخشی که به‌خاطر فوکوس مکث کرده بود بعداً ادامه پیدا می‌کند؛ «قطع کن»ِ کاربر با برگشتن فوکوس لغو نمی‌شود
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> if (isPlaying()) { pauseEngine(); pausedByFocus = true; publish() }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> { focusDucked = true; applyVolume() }
-                AudioManager.AUDIOFOCUS_GAIN -> { focusDucked = false; applyVolume(); if (pausedByFocus && !hold.held) { pausedByFocus = false; resumeEngine(); publish() } }
+                AudioManager.AUDIOFOCUS_GAIN -> { focusHeld = true; focusDucked = false; applyVolume(); if (pausedByFocus && !hold.held) { pausedByFocus = false; resumeEngine(); publish() } }
             }
         }.build()
-        am.requestAudioFocus(focus!!)
+        focusHeld = am.requestAudioFocus(focus!!) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED
         ensureSession(ctx)
         return startAt(ctx, pos).also { publish() }
     }
@@ -208,9 +208,22 @@ object LocalPlayer {
 
     // فرمان‌های صریح (کاربر، اعلان، دستور): مکثِ «گوش دادن» دیگر خودکار ادامه داده نمی‌شود
     @Synchronized fun pause() { hold.userAction(); pausedByFocus = false; userPaused = true; pauseEngine(); publish() }
-    @Synchronized fun resume() { hold.userAction(); pausedByFocus = false; userPaused = false; resumeEngine(); publish() }
-    @Synchronized fun next(ctx: Context) { hold.userAction(); if (queue.isNotEmpty()) startAt(ctx, (pos + 1) % queue.size); publish() }
-    @Synchronized fun previous(ctx: Context) { hold.userAction(); if (queue.isNotEmpty()) startAt(ctx, if (pos == 0) queue.lastIndex else pos - 1); publish() }
+    @Synchronized fun resume() { hold.userAction(); pausedByFocus = false; userPaused = false; regainFocus(); resumeEngine(); publish() }
+    @Synchronized fun next(ctx: Context) { hold.userAction(); regainFocus(); if (queue.isNotEmpty()) startAt(ctx, (pos + 1) % queue.size); publish() }
+    @Synchronized fun previous(ctx: Context) { hold.userAction(); regainFocus(); if (queue.isNotEmpty()) startAt(ctx, if (pos == 0) queue.lastIndex else pos - 1); publish() }
+
+    /**
+     * ۲.۳۰.۲: فوکوس صدا بعد از AUDIOFOCUS_LOSS (اپ دیگری پخش کرد) از دست رفته بود و «ادامه بده»/«بعدی» آهنگ را بدون گرفتن دوباره‌ی
+     * فوکوس پخش می‌کرد: دو آهنگ هم‌زمان، و اپ دیگر دیگر خبر نمی‌شد. حالا قبل از هر پخش صریح دوباره درخواست می‌شود.
+     */
+    @Volatile private var focusHeld = false
+    private fun regainFocus() {
+        if (focusHeld) return
+        val f = focus ?: return
+        val ctx = appCtx ?: return
+        focusHeld = try { ctx.getSystemService(AudioManager::class.java).requestAudioFocus(f) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED } catch (_: Exception) { false }
+        log("audio focus re-requested: ${if (focusHeld) "granted" else "denied"}")
+    }
     @Synchronized fun seekTo(ctx: Context, ms: Long) {
         if (queue.isEmpty()) return
         val wasPaused = !isPlaying()
@@ -251,6 +264,7 @@ object LocalPlayer {
         mp = null
         focus?.let { try { ctx.getSystemService(AudioManager::class.java).abandonAudioFocusRequest(it) } catch (_: Exception) {} }
         focus = null
+        focusHeld = false
         focusDucked = false
         try { session?.isActive = false; session?.release() } catch (_: Exception) {}
         session = null

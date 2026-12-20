@@ -71,6 +71,13 @@ object AudioDiag {
                     (if (!vp.isEmpty) " thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(vp))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(vp))}${if (SpeakerVerify.weak(vp)) " weak" else ""}" else "") + "\n")
             } catch (_: Throwable) {}
             append("player: active=${LocalPlayer.active} playing=${LocalPlayer.isPlaying()} engine=${LocalPlayer.engineName()} held=${LocalPlayer.heldForListening}\n")
+            // ۲.۳۰.۲: کرش‌ها و خطاهای گرفته‌شده (CrashLog) و وضعیت سرویس دسترس‌پذیری
+            try { append("accessibility: ${A11yCheck.describe(ctx)}\n") } catch (_: Throwable) {}
+            try {
+                val cr = CrashLog.list(ctx.filesDir)
+                append("crashes: ${cr.size} (fatal ${cr.count { it.fatal }})\n")
+                cr.firstOrNull()?.let { append("latest crash:\n").append(it.text.take(4000)).append("\n") }
+            } catch (_: Throwable) {}
             append("----\n")
         }
         return head + lines().joinToString("\n") + "\n"

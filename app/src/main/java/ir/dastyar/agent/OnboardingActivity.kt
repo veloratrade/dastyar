@@ -106,8 +106,10 @@ class OnboardingActivity : AppCompatActivity() {
             }
             1 -> {
                 val ok = Perms.a11y(this)
-                header(R.drawable.ic_touch, "اجازه‌ی کنترل صفحه", "ولورا با «دسترس‌پذیری» صفحه را می‌بیند و تپ می‌کند. رمزها هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما می‌پرسد.")
-                body.addView(UiKit.pill(this, if (ok) "✓ فعال است" else "هنوز فعال نشده", ok).apply { gravity = Gravity.CENTER })
+                val st = A11yCheck.state(this)
+                header(R.drawable.ic_touch, "اجازه‌ی کنترل صفحه", "ولورا با «دسترس‌پذیری» صفحه را می‌بیند و تپ می‌کند. رمزها هرگز خوانده نمی‌شوند و قبل از پرداخت، ارسال پیام، حذف یا نصب از شما می‌پرسد." +
+                    (if (!ok && android.os.Build.VERSION.SDK_INT >= 33) "\nاندروید ۱۳ به بعد، برای برنامه‌ی نصب‌شده خارج از فروشگاه: اول اطلاعات برنامه › ⋮ (بالا) › «اجازه دادن به تنظیمات محدودشده»، بعد دسترس‌پذیری › ولورا را روشن کنید." else ""))
+                body.addView(UiKit.pill(this, if (ok) "✓ فعال است" else if (st == A11yCheck.State.ENABLED_NOT_RUNNING) "روشن است ولی اجرا نمی‌شود؛ یک بار خاموش و روشن کنید" else "هنوز فعال نشده", ok).apply { gravity = Gravity.CENTER })
                 if (!ok) {
                     body.addView(UiKit.primaryButton(this, "باز کردن دسترس‌پذیری") { Perms.openA11y(this) })
                     val help = UiKit.card(this)

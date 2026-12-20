@@ -40,6 +40,9 @@ object SttPolicy {
     /** مدل اول + حداکثر یک مدل پشتیبان برای ارسال هم‌زمان */
     fun plan(available: List<String>): List<String> = available.take(2)
 
+    /** ۲.۳۰.۲: مدل پشتیبان سوم، فقط وقتی هر دو مدل [plan] شکست خوردند (مثلاً هر دو 429) */
+    fun backup(available: List<String>): List<String> = available.drop(2).take(1)
+
     /** متن تشخیص روی گوشی قابل اعتماد است؟ */
     fun acceptOnDevice(text: String?, confidence: Float): Boolean {
         val t = text?.trim().orEmpty()

@@ -41,7 +41,7 @@ class AgentService : AccessibilityService() {
     val speaker get() = DastyarApp.app.speaker
 
     private val main = Handler(Looper.getMainLooper())
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main + DastyarApp.safeHandler("AgentService"))
     private var job: Job? = null
     /** شماره‌ی نسل کار؛ finally کار قدیمیِ لغوشده نباید میکروفون/وضعیت کار تازه را خراب کند */
     private val taskGen = java.util.concurrent.atomic.AtomicLong()
@@ -52,28 +52,46 @@ class AgentService : AccessibilityService() {
 
     override fun onServiceConnected() {
         super.onServiceConnected()
-        prefs = DastyarApp.app.prefs
-        overlay = Overlay(this)
-        actions = ActionExecutor(this)
-        runner = AgentRunner(this, prefs)
-        voice = VoiceInput(this, prefs)
+        // ۲.۳۰.۲: راه‌اندازی بی‌کرش. هسته (prefs، گوی، اجراکننده، دستیار، ورودی صدا) لازم است؛ اگر یکی شکست خورد، علتش در
+        // «گزارش خطا»/«عیب‌یابی صدا» ثبت می‌شود و سرویس بی‌آن‌که فرایند را بکشد بالا می‌ماند (اندروید سرویسِ کرش‌کرده را تا خاموش/روشن
+        // شدن دستی دوباره وصل نمی‌کند — همان «روشن است ولی اپ می‌گوید روشنش کن»). زیرسیستم‌های اختیاری هر کدام جدا محافظت می‌شوند.
+        try {
+            prefs = DastyarApp.app.prefs
+            overlay = Overlay(this)
+            actions = ActionExecutor(this)
+            runner = AgentRunner(this, prefs)
+            voice = VoiceInput(this, prefs)
+        } catch (e: Throwable) {
+            A11yCheck.startupError = "${e.javaClass.simpleName}: ${e.message?.take(120)}"
+            try { DastyarApp.app.recordRecovered("AgentService.onServiceConnected (core)", e) } catch (_: Throwable) {}
+            return
+        }
+        A11yCheck.startupError = null
         instance = this
-        OnDeviceStt.probe(this)
-        listeners.toList().forEach { it.onServiceStateChanged(true) }
+        optional("on-device stt probe") { OnDeviceStt.probe(this) }
+        optional("listeners") { listeners.toList().forEach { it.onServiceStateChanged(true) } }
         // آگاهی از تماس تلفنی (میکروفون وسط تماس رها می‌شود) و گزارش صادقانه‌ی پایان تماسی که ولورا گرفته
-        CallMonitor.start(this)
-        CallMonitor.addListener(callListener)
-        CallMonitor.onTrackedEnded = { label, secs -> runOnMain { onTrackedCallEnded(label, secs) } }
+        optional("call monitor") {
+            CallMonitor.start(this)
+            CallMonitor.addListener(callListener)
+            CallMonitor.onTrackedEnded = { label, secs -> runOnMain { onTrackedCallEnded(label, secs) } }
+        }
         // ۲.۲۹.۳: دست‌به‌دست گوی وقتی کاربر وسط گفت‌وگو از صفحه‌ی اصلی بیرون می‌رود یا برمی‌گردد
-        VeloraUi.listeners.add(foregroundListener)
+        optional("ui listener") { VeloraUi.listeners.add(foregroundListener) }
         // میان‌بر دسترس‌پذیری (مثلاً نگه داشتن هم‌زمان دو دکمه‌ی صدا): بدون میکروفون همیشه‌روشن صدا زده می‌شود
-        if (android.os.Build.VERSION.SDK_INT >= 26) try {
+        optional("a11y button") {
             accessibilityButtonController.registerAccessibilityButtonCallback(object : android.accessibilityservice.AccessibilityButtonController.AccessibilityButtonCallback() {
                 override fun onClicked(controller: android.accessibilityservice.AccessibilityButtonController) {
                     if (sessionActive) endVoiceSession(userStopped = true) else startVoiceSession(fromWake = false)
                 }
             })
-        } catch (_: Exception) {}
+        }
+        optional("log") { AudioDiag.log("a11y", "service connected (${BuildConfig.VERSION_NAME})") }
+    }
+
+    /** ۲.۳۰.۲: زیرسیستم اختیاری؛ شکستش فقط ثبت می‌شود */
+    private inline fun optional(what: String, block: () -> Unit) {
+        try { block() } catch (e: Throwable) { try { DastyarApp.app.recordRecovered("AgentService.onServiceConnected ($what)", e) } catch (_: Throwable) {} }
     }
 
     // ───── UiIdleWaiter: به‌جای تأخیرهای ثابت، منتظر رویدادهای دسترس‌پذیری (تغییر پنجره/محتوا) می‌مانیم
@@ -1578,8 +1596,8 @@ class AgentService : AccessibilityService() {
 
     fun onReply(rawText: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
         // ۲.۳۰.۱: توضیح صحنه/لحن از خروجی مدل هرگز روی صفحه (گفت‌وگو، گوی، اعلان) دیده یا شنیده نمی‌شود
-        val shownDir = StageDirections.clean(rawText)
-        val speechDir = speech?.let { StageDirections.clean(it) }
+        val shownDir = SafeSpeechText.clean(rawText) ?: StageDirections.Result(rawText, emptyList(), false)
+        val speechDir = speech?.let { SafeSpeechText.clean(it) ?: StageDirections.Result(it, emptyList(), false) }
         val text = shownDir.text
         if (shownDir.found.isNotEmpty() || speechDir?.found?.isNotEmpty() == true)
             AudioDiag.log("voice", "stage direction in model reply removed (text ${shownDir.found.size}, speech ${speechDir?.found?.size ?: 0})")

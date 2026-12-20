@@ -28,7 +28,9 @@ object StageDirections {
         Regex("[(（]([^()（）\\n]{1,$MAXC})[)）]"),
         Regex("\\[([^\\[\\]\\n]{1,$MAXC})]"),
         Regex("<([^<>\\n]{1,$MAXC})>"),
-        Regex("\\{([^{}\\n]{1,$MAXC})}"),
+        // ۲.۳۰.۲ — علت کرش‌های ۲.۳۰.۱: «}» آزاد (بی‌بک‌اسلش) را JVM می‌پذیرد ولی موتور regex اندروید (ICU) نه؛ کل شیء
+        // StageDirections هنگام اولین استفاده PatternSyntaxException می‌داد (ChatStore.add، Speaker، onReply ⇒ «ولورا متوقف شد»).
+        Regex("\\{([^{}\\n]{1,$MAXC})\\}"),
         Regex("(?<![*\\w])\\*{1,2}([^*\\n]{1,$MAXC})\\*{1,2}(?![*\\w])"),
     )
     // «با لحن گرم و صمیمی گفته شود»، «با لحنی آرام بخوان»، «لحن: گرم» (بی پرانتز)
@@ -212,4 +214,20 @@ object Ezafe {
             else -> w + Diacritics.KASRA
         }
     }
+}
+
+/**
+ * ۲.۳۰.۲: لایه‌ی بی‌خطر روی [StageDirections] (بیرون از خود object تا اگر مقداردهی اولیه‌ی آن روزی شکست خورد —
+ * مثل ۲.۳۰.۱ — متن دست‌نخورده برگردد و نمایش/گفتار/گپ هرگز اپ را نبندد). خطا یک بار در «عیب‌یابی صدا» ثبت می‌شود.
+ */
+object SafeSpeechText {
+    @Volatile private var reported = false
+    private fun report(e: Throwable) {
+        if (reported) return
+        reported = true
+        try { AudioDiag.log("crash", "stage-direction filter unavailable (${e.javaClass.simpleName}: ${e.message?.take(100)}) → text kept as is") } catch (_: Throwable) {}
+    }
+    fun clean(text: String): StageDirections.Result? = try { StageDirections.clean(text) } catch (e: Throwable) { report(e); null }
+    fun strip(text: String): String = try { StageDirections.strip(text) } catch (e: Throwable) { report(e); text }
+    fun spokenLeaks(transcript: String, sentText: String): List<String> = try { StageDirections.spokenLeaks(transcript, sentText) } catch (e: Throwable) { report(e); emptyList() }
 }
