@@ -46,13 +46,13 @@ object TurnFallback {
                 "کلید API تنظیم نشده؛ از تنظیمات واردش کن." to "کِلیدِ اِی‌پی‌آی تَنظیم نَشُده؛ اَز تَنظیمات واردِش کُن."
             m.contains("سهمیه‌ی رایگان امروز") -> ModelQuota.TODAY_TEXT to ModelQuota.TODAY_SPEECH
             m.contains("سهمیه") || m.contains("429") || m.contains("quota") || m.contains("resource_exhausted") ->
-                "سهمیه‌ی Gemini فعلاً تموم شده؛ کمی بعد دوباره بگو." to "سَهمیه‌یِ جِمینای فِعلاً تَموم شُده؛ کَمی بَعد دوبارِه بِگو."
+                "سهمیه‌ی Gemini فعلاً تموم شده؛ کمی بعد دوباره بگو." to "سَهمیه‌یِ جِمِنای فِعلاً تَموم شُده؛ کَمی بَعد دوبارِه بِگو."
             m.contains("اتصال") || m.contains("timeout") || m.contains("timed out") || m.contains("unable to resolve") ||
                 m.contains("failed to connect") || m.contains("network") || m.contains("socket") || m.contains("connection") ->
                 (if (stt) "اینترنت وصل نیست؛ نتونستم بشنوم چی گفتی." else "اینترنت وصل نیست؛ نتونستم انجامش بدم.") to
                     (if (stt) "اینتِرنِت وَصل نیست؛ نَتونِستَم بِشنَوَم چی گُفتی." else "اینتِرنِت وَصل نیست؛ نَتونِستَم اَنجامِش بِدَم.")
             m.contains("شلوغ") || m.contains("503") || m.contains("500") || m.contains("unavailable") || m.contains("overloaded") ->
-                "سرور Gemini الان شلوغه؛ یه بار دیگه بگو." to "سِروِرِ جِمینای اَلان شُلوغه؛ یه بارِ دیگه بِگو."
+                "سرور Gemini الان شلوغه؛ یه بار دیگه بگو." to "سِروِرِ جِمِنای اَلان شُلوغه؛ یه بارِ دیگه بِگو."
             stt -> "صدات به سرور نرسید؛ دوباره بگو." to "صِدات بِه سِروِر نَرِسید؛ دوبارِه بِگو."
             else -> "یه مشکلی پیش اومد و انجامش ندادم؛ دوباره بگو." to "یه مُشکِلی پیش اومَد و اَنجامِش نَدادَم؛ دوبارِه بِگو."
         }

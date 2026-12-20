@@ -746,7 +746,7 @@ class AgentService : AccessibilityService() {
                     }
                     when (VoiceText.classifyTurn(text, runner.hasPendingQuestion || answeredQ != null, taskInProgress)) {
                         VoiceText.Turn.END_SESSION -> {
-                            speaker.speak("باشه، هر وقت کار داشتی صدام کن.")
+                            speaker.speak("باشه، هَر وَقت کار داشتی صِدام کُن.")
                             awaitSpeechEnd()
                             break
                         }
@@ -1576,12 +1576,19 @@ class AgentService : AccessibilityService() {
     /** ۲.۳۰: نگهبان لحن (یک نمونه برای کل گفت‌وگو؛ پیوستگی و کم بودن خنده) */
     val toneGuard = ToneGuard()
 
-    fun onReply(text: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
+    fun onReply(rawText: String, speech: String? = null, speak: Boolean = true, success: Boolean = true, tone: Tone? = null, userText: String = "") {
+        // ۲.۳۰.۱: توضیح صحنه/لحن از خروجی مدل هرگز روی صفحه (گفت‌وگو، گوی، اعلان) دیده یا شنیده نمی‌شود
+        val shownDir = StageDirections.clean(rawText)
+        val speechDir = speech?.let { StageDirections.clean(it) }
+        val text = shownDir.text
+        if (shownDir.found.isNotEmpty() || speechDir?.found?.isNotEmpty() == true)
+            AudioDiag.log("voice", "stage direction in model reply removed (text ${shownDir.found.size}, speech ${speechDir?.found?.size ?: 0})")
+        val dirLaugh = shownDir.laughed || speechDir?.laughed == true
         // وسط تماس تلفنی چیزی با صدا خوانده نمی‌شود (روی صدای تماس نیفتد)
         // ۲.۲۴: کاربر وسط کار حرف زد (گفت‌وگوی هم‌زمان): جواب کار قدیمی روی حرفش خوانده نشود
         val doSpeak = speak && !(callPlaced && inPhoneCall()) && !duplexMuted
         // کاربر همین حالا وسط کار حرف می‌زند: جواب بی‌صدا نگه داشته می‌شود؛ اگر کار ادامه پیدا کرد (صف/جواب) بعداً گفته می‌شود
-        if (speak && duplexMuted && !(callPlaced && inPhoneCall())) heldReply = speech?.ifBlank { text } ?: text
+        if (speak && duplexMuted && !(callPlaced && inPhoneCall())) heldReply = speechDir?.text?.ifBlank { text } ?: text
         lastReplyText = text
         lastInterruption = null
         lastTaskSuccess = success
@@ -1593,13 +1600,13 @@ class AgentService : AccessibilityService() {
         if (doSpeak && prefs.speakReplies) {
             if (!inApp) overlay.showSpeaking(text)
             listeners.toList().forEach { it.onVoiceState("speaking", text) }
-            var say = speech?.ifBlank { text } ?: text
+            var say = speechDir?.text?.ifBlank { text } ?: text
             var t: Tone? = null
             if (prefs.naturalTalk) {
                 // «هاها/(خنده)» در متن گفتاری خوانده نمی‌شود؛ خنده فقط از موتور صدا (لحن amused)
                 val (clean, laughed) = Expressive.scrubTextLaugh(NaturalTalk.trimStock(say))
                 say = clean.ifBlank { say }
-                t = toneGuard.decide(if (laughed && tone == null) Tone.AMUSED else tone, userText)
+                t = toneGuard.decide(if ((laughed || dirLaugh) && tone == null) Tone.AMUSED else tone, userText)
             }
             speaker.speak(say, t) {
                 if (!sessionActive) { overlay.hideAfter(1200); endVoiceSession() }

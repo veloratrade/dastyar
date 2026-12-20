@@ -42,16 +42,19 @@ class NaturalTalkTest {
         assertEquals(Tone.SERIOUS, ToneGuard().decide(Tone.SERIOUS, "قرارداد رو بخون"))
     }
 
-    @Test fun liveGetsADirectionNoteButTheSameTextAndNoVoiceChange() {
-        val s = Expressive.LIVE.render("باشه، فردا ساعت هفت بیدارت می‌کنم.", Tone.CHEERFUL)
-        assertTrue(s.startsWith("⟦")); assertTrue(s.endsWith("باشه، فردا ساعت هفت بیدارت می‌کنم."))
-        assertEquals("سلام", Expressive.LIVE.render("سلام", Tone.NEUTRAL))
-        assertEquals("سلام", Expressive.PLAIN.render(Expressive.LIVE.render("سلام", Tone.AMUSED), Tone.AMUSED))
-        // قاعده‌ی سیستم: یادداشت خوانده نمی‌شود، صدا عوض نمی‌شود، خنده‌ی واقعی نه کلمه‌ی خنده
-        assertTrue(Expressive.LIVE_RULE.contains("هرگز بلند نخوان"))
+    @Test fun liveGetsOnlyTheTextNeverADirectionNote() {
+        // ۲.۳۰.۱: باگ گوشی — یادداشت لحن «⟦…⟧» بلند خوانده می‌شد. حالا هیچ لحنی به متن نمی‌چسبد.
+        for (t in Tone.values()) {
+            val s = Expressive.LIVE.render("باشه، فردا ساعت هفت بیدارت می‌کنم.", t)
+            assertEquals("باشه، فردا ساعت هفت بیدارت می‌کنم.", s)
+            assertFalse(s.contains("⟦")); assertFalse(s.contains("لحن")); assertFalse(s.contains("گرم و صمیمی"))
+        }
+        assertEquals("سلام", Expressive.PLAIN.render("⟦گرم و صمیمی، با لبخند ملایم⟧ سلام", Tone.AMUSED))
+        // قاعده‌ی سیستم (یک بار): لحن را خودش انتخاب کند، هرگز به زبان نیاورد، صدا عوض نشود
+        assertTrue(Expressive.LIVE_RULE.contains("خودت از معنی"))
+        assertTrue(Expressive.LIVE_RULE.contains("هرگز دستورالعمل، لحن یا حالت گفتن را به زبان نیاور"))
         assertTrue(Expressive.LIVE_RULE.contains("صدایت را عوض نکن"))
-        assertTrue(Tone.AMUSED.liveNote.contains("نه گفتن کلمه‌ی خنده"))
-        for (t in Tone.values()) assertFalse(t.liveNote.contains("هاها"))
+        assertFalse(Expressive.LIVE_RULE.contains("⟦"))
     }
 
     @Test fun textLaughIsRemovedFromSpeech() {

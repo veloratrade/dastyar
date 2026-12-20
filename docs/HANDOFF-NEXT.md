@@ -1,4 +1,30 @@
-# Velora — Handoff for the next agent (after 2.30.0, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.30.1, 2026-12-20)
+
+> **۲.۳۰.۱ (versionCode 88), باگ گوشی:** ولورا یادداشت پنهان لحن را بلند می‌خواند («با لحن گرم و صمیمی گفته شود»).
+> علت: `Expressive.LIVE` در ۲.۳۰.۰ جلوی هر جمله‌ی غیرخنثی `⟦یادداشت لحن⟧` می‌گذاشت و همان به‌عنوان متن نوبت کاربر به Gemini Live می‌رفت.
+> حالا: هیچ یادداشتی در نوبت‌ها نیست (`LivePayload.turn` فقط متن)، لحن یک بار در دستورالعمل سیستم (Live خودش از معنی انتخاب می‌کند)،
+> پاک‌کن `StageDirections` روی همه‌ی متن‌های گفتاری و نمایشی، رونوشت صدای خروجی Live بررسی و هر نشت در «عیب‌یابی صدا» ثبت می‌شود
+> (`⚠ Live spoke a stage direction aloud`)، صدای گوشی فقط زیر و بمی/سرعت. به درخواست کاربر کل مسیر تلفظ هم بازبینی شد
+> (`docs/specs/pronunciation-audit-2.30.1.md`): اِعراب برای Live می‌ماند و برای صدای گوشی برداشته می‌شود، اضافه‌ی گفتاری، هم‌نگاره‌های بیشتر.
+> ظاهر دست نخورده. **روی گوشی آزموده نشده.** PR #17 همچنان باز؛ بدون تأیید کاربر merge نکن.
+
+## 2.30.1 in one table
+| what | where |
+|---|---|
+| Live payloads (setup with tone rule + `outputAudioTranscription`, turn = sentence only) | `LiveTts.kt` → `LivePayload`; tests `LivePayloadTest` |
+| Stage-direction sanitizer (display + speech + Live transcript leak check) | `SpeechClean.kt` → `StageDirections`; `Speaker.speakImpl`, `AgentService.onReply`, `ChatStore.add`; tests `StageDirectionsTest` |
+| Diacritics per engine (KEEP Live / STRIP phone), repair, ezafe | `SpeechClean.kt` → `Diacritics`, `Ezafe`; `Natural.kt` → `SpeechPrep.ezafe` + homographs; tests `PronunciationAuditTest` (also scans every diacritised literal in `src/main`) |
+| Audit report | `docs/specs/pronunciation-audit-2.30.1.md` |
+
+### Device check for 2.30.1
+Say something sad, a joke, good news → Velora must **not** say «لحن…»/«گفته شود»/«با خنده». Then «کپی گزارش صدا» and search for
+`stage direction` (`removed before speech` = model wrote one and it was stripped; `⚠ Live spoke…` = Live still voiced one → report).
+If the log shows `live … error: …transcription…` once, that model rejected output transcription and was reconnected without it (fine).
+Listen to the phone voice (turn internet off): «حتماً» should sound "hatman", «صفحه‌ی اول» "safhe-ye avval".
+
+---
+
+## (previous) after 2.30.0
 
 > **خلاصه‌ی فارسی:** نسخه‌ی **۲.۳۰.۰ (versionCode 87)** ساخته شد (کاربر گفت اگر دامنه بزرگ است ۲.۳۰.۰؛ با پیاده‌سازی حافظه و صدای احساسی همین شد).
 > در آن: ۱) با «قفل سخت» هم آهنگ و کنترل پخش روی صفحه‌ی قفل آزاد است (تأیید کاربر)، ۲) تنظیمات و منوی ≡ طبق پیش‌نمایش تأییدشده‌ی v2
@@ -56,13 +82,14 @@ Ask for the «عیب‌یابی صدا» / «کپی گزارش صدا» log afte
 appear word by word? `live transcript ready in …ms`); a joke and a sad sentence (does Live **read** the ⟦…⟧ note aloud or ignore it? real
 laughter? `tone <id>` lines); «ولورا رو وِلورا بخون» then a reply containing «ولورا»; the new settings pages + search + drawer; the
 launcher should show **one** Velora icon (re-check «دستیار دیجیتال پیش‌فرض» → Velora for the side key).
-If Live reads the note aloud: turn «گفت‌وگوی طبیعی» off as a stop-gap and rework `Expressive.LIVE` (plan-2.30 §6).
+~~If Live reads the note aloud…~~ It did (user, 2026-12-20 morning) → fixed in 2.30.1 (no per-turn note at all).
 
 ### B. Still open
 - A/B mic test on the device (which physical mic, levels at 0.3/1/2 m, false wakes from TV).
 - Optional notification listener for exact "who is playing" on the music card.
 - Use the live transcript's final text to skip the post-turn STT round-trip if its Persian quality is good (plan-2.30 §6).
 - OpenAI implementations of the seams (`ToneRenderer`, `LiveTranscriber`, `ContextTranscriber`) when the user decides (legal check first).
+  Any new speech engine must never receive tone as text: map tone to real engine parameters or to a once-per-session instruction.
 
 ## Rules recap
 Investigate → report → visual preview → user approval → implement → CI render compare ≥ 2 rounds → all tests → version bump → APK signed CN=Dastyar → commit/push → update `skills/README.md` + handoff. Be honest about what is untested or differs. Stuck > 2 times on one problem → stop and report.

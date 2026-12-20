@@ -3,27 +3,31 @@ package ir.dastyar.agent
 /*
  * ۲.۳۰: گفت‌وگوی طبیعی، حافظه‌ی ساختاری، تلفظ فارسی و صدای احساسی (docs/specs/plan-2.30.md).
  * همه‌ی منطق این فایل خالص و مستقل از ارائه‌دهنده است (Gemini فقط برای آزمایش؛ OpenAI بعداً): ورودی متن، خروجی متن/تصمیم.
- * هر موتور صدا فقط یک «Renderer» دارد که [Tone] را به قابلیت واقعی خودش ترجمه می‌کند (Live: یادداشت لحن که خوانده نمی‌شود؛
+ * هر موتور صدا فقط یک «Renderer» دارد (Live: فقط خودِ متن؛ لحن را مدل از معنی انتخاب می‌کند، ۲.۳۰.۱؛
  * صدای گوشی: زیر و بمی/سرعت). صدا (گوینده) هیچ‌وقت عوض نمی‌شود؛ فقط حالت گفتن.
  * تست: NaturalTalkTest.
  */
 
 // ───────────────────────────── صدای احساسی (expressive-voice.md)
 
-/** حالت گفتن یک جمله. liveNote = یادداشت کارگردانی برای موتورهای صوتی بومی (خوانده نمی‌شود)؛ pitch/rate برای صدای گوشی. */
-enum class Tone(val id: String, val liveNote: String, val pitch: Float, val rate: Float) {
-    NEUTRAL("neutral", "", 1f, 1f),
-    WARM("warm", "گرم و صمیمی، با لبخند ملایم", 1.02f, 1f),
-    CHEERFUL("cheerful", "شاد و با لبخند در صدا، خبر خوب", 1.05f, 1.03f),
-    AMUSED("amused", "سرگرم و خندان؛ اول یک خنده‌ی کوتاه، آرام و واقعی (صدای خنده، نه گفتن کلمه‌ی خنده)، بعد جمله با لبخند", 1.05f, 1.02f),
-    EXCITED("excited", "پرانرژی و هیجان‌زده، ولی نه اغراق‌آمیز", 1.07f, 1.06f),
-    GENTLE("gentle", "آرام، مهربان و همدل؛ آهسته‌تر و نرم، بدون هیچ خنده", 0.97f, 0.92f),
-    REASSURING("reassuring", "آرام و اطمینان‌بخش، نرم و با مکث کوتاه، بدون هیچ خنده", 0.98f, 0.93f),
-    FIRM_CALM("firm_calm", "آرام، محکم و خونسرد؛ بدون تندی", 0.98f, 0.96f),
-    CURIOUS("curious", "کنجکاو و پرسشی، با آهنگ بالارونده‌ی طبیعی", 1.03f, 1f),
-    RELIEVED("relieved", "آسوده و سبک، با یک نفس راحت کوتاه", 1.01f, 0.98f),
-    SERIOUS("serious", "جدی، متمرکز و حرفه‌ای", 0.99f, 0.98f),
-    SURPRISED("surprised", "متعجب به‌طور طبیعی، با یک مکث کوتاه اول", 1.06f, 1.02f);
+/**
+ * حالت گفتن یک جمله. ۲.۳۰.۱: دیگر هیچ «یادداشت کارگردانی» متنی برای موتورهای صوتی ساخته نمی‌شود (مدل Live آن را بلند می‌خواند:
+ * «با لحن گرم و صمیمی گفته شود»). Live لحن را خودش از معنی متن انتخاب می‌کند (دستورالعمل سیستمِ یک‌باره، [Expressive.LIVE_RULE])؛
+ * صدای گوشی فقط زیر و بمی/سرعت ([pitch]/[rate]) می‌گیرد. هیچ لحنی هیچ‌وقت به متن گفتاری نمی‌چسبد.
+ */
+enum class Tone(val id: String, val pitch: Float, val rate: Float) {
+    NEUTRAL("neutral", 1f, 1f),
+    WARM("warm", 1.02f, 1f),
+    CHEERFUL("cheerful", 1.05f, 1.03f),
+    AMUSED("amused", 1.05f, 1.02f),
+    EXCITED("excited", 1.07f, 1.06f),
+    GENTLE("gentle", 0.97f, 0.92f),
+    REASSURING("reassuring", 0.98f, 0.93f),
+    FIRM_CALM("firm_calm", 0.98f, 0.96f),
+    CURIOUS("curious", 1.03f, 1f),
+    RELIEVED("relieved", 1.01f, 0.98f),
+    SERIOUS("serious", 0.99f, 0.98f),
+    SURPRISED("surprised", 1.06f, 1.02f);
 
     companion object {
         fun of(id: String?): Tone? = values().firstOrNull { it.id == id?.trim()?.lowercase() }
@@ -103,23 +107,29 @@ class ToneGuard {
 interface ToneRenderer { fun render(text: String, tone: Tone): String }
 
 object Expressive {
-    const val NOTE_OPEN = "⟦"
-    const val NOTE_CLOSE = "⟧"
-
-    /** Gemini Live / هر مدل صوتی بومی: یادداشت لحن اول متن (دستورالعمل سیستم می‌گوید هرگز خوانده نشود). */
+    /**
+     * Gemini Live / هر مدل صوتی بومی: فقط خودِ متن (بی هیچ یادداشت لحن)، بی توضیح صحنه، با اِعراب (این موتورها از اِعراب برای تلفظ استفاده می‌کنند).
+     * [tone] عمداً نادیده گرفته می‌شود: لحن را مدل از معنی جمله و دستورالعمل سیستمِ یک‌باره انتخاب می‌کند.
+     */
     val LIVE = object : ToneRenderer {
-        override fun render(text: String, tone: Tone): String = if (tone == Tone.NEUTRAL || text.isBlank()) text else "$NOTE_OPEN${tone.liveNote}$NOTE_CLOSE $text"
+        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(StageDirections.strip(text), Diacritics.Mode.KEEP)
     }
 
-    /** صدای گوشی: فقط متن (خنده یا یادداشت خوانده نمی‌شود؛ زیر و بمی/سرعت جدا از [Tone.pitch]/[Tone.rate]). */
-    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = stripNote(text) }
+    /** صدای گوشی: فقط متن (بی توضیح صحنه، بی اِعراب که موتورهای گوشی جدا یا غلط می‌خوانند)؛ لحن فقط با [Tone.pitch]/[Tone.rate]. */
+    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(StageDirections.strip(text), Diacritics.Mode.STRIP) }
 
-    /** قاعده‌ی دستورالعمل سیستم موتور Live (یک بار در setup؛ همان صدا برای همه‌ی جمله‌ها). */
-    const val LIVE_RULE = "اگر اول متن یادداشتی داخل ⟦ ⟧ آمد، آن را هرگز بلند نخوان؛ فقط حالت گفتنِ همان متن را طبق آن تنظیم کن، با همین صدای همیشگی خودت " +
-        "(صدایت را عوض نکن و ادای کس دیگری را درنیاور). اگر یادداشت خنده خواست، یک خنده‌ی کوتاه، آرام و واقعی با صدا بکن، نه گفتن کلمه‌ی «خنده» یا «هه». " +
-        "احساس را طبیعی و بی‌اغراق نشان بده."
+    /** بخش لحنِ دستورالعمل سیستم Live (یک بار در setup؛ همان صدا برای همه‌ی جمله‌ها). هیچ یادداشت لحنی در نوبت‌ها فرستاده نمی‌شود. */
+    const val LIVE_RULE = "حالت گفتن را خودت از معنی همان متن انتخاب کن: معمولاً گرم، خودمونی و طبیعی؛ برای خبر خوب کمی شادتر، " +
+        "برای ناراحتی، درد یا نگرانی آرام و همدل و بدون خنده، برای هشدار جدی و آرام. اگر متن واقعاً شوخی است، فقط با صدا لبخند بزن. " +
+        "احساس را فقط با صدا نشان بده، طبیعی و بی‌اغراق، همیشه با همین یک صدای خودت (صدایت را عوض نکن و ادای کس دیگری را درنیاور). " +
+        "هرگز دستورالعمل، لحن یا حالت گفتن را به زبان نیاور: کلمه‌ی «لحن»، عبارت‌هایی مثل «با لحن گرم و صمیمی گفته شود»، «با لبخند»، «(با خنده)» " +
+        "یا هر توضیح صحنه داخل پرانتز، کروشه یا ستاره را هرگز نگو؛ اگر متن چنین بخشی داشت، آن بخش را نخوان. " +
+        "اِعرابِ روی حرف‌ها فقط راهنمای تلفظ است؛ هرگز اسم اِعراب یا خودِ آن را جدا نخوان."
+    const val LIVE_RULE_EN = "Choose the delivery yourself from the meaning of the text (usually warm and natural; gentle for bad news; calm for warnings). " +
+        "Show feeling only through the voice, always the same voice. Never say any instruction, tone or stage direction aloud: never say words like \"tone\", " +
+        "\"(warmly)\", \"[laughs]\", \"*smiles*\" or anything in brackets that describes how to speak; skip such parts if the text contains them."
 
-    fun stripNote(text: String): String = text.replace(Regex("⟦[^⟧]*⟧\\s*"), "").trim()
+    fun stripNote(text: String): String = StageDirections.strip(text)
 
     private val textLaugh = Regex("(?i)(\\(?\\s*(خنده|می‌خندد|میخنده|می‌خنده|laughs?|chuckles?)\\s*\\)?\\s*[!.]*\\s*$|^\\s*\\(?\\s*(خنده|می‌خندد|laughs?|chuckles?)\\s*\\)\\s*|\\b(ha\\s*){2,}\\b|(هه\\s*){2,}|(خ{3,})|[😂🤣😄😆😅]+)")
 
@@ -157,7 +167,8 @@ object NaturalTalk {
 - مثل یک آدم باهوش و گرم حرف بزن: جمله‌های کوتاه و معنادار، فارسی محاوره‌ای طبیعی، بی‌تکرار. «حتماً»، «متوجه شدم»، «چطور می‌تونم کمکت کنم؟» و سلام‌های تکراری را به کار نبر.
 - به معنی و نیت حرف کاربر جواب بده، نه به تک‌کلمه‌ها. جمله‌ی نصفه، مکث، «نه، یعنی…» یا اصلاح وسط حرف را مثل آدم بفهم: آخرین منظور کاربر ملاک است.
 - با حال کاربر هم‌راستا شو: اگر ناراحت، نگران یا عصبانی است، اول همدلی کوتاه، بعد کار؛ هرگز شوخی یا خنده روی درد و ترس و غم او.
-- لحن جواب را در فیلد tone بگذار (neutral، warm، cheerful، amused، excited، gentle، reassuring، firm_calm، curious، relieved، serious، surprised).
+- هرگز توضیح صحنه، لحن یا حالت گفتن را در متن یا speech ننویس (نه «(با خنده)»، نه «با لحن گرم و صمیمی گفته شود»، نه «[لحن: …]»، نه «*لبخند*»)؛ این‌ها بلند خوانده می‌شوند.
+- لحن جواب را فقط در فیلد tone بگذار (neutral، warm، cheerful، amused، excited، gentle، reassuring، firm_calm، curious، relieved، serious، surprised).
   amused فقط وقتی چیزی واقعاً خنده‌دار است یا کاربر شوخی کرده؛ کم و به‌جا. هرگز «هاها»، «ههه»، «(خنده)» یا شکلک در متن ننویس؛ خنده را موتور صدا با tone=amused واقعاً می‌سازد.
 - حافظه: فقط از چیزی که در بلوک حافظه یا گفت‌وگو هست بگو؛ هرگز چیزی را که آن‌جا نیست «یادم هست» نگو. «همون پروژه قبلی»، «مثل دفعه قبل»، «اون چیزی که گفتیم» را از تاریخچه و یادداشت حافظه پیدا کن؛ اگر نبود فقط یک سؤال کوتاه بپرس.
 - وقتی کاربر اطلاعات قبلی‌اش را اصلاح کرد («نه، اسمش سمانه‌ست نه سمیه»، «دیگه گیاه‌خوار نیستم») همان نوبت remember با replaces (جمله‌ی قدیمی) بزن. ترجیح‌ها kind=preference، چیزهای موقت kind=temporary (با days)، حدس خودت kind=assumption.
@@ -278,13 +289,68 @@ object SpeechPrep {
         Homograph("شکر", listOf(Regex("خدا|خدارو|خدا را|شکر خدا") to "شُکر"), "شِکَر"),
         Homograph("کرم", listOf(Regex("خدا|لطف|بزرگواری") to "کَرَم", Regex("دست|صورت|ضد\\s*آفتاب|مرطوب") to "کِرِم", Regex("خاکی|ابریشم|سیب") to "کِرم"), null),
         Homograph("گل", listOf(Regex("لای|گلی شد|خاک") to "گِل", Regex("زد|فوتبال|بازی|دروازه") to "گُل"), "گُل"),
-        Homograph("پر", listOf(Regex("پرنده|بال|کشید|پر و بال") to "پَر"), null),
         Homograph("سم", listOf(Regex("اسب|گاو") to "سُم"), "سَم"),
         Homograph("بعد", listOf(Regex("بعد\\s+(سوم|چهارم|فضایی|زمان|مکان)") to "بُعد"), "بَعد"),
         Homograph("ملک", listOf(Regex("فرشته|آسمان") to "مَلَک", Regex("پادشاه|شاه|سلطان") to "مَلِک", Regex("خانه|زمین|املاک|خرید|فروش") to "مِلک"), null),
-        Homograph("مهر", listOf(Regex("ماه|اول|آبان|شهریور|[0-9۰-۹]") to "مِهر"), null),
         Homograph("ولورا", emptyList(), "وِلورا"),
+        // ۲.۳۰.۱ (pronunciation-audit-2.30.1.md): هم‌نگاره‌های رایج دیگر
+        Homograph("کره", listOf(Regex("جنوبی|شمالی|زمین|ماه|کره‌ای") to "کُره", Regex("نان|نون|عسل|صبحانه|مربا|بادام|کره‌ی بادام") to "کَره"), null),
+        Homograph("دور", listOf(Regex("دور\\s*(زدن|بزن|زدم|اول|دوم|سوم|بعد|قبل|جدید)|مسابقه") to "دَور"), null),
+        Homograph("شست", listOf(Regex("انگشت|دست") to "شَست", Regex("ظرف|لباس|ماشین") to "شُست"), null),
+        Homograph("کرد", listOf(Regex("کردستان|کردی|زبان|قوم|لهجه") to "کُرد"), null),
+        Homograph("برد", listOf(Regex("بازی|تیم|مسابقه|باخت|امتیاز|استقلال|پرسپولیس") to "بُرد"), null),
+        Homograph("خرد", listOf(Regex("خرد\\s*(کن|کردم|شد|شده|کنم)|ریز|پول خرد") to "خُرد", Regex("دانش|حکمت|عقل") to "خِرَد"), null),
+        Homograph("علم", listOf(Regex("پرچم|محرم|هیئت") to "عَلَم"), "عِلم"),
+        Homograph("کشت", listOf(Regex("کشاورز|گندم|برنج|زمین|مزرعه") to "کِشت"), null),
+        Homograph("مهر", listOf(Regex("ماه|اول|آبان|شهریور|[0-9۰-۹]|محبت|عشق") to "مِهر", Regex("مهر\\s*(بزن|زدن|زدم|و امضا)|امضا|استامپ|نماز") to "مُهر"), null),
+        Homograph("پر", listOf(Regex("پرنده|بال|کشید|پر و بال") to "پَر", Regex("پر\\s*(کن|کنم|کردم|شد|شده|از|است|ه\\b)|پره|باک|شارژ") to "پُر"), null),
+        Homograph("بخیر", emptyList(), "بِخِیر"),
+        // «صدام/صدات» در جواب‌ها همیشه «صِدام/صِدات» (نه اسم خاص «صَدّام»، نه «سادات»)
+        Homograph("صدام", emptyList(), "صِدام"),
+        Homograph("صدات", emptyList(), "صِدات"),
     )
+
+    /**
+     * اضافه‌ی گفتاری (۲.۳۰.۱): بعد از چند اسمِ پرکاربرد در جواب‌های ولورا («ساعت هفت»، «اسم مامانت»، «پیام سارا»، «صفحه اول»)
+     * کسره‌ی اضافه گذاشته می‌شود، فقط وقتی واژه‌ی بعدی فعل، حرف اضافه یا گزاره‌ی آخر جمله نیست. فقط متن گفتاری؛ نمایش دست نمی‌خورد.
+     */
+    private val ezafeHeads = setOf("اسم", "شماره", "پیام", "دکمه", "صفحه", "متن", "ساعت", "فایل", "تنظیمات", "آهنگ", "صدای", "اجازه",
+        "مخاطب", "عکس", "آلارم", "تایمر", "یادآور", "سیم", "شب", "روز", "خونه", "خانه", "برنامه", "تماس", "اپ", "نسخه", "حالت", "قفل", "دسترسی", "صدا")
+    private val ezafeStop = setOf("رو", "را", "و", "که", "از", "به", "با", "در", "تو", "توی", "برای", "واسه", "هم", "یا", "اما", "ولی", "نیست", "هست", "است",
+        "بود", "شد", "شده", "میشه", "می‌شه", "داره", "دارم", "داری", "کن", "کنم", "کنی", "کرد", "کردم", "کردی", "بزن", "بزنم", "زدم", "زد", "بده", "بدم", "دادم",
+        "داد", "باز", "بسته", "عوض", "پخش", "ارسال", "ذخیره", "حذف", "تموم", "تمام", "خاموش", "روشن", "گذاشتم", "گذاشت", "بذارم", "بذار", "فرستادم", "فرستاد",
+        "بفرستم", "بفرست", "رفت", "اومد", "گرفتم", "گرفت", "دیدم", "پیدا", "نشد", "نکردم", "نزدم", "الان", "اینجا", "اونجا", "هر", "چی", "کی", "کجا",
+        "چند", "چطور", "یه", "یک", "این", "اون", "ها", "های", "رسید", "داد", "بیاد", "نیومد", "نداره", "ندارم", "بخیر", "بِخِیر", "خوش", "نه", "آره", "بله",
+        "دیگه", "دیگر", "قبل", "بعد", "پیش", "بالا", "پایین", "زیاد", "کم", "خیلی", "بیشتر", "کمتر", "لازمه", "لازم", "ضبط", "تنظیم", "قطع", "وصل", "شروع")
+    private val verbLike = Regex("^(?:ن?می[\u200c]?\\p{L}{2,}|ن?م[یِ]\u200c.*)$")
+    private fun base(w: String) = w.filter { it !in '\u064B'..'\u0652' && it != '\u0654' }
+
+    fun ezafe(text: String): String {
+        val parts = Regex("(\\s+)").split(text)
+        val seps = Regex("\\s+").findAll(text).map { it.value }.toList()
+        if (parts.size < 2) return text
+        val out = parts.toMutableList()
+        for (i in 0 until parts.size - 1) {
+            val w = parts[i]
+            if (w.isEmpty() || base(w) != w && w.last() in '\u064B'..'\u0652') continue   // از قبل اِعراب پایانی دارد
+            if (base(w) !in ezafeHeads) continue
+            if (seps.getOrNull(i)?.contains('\n') == true) continue
+            val next = parts[i + 1]
+            val nb = base(next).trimEnd('.', '،', ',', '!', '؟', '?', '؛', ':', '…')
+            if (nb.isEmpty() || !nb.first().isLetter() || nb.first() in 'A'..'z') continue
+            if (nb in ezafeStop || verbLike.matches(nb)) continue
+            // گزاره‌ی آخر جمله («صفحه روشنه»، «ساعت هفته»): اضافه نمی‌گیرد
+            val clauseEnd = next.trimEnd().lastOrNull()?.let { it in ".،,!؟?؛:…" } == true || i + 1 == parts.size - 1
+            if (clauseEnd && (nb.endsWith("ه") || nb.endsWith("ست") || nb.endsWith("است"))) continue
+            // «پیام فرستاده شد»: صفت مفعولی + فعل کمکی
+            val after = parts.getOrNull(i + 2)?.let { base(it).trimEnd('.', '،', '!', '؟') }
+            if (nb.endsWith("ه") && after in setOf("شد", "شده", "است", "بود", "می‌شه", "میشه", "نشد")) continue
+            out[i] = Ezafe.attach(w)
+        }
+        val sb = StringBuilder()
+        for (i in out.indices) { sb.append(out[i]); if (i < seps.size) sb.append(seps[i]) }
+        return sb.toString()
+    }
 
     private const val B = "(?<![\\p{L}\\u200c])"; private const val E = "(?![\\p{L}\\u200c])"
 
@@ -331,6 +397,7 @@ object SpeechPrep {
             t = t.replace(Regex(B + h.word + E), spoken)
         }
         t = numbers(t)
+        t = ezafe(t)
         t = t.replace(Regex("\\.{3,}"), "…").replace(Regex("\\s+"), " ").trim()
         return t
     }

@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -201,3 +201,18 @@ Always report honestly what was compromised; if you loop more than twice on one 
 **Start with `docs/HANDOFF-NEXT.md`** (user decisions of 2026-12-20, approved settings design v2, next-version spec, task order).
 Then `docs/HANDOFF-2.29.3.md` (what 2.29.3 changed, what is untested on the SM-A266B, what remains, provider seams).
 Reports: `docs/reports/audit-2.29.3.md`, `docs/reports/critic-review-release.md`. Spec: `docs/specs/memory-conversation-persian-speech.md`.
+
+### Pitfalls learned in 2.30.1
+- **Never feed tone/delivery notes to a speech model as speakable text.** 2.30.0 prefixed each Live turn with `⟦گرم و صمیمی…⟧` and told the
+  model in the system prompt "don't read it"; on the device Live read it aloud («با لحن گرم و صمیمی گفته شود»). A native-audio model treats
+  everything in the user turn as the script. Put tone guidance once in the system instruction (or real engine parameters: pitch/rate,
+  voice config), keep turns = the sentence only (`LivePayload.turn`, `LivePayloadTest`), and keep the defensive `StageDirections` sanitizer
+  on every model output that reaches speech or the screen. For audio you cannot edit, request `outputAudioTranscription` and log leaks.
+- **Strip stage directions before `Speaker.clean()`**: `clean` turns `*` into spaces, so «*لبخند*» became the spoken word «لبخند».
+- **Diacritics depend on the engine:** Gemini Live uses them (keep, but `Diacritics.repair` so no mark is orphaned: after a space,
+  digit, `${…}` or tatweel); phone TTS engines voice them badly (strip; respell tanween «حتماً→حتمن» and ezafe «ه‌یِ→ه‌ی»).
+- **Ezafe after an interpolated word is not a bare kasra:** `"${weekday}ِ"` gives «جمعهِ»/«سهِ». Use `Ezafe.attach(word)` («جمعه‌یِ»، «سه‌یِ»،
+  «دویِ»، «دهِ»). `PronunciationAuditTest.everyHardCodedSpokenStringIsClean` scans all diacritised literals and fails on these patterns.
+- **The toolchain in /tmp is wiped between sessions** (2.30.1 re-fetched Temurin 17 aarch64, gradle 8.5, platform-34, build-tools r34 and the
+  lzhiyong aapt2 in ~1 min; same URLs as above).
+

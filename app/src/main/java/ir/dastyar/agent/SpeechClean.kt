@@ -1,0 +1,215 @@
+package ir.dastyar.agent
+
+/*
+ * ۲.۳۰.۱: پاک‌سازی متنِ گفتاری و نمایشی (منطق خالص، تست: StageDirectionsTest، DiacriticsTest).
+ *
+ * باگ ۲.۳۰.۰ (روی گوشی): Speaker برای Live جلوی هر جمله یادداشت لحن می‌گذاشت («⟦گرم و صمیمی، با لبخند ملایم⟧ متن») و مدل Live
+ * آن را بلند می‌خواند («با لحن گرم و صمیمی گفته شود»). درس: یادداشت لحن هرگز نباید به شکل متنِ قابل خواندن به موتور گفتار برسد.
+ * حالا لحن فقط یک بار در دستورالعمل سیستم Live است و این فایل لایه‌ی دفاعی است: هر توضیح صحنه از خروجی مدل (متن نمایش و گفتار)
+ * برداشته می‌شود و برای صدای Live که قابل ویرایش نیست، رونوشتِ صدای خروجی بررسی و در «عیب‌یابی صدا» ثبت می‌شود.
+ */
+object StageDirections {
+    data class Result(val text: String, val found: List<String>, val laughed: Boolean)
+
+    // واژه‌هایی که نشان می‌دهند محتوای داخل پرانتز/کروشه/ستاره «حالت گفتن» است، نه محتوای واقعی
+    private const val FA_KEYS = "لحن|خنده|بخند|می‌خند|میخند|خندان|لبخند|آه\\b|آهی|مکث|نفس|زمزمه|آهسته|آرام|آروم|هیجان|تعجب|متعجب|شاد|غمگین|" +
+        "ناراحت|جدی|مهربان|همدل|اطمینان|گرم و|صمیمی|صمیمانه|شوق|پرانرژی|کنجکاو|آسوده|سرفه|با صدای|صدای (?:آرام|بلند|آهسته|گرم)|گفته شود|خوانده شود|ادا شود|" +
+        "بیان شود|با حالت|حالت گفتن|با لحن|شوخ|بغض|گریه|هق|پچ‌پچ|نجوا|فریاد|داد می‌زند|با ذوق|ذوق‌زده|خمیازه"
+    private const val EN_KEYS = "\\b(?:warm(?:ly)?|laugh(?:s|ing|ter)?|chuckl\\w*|giggl\\w*|sigh(?:s|ing)?|smil(?:e|es|ing)|softly|gentl[ey]|cheerful(?:ly)?|" +
+        "excited(?:ly)?|pause[sd]?|whisper\\w*|tone|happily|sadly|calm(?:ly)?|seriously|curious(?:ly)?|surprised|reassuring(?:ly)?|playful(?:ly)?|" +
+        "enthusiastic(?:ally)?|cough(?:s|ing)?|breath(?:es|ing)?|inhales?|exhales?|grin(?:s|ning)?|friendly|upbeat|energetic(?:ally)?|clears? (?:his |her )?throat|" +
+        "sarcastic(?:ally)?|teasing(?:ly)?|nervous(?:ly)?|hesitant(?:ly)?|in an? \\w+ (?:voice|tone))\\b"
+    private val keyRe = Regex("(?i)(?:$FA_KEYS|$EN_KEYS)")
+
+    private const val MAXC = 70
+    // پرانتز/کروشه/آکولاد/علامت‌های زاویه/ستاره (یک‌تایی یا دوتایی) با محتوای کوتاه
+    private val brackets = listOf(
+        Regex("⟦[^⟦⟧]{0,200}⟧"),                       // یادداشت لحن قدیمی ۲.۳۰.۰: همیشه
+        Regex("[(（]([^()（）\\n]{1,$MAXC})[)）]"),
+        Regex("\\[([^\\[\\]\\n]{1,$MAXC})]"),
+        Regex("<([^<>\\n]{1,$MAXC})>"),
+        Regex("\\{([^{}\\n]{1,$MAXC})}"),
+        Regex("(?<![*\\w])\\*{1,2}([^*\\n]{1,$MAXC})\\*{1,2}(?![*\\w])"),
+    )
+    // «با لحن گرم و صمیمی گفته شود»، «با لحنی آرام بخوان»، «لحن: گرم» (بی پرانتز)
+    private const val VERB = "گفته\\s*(?:شود|بشه|شه|می‌شود|میشود)|خوانده\\s*(?:شود|بشه)|ادا\\s*(?:شود|بشه)|بیان\\s*(?:شود|بشه)|تلفظ\\s*شود|" +
+        "بگو|بگید|بگویید|بخوان|بخون|بخونید|بخوانید|بخونش|بگوش"
+    private val toneSentence = Regex("(?:با\\s+)?(?:لحن|لحنی)(?:ِ)?[\\s\u200c][^.!?؟\\n«»():]{0,$MAXC}?(?:$VERB)(?![\\p{L}])\\s*[.:،,!؛]?")
+    private val passiveSentence = Regex("(?:با\\s+)(?:صدای|صدایی|حالت|حالتی)[\\s\u200c][^.!?؟\\n«»():]{0,40}?(?:گفته\\s*شود|خوانده\\s*شود|ادا\\s*شود|بیان\\s*شود)(?![\\p{L}])\\s*[.:،,!؛]?")
+    private val labelWithBody = Regex("(?im)(?:^|(?<=[.!?؟\\n]))[ \\t]*(?:لحن|حالت گفتن|tone|delivery|style)[ \\t]*[:：][^\\n.!?؟:،]{0,40}[.:،\\n]")
+    private val bareLabel = Regex("(?im)(?:^|(?<=[.!?؟\\n]))[ \\t]*(?:لحن|حالت گفتن|tone|delivery)[ \\t]*[:：][ \\t]*")
+    private val leadAdverbFa = Regex("(?m)(?:^|(?<=[.!?؟\\n]))[ \\t]*با[ \\t]+(?:لحن[^:\\n]{0,30}|خنده|لبخند|هیجان|مهربانی|ناراحتی|تعجب|شادی|ذوق|آرامش|صدای[^:\\n]{0,20})[ \\t]*:[ \\t]*")
+    private val leadAdverbEn = Regex("(?im)(?:^|(?<=[.!?\\n]))[ \\t]*(?:warmly|softly|gently|cheerfully|excitedly|calmly|happily|sadly|seriously|playfully|" +
+        "nervously|sarcastically|enthusiastically|laughing|smiling|chuckling|sighing|whispering)[ \\t]*:[ \\t]*")
+    private val laughRe = Regex("(?i)خند|laugh|chuckl|giggl")
+
+    private fun isDirection(inner: String): Boolean {
+        val t = inner.trim()
+        if (t.isEmpty()) return false
+        // محتوای واقعی: عدد، ساعت، لینک، اسم فایل، اختصار
+        if (Regex("[0-9۰-۹@/]|https?:").containsMatchIn(t)) return false
+        if (t.split(Regex("\\s+")).size > 10) return false
+        return keyRe.containsMatchIn(t)
+    }
+
+    /** متن بی توضیح صحنه + آن‌چه برداشته شد (برای ثبت در عیب‌یابی) + آیا خنده خواسته شده بود */
+    fun clean(text: String): Result {
+        if (text.isEmpty()) return Result(text, emptyList(), false)
+        val found = ArrayList<String>()
+        var t = text
+        for ((i, re) in brackets.withIndex()) {
+            t = re.replace(t) { m ->
+                val inner = if (m.groupValues.size > 1) m.groupValues[1] else m.value
+                if (i == 0 || isDirection(inner)) { found.add(m.value.trim()); " " } else m.value
+            }
+        }
+        for (re in listOf(toneSentence, passiveSentence, labelWithBody, leadAdverbFa, leadAdverbEn, bareLabel)) {
+            t = re.replace(t) { m -> if (m.value.isBlank()) m.value else { found.add(m.value.trim()); if (m.value.endsWith("\n")) "\n" else " " } }
+        }
+        if (found.isEmpty()) return Result(text, found, false)
+        t = tidy(t)
+        return Result(t, found, found.any { laughRe.containsMatchIn(it) })
+    }
+
+    fun strip(text: String): String = clean(text).text
+
+    fun find(text: String): List<String> = clean(text).found
+
+    /**
+     * رونوشتِ صدای خروجی Live (outputTranscription): آیا مدل توضیح صحنه/لحن را بلند گفته؟ علاوه بر [find]، واژه‌ی «لحن»
+     * یا «گفته شود» در رونوشت (رونوشت پرانتز ندارد) هم نشت حساب می‌شود، مگر خودِ متن فرستاده‌شده همان را داشته باشد.
+     */
+    private val spokenCue = Regex("(?i)(?:با\\s+)?لحن(?:ی|ِ)?\\s+[^.!?؟\\n]{0,40}|گفته\\s*شود|خوانده\\s*شود|\\b(?:warmly|laughs|chuckles|in a \\w+ (?:tone|voice))\\b")
+    fun spokenLeaks(transcript: String, sentText: String = ""): List<String> {
+        val out = LinkedHashSet<String>()
+        out.addAll(find(transcript))
+        val sentNorm = Diacritics.strip(sentText)
+        for (m in spokenCue.findAll(transcript)) {
+            val v = m.value.trim()
+            val head = v.split(Regex("\\s+")).take(2).joinToString(" ")
+            if (head.isNotBlank() && !sentNorm.contains(Diacritics.strip(head))) out.add(v)
+        }
+        return out.toList()
+    }
+
+    private fun tidy(s: String): String = s
+        .replace(Regex("[ \\t\u00a0]+"), " ")
+        .replace(Regex(" *\\n *"), "\n")
+        .replace(Regex(" +([.,،؛:!?؟…])"), "$1")
+        .replace(Regex("([،,؛:])(?:\\s*[،,؛:])+"), "$1")
+        .replace(Regex("[،,؛:]\\s*([.!?؟])"), "$1")
+        .replace(Regex("^[\\s،,.؛:!\\-–—]+"), "")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+}
+
+/**
+ * اِعراب متنِ گفتاری (فقط گفتار؛ متن نمایش هرگز اِعراب نمی‌گیرد).
+ * - [Mode.KEEP] (Gemini Live و هر موتور صوتی بومی که از اِعراب برای تلفظ استفاده می‌کند): اِعراب می‌ماند ولی «تعمیر» می‌شود تا
+ *   هیچ نشانه‌ای تنها نماند و جدا خوانده نشود (نشانه بعد از فاصله/عدد/علامت، کسره‌ی اضافه روی «ه» بی‌صدا، نشانه روی «ا»ی میانی…).
+ * - [Mode.STRIP] (صدای آفلاین/گوشی: Google/Samsung/sherpa): همه‌ی اِعراب برداشته می‌شود، ولی آن‌چه تلفظ را عوض می‌کند با املای
+ *   آوایی حفظ می‌شود: تنوین «حتماً» → «حتمن»، اضافه‌ی «ه‌یِ»/«هٔ» → «ه‌ی».
+ */
+object Diacritics {
+    enum class Mode { KEEP, STRIP }
+
+    const val FATHATAN = '\u064B'; const val KASRA = '\u0650'; const val ZWNJ = '\u200C'
+    private fun isMark(c: Char) = c in '\u064B'..'\u0652' || c == '\u0670' || c == '\u0654' || c == '\u0655'
+    private fun isLetter(c: Char) = c.isLetter() && c != '\u0640'
+
+    /** «ه» پایانی که خوانده می‌شود (نه «ـه»ی بی‌صدا)؛ اضافه‌اش کسره است، نه «ه‌یِ» */
+    val PRONOUNCED_H = setOf("ده", "نه", "یازده", "دوازده", "سیزده", "چهارده", "پانزده", "شانزده", "هفده", "هجده", "هیجده", "نوزده",
+        "به", "که", "مه", "گره", "زره", "فربه", "توجه", "تنبیه", "شبیه", "فقیه", "وجه", "تشبیه", "تنزیه", "تمه")
+
+    fun strip(s: String): String = s.filter { !isMark(it) }
+
+    fun pronouncedH(word: String): Boolean {
+        val w = strip(word)
+        return w in PRONOUNCED_H || w.endsWith("اه") || w.endsWith("وه")
+    }
+
+    /** تعمیر: هیچ نشانه‌ی تنها، تکراری یا بی‌جا نماند (برای هر دو حالت اول اجرا می‌شود) */
+    fun repair(s: String): String {
+        if (s.none { isMark(it) || it == '\u0640' }) return s
+        val sb = StringBuilder()
+        var i = 0
+        val src = s.replace("\u0640", "")
+        while (i < src.length) {
+            val c = src[i]
+            if (isMark(c)) {
+                val prev = sb.lastOrNull()
+                // نشانه‌ی تنها (اول متن، بعد از فاصله/عدد/علامت/نیم‌فاصله) جدا خوانده می‌شود → حذف
+                if (prev == null || !(isLetter(prev) || isMark(prev))) { i++; continue }
+                // دو حرکت پشت سر هم روی یک حرف: آخری می‌ماند (تشدید با یک حرکت مجاز است)
+                if (isMark(prev) && prev != '\u0651' && c != '\u0651') { sb.setLength(sb.length - 1); sb.append(c); i++; continue }
+                if (isMark(prev) && prev == c) { i++; continue }
+                sb.append(c); i++; continue
+            }
+            sb.append(c); i++
+        }
+        var t = sb.toString()
+        // کسره‌ی اضافه روی «ه»ی بی‌صدا («جمعهِ هفته» → «جمعه‌یِ هفته») و روی «ا/و» پایانی («دوِ» → «دویِ»)
+        t = Regex("([\\p{L}\\u064B-\\u0652\\u200c]*?)([هاو])\\u0650(?![\\p{L}\\u064B-\\u0652])").replace(t) { m ->
+            val word = m.groupValues[1] + m.groupValues[2]
+            when (m.groupValues[2]) {
+                "ه" -> if (pronouncedH(word)) m.value else "$word${ZWNJ}ی$KASRA"
+                else -> if (word.length == 1) m.value else "${word}ی$KASRA"
+            }
+        }
+        // حرکت روی «ا»ی میانی/پایانی (صدای آ است، حرکت نمی‌گیرد؛ «اً» تنوین مجاز است)
+        t = Regex("(?<=[\\p{L}])ا[\\u064E\\u0650\\u064F\\u0652]").replace(t, "ا")
+        return t
+    }
+
+    private val tanweenWord = Regex("([\\p{L}]+?)ا?\\u064B(?![\\p{L}])|([\\p{L}]+?)\\u064Bا(?![\\p{L}])")
+
+    fun forEngine(s: String, mode: Mode): String {
+        val r = repair(s)
+        if (mode == Mode.KEEP) return r
+        var t = r
+        // تنوین: «حتماً» → «حتمن» (موتورهای گوشی «حتما» را گاهی «حَتما» می‌خوانند)
+        t = tanweenWord.replace(t) { m -> (m.groupValues[1].ifEmpty { m.groupValues[2] }).let { strip(it) } + "ن" }
+        // اضافه‌ی بعد از «ه»ی بی‌صدا: «هٔ» → «ه‌ی»
+        t = t.replace("ه\u0654", "ه${ZWNJ}ی").replace("ۀ", "ه${ZWNJ}ی")
+        return strip(t).replace(Regex("\u200c{2,}"), "\u200c")
+    }
+
+    /** آیا متن نشانه‌ای دارد که جدا خوانده شود؟ (برای تست‌ها و بازبینی رشته‌های ثابت) */
+    fun problems(s: String): List<String> {
+        val out = ArrayList<String>()
+        val t = s.replace(Regex("\\$\\{[^}]*\\}|\\$[A-Za-z_]+"), "X")
+        for ((i, c) in t.withIndex()) if (isMark(c)) {
+            val p = t.getOrNull(i - 1)
+            if (p == null || !(isLetter(p) || isMark(p)) || p == 'X') out.add("orphan mark at $i")
+        }
+        if (Regex("\\u0640[\\u064B-\\u0652]").containsMatchIn(s)) out.add("mark on tatweel")
+        Regex("([\\p{L}\\u064B-\\u0652\\u200c]*?)ه\\u0650(?![\\p{L}\\u064B-\\u0652])").findAll(t).forEach { m -> if (!pronouncedH(m.value.dropLast(1))) out.add("ezafe kasra on silent he: ${m.value}") }
+        if (Regex("(?<=[\\p{L}])ا[\\u064E\\u0650\\u064F\\u0652]").containsMatchIn(t)) out.add("vowel mark on medial alef")
+        if (Regex("[\\u064E\\u0650\\u064F\\u0652]{2,}").containsMatchIn(t)) out.add("double vowel mark")
+        return out
+    }
+}
+
+/** اضافه‌ی گفتاری (کسره‌ی اضافه) با املای درست برای پایان هر واژه. */
+object Ezafe {
+    /** «و» پایانی با صدای «او» (نه «و» صامت مثل «سرو»، «گاو») */
+    private val VOWEL_U = setOf("دو", "جو", "مو", "رو", "بو", "سو", "پتو", "زانو", "بازو", "ابرو", "دارو", "آهو", "پالتو", "رادیو", "ویدیو", "استودیو", "کادو", "پیانو", "تابلو", "پارو", "هلو", "لیمو", "کندو", "ترازو", "جادو", "بانو", "گیسو", "سبو", "زالو", "چاقو", "اتو", "منو", "ژاکو", "بیو", "شامپو")
+
+    /** «ساعت» → «ساعَتِ»؛ «جمعه» → «جمعه‌یِ»؛ «دو» → «دویِ»؛ «ده» → «دهِ»؛ «صدای» → «صدایِ» */
+    fun attach(word: String): String {
+        val w = word.trimEnd()
+        if (w.isEmpty()) return w
+        val base = Diacritics.strip(w)
+        if (base.isEmpty()) return w
+        val last = base.last()
+        if (w.endsWith("\u0650") || w.endsWith("ی\u0650") || w.endsWith("\u0654")) return w
+        return when {
+            last == 'ه' -> if (Diacritics.pronouncedH(base)) w + Diacritics.KASRA else w + Diacritics.ZWNJ + "ی" + Diacritics.KASRA
+            last == 'ا' -> w + "ی" + Diacritics.KASRA
+            last == 'و' && (base in VOWEL_U || base.endsWith("او")) -> w + "ی" + Diacritics.KASRA
+            // «ی» صامت («صدای»، «جای») کسره می‌گیرد؛ «ی» کشیده («باتری»، «سی») «‌یِ»
+            last == 'ی' -> if (base.length >= 2 && base[base.length - 2] in "اوئ") w + Diacritics.KASRA else w + Diacritics.ZWNJ + "ی" + Diacritics.KASRA
+            else -> w + Diacritics.KASRA
+        }
+    }
+}

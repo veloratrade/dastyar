@@ -481,6 +481,12 @@ object TimeExprFa {
         else -> "هر ${FaDigits.toFa(minutes)} دقیقه"
     }
 
+    /** ۲.۳۰.۱: شکل گفتاری با اِعراب (اضافه با Ezafe.attach: «جمعه‌یِ»، نه «جمعهِ» که جدا/غلط خوانده می‌شد) */
+    fun weekdaySpoken(d: DayOfWeek): String = when (d) {
+        DayOfWeek.SATURDAY -> "شَنبه"; DayOfWeek.SUNDAY -> "یِکشَنبه"; DayOfWeek.MONDAY -> "دوشَنبه"; DayOfWeek.TUESDAY -> "سه‌شَنبه"
+        DayOfWeek.WEDNESDAY -> "چَهارشَنبه"; DayOfWeek.THURSDAY -> "پَنجشَنبه"; DayOfWeek.FRIDAY -> "جُمعه"
+    }
+
     fun weekdayFa(d: DayOfWeek): String = when (d) {
         DayOfWeek.SATURDAY -> "شنبه"; DayOfWeek.SUNDAY -> "یکشنبه"; DayOfWeek.MONDAY -> "دوشنبه"; DayOfWeek.TUESDAY -> "سه‌شنبه"
         DayOfWeek.WEDNESDAY -> "چهارشنبه"; DayOfWeek.THURSDAY -> "پنجشنبه"; DayOfWeek.FRIDAY -> "جمعه"
@@ -535,7 +541,7 @@ object TimeExprFa {
         if (f.weekday != null && !f.nextWeek && date == today) {
             val ahead = candidates.map { at(today, it.first, it.second) }.filter { it.isAfter(now) }
             if (ahead.isEmpty()) date = today.plusDays(7)
-            else if (candidates.size == 1) return Result.Ask(AskKind.WHICH_DAY, "امروز یا ${weekdayFa(f.weekday)} هفته‌ی بعد؟", "اِمروز یا ${weekdayFa(f.weekday)}ِ هَفته‌یِ بَعد؟")
+            else if (candidates.size == 1) return Result.Ask(AskKind.WHICH_DAY, "امروز یا ${weekdayFa(f.weekday)} هفته‌ی بعد؟", "اِمروز یا ${ir.dastyar.agent.Ezafe.attach(weekdaySpoken(f.weekday))} هَفته‌یِ بَعد؟")
         }
         val all = candidates.map { at(date!!, it.first, it.second) }
         val ahead = all.filter { it.isAfter(now) }
@@ -549,7 +555,7 @@ object TimeExprFa {
     private fun amPm(h: Int, label: String): Result.Ask {
         val hf = FaDigits.toFa(h)
         val pre = if (label.isNotBlank()) "$label " else ""
-        return Result.Ask(AskKind.AM_PM, "${pre}ساعت $hf صبح یا $hf شب؟", "${pre}ساعَتِ ${ir.dastyar.agent.LocalFacts.words(h)}ِ صُبح یا شَب؟")
+        return Result.Ask(AskKind.AM_PM, "${pre}ساعت $hf صبح یا $hf شب؟", "${pre}ساعَتِ ${ir.dastyar.agent.Ezafe.attach(ir.dastyar.agent.LocalFacts.words(h))} صُبح یا شَب؟")
     }
 
     fun parse(text: String, now: LocalDateTime): Result = scan(text)?.let { resolve(it, now) } ?: Result.None

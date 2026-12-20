@@ -184,7 +184,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
 
     /**
      * ۲.۳۰: جمله با لحن ([Tone]) و متن گفتاریِ جدا از نمایش ([SpeechPrep]: تلفظ، اعداد، واژه‌های لاتین، واژه‌نامه‌ی کاربر).
-     * گوینده همان گوینده‌ی قفل‌شده‌ی گفت‌وگو می‌ماند؛ فقط حالت گفتن (Live: یادداشت لحن؛ گوشی: زیر و بمی/سرعت).
+     * گوینده همان گوینده‌ی قفل‌شده‌ی گفت‌وگو می‌ماند؛ فقط حالت گفتن (Live: خودش از معنی، بی یادداشت متنی؛ گوشی: زیر و بمی/سرعت).
      */
     fun speak(text: String, tone: Tone?, onDone: (() -> Unit)? = null) = speakImpl(text, onDone, force = false, tone = tone)
 
@@ -203,7 +203,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     private fun speakImpl(text: String, onDone: (() -> Unit)?, force: Boolean, tone: Tone? = null) {
-        val t = clean(text)
+        // ۲.۳۰.۱: توضیح صحنه («(با خنده)»، «با لحن گرم … گفته شود»، «[لحن: …]») هرگز به هیچ موتوری نمی‌رسد؛ پیش از clean
+        // (که «*» را فاصله می‌کند و «*لبخند*» را به «لبخند» تبدیل می‌کرد) برداشته می‌شود.
+        val dir = StageDirections.clean(text)
+        if (dir.found.isNotEmpty()) AudioDiag.log("voice", "stage direction removed before speech (${dir.found.size}): " + dir.found.joinToString(" | ") { "«${it.take(60)}»" })
+        val t = clean(dir.text)
         val spoken = spokenForm(t)
         val mood = if (prefs.naturalTalk) tone ?: Tone.NEUTRAL else Tone.NEUTRAL
         if (mood != Tone.NEUTRAL) log("tone ${mood.id}")
@@ -233,7 +237,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
             if (engine == "live") {
                 // اولین «یه لحظه…» با Live گفته و صدایش برای پخش فوری دفعه‌های بعد نگه داشته می‌شود
                 val cap = if (t == clean(WorkNarrator.ACK)) java.io.ByteArrayOutputStream() else null
-                ok = try { live.speak(if (cap != null) t else Expressive.LIVE.render(spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
+                // ۲.۳۰.۱: فقط متن (با اِعرابِ تعمیرشده)؛ لحن هیچ‌وقت به شکل متن به Live نمی‌رود (Live خودش از معنی انتخاب می‌کند)
+                ok = try { live.speak(Expressive.LIVE.render(if (cap != null) t else spoken, mood), capture = cap) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: Exception) { log("live error ${e.message}"); false }
                 if (ok && cap != null) saveAck(cap.toByteArray())
                 // شکست هر سه مدل Live: همین جمله و بقیه‌ی همین گفت‌وگو با صدای آفلاین گوشی (نه جمله‌به‌جمله عوض شدن)؛ گفت‌وگوی بعد دوباره Live
                 if (!ok && isActive) engine = lockFallback("live", "live failed", hard = live.lastFailHard)
@@ -242,7 +247,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
             var say = Expressive.PLAIN.render(spoken, mood)
             if (!ok && isActive && engine != startEngine && lock.inSession && primarySpoke && !noticeGiven) {
                 noticeGiven = true
-                say = "صدام یه لحظه قطع شد؛ با این صدا ادامه می‌دم. $t"
+                say = Expressive.PLAIN.render("صِدام یه لَحظه قَطع شُد؛ با این صِدا اِدامه می‌دَم. $spoken", mood)
             }
             if (!ok && isActive) {
                 log("tts system (${lastError?.take(120)}); system fa=$languageAvailable")

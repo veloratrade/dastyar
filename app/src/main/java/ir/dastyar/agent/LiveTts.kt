@@ -48,11 +48,10 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
     /** زبان گفتار: «fa» برای فارسی (بدون آن، مدل‌های Live به‌طور پیش‌فرض با لهجه‌ی en-US شرطی می‌شوند). */
     private fun languageCode(): String = if (prefs.language.startsWith("fa")) "fa" else "en-US"
 
-    private fun style(): String = if (prefs.language.startsWith("fa"))
-        "تو فقط صدای یک آدم واقعی هستی، نه دستیار. هر متنی که کاربر می‌فرستد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
-        "با لحن گرم، خودمونی و طبیعیِ تهرانی، مثل وقتی با دوستت حرف می‌زنی، بلند بخوان. صدا و لحنت همیشه یکی باشد؛ " +
-        "ادای کسی را درنیاور و صدایت را عوض نکن. جواب نده، توضیح نده، فقط همان متن را بگو. " + Expressive.LIVE_RULE
-    else "You are only a human voice. Read the user's text aloud exactly, word for word, warm, casual and natural, like a friend talking. Never answer or add anything."
+    private fun style(): String = LivePayload.systemText(prefs.language.startsWith("fa"))
+
+    /** ۲.۳۰.۱: مدل‌هایی که outputAudioTranscription را در setup نپذیرفتند؛ برای آن‌ها بی رونوشت وصل می‌شویم (صدا مهم‌تر است). */
+    private val noTranscription = java.util.Collections.synchronizedSet(HashSet<String>())
 
     /** آرام کردن صدای در حال پخش (barge-in) */
     fun duck(on: Boolean) { try { track?.setVolume(if (on) 0.25f else 1f) } catch (_: Exception) {} }
@@ -111,7 +110,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                     log("live $m try$attempt error: ${msg.take(160)}")
                     // این مدل languageCode را نپذیرفت: همان مدل یک بار دیگر بدون آن — ولی نه وسط گفت‌وگویی که همین مدل با languageCode
                     // حرف زده (لهجه عوض می‌شد)؛ آن‌وقت شکست حساب می‌شود و Speaker پشتیبانِ قفل‌شده را می‌گیرد
-                    if (msg.contains("language", true) && pinned == null && noLanguageCode.add(m)) -1
+                    // ۲.۳۰.۱: رونوشت صدای خروجی را این مدل نپذیرفت → همان مدل بی رونوشت (رونوشت فقط برای عیب‌یابی است)
+                    if (msg.contains("transcription", true) && noTranscription.add(m)) -1
+                    else if (msg.contains("language", true) && pinned == null && noLanguageCode.add(m)) -1
                     // اسم صدا را این مدل نپذیرفت: سراغ مدل بعدی (صدای کاربر عوض نمی‌شود)
                     else if (LiveModels.isNoNetwork(msg)) { noNetwork = true; 0 }
                     else if (LiveModels.isAuth(msg)) { authFails++; -3 }
@@ -161,14 +162,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
     private fun open(model: String): Conn {
         val c = Conn(model, voice())
-        val setup = JSONObject().put("setup", JSONObject()
-            .put("model", "models/$model")
-            .put("generationConfig", JSONObject()
-                .put("responseModalities", JSONArray().put("AUDIO"))
-                .put("temperature", 0.4)
-                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", c.voice)))
-                    .apply { if (model !in noLanguageCode) put("languageCode", languageCode()) }))
-            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", style())))))
+        val setup = LivePayload.setup(model, c.voice, if (model !in noLanguageCode) languageCode() else null, style(), transcription = model !in noTranscription)
         fun msg(t: String) {
             if (!c.ready.isCompleted && t.contains("setupComplete")) { c.ready.complete(true); return }
             // سرور به‌زودی اتصال را می‌بندد (goAway): برای جمله‌ی بعد دوباره استفاده نشود
@@ -221,9 +215,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
         val lastChunkAt = java.util.concurrent.atomic.AtomicLong(0)
 
-        val turn = JSONObject().put("clientContent", JSONObject()
-            .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", text)))))
-            .put("turnComplete", true))
+        // ۲.۳۰.۱: نوبت فقط خودِ متن است؛ هیچ یادداشت لحن/دستورالعملی در آن نیست (LivePayload.turn، تست LivePayloadTest)
+        val turn = LivePayload.turn(text)
+        val heard = StringBuilder()
 
         val s = spare; spare = null
         // اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
@@ -240,6 +234,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         val d = parts.getJSONObject(i).optJSONObject("inlineData") ?: continue
                         if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); lastChunkAt.set(System.currentTimeMillis()); firstAudio.complete(Unit) }
                     }
+                    sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) synchronized(heard) { heard.append(it) } }
                     if (sc.optBoolean("turnComplete")) sawTurnComplete = true
                     if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
                 }
@@ -336,6 +331,15 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             if (inSession && played > 0 && spare == null) try { prewarm() } catch (_: Exception) {}
         }
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
+        // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
+        val said = synchronized(heard) { heard.toString() }
+        if (said.isNotBlank()) {
+            val leaks = StageDirections.spokenLeaks(said, text)
+            if (leaks.isNotEmpty()) {
+                val line = "⚠ Live spoke a stage direction aloud (${leaks.size}): " + leaks.joinToString(" | ") { "«${it.take(60)}»" }
+                log(line); AudioDiag.log("voice", line)
+            }
+        }
         if (played == 0 && setupError != null) throw Exception(setupError)
         return played
     }
@@ -415,4 +419,32 @@ object AckAudio {
 
     /** نتیجه‌ی ضبط‌شده قابل نگه‌داشتن است؟ (کامل، نه بریده؛ اندازه‌ی معقول) */
     fun keep(bytes: Int, capped: Boolean): Boolean = !capped && bytes in MIN_BYTES..MAX_BYTES
+}
+
+
+/**
+ * ۲.۳۰.۱: ساخت پیام‌های WebSocket موتور Live (منطق خالص، تست: LivePayloadTest).
+ * لحن فقط یک بار در systemInstruction است؛ نوبت‌ها فقط متنِ گفتنی‌اند و هیچ یادداشت لحن، ⟦…⟧، «با لحن … گفته شود» یا دستورالعملی ندارند.
+ */
+object LivePayload {
+    fun systemText(fa: Boolean): String = if (fa)
+        "تو صدای ولورا هستی، صدای یک آدم واقعی، نه دستیار. هر متنی که می‌رسد را دقیقاً همان‌طور، کلمه‌به‌کلمه و بدون اضافه یا کم کردن، " +
+        "به فارسی طبیعیِ تهرانی بلند بخوان. جواب نده، توضیح نده، فقط همان متن را بگو. " + Expressive.LIVE_RULE
+    else "You are only a human voice. Read the user's text aloud exactly, word for word, natural and casual. Never answer or add anything. " + Expressive.LIVE_RULE_EN
+
+    fun setup(model: String, voice: String, languageCode: String?, systemText: String, transcription: Boolean = true): JSONObject =
+        JSONObject().put("setup", JSONObject()
+            .put("model", "models/$model")
+            .put("generationConfig", JSONObject()
+                .put("responseModalities", JSONArray().put("AUDIO"))
+                .put("temperature", 0.4)
+                .put("speechConfig", JSONObject().put("voiceConfig", JSONObject().put("prebuiltVoiceConfig", JSONObject().put("voiceName", voice)))
+                    .apply { if (languageCode != null) put("languageCode", languageCode) }))
+            .put("systemInstruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", systemText))))
+            .apply { if (transcription) put("outputAudioTranscription", JSONObject()) })
+
+    /** یک نوبت: فقط متن گفتنی، پاک از هر توضیح صحنه (لایه‌ی دفاعی دوم؛ Speaker هم پیش‌تر پاک کرده). */
+    fun turn(text: String): JSONObject = JSONObject().put("clientContent", JSONObject()
+        .put("turns", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", StageDirections.strip(text))))))
+        .put("turnComplete", true))
 }

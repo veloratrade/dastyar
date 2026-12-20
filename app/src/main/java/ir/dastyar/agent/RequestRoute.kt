@@ -145,13 +145,16 @@ object LocalFacts {
     }
 
     private val months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
+    private val monthsSpoken = listOf("فَروَردین", "اُردیبهِشت", "خُرداد", "تیر", "مُرداد", "شَهریوَر", "مِهر", "آبان", "آذَر", "دِی", "بَهمَن", "اِسفَند")
+    private val weekdaysSpoken = listOf("یِکشَنبه", "دوشَنبه", "سه‌شَنبه", "چَهارشَنبه", "پَنجشَنبه", "جُمعه", "شَنبه")
     /** java.util.Calendar.DAY_OF_WEEK: ۱ = یکشنبه */
     private val weekdays = listOf("یکشنبه", "دوشنبه", "سه‌شنبه", "چهارشنبه", "پنجشنبه", "جمعه", "شنبه")
 
     fun date(gy: Int, gm: Int, gd: Int, dayOfWeek: Int): Pair<String, String> {
         val (jy, jm, jd) = Jalali.fromGregorian(gy, gm, gd)
         val wd = weekdays[(dayOfWeek - 1).coerceIn(0, 6)]
-        return "امروز $wd ${FaDigits.toFa(jd)} ${months[jm - 1]} ${FaDigits.toFa(jy)}ـه." to "اِمروز $wd ${words(jd)}ِ ${months[jm - 1]}ه."
+        // ۲.۳۰.۱: «سهِ مهره» → «سه‌یِ مِهره» (اضافه‌ی درست بعد از «ه»ی بی‌صدا، «مِهر» نه «مُهر»)
+        return "امروز $wd ${FaDigits.toFa(jd)} ${months[jm - 1]} ${FaDigits.toFa(jy)}ـه." to "اِمروز ${weekdaysSpoken[(dayOfWeek - 1).coerceIn(0, 6)]} ${Ezafe.attach(words(jd))} ${monthsSpoken[jm - 1]}ه."
     }
 
     fun battery(percent: Int, charging: Boolean): Pair<String, String> {
