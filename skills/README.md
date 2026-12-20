@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود.** ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -179,6 +179,14 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - **Do not scan source with a regex like `"((?:[^"\\]|\\.)*)"` on the JVM** — the alternation recurses per char and overflows the
   stack on long literals. Use a char-by-char scanner (`KotlinRegexLiterals` in `RegexInventoryTest`).
 - Sandbox `/tmp` (JDK, Gradle, SDK) is wiped between sessions; reinstall as in §5 "Local toolchain" (Temurin 17 **aarch64**).
+
+### Pitfalls learned in 2.32.5 (2.32.4 device log + audit)
+- **Persian cue lists must match whole words.** Substring checks made «نه » fire inside «خونه»، «را » inside «سارا»، «فوت» inside «فوتبال».
+  Use word-boundary helpers (`StyleMirror.hasWord`, `UserMood.hit`) and add a negative test with a realistic colloquial sentence.
+- **A tail match is not a match.** Accepting a transcript because it shares words with Vosk's command ran half commands; check prefix coverage.
+- **In-memory latency stats reset on every app start**, so "cold start" rules fired all day. Persist small numeric state.
+- **A cache keyed by display text goes stale when the spoken form changes** (pronunciation dictionary). Key by the final spoken form.
+- **Log neutral decisions too**: "no `tone` lines" looked like dead code but was only an unlogged NEUTRAL.
 
 ### Pitfalls learned in 2.32.4 (first 2.32.3 device log)
 - **A hedge on the same HTTP/2 client is not a hedge.** OkHttp multiplexes both requests on one pooled connection; a dead connection

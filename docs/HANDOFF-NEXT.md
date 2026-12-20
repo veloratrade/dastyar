@@ -1,4 +1,33 @@
-# Velora — Handoff for the next agent (after 2.32.4, 2026-12-20)
+# Velora — Handoff for the next agent (after 2.32.5, 2026-12-20)
+
+> **۲.۳۲.۵ (versionCode 95):** رفع‌های لاگ گوشی ۲.۳۲.۴: «سارا + دستور» در یک نفس دیگر نصفه اجرا نمی‌شود (پیش‌صدا تا شروع اسم/جمله؛
+> رونویسیِ بی اولِ دستور هرگز اجرا نمی‌شود: یک بار رونویسی کامل، وگرنه فقط فرمان سریع پخش، وگرنه یک سؤال کوتاه)؛ بیدارباش بی دستور =
+> «جانم؟» و گوش دادن (هر بستن گفت‌وگو علتش را ثبت می‌کند)؛ آهنگ خود ولورا با پژواک خودش مکث نمی‌شود؛ درخواست دوم رونویسی/جواب از زمان‌های
+> واقعیِ ذخیره‌شده (فراخوانی کمتر)؛ سلام‌سازی پس‌زمینه با بیدارباش عقب می‌افتد؛ سلامِ شخص دیگر سؤال بله/نه نیست. **بازبینی ریشه‌ای**
+> قابلیت‌های موجود: نشانه‌ی اصلاح («نه » در «خونه»)، سبک («را » در «سارا»)، حال («فوت» در «فوتبال»)، کلید صدای ذخیره‌شده بعد از اصلاح تلفظ،
+> اسم خود دستیار در سلام، ثبت لحن. **شخصیت:** هفت حال تازه + نشانه‌ی نرم صدا، لحن/طول جواب بر اساس حال، چهار سطح خنده، قاعده‌های پرامپت.
+> جزئیات، فرضیه‌ها، کارهای انجام‌نشده و آزمون روی گوشی: `docs/specs/device-2.32.4-fixes.md` (تست `Device2325Test`). ظاهر دست نخورده.
+> **روی گوشی آزموده نشده.** شاخه `hark-2.32`، PR #19 — **هرگز merge نکن.**
+
+## 2.32.5 in one table (English)
+| what | where |
+|---|---|
+| Inline wake pre-roll (to name/utterance start), full pre-roll kept | `WakeCapture.kt` → `WakeLead.keepFromNameInline/keepFramesInline`; `WakeWordService` (`hitFullPre`, `wakeFullPcm`) |
+| Prefix-coverage wake verify + recovery (re-transcribe / safe local media / ask) | `ScreenPolicy.kt` → `WakeVerify.coversStart`, `Decision.MISSING_START`, `recover`; `AgentService` |
+| Empty/failed wake command → greeting + listen; session-end evidence | `Device2325.kt` → `WakeEmpty`, `SessionTrace`; `AgentService` (`stage`, stray-cancel guard, `endVoiceSession` caller) |
+| Own-echo pause gate, stricter AEC readiness, warm-up 3× | `Device2325.kt` → `OwnEchoPause`; `AudioCapture.captureWith`; `EchoReference.onsetReady` |
+| Adaptive persisted hedge (STT + quick), idle pool eviction | `FastWake.kt` → `SttLatency`; `Device2325.kt` → `AdaptiveHedge`; `GeminiClient`; `OnDeviceStt.kt` → `SttPolicy.hedgeAfter`; `Prefs.latencyState` |
+| Prefetch defer, greeting answers, person greeting | `PrefetchDefer`, `GreetAnswer`, `QuickKey` (`Device2325.kt`); `Speaker.prefetchQuick/quickFile`; `ContextGreeting` |
+| Audit fixes | `Natural.kt` → `CorrectionCue`, `UserMood.hit`; `StyleMirror.hasWord`; `ContextGreeting.isAssistant`; tone log in `AgentService.onReply` |
+| Personality gaps | `Natural.kt` → `UserMood` (new moods, `read`), `VoiceCue/VoiceCues/VoiceBaseline`, `ToneGuard` (+`Laugh`), `MoodHint`, `RetractCue`, `NaturalTalk.promptBlock`, `Expressive.LIVE_RULE` |
+| Spec, evidence logs | `docs/specs/personality-voice-spec.md`, `docs/specs/evidence/` |
+
+### Device check for 2.32.5
+See `docs/specs/device-2.32.4-fixes.md` §9.
+
+---
+
+## (previous) after 2.32.4
 
 > **۲.۳۲.۴ (versionCode 94):** رفع‌های لاگ گوشی ۲.۳۲.۳ (SM-A266B، اندروید ۱۷): رونویسی اول دیگر روی اتصال مرده‌ی مشترک گیر نمی‌کند
 > (درخواست دوم روی اتصال تازه، زود در شروع سرد)، پخش‌کننده‌ی داخلی: هر تغییر فوکوس ثبت، یک بار فوکوس دوباره، سرویس پیش‌زمینه‌ی
