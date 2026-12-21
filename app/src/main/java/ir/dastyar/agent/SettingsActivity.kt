@@ -147,7 +147,6 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "ai.natural" -> { prefs.naturalTalk = b; AudioDiag.log("settings", "naturalTalk=$b") }
             "info.turns" -> { prefs.logTurnText = b; AudioDiag.log("settings", "logTurnText=$b") }
             "voice.speak" -> prefs.speakReplies = b
-            "voice.dia" -> prefs.diacritics = b
             "voice.wake" -> toggleWake(b)
             "voice.off" -> prefs.wakeScreenOff = b
             "voice.verify" -> prefs.wakeVerify = b

@@ -34,7 +34,6 @@ object SettingsCatalog {
             i("voice.orb", "گوی ولورا", "شکل گوی هنگام گوش دادن؛ پیش‌فرض نشان ولورا"),
             i("voice.speak", "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند"),
             i("voice.voice", "گوینده", "صدای ثابت ولورا (زن/مرد) و تست صدا"),
-            i("voice.dia", "اعراب‌گذاری کامل", "تلفظ دقیق‌تر کلمه‌ها"),
             i("voice.wake", "گوش دادن به کلمه‌ی بیدارباش", "صدا زدن ولورا بی‌لمس، آفلاین"),
             i("voice.phrase", "کلمه‌ی بیدارباش", "اسمی که با آن صدا می‌زنید"),
             i("voice.off", "صفحه خاموش هم گوش بده", "مصرف باتری بیشتر"),
@@ -43,7 +42,7 @@ object SettingsCatalog {
             i("voice.sound", "صدای بیدار شدن و لرزش", "بازخورد لحظه‌ی بیدار شدن"),
             i("voice.duplex", "گفت‌وگوی هم‌زمان", "وسط حرف ولورا هم می‌شنود"),
             i("voice.barge", "قطع حرف ولورا", "همیشه، فقط با هدفون یا خاموش"),
-        ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.dia", "voice.duplex", "voice.barge")),
+        ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.duplex", "voice.barge")),
             Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")))),
         Section("look", "look", "ظاهر و شخصی‌سازی", "پس‌زمینه‌ی گفتگو، رنگ اصلی، شیشه‌ی حباب‌ها", listOf(
             i("look.bg", "پس‌زمینه‌ی گفتگو", "طرح پیش‌فرض، شش رنگ تیره یا عکس خودتان"),
@@ -176,7 +175,6 @@ object SettingsState {
         "voice.orb" -> Ctrl.Orb
         "voice.speak" -> Ctrl.Sw(e.speak)
         "voice.voice" -> Ctrl.Value(if (e.femaleVoice) "صدای زن" else "صدای مرد")
-        "voice.dia" -> Ctrl.Sw(e.diacritics)
         "voice.wake" -> if (!e.micNotif) Ctrl.Need else Ctrl.Sw(e.wakeOn)
         "voice.phrase" -> Ctrl.Value(e.wakePhrase.ifBlank { "ولورا" }, dim = !e.wakeOn)
         "voice.off" -> Ctrl.Sw(e.wakeScreenOff, dim = !e.wakeOn)

@@ -291,7 +291,7 @@ class Overlay(private val service: AgentService) {
         confirmDeferred = d
         val fa = service.prefs.language.startsWith("fa")
         val question = spoken ?: if (fa) "اینو اَنجام بِدَم؟" else "Should I go ahead?"
-        AudioDiag.log("confirm", "voice-only question (risk=${risk.name.lowercase()}): «${question.take(80)}»")
+        AudioDiag.log("confirm", "voice-only question (risk=${risk.name.lowercase()}): «${SpokenSink.logText(question)}»")
         // متن سؤال فقط برای دیدن (بی دکمه)
         service.notifyStep(text.lineSequence().drop(1).joinToString(" ").ifBlank { text }.take(160))
         // ۲.۳۲.۱۴ §59 (پیشنهاد تأییدشده، استثنای UI): اسم دارنده‌ی کارت هم‌زمان با سؤال روی صفحه (فقط دیدن، بی دکمه)

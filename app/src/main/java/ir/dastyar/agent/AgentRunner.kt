@@ -117,6 +117,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** نسل اجرای run؛ finally اجرای قدیمی نباید نوبت حافظه‌ی اجرای تازه را ببندد */
     private val runGen = java.util.concurrent.atomic.AtomicLong()
 
+    private val CALL_REROUTE = "(plain-not-call)"
+
     suspend fun run(request: String, fromApp: Boolean, hint: String = "") {
         val myGen = runGen.incrementAndGet()
         // ۲.۳۲: درخواست مهمان (قفل صدای صاحب گوشی): حافظه‌ی صاحب گوشی نه خوانده و نه نوشته می‌شود
@@ -543,8 +545,14 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val plain = plainJob?.let { j -> try { kotlinx.coroutines.withTimeoutOrNull(CallVerify.AWAIT_MS) { j.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null } }
             if (plainJob != null) {
                 val plainCall = plain?.let { CallIntent.parse(it) }
-                AudioDiag.log("call", "parallel plain transcript «${TurnText.clip(plain ?: "—")}» → ${if (plain == null) "none (contact rule decides)" else if (plainCall != null) "call too" else "not a call → contact uncertain (one question)"}")
-                if (CallVerify.uncertain(plain != null, plainCall != null)) service.actions.comm.nextUncertain = true
+                // ۲.۳۲.۱۵ §65 (CallVerify2): رونویسی دوم با املای نزدیک همان دستور است (diag 171)؛ رونویسی دوم + رونوشت زنده با هم جمله‌ی دیگری‌اند ⇒ همان (diag 316)
+                val liveShown = service.turnAlternates.firstOrNull { it.isNotBlank() && it != plain }
+                val v = CallVerify2.decide(request, plain, plainCall != null, liveShown)
+                AudioDiag.log("call", "parallel plain transcript «${TurnText.clip(plain ?: "—")}» → ${if (plain == null) "none (contact rule decides)" else if (plainCall != null) "call too" else when (v) {
+                    CallVerify2.D.KEEP -> "same command (near spelling) → contact rule decides"; CallVerify2.D.USE_PLAIN -> "not a call; live transcript agrees → that sentence instead of a call"
+                    CallVerify2.D.UNCERTAIN -> "not a call → contact uncertain (one question)" }} (§65)")
+                if (v == CallVerify2.D.USE_PLAIN && plain != null && !hint.contains(CALL_REROUTE)) { runInner(plain, fromApp, "$hint $CALL_REROUTE".trim(), memOn); return }
+                if (v == CallVerify2.D.UNCERTAIN) service.actions.comm.nextUncertain = true
                 plain?.takeIf { it.isNotBlank() }?.let { service.turnAlternates = (service.turnAlternates + it).distinct() }
             }
             fun whoOf(t: String) = CallIntent.parse(t)?.who
@@ -716,6 +724,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             } catch (e: GeminiException) {
                 // ۲.۳۲.۱۴ §49: هیچ مدلی جواب نداد (5xx/بی‌پاسخی) ⇒ یک جمله‌ی کوتاه و صادق
                 if (e.message == ModelRace.DOWN_SHOWN) {
+                    // ۲.۳۲.۱۵ §70 (ModelDown): جمله‌ی آخر درخواست خودش دستور محلی است ⇒ همان، بی مدل (فقط گام اول، یک بار)
+                    val clause = CommandClause.of(request)
+                    if (step == 1 && ModelDown.rerun(request, clause, hint, localFast(clause) != null || localCall(clause) != null)) {
+                        service.speaker.log("route: models down (5xx) → local command from the last clause (§70)")
+                        runInner(clause, fromApp, "$hint ${ModelDown.MARK}".trim(), memOn); return
+                    }
                     narrator.finalStarted(); memEnd(memOn, ModelRace.DOWN_SHOWN, success = false)
                     service.onReply(ModelRace.DOWN_SHOWN, ModelRace.DOWN_SHOWN, success = false); return
                 }
@@ -726,6 +740,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.onReply(ModelQuota.TODAY_TEXT, ModelQuota.TODAY_SPEECH, success = false)
                 return
             } finally { ticker.cancel() }
+            StageTiming.app.model(System.currentTimeMillis() - t0)
             service.speaker.log("latency: step $step ${mode.name.lowercase()}${if (light) "(light)" else ""} ${gemini.lastModel.ifBlank { model }} model=${System.currentTimeMillis() - t0}ms screen=${readMs}ms${if (shot != null) " +shot" else ""} total=${System.currentTimeMillis() - turnStart}ms")
             contents.put(turn.rawContent)
 

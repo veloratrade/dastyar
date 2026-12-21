@@ -105,7 +105,10 @@ class ActionExecutor(private val service: AgentService) {
         scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, target), uses = 1)
     }
 
-    private fun draftOf(state: ScreenState): String? =
+    /** ۲.۳۲.۱۵ §67: متنی که خود ولورا در هر اپ آماده کرد (send_message)، برای وقتی فیلد متن خوانده نمی‌شود */
+    private val prepared = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun draftOf(state: ScreenState): String? = SendDraft.text(draftField(state), prepared[state.packageName])
+    private fun draftField(state: ScreenState): String? =
         state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
 
     /** آیا گره هنوز همان المانی است که مدل دید؟ (نوبت چندتابعی بعد از اقدامی که صفحه را عوض کرد) */
@@ -240,6 +243,7 @@ class ActionExecutor(private val service: AgentService) {
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
+                    prepared[pkg] = text
                 } }
             "set_alarm" -> setAlarm(a)
             "schedule_task" -> { lastRisk = when (a.optString("op")) { "call", "smart_call", "" -> SafetyGuard.Risk.CALL; "sms", "whatsapp" -> SafetyGuard.Risk.SEND_MESSAGE; else -> SafetyGuard.Risk.NONE }

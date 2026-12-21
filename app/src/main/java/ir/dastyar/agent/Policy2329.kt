@@ -283,7 +283,10 @@ object VerbatimCheck {
         return out
     }
 
-    fun check(expected: String, heard: String?): Check {
+    fun check(expected: String, heard: String?): Check = check(expected, heard, -1L)
+
+    /** ۲.۳۲.۱۵ §63: [audioMs] طول صدای خروجی؛ رونوشت پیشوندِ متن با صدای کافی ⇒ UNKNOWN (رونوشت عقب ماند، diag 43–60) */
+    fun check(expected: String, heard: String?, audioMs: Long): Check {
         if (heard.isNullOrBlank()) return Check(Result.UNKNOWN, "no output transcription")
         if (PersonCheck.wrongPerson(heard) && !PersonCheck.wrongPerson(expected)) return Check(Result.DEVIATED, "person changed (first person about the user)")
         if (PersonCheck.possessiveFlip(expected, heard)) return Check(Result.DEVIATED, "possessive changed from 'your' to 'my'")
@@ -298,6 +301,7 @@ object VerbatimCheck {
         }
         val cov = hit.toDouble() / e.size
         val extra = used.count { !it }
+        if (cov < MIN_COVERAGE && TranscriptLag.isLag(expected, heard, audioMs)) return Check(Result.UNKNOWN, "transcript is a prefix; audio ${audioMs}ms covers the whole line (§63)")
         if (cov < MIN_COVERAGE) return Check(Result.DEVIATED, "only ${"%.0f".format(java.util.Locale.US, cov * 100)}% of the words read")
         if (extra > maxOf(2, e.size / 2)) return Check(Result.DEVIATED, "$extra extra words")
         if (FillerRule.strip(heard).let { TurnIntent.norm(it) } != TurnIntent.norm(heard) && FillerRule.strip(expected) == expected.trim()) return Check(Result.DEVIATED, "filler added")

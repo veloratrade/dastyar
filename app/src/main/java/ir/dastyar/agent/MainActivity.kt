@@ -585,7 +585,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun shortcut(s: HomeWidgets.Shortcut) {
         // ۲.۳۲.۱۴ §46 (ScreenTap): وسط کار در جریان یا حرف ولورا، دکمه‌ی میان‌بر گفت‌وگو را نمی‌بندد؛ فقط اُرب به سربرگ می‌رود
         val svc0 = AgentService.instance
-        if (ScreenTap.shortcut(svc0?.sessionActive == true, running, app.speaker.isSpeaking) == ScreenTap.D.DOCK) {
+        // ۲.۳۲.۱۵ §74: وقتی ولورا فقط گوش می‌دهد هم لمس میان‌بر فقط اُرب را برمی‌گرداند (تصمیم صاحب پروژه ۱۲:۴۴)
+        if (ShortcutWhileListening.decide(svc0?.sessionActive == true, svc0?.sessionActive == true, running, app.speaker.isSpeaking) == ShortcutWhileListening.D.DOCK) {
             AudioDiag.log("session", "shortcut ${s.name} tapped while a task runs / Velora speaks → orb docked, conversation kept (§46)")
             orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.TAP_DOCK); setStatus(voiceState, haptics = false)
             return
@@ -757,7 +758,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 homeOrb.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 if (app.speaker.isSpeaking) app.speaker.stop()
                 orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.IDLE)
-                if (running) stopTask("orb long-press") else { svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
+                if (running) stopTask("orb long-press") else { svc?.stopAgent("متوقف شد.", "orb long-press (session)"); setStatus("idle"); renderTranscript() }
             }
             OrbTouch.D.START -> if (inOrb) startVoice()
         }

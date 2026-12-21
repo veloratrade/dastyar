@@ -74,10 +74,9 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("background_tasks", true)
         set(v) = sp.edit().putBoolean("background_tasks", v).apply()
 
-    /** اعراب‌گذاری کامل متن‌هایی که با صدا خوانده می‌شوند. */
-    var diacritics: Boolean
-        get() = sp.getBoolean("diacritics", true)
-        set(v) = sp.edit().putBoolean("diacritics", v).apply()
+    /** ۲.۳۲.۱۵ §73: «اعراب‌گذاری کامل» برداشته شد (از §50 هیچ موتوری اِعراب نمی‌گیرد)؛ کلید قدیمی یک بار پاک می‌شود */
+    val diacritics: Boolean
+        get() { if (RemovedPrefs.KEYS.any { sp.contains(it) }) sp.edit().apply { RemovedPrefs.KEYS.forEach { remove(it) } }.apply(); return false }
 
     var sendScreenshot: Boolean
         get() = sp.getBoolean("send_screenshot", true)

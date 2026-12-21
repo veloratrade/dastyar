@@ -104,7 +104,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
      * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
      */
-    suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Boolean {
+    suspend fun speak(text0: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Boolean {
+        // ۲.۳۲.۱۵ §62 (SpokenSink): در خود موتور؛ هیچ فراخواننده‌ای نمی‌تواند متن اِعراب‌دار/علامت‌دار بفرستد
+        val text = SpokenSink.engineText(text0)
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
         lastFailHard = false
@@ -245,7 +247,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
         val s = spare; spare = null
         // اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
-        val conn = if (s != null && s.usable(model, voice(), 90_000)) s
+        val conn = if (s != null && LiveReuse.takeSpare(s.uses) && s.usable(model, voice(), 90_000)) s
             else { try { s?.ws?.close(1000, null) } catch (_: Exception) {}; open(model) }
         conn.onMsg = { msg ->
             val o = try { JSONObject(msg) } catch (_: Exception) { null }
@@ -294,6 +296,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         log("live $model first audio in ${System.currentTimeMillis() - t0}ms")
                         SpeechLatency.firstAudio(System.currentTimeMillis())?.let { log(it) }
                         StageTiming.app.firstAudio()?.let { log(it) }
+                        StageTiming.app.takeStages()?.let { log(it) }
                         val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                         t = AudioTrack.Builder()
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -352,7 +355,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         // یک اتصال Live برای جمله‌های پشت‌سرهمِ همین گفت‌وگو (کمتر شدن ~۸۰۰ میلی‌ثانیه تأخیر و یکدست‌تر شدن صدا)؛
         // فقط اگر جمله تمیز تمام شده (turnComplete رسیده، خطایی نبوده و قطع نشده)، وگرنه بسته می‌شود.
         conn.onMsg = null; conn.onEnd = null
-        val reusable = inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
+        // ۲.۳۲.۱۵ §64 (LiveReuse): هر اتصال فقط یک جمله؛ اتصال استفاده‌شده تاریخچه دارد و Live جمله‌ی قبلی را دوباره گفت (diag 357–362)
+        val reusable = LiveReuse.reusable(conn.uses) && inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
             kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.isActive != false
         if (reusable && spare == null) { conn.uses++; conn.lastUsed = System.currentTimeMillis(); spare = conn }
         else {
@@ -366,7 +370,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val said = synchronized(heard) { heard.toString() }
         // ۲.۳۲.۹ §9: کلمه‌به‌کلمه؟ (شخص فعل/ضمیر، کلمه‌های جاافتاده یا اضافه، پرکننده). ناهم‌خوان ⇒ ثبت، دستورالعمل سخت‌گیرانه از اتصال بعد،
         // و صدا ذخیره نمی‌شود (Speaker)
-        lastVerbatim = if (played > 0 && LiveEnd.transcriptFinal(sawTurnComplete)) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said)
+        lastVerbatim = if (played > 0 && LiveEnd.transcriptFinal(sawTurnComplete)) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said, played / 48L)
             else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, if (played > 0) "transcript not final (no turnComplete)" else "no audio")
         if (lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
             val line = "⚠ Live did not read verbatim (${lastVerbatim.why}): expected «${text.take(50)}» heard «${said.take(50)}»"

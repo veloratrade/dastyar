@@ -330,6 +330,10 @@ class AgentService : AccessibilityService() {
         }
         speaker.stop()
         voice.cancel()
+        // ۲.۳۲.۱۵ §72 (ContinueOffer، تصمیم صاحب پروژه ۱۲:۴۴): توقف عمدی با لمس طولانی ⇒ «ادامه بدم؟» بعدی پیشنهاد نمی‌شود
+        if (ContinueOffer.kind(source) != ContinueOffer.Stop.OTHER && prefs.memoryEnabled) {
+            try { DastyarApp.app.memory.dropPending(); AudioDiag.log("session", "deliberate stop ($source) → no «continue?» offer next time (§72)") } catch (_: Exception) {}
+        }
         endVoiceSession(userStopped = true)
     }
 
@@ -590,7 +594,7 @@ class AgentService : AccessibilityService() {
                     }
                     val afterGreeting = greetListen
                     greetListen = false
-                    if (heard != null && pre == null && queuedText == null) StageTiming.app.captureEnded(heard.endSilenceMs)
+                    if (heard != null && pre == null && queuedText == null) { StageTiming.app.captureEnded(heard.endSilenceMs); StageTiming.app.speech(heard.pcm.size / 32L) }
                     if (heard == null && afterGreeting) speaker.log("session: nothing said ${WakeGreeting.LISTEN_MS / 1000}s after the greeting → closing gently")
                     if (heard == null && mediaFollowUp) {
                         // کسی حرفی نزد: موزیک با صدای کامل ادامه دارد؛ گفت‌وگو بی‌صدا بسته و بیدارباش روی پخش آماده است
@@ -665,7 +669,7 @@ class AgentService : AccessibilityService() {
                     }
                     /** نوبت کنار گذاشته شد (صدای دیگری یا پخش دوباره)؟ */
                     var gateDone: Boolean? = null
-                    suspend fun secDropped(hasSpeech: Boolean = true): Boolean {
+                    suspend fun secDropped(hasSpeech: Boolean = true, text: String = ""): Boolean {
                         gateDone?.let { return it }
                         // ۲.۳۲: قفل صدای صاحب گوشی — فقط صاحب گوشی (یا مهمانِ مجاز)؛ صدای دیگر کاملاً بی‌صدا نادیده
                         if (security.lockOn() && queuedText == null) {
@@ -678,8 +682,13 @@ class AgentService : AccessibilityService() {
                             val nameC = wakeNameCheck?.let { security.await(it) }
                             val nameOk = nameC != null && nameC.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !nameC.contaminated
                             if (wakeNameCheck != null) AudioDiag.log("owner-lock", "wake name check: ${nameC?.ev?.describe() ?: "no result"} → ${if (nameOk) "owner's name verified" else "not verified"}")
-                            val d = security.decideTurn(c, newSession, sessionSpeaker, hasSpeech, if (wakeTurn) "wake turn" else if (newSession) "first turn" else "turn ${turns + 1}", unreliable,
+                            val d0 = security.decideTurn(c, newSession, sessionSpeaker, hasSpeech, if (wakeTurn) "wake turn" else if (newSession) "first turn" else "turn ${turns + 1}", unreliable,
                                 sessionVerified = sessionVerified, retried = retried, wakeNameVerified = nameOk)
+                            // ۲.۳۲.۱۵ §71 (ShortVoiceLow، تصمیم صاحب پروژه ۱۲:۴۴): تایمر/هشدار با صدای کوتاهِ ردنشده ⇒ اجرا؛ امتیاز رد ⇒ همان تکرار
+                            val rejectedVoice = c?.ev?.speaker == SpeakerVerify.Verdict.REJECTED || d0.evidence == OwnerGate.Evidence.REJECTED
+                            val d = if (d0.repeat && ShortVoiceLow.run(if (rejectedVoice) ShortVoiceLow.Voice.REJECTED else ShortVoiceLow.Voice.UNSURE, ShortVoiceLow.isLowTier(text), rejectedVoice))
+                                OwnerGate.Decision(OwnerGate.Who.OWNER, "low-tier command on a short unsure voice → run (§71)", OwnerGate.Evidence.UNSURE).also { AudioDiag.log("owner-lock", it.reason) }
+                                else d0
                             lastGate = d
                             lastGateCheck = c
                             repeatAsked = false
@@ -842,7 +851,7 @@ class AgentService : AccessibilityService() {
                         }
                     } else yesNoAgainAsked = false
                     // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
-                    if (!wakeBare && !nameOnlyMid && secDropped(rawText.isNotBlank() || sttError != null)) {
+                    if (!wakeBare && !nameOnlyMid && secDropped(rawText.isNotBlank() || sttError != null, rawText)) {
                         // ۲.۳۲.۷: قفل نامطمئن ⇒ فقط یک بار «صدات رو نشناختم…» و گوش دادن (هیچ اجرا/جوابی)
                         if (lastGate?.repeat == true) { sayRepeat(blank = rawText.isBlank() && sttError == null); turns++; continue }
                         // ۲.۳۲: با قفل، نوبت نادیده هیچ صدایی ندارد: گفت‌وگوی تازه بی صدای پایان بسته می‌شود؛ وسط گفت‌وگو فقط ادامه
@@ -2044,16 +2053,17 @@ class AgentService : AccessibilityService() {
         }
         try {
             // حداکثر یک بار دوباره پرسیدن (کوتاه: «آره یا نه؟»، نه کل سؤال)؛ دکمه‌ها از اول روی صفحه‌اند
+            // ۲.۳۲.۱۵ §66 (ConfirmListen): بعد از تنها سؤال هیچ جمله‌ی دیگری گفته نمی‌شود؛ تا ۳۰ ثانیه (حداکثر ۴ ضبط) بی‌صدا گوش داده می‌شود (diag 195–229)
             var attempt = 0
-            var extra = 0
             confirmVoiceUnsure = false
-            while (attempt < ConfirmAsk.VOICE_ATTEMPTS + extra) {
+            val listenT0 = System.currentTimeMillis()
+            while (ConfirmListen.next(System.currentTimeMillis() - listenT0, attempt) == ConfirmListen.Next.LISTEN) {
                 awaitSpeechEnd()
                 // ۲.۳۲.۹: بی ۲۵۰ میلی‌ثانیه مکث (لاگ ۲.۳۲.۸ ۲۱:۱۵:۵۲: «آره»ی پشت‌سرهم صاحب گوشی؛ تلاش اول ۹ ثانیه هیچ گفتاری نگرفت)
                 delay(60)
                 AudioDiag.log("confirm", "listening for yes/no (attempt ${attempt + 1})")
                 val r = try {
-                    AudioCapture.record(waitForSpeechMs = 9000, endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
+                    AudioCapture.record(waitForSpeechMs = ConfirmListen.waitMs(System.currentTimeMillis() - listenT0), endSilenceMs = 1000, onLevel = { lv -> runOnMain { overlay.setLevel(lv) } })
                 } catch (e: CancellationException) { throw e } catch (e: AudioCapture.MicSilencedException) {
                     // میکروفون در پس‌زمینه بی‌صدا شده (ولورا وسط کار در اپ دیگری است): مثل نوبت گفت‌وگو دوباره نگهش دار و باز گوش بده
                     if (micRetries < ConfirmAsk.MIC_RETRIES && !inPhoneCall()) {
@@ -2065,10 +2075,7 @@ class AgentService : AccessibilityService() {
                 } catch (e: Exception) { AudioDiag.log("confirm", "capture error: ${e.message?.take(80)}"); null }
                 // ۲.۳۲.۹: هر ضبط جواب در گزارش کوتاه (لاگ ۲.۳۲.۸ فقط «capture:» داشت و معلوم نبود جواب گرفته شد یا نه)
                 speaker.log("confirm: attempt ${attempt + 1} ${if (r == null) "nothing captured" else "captured ${r.pcm.size / 32}ms voiced=${r.voicedMs}ms snr=${"%.1f".format(java.util.Locale.US, r.snr)} ownAudio=${r.ownAudioMs}ms"}")
-                if (r == null) {
-                    ConfirmAsk.reprompt(attempt, heardSomething = false)?.let { speaker.speak(it) }
-                    attempt++; continue
-                }
+                if (r == null) { attempt++; continue }
                 // ۲.۳۲.۹ §11 (ConfirmGate): در کاری که صاحب گوشیِ تأییدشده شروع کرد، جواب پذیرفته است مگر آشکارا صدای دیگر باشد؛ نامطمئن ⇒ یک بار «آره یا نه؟»
                 if (security.lockOn()) {
                     val (gd, why) = withContext(Dispatchers.Default) { security.confirmDecision(r.pcm, ownerOnly, confirmSessionVerified(), contaminated = r.ownAudioMs > 0 || r.bargeIn) }
@@ -2078,7 +2085,7 @@ class AgentService : AccessibilityService() {
                         ConfirmGate.D.IGNORE -> { confirmVoiceUnsure = true; attempt++; continue }
                         ConfirmGate.D.ASK_AGAIN -> {
                             confirmVoiceUnsure = true
-                            if (extra == 0) { extra = 1; speaker.speak(ConfirmGate.ASK_AGAIN_SPOKEN) }
+                            AudioDiag.log("confirm", "voice unsure → listening again silently (no second question, §66)")
                             attempt++; continue
                         }
                     }
@@ -2086,7 +2093,7 @@ class AgentService : AccessibilityService() {
                 val stt = answerText(r.pcm)
                 AudioDiag.stt(stt.path, stt.text.length, r.pcm.size / 32L, stt.error?.message, stt.text)
                 val t = stt.text
-                if (t.isBlank()) { ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }; attempt++; continue }
+                if (t.isBlank()) { attempt++; continue }
                 runOnMain { setVoice("thinking", t) }
                 // ۲.۲۵.۱: اول محلی (متن Gemini، بعد متن روی گوشی)، Gemini فقط برای جواب‌های واقعاً آزاد
                 val local = ConfirmLocal.verdict(t, stt.alt)
@@ -2099,7 +2106,7 @@ class AgentService : AccessibilityService() {
                 when (verdict) {
                     "yes" -> { answered = true; onAnswer(true); return@launch }
                     "no" -> { answered = true; onAnswer(false); return@launch }
-                    else -> ConfirmAsk.reprompt(attempt, heardSomething = true)?.let { speaker.speak(it) }
+                    else -> AudioDiag.log("confirm", "unclear → listening again silently (no second question, §66)")
                 }
                 attempt++
             }

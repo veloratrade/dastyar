@@ -354,6 +354,11 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     @Volatile private var prefetching = false
+    /** ۲.۳۲.۱۵ §68: جمله → (دورهای ناموفق، زمان آخرین شکست) در همین اجرای برنامه */
+    private val prerenderFails = HashMap<String, Pair<Int, Long>>()
+    private fun prerenderFailed(line: String) = synchronized(prerenderFails) {
+        val f = prerenderFails[line]; prerenderFails[line] = ((f?.first ?: 0) + 1) to System.currentTimeMillis()
+    }
 
     /**
      * ۲.۳۲.۲: صدای جمله‌های کوتاه ثابت (سلام‌ها) بی‌صدا از Live گرفته و ذخیره می‌شود تا اولین بار هم فوری پخش شود. فقط وقتی ولورا
@@ -362,7 +367,9 @@ class Speaker(context: Context, private val prefs: Prefs) {
      */
     fun prefetchQuick(lines: List<String>, idle: () -> Boolean, onDeferred: () -> Unit = {}) {
         if (prefetching) return
-        val todo = lines.filter { !quickCached(it) }
+        // ۲.۳۲.۱۵ §68 (PrerenderBudget): جمله‌ای که دو دور ذخیره نشد، تا ۶ ساعت دوباره ساخته نمی‌شود (زنده گفته می‌شود)
+        val now0 = System.currentTimeMillis()
+        val todo = lines.filter { !quickCached(it) && synchronized(prerenderFails) { prerenderFails[it] }.let { f -> f == null || PrerenderBudget.shouldTry(f.first, f.second, now0) } }
         if (todo.isEmpty() || try { currentEngine() != "live" } catch (_: Throwable) { true }) return
         prefetching = true
         scope.launch(Dispatchers.IO) {
@@ -386,19 +393,19 @@ class Speaker(context: Context, private val prefs: Prefs) {
                     // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود. ۲.۳۲.۱۴ §51: یک بار دوباره (diag 306)، وگرنه همان جمله زنده با Live گفته می‌شود
                     var pcm = cap.toByteArray()
                     if (!live.lastComplete) {
-                        log("quick: «${line.take(30)}» incomplete audio → once more")
+                        log("quick: «${SpokenSink.logText(line, 30)}» incomplete audio → once more")
                         val capR = java.io.ByteArrayOutputStream()
                         val okR = try { live.speak(text, capture = capR, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-                        if (!okR || !live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
+                        if (!okR || !live.lastComplete) { log("quick: «${SpokenSink.logText(line, 30)}» not cached (incomplete audio)"); prerenderFailed(line); continue }
                         pcm = capR.toByteArray()
                     }
                     // ۲.۳۲.۹ §9: فقط صدای کلمه‌به‌کلمه (رونوشت خروجی Live)؛ یک بار دوباره با دستورالعمل سخت‌گیرانه، وگرنه ذخیره نمی‌شود
                     if (live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
-                        log("quick: «${line.take(30)}» read differently (${live.lastVerbatim.why}) → once more, strict")
+                        log("quick: «${SpokenSink.logText(line, 30)}» read differently (${live.lastVerbatim.why}) → once more, strict")
                         live.forceStrict()
                         val cap2 = java.io.ByteArrayOutputStream()
                         val ok2 = try { live.speak(text, capture = cap2, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
-                        if (!ok2 || !live.lastComplete || live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) { log("quick: «${line.take(30)}» not cached (not verbatim)"); continue }
+                        if (!ok2 || !live.lastComplete || live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) { log("quick: «${SpokenSink.logText(line, 30)}» not cached (not verbatim)"); prerenderFailed(line); continue }
                         pcm = cap2.toByteArray()
                     }
                     saveCached(f, pcm); made++
@@ -551,7 +558,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
         // ۲.۳۲.۴: آخرین لایه پیش از صدای گوشی (متن از Expressive.PLAIN آمده؛ این‌جا دوباره، تا هیچ مسیری بی‌پاک‌سازی نماند)
-        tts.speak(SpokenText.normalize(SafeSpeechText.forSpeech(text)), TextToSpeech.QUEUE_FLUSH, null, id)
+        tts.speak(SpokenSink.engineText(SafeSpeechText.forSpeech(text)), TextToSpeech.QUEUE_FLUSH, null, id)
         // صبر تا تمام شود (با سقف؛ موتور کندِ گوشی گاهی دیر شروع می‌کند)
         val t0 = System.currentTimeMillis()
         kotlinx.coroutines.delay(300)
