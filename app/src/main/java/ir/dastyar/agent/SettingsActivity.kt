@@ -303,12 +303,18 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
         enableWake { refresh() }
     }
 
+    /** ۲.۳۲.۱۵ §75: برگه‌ی تمام‌قد تازه‌ی «گوی ولورا» (OrbPicker)؛ منطق انتخاب همان OrbArt.select/setTint */
     private fun orbDialog() {
-        orbTiles.clear(); tintViews.clear()
-        val card = buildOrbPicker()
-        AlertDialog.Builder(this).setTitle("گوی ولورا")
-            .setView(ScrollView(this).apply { addView(card) })
-            .setPositiveButton("بستن") { _, _ -> refresh() }.setOnDismissListener { refresh() }.show()
+        val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        var h: OrbPicker.Handle? = null
+        h = OrbPicker.build(this, prefs.orbStyle, prefs.orbTint(prefs.orbStyle), object : OrbPicker.Callbacks {
+            override fun pickOrb(id: String) { OrbArt.select(id); h?.repaint?.invoke(id, prefs.orbTint(id)) }
+            override fun pickTint(id: String) { OrbArt.setTint(prefs.orbStyle, id); h?.repaint?.invoke(prefs.orbStyle, id) }
+            override fun close() { dlg.dismiss() }
+        })
+        dlg.setContentView(h!!.root)
+        dlg.setOnDismissListener { refresh() }
+        dlg.show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {

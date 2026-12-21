@@ -1,6 +1,9 @@
 # Run from app/src/main/res: python3 skills/tools/orb_normalize/measure.py && python3 .../norm.py <outdir>. Measured on the ORIGINAL (2.32.13) orbs; circle = TARGET of the side, centred (2.32.14 §53).
 from PIL import Image; import json, numpy as np, sys
-TARGET=0.76  # circle diameter / image side (one shared value, = OrbArt.CIRCLE_FRAC)
+import re, os
+# 2.32.15: the one source is OrbArt.CIRCLE_FRAC in the app code; this tool reads it (no second copy of the number)
+_ORBART=os.path.join(os.path.dirname(os.path.abspath(__file__)),'..','..','..','app','src','main','java','ir','dastyar','agent','OrbArt.kt')
+TARGET=float(re.search(r'const val CIRCLE_FRAC = ([0-9.]+)f', open(_ORBART, encoding='utf-8').read()).group(1))  # circle diameter / image side
 m=json.load(open('measure.json'))
 outdir=sys.argv[1]
 thumbs=[]

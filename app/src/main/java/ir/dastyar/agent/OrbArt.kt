@@ -10,6 +10,14 @@ import android.graphics.BitmapFactory
  * هر بار انتخاب عوض شود، [listeners] خبر می‌گیرند تا گوی‌های روی صفحه همان لحظه عوض شوند.
  */
 object OrbArt {
+    /**
+     * ۲.۳۲.۱۵ (پیشنهاد ۱ تأییدشده): قطر دایره‌ی دیده‌شده‌ی هر تصویر گوی ÷ ضلع تصویر — تنها منبع. skills/tools/orb_normalize/norm.py همین خط را
+     * می‌خواند و تصویرها را با آن برش می‌دهد؛ OrbPicker با آن همه‌ی گوی‌ها را یک اندازه نشان می‌دهد.
+     */
+    const val CIRCLE_FRAC = 0.76f
+    /** نشان ولورا (طرح برداری، نه عکس گوی): دایره‌اش تقریباً تمام قاب است */
+    const val EMBLEM_CIRCLE_FRAC = 0.96f
+
     fun res(id: String): Int = when (OrbCatalog.normalize(id)) {
         "crescent_glass" -> R.drawable.velora_orb_crescent_glass
         "frosted" -> R.drawable.velora_orb_frosted

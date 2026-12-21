@@ -230,4 +230,72 @@ class ScreenRenderTest {
         }).apply { backdrop = bm }
         settingsPage(a, d, "drawer_menu.png")
     }
+
+    // ───── ۲.۳۲.۱۵ §75: «گوی ولورا» پیش و پس از طراحی تازه (پیش = بازسازی دقیق buildOrbPicker ۲.۳۲.۱۴ در AlertDialog)
+    private fun legacyOrbPicker(a: Activity, sel: String): View {
+        val ctx = a
+        val card = UiKit.card(a)
+        val prev = VeloraOrb(a).apply { orbId = sel; bars = false; mode = OrbView.Mode.IDLE }
+        card.addView(android.widget.FrameLayout(a).apply { addView(prev, android.widget.FrameLayout.LayoutParams(UiKit.dp(ctx, 168), UiKit.dp(ctx, 168), android.view.Gravity.CENTER)) },
+            android.widget.LinearLayout.LayoutParams(-1, UiKit.dp(ctx, 180)))
+        card.addView(UiKit.text(a, OrbCatalog.byId(sel).fa, 15f, UiKit.PRIMARY2, true).apply { gravity = android.view.Gravity.CENTER }, android.widget.LinearLayout.LayoutParams(-1, -2))
+        fun ring(v: View, on: Boolean) { v.background = if (on) android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL; setStroke(UiKit.dp(ctx, 2), UiKit.c(UiKit.PRIMARY2)) } else null }
+        for (g in OrbCatalog.Group.values()) {
+            card.addView(UiKit.text(a, g.fa, 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 12), 0, 0) })
+            val row = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+            OrbCatalog.inGroup(g).forEach { o ->
+                row.addView(UiKit.column(a).apply {
+                    gravity = android.view.Gravity.CENTER_HORIZONTAL; setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 4))
+                    val fr = android.widget.FrameLayout(ctx).apply { setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                        addView(VeloraOrb(ctx).apply { orbId = o.id; bars = false; animate = false }, android.widget.FrameLayout.LayoutParams(UiKit.dp(ctx, 58), UiKit.dp(ctx, 58))) }
+                    ring(fr, o.id == sel); addView(fr)
+                    addView(UiKit.text(ctx, o.fa, 11f, UiKit.MUTED).apply { gravity = android.view.Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 4), 0, 0) }, android.widget.LinearLayout.LayoutParams(UiKit.dp(ctx, 76), -2))
+                })
+            }
+            card.addView(android.widget.HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        }
+        card.addView(UiKit.text(a, "رنگ گوی", 12f, UiKit.MUTED).apply { setPadding(0, UiKit.dp(ctx, 14), 0, 0) })
+        val tints = android.widget.LinearLayout(a).apply { orientation = android.widget.LinearLayout.HORIZONTAL; layoutDirection = View.LAYOUT_DIRECTION_RTL }
+        OrbTint.ALL.forEach { t ->
+            tints.addView(UiKit.column(a).apply {
+                gravity = android.view.Gravity.CENTER_HORIZONTAL; setPadding(UiKit.dp(ctx, 4), UiKit.dp(ctx, 6), UiKit.dp(ctx, 4), UiKit.dp(ctx, 2))
+                val fr = android.widget.FrameLayout(ctx).apply { setPadding(UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3), UiKit.dp(ctx, 3))
+                    addView(View(ctx).apply { background = android.graphics.drawable.GradientDrawable().apply { shape = android.graphics.drawable.GradientDrawable.OVAL
+                        if (t.rgb == null) { colors = intArrayOf(UiKit.c("#F5D27A"), UiKit.c("#A78BFA"), UiKit.c("#3FD8C8")); gradientType = android.graphics.drawable.GradientDrawable.SWEEP_GRADIENT } else setColor(0xFF000000.toInt() or t.rgb!!) } },
+                        android.widget.FrameLayout.LayoutParams(UiKit.dp(ctx, 30), UiKit.dp(ctx, 30))) }
+                ring(fr, t.id == OrbTint.ORIGINAL); addView(fr)
+                addView(UiKit.text(ctx, t.fa, 10f, UiKit.MUTED).apply { gravity = android.view.Gravity.CENTER; maxLines = 1; setPadding(0, UiKit.dp(ctx, 3), 0, 0) }, android.widget.LinearLayout.LayoutParams(UiKit.dp(ctx, 64), -2))
+            })
+        }
+        card.addView(android.widget.HorizontalScrollView(a).apply { isHorizontalScrollBarEnabled = false; addView(tints) })
+        // قاب AlertDialog: سربرگ خاکستری «گوی ولورا»، دکمه‌ی «بستن» پایین
+        return android.widget.LinearLayout(a).apply {
+            orientation = android.widget.LinearLayout.VERTICAL; setBackgroundColor(android.graphics.Color.rgb(20, 18, 15)); setPadding(UiKit.dp(ctx, 24), UiKit.dp(ctx, 60), UiKit.dp(ctx, 24), UiKit.dp(ctx, 60))
+            addView(android.widget.TextView(a).apply { text = "گوی ولورا"; textSize = 20f; setTextColor(android.graphics.Color.WHITE); setBackgroundColor(android.graphics.Color.rgb(70, 70, 70)); setPadding(UiKit.dp(ctx, 24), UiKit.dp(ctx, 20), UiKit.dp(ctx, 24), UiKit.dp(ctx, 16)); gravity = android.view.Gravity.RIGHT },
+                android.widget.LinearLayout.LayoutParams(-1, -2))
+            addView(android.widget.ScrollView(a).apply { addView(card) }, android.widget.LinearLayout.LayoutParams(-1, 0, 1f))
+            addView(android.widget.TextView(a).apply { text = "بستن"; textSize = 15f; setTextColor(UiKit.c(UiKit.PRIMARY2)); setBackgroundColor(android.graphics.Color.rgb(70, 70, 70)); setPadding(UiKit.dp(ctx, 24), UiKit.dp(ctx, 18), UiKit.dp(ctx, 24), UiKit.dp(ctx, 18)) },
+                android.widget.LinearLayout.LayoutParams(-1, -2))
+        }
+    }
+
+    @Test fun orbPickerBeforeAfter() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        val a = activity()
+        shoot(a, legacyOrbPicker(a, "smoke"), "orb_picker_before.png")
+        val noop = object : OrbPicker.Callbacks { override fun pickOrb(id: String) {}; override fun pickTint(id: String) {}; override fun close() {} }
+        val h = OrbPicker.build(a, "smoke", OrbTint.ORIGINAL, noop)
+        all(h.root).filterIsInstance<OrbPicker.CircleTile>().forEach { t -> t.setSelectedNow(t.isSelected || (t.parent as View).isSelected) }
+        val (top, _) = bars(a)
+        h.root.setPadding(0, top, 0, 0)
+        shoot(a, h.root, "orb_picker_after.png")
+        // نمای پایین برگه (رنگ‌ها)
+        val sv = all(h.root).filterIsInstance<android.widget.ScrollView>().first()
+        sv.scrollTo(0, 100000)
+        shoot(a, h.root, "orb_picker_after_bottom.png")
+    }
+
+    private fun all(v: View, out: MutableList<View> = ArrayList()): List<View> {
+        out.add(v); if (v is android.view.ViewGroup) for (i in 0 until v.childCount) all(v.getChildAt(i), out); return out
+    }
 }
