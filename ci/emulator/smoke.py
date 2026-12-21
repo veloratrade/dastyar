@@ -299,8 +299,12 @@ def is_home(nodes):
     return find(nodes, "تنظیمات") is not None and find(nodes, "گفت‌وگوها") is not None and find(nodes, "منو") is None
 
 
+def drawer_open(nodes):
+    return find(nodes, "بستن منو") is not None
+
+
 def is_chat(nodes):
-    return find(nodes, "منو") is not None and find(nodes, "برگشت به خانه") is not None
+    return find(nodes, "منو") is not None and find(nodes, "برگشت به خانه") is not None and not drawer_open(nodes)
 
 
 def launch():
@@ -311,7 +315,7 @@ def launch():
 def go_home(max_back=5):
     for _ in range(max_back):
         nodes = dump()
-        if is_home(nodes):
+        if is_home(nodes) and not drawer_open(nodes):
             return True
         if is_chat(nodes) and not dialog_open(nodes):
             tap(find(nodes, "برگشت به خانه"), 1.2)
@@ -332,6 +336,8 @@ def go_chat():
 
 
 def type_text(s, secret=False):
+    if IME not in sh("settings get secure default_input_method", quiet=True):
+        sh(f"ime enable {IME}", quiet=True); sh(f"ime set {IME}", quiet=True)
     b = base64.b64encode(s.encode("utf-8")).decode()
     adb("shell", f"am broadcast -a ADB_INPUT_B64 --es msg {b}", quiet=secret)
     time.sleep(0.8)
@@ -441,6 +447,12 @@ def set_edit_dialog(row_title, value, secret=False):
     tap(ed[0], 0.6)
     clear_text()
     type_text(value, secret=secret)
+    got = [x for x in dump() if x["cls"].endswith("EditText")]
+    t = got[0]["text"] if got else ""
+    if secret:
+        log(f"secret field shows {len(t)} chars (masked fields may report 0; «تست اتصال» proves the key)")
+    else:
+        assert value in t, f"«{row_title}»: typed «{value}», field shows «{t}»"
     tap_text("ذخیره", nodes=dump(), wait=1.2)
 
 
@@ -637,7 +649,17 @@ def phase_setup():
     if args.adbkeyboard:
         o = install(args.adbkeyboard, ("-r", "-g"))
         log("adbkeyboard:", o.strip()[-120:])
-        sh(f"ime enable {IME}"); sh(f"ime set {IME}")
+        ok = False
+        for i in range(20):
+            if IME in sh("ime list -a -s", quiet=True):
+                sh(f"ime enable {IME}"); sh(f"ime set {IME}")
+                if IME in sh("settings get secure default_input_method", quiet=True):
+                    ok = True
+                    break
+            time.sleep(2)
+        log("ADBKeyBoard active:", ok)
+        if not ok:
+            raise SystemExit("ADBKeyBoard could not be made the input method (Persian typing impossible)")
 
 
 def phase_clean():
