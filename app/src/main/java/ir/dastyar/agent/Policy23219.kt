@@ -106,14 +106,14 @@ object BackgroundRecheck {
  * run 50896822417 API 30 (wake): synthetic «ولورا … ساعت چنده؟»; the wake recogniser (Vosk) heard «و لورا ساعت چنده», the cloud STT
  * (gemini-3.1-flash-lite) wrote «ولورا، صبح‌بخیر.» and Velora answered «صبح بخیر!…» — a confident wrong text, nothing disagreed with it.
  * Rule: after the cloud transcript (§100), the independent texts of the same audio — the wake recogniser's words after the name, the final
- * live transcript, the on-device text — are compared with it (letters only, name removed, similarity ≥ [SIMILAR]). If at least one
+ * live transcript, the on-device text — are compared with it (letters only, name removed, similarity ≥ [SIMILAR]; «شب بخیر» vs «صبح بخیر» is 0.71). If at least one
  * exists and none agrees ([needed]), a second cloud transcription runs on a different model (plain prompt, no context). [choose]:
  * second ≈ first ⇒ first; second ≈ an independent text ⇒ second; no second (no other model, error, timeout) ⇒ first (as §100);
  * second empty, or three different texts ⇒ ASK_AGAIN: nothing runs, «مطمئن نشدم چی گفتی؛ دوباره بگو.» (a wake turn greets and listens, §WakeEmpty).
  */
 object SttSecondOpinion {
     enum class D { KEEP_FIRST, USE_SECOND, ASK_AGAIN }
-    const val SIMILAR = 0.7
+    const val SIMILAR = 0.8
     /** متن خطا (کوچک) که [TurnFallback.forError] به جمله‌ی «مطمئن نشدم» تبدیل می‌کند */
     const val ERROR = "stt: transcripts disagree (§102)"
     /** متن مستقلِ کوتاه‌تر از این (حرف) مقایسه نمی‌شود */
