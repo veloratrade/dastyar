@@ -32,6 +32,7 @@ ap.add_argument("--api", required=True)
 ap.add_argument("--apk", required=True)
 ap.add_argument("--old-apk", default="")
 ap.add_argument("--adbkeyboard", default="")
+ap.add_argument("--native-apk", default="", help="same APK + lib/x86_64 (build.yml «Emulator-only APK»), for the native-library checks only")
 ap.add_argument("--out", required=True)
 ap.add_argument("--clips", required=True)
 ap.add_argument("--phases", default="clean,nokey,ui,audio,upgrade")
@@ -138,7 +139,7 @@ def crashes(text):
             bad.append("\n".join([l] + [x for x in lines[i + 1:i + 40] if "DEBUG" in x and ("backtrace" in x or "#0" in x or ">>>" in x)][:8]))
     return bad
 
-EMU = {"abi": "", "bridge": ""}
+EMU = {"abi": "", "bridge": "", "native": False}
 
 
 def translator_crash(c):
@@ -147,8 +148,8 @@ def translator_crash(c):
     (wake word) and SIGSEGV «null pointer dereference» right after «ro.hardware.chipname» on System.loadLibrary("sherpa-onnx-jni")
     (voice enrolment), both with the top frame in translated code (<anonymous:…>). A real arm64 phone runs these natively.
     A Kotlin crash (FATAL EXCEPTION) or an ANR is never classified here."""
-    if not (EMU["abi"].startswith("x86") and EMU["bridge"] not in ("", "0")):
-        return False
+    if EMU["native"] or not (EMU["abi"].startswith("x86") and EMU["bridge"] not in ("", "0")):
+        return False  # 2.32.18: with the x86_64 emulator APK installed nothing runs translated — every native crash is a FAIL
     return "Fatal signal" in c and ("vosk-load" in c or "<anonymous:" in c or "ndk_translation" in c)
 
 # ───────────────────────────── results
@@ -661,6 +662,17 @@ def audio_setup():
         log("emulator speaker tap: streamAudio on", AUD["spk"].addr)
     except Exception as e:
         log("streamAudio unavailable:", e)
+
+
+HAL_READ_EIO = re.compile(r"android\.hardware\.audio@[\d.]+-impl\.ranchu: pcmRead:\d+ pcm_readi failed with 'cannot read/write stream data: I/O error'")
+HAL_WRITE_EIO = re.compile(r"android\.hardware\.audio@[\d.]+-impl\.ranchu: pcmWrite:\d+ pcm_writei failed with 'cannot read/write stream data: I/O error'")
+
+
+def hal_io_errors(raw):
+    """guest audio HAL EIO lines (the emulator's virtual sound card failing), counted from raw logcat"""
+    r = [l for l in raw.splitlines() if HAL_READ_EIO.search(l)]
+    w = [l for l in raw.splitlines() if HAL_WRITE_EIO.search(l)]
+    return {"read": len(r), "write": len(w), "first": (r or w or [""])[0].strip()[:200]}
 
 
 def diag_between(pos):
@@ -1312,14 +1324,27 @@ def phase_audio():
         play("cmd_clock_owner")
         h = wait_diag(pos, r"\[turn\] capture end:", 25)
         mic_close()
+        raw = logcat_since(pos)
         stop_session()
+        if not h:
+            hal = hal_io_errors(raw)
+            if hal["read"] >= 3 and all_of(diag(raw), r"no microphone source delivered audio"):
+                # run 50871764923 API 35 (and 45 such lines in 50860978009): the emulator's audio HAL (android.hardware.audio@7.1-impl.ranchu)
+                # failed pcm_readi/pcm_writei with EIO before and during the injection, on every source, while API 30/34 on the same runner,
+                # emulator 37.3.10 and harness had 0 — the guest sound device delivered nothing, so no app audio path can be judged here.
+                AUD["hal_broken"] = hal
+                raise Skip(f"untestable on this emulator image: the guest audio HAL failed {hal['read']}× pcm_readi and {hal['write']}× pcm_writei "
+                           f"with «I/O error» during this capture (0 on API 30/34); the app got digital silence from every source: {hal['first']}")
         assert h, "no capture end — the emulator mic did not deliver the clip"
         m = re.search(r"voiced=(\d+)ms", h[1])
         assert m and int(m.group(1)) > 300, f"capture heard no speech (gRPC injectAudio → app mic not working?): {h[1][:200]}"
         return h[1][:200]
-    if check("emulator mic (gRPC injectAudio) delivers the clip into the app", mic_alive) != "PASS":
+    ms = check("emulator mic (gRPC injectAudio) delivers the clip into the app", mic_alive)
+    if ms != "PASS":
+        why = "emulator audio HAL failing (see the first audio check)" if ms == "SKIP" else "emulator mic (gRPC injectAudio) not working — see the first audio check"
+        exc = Skip if ms == "SKIP" else AssertionError
         for n in ("wake", "eos", "§90 speech", "music", "مداحی", "§91 echo", "§92", "owner lock"):
-            check(f"audio: {n}", lambda: (_ for _ in ()).throw(AssertionError("emulator mic (gRPC injectAudio) not working — see the first audio check")))
+            check(f"audio: {n}", lambda: (_ for _ in ()).throw(exc(why)))
         return
 
     def eos():
@@ -1406,7 +1431,8 @@ def phase_audio():
         # Velora's own speaker output looped back into her mic (like a phone speaker): she must not stop herself
         spk = AUD["spk"]
         assert spk is not None, "no speaker tap (streamAudio) for the loopback"
-        spk.loop_on, AUD["loop"] = True, True  # the per-capture stream (ensure_mic) mixes the loopback in
+        spk.loop(True)  # empty FIFO, bounded lag (emu_audio.LOOP_MAX_S)
+        AUD["loop"] = True  # the per-capture stream (ensure_mic) mixes the loopback in
         try:
             def reopen(pos, t_end):
                 # Velora's reply opens a new AudioRecord (duplex mic / follow-up capture): a fresh stream carrying only the
@@ -1425,6 +1451,10 @@ def phase_audio():
             r["loopback_exercised"] = bool(AUD.pop("loop_used", False))
             r["self_stops"] = len(self_stop)
             r["§91_lines"] = len(re.findall(r"§91", lines))
+            # how late the loopback reached the mic (host FIFO) and what the app's echo canceller measured — a phone echo path is < 300 ms
+            r["loopback_max_backlog_ms"] = int(getattr(spk, "loop_max_backlog", 0) * 1000 / 16000)
+            dl = re.findall(r"AEC delay locked at ([\d.]+) ms", lines)
+            r["app_aec_delay_ms"] = dl[:3]
             res["echo"] = r
             assert not self_stop, f"Velora's own voice (loopback) stopped her: {self_stop[:3]}"
             assert not other, f"a capture with Velora's own voice was scored as another speaker: {other[:2]}"
@@ -1433,8 +1463,32 @@ def phase_audio():
                 raise Info("no duplex/follow-up capture opened while Velora spoke: own-voice loopback not exercised — " + json.dumps(r, ensure_ascii=False))
             return json.dumps(r, ensure_ascii=False)
         finally:
-            AUD["loop"], spk.loop_on = False, False
+            AUD["loop"] = False
+            spk.loop(False)
     check("§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", echo)
+
+    def native_apk():
+        """2.32.18: Vosk (wake word) and sherpa-onnx (voiceprint) are arm64-only in the delivered APK and crash under the emulator's
+        ARM→x86 translator (runs 50834188818, 50848120630, 50860978009). Every check above ran on the delivered APK; the checks below
+        need those libraries, so the emulator APK (same code/dex/resources/key + lib/x86_64, proven by apk_same.py in the build job)
+        is installed over it with `install -r` (data kept) and the libraries run natively."""
+        if not EMU["abi"].startswith("x86"):
+            raise Info(f"device abi {EMU['abi']}: the delivered APK runs natively here")
+        assert args.native_apk and os.path.exists(args.native_apk), "emulator APK (+lib/x86_64) missing from the build artifact"
+        o = adb("install", "-r", "-g", args.native_apk, timeout=240)
+        assert "Success" in o, f"install -r of the emulator APK failed: {o.strip()[-300:]}"
+        v = version_name()
+        if args.expect_version:
+            assert v == args.expect_version, f"emulator APK versionName {v}, expected {args.expect_version}"
+        abi = sh(f"dumpsys package {PKG} | grep -m1 primaryCpuAbi", quiet=True).strip()
+        assert "x86_64" in abi, f"package does not run x86_64 libraries ({abi})"
+        EMU["native"] = True
+        launch()
+        enable_a11y()
+        time.sleep(2)
+        assert go_home(), "main screen not reachable after the emulator APK install"
+        return f"{v}, {abi}"
+    nst = check("emulator APK (+lib/x86_64, same code and key) installed over the tested APK for the native-library checks", native_apk)
 
     def enroll():
         open_settings_home()

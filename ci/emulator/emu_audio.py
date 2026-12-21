@@ -227,6 +227,12 @@ class Mic:
             self.call.cancel()
 
 
+# 2.32.18: the speaker→mic loopback keeps at most this much of Velora's output waiting (newest wins). Run 50871764923 API 34: the
+# FIFO was capped at 2 s and streamAudio is continuous, so the loopback reached the mic ≈ 2 s late — no phone has a 2 s echo path and
+# the app's echo canceller searches 0–300 ms (DelayEstimator maxLag 4800 samples) → «aligned=false ERLE=0.0dB» → self barge-in.
+LOOP_MAX_S = 0.15
+
+
 class Speaker:
     """streamAudio: what the emulator plays (Velora's voice, earcons), with host arrival times, for «never silent» checks and loopback"""
 
@@ -257,15 +263,24 @@ class Speaker:
                         self.chunks.append((time.time() - n / RATE, s))
                         if self.loop_on:
                             self.lb.extend(s)
-                            if len(self.lb) > RATE * 2:
-                                del self.lb[:len(self.lb) - RATE * 2]
+                            cap = int(RATE * LOOP_MAX_S)
+                            if len(self.lb) > cap:
+                                del self.lb[:len(self.lb) - cap]
             except Exception as e:
                 self.err = f"{type(e).__name__}: {getattr(e, 'details', lambda: '')()}"
         threading.Thread(target=run, daemon=True).start()
         return self
 
+    def loop(self, on):
+        """starts/stops the loopback with an empty FIFO (no stale output is ever looped)"""
+        with self.lock:
+            self.lb = []
+            self.loop_on = on
+            self.loop_max_backlog = 0
+
     def take(self, n):
         with self.lock:
+            self.loop_max_backlog = max(getattr(self, "loop_max_backlog", 0), len(self.lb))
             out = self.lb[:n]
             del self.lb[:n]
         return out

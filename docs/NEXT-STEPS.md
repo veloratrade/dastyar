@@ -1,9 +1,17 @@
 # Velora — next steps (handoff, 2026-12-21)
 
+**Latest: 2.32.18 emulator CI — start with `docs/HANDOFF-2.32.18.md`.**
+
 State: main = 2.32.11 (vc101). **2.32.15 (vc105)** = PR #26 (`fix/v2.32.15`). **2.32.12 (vc102)** = PR #23, **2.32.13 (vc103)** = PR #24, **2.32.14 (vc104)** = PR #25 (`fix/v2.32.14`, includes #24 and #23). None merged.
 2.32.14 = fixes from the first device test of 2.32.13 + owner requests: §45–§61 (`Policy23214.kt`, `Policy23214Test`), see `docs/specs/device-2.32.13-fixes.md`
 (evidence `docs/specs/evidence/device-2.32.13-full-diag.txt`, `device-2.32.13-app-log.txt`). NOT device-tested.
 Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§61), skills/README.md, docs/specs/device-2.32.13-fixes.md, docs/specs/evidence/.
+
+## Next (2.32.18 — emulator CI)
+- **2.32.18 (vc108)** on PR #48 `fix/v2.32.17`: app code = `ca25cac`; later commits are emulator CI only. Task list and run history: `docs/HANDOFF-2.32.18.md`.
+- Rule (owner): the deliverable APK artifact exists only when Emulator smoke API 30/34/35 are green on the same commit; SKIP only with a log line as evidence.
+- Open: API 35 emulator audio HAL fails with EIO (no fix attempted after two failures; SKIP with evidence), real-phone test of 2.32.16–2.32.18.
+- Pending decisions unchanged: beep before the voice check; closing a capture when the lock is off; live transcript right after the name.
 
 ## Next (2.32.17)
 - **2.32.17 (vc107)** = PR #48 `fix/v2.32.17` (stacked on #27): §90–§97 — fixes from the 2.32.16 phone log (`docs/specs/evidence/device-2.32.16-log.txt`) and the settings

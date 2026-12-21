@@ -70,6 +70,28 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "Velora-$VER.apk" | tee apksigner.txt
           "$BT/aapt2" dump badging "Velora-$VER.apk" | head -1 | tee -a apksigner.txt
 
+      # ۲.۳۲.۱۸: APK دوم فقط برای شبیه‌ساز x86_64 — همان کد، همان کلید، فقط lib/x86_64 اضافه (apk_same.py ثابت می‌کند). Vosk و sherpa-onnx
+      # بازو زیر مترجم ARM→x86 کرش می‌کنند (SIGILL vosk-load / SIGSEGV sherpa)، پس اسم بیدارباش و ثبت صدا بی این APK آزمودنی نیستند.
+      # هرگز تحویل نمی‌شود (کار release فقط Velora-<ver>.apk را برمی‌دارد).
+      - name: Emulator-only APK (delivered APK + lib/x86_64, never delivered)
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          # official sherpa-onnx 2.0.4 static-onnxruntime AAR: its arm64 library and classes.jar are byte-identical to app/libs/sherpa-onnx-static-2.0.4-arm64.aar
+          curl -sSL -o "$RUNNER_TEMP/sherpa.aar" https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+          echo "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087  $RUNNER_TEMP/sherpa.aar" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jni/x86_64"
+          unzip -p "$RUNNER_TEMP/sherpa.aar" jni/x86_64/libsherpa-onnx-jni.so > "$RUNNER_TEMP/jni/x86_64/libsherpa-onnx-jni.so"
+          VELORA_EXTRA_ABIS=x86_64 VELORA_EXTRA_JNI="$RUNNER_TEMP/jni" ./gradlew assembleRelease --no-daemon
+          mv app/build/outputs/apk/release/app-release.apk "Velora-$VER-emu-x86_64.apk"
+          python3 ci/emulator/apk_same.py "Velora-$VER.apk" "Velora-$VER-emu-x86_64.apk" | tee emu-apk-diff.txt
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          a=$("$BT/apksigner" verify --print-certs "Velora-$VER.apk" | grep -m1 'SHA-256'); b=$("$BT/apksigner" verify --print-certs "Velora-$VER-emu-x86_64.apk" | grep -m1 'SHA-256')
+          [ "${a##*: }" = "${b##*: }" ] || { echo "::error::emulator APK has a different signer"; exit 1; }
+          echo "emulator APK signer: ${b##*: }" | tee -a emu-apk-diff.txt
+
       # ۲.۳۲.۱۸ (قانون صاحب پروژه): APK آزموده‌نشده هرگز تحویل نمی‌شود. این artifact فقط ورودی کار «Emulator smoke» است (۱ روز، بعد از
       # تحویل پاک می‌شود)؛ APK قابل‌تحویل «Velora-<ver>-apk» را فقط کار release بعد از سبز شدن همه‌ی شبیه‌سازها می‌سازد.
       - name: Upload untested APK (emulator input only — never hand this to the owner)
@@ -78,7 +100,9 @@ jobs:
           name: untested-apk
           path: |
             Velora-${{ env.VER }}.apk
+            Velora-${{ env.VER }}-emu-x86_64.apk
             apksigner.txt
+            emu-apk-diff.txt
           retention-days: 1
 
   # ۲.۳۲.۱۸: آزمون شبیه‌ساز روی همین APK امضاشده (همان کلید CN=Dastyar). فقط ubuntu-latest x86_64 با KVM — شبیه‌ساز x86_64 روی
@@ -118,7 +142,7 @@ jobs:
           mkdir -p apk/prev
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p '*.apk' -D apk/prev
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
-          NEW=$(ls apk/Velora-*.apk); OLD=$(ls apk/prev/*.apk)
+          NEW=$(ls apk/Velora-*.apk | grep -v -- '-emu-' ); OLD=$(ls apk/prev/*.apk)
           a=$("$BT/apksigner" verify --print-certs "$NEW" | grep -m1 'SHA-256'); b=$("$BT/apksigner" verify --print-certs "$OLD" | grep -m1 'SHA-256')
           echo "new: $a"; echo "old: $b"
           [ "${a##*: }" = "6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4" ] || { echo "::error::new APK is not signed with the Dastyar key"; exit 1; }
