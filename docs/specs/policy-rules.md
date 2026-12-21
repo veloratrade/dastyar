@@ -651,6 +651,7 @@ the quick chain that is not cooling, in parallel; first good answer wins, the ot
 the old same-model hedge (separate client). Step cap `ModelRace.STEP_CAP_MS`.
 
 ## 95. The live transcript is the turn's text when it is final and safe — `LiveFirst` (line 18, 43, 59, 67)
+**2.32.19: superseded by §100** — the live text no longer cancels the cloud STT; `LiveFirst.decide` is kept only as the safety limits §100 applies to a fallback text.
 For non-wake turns (no on-device STT running), cloud STT and the live transcript's final result race. A final live text wins and cancels the cloud call
 unless: wake-name check turn, contaminated audio (barge-in, own playback, other app, media follow-up), Latin letters, or a command that needs exact
 names/numbers (call, message, messengers, card/payment, delete, install, lock/password, any digit). A name-only live text is used (nothing runs). If the
@@ -677,3 +678,18 @@ Looks identical (same views, same numbers). Test: `PersonalizeRebuildTest` (real
 Before: no reply, no error, no log (150 s of nothing after «fallback: starting …»). Now: if a turn is running and has not replied/asked yet ⇒ one honest
 chat line «کار نیمه‌کاره ماند، چون «کنترل صفحه» قطع شد. دوباره بفرست.» (logged as `[turn] reply … (success=false)`; not spoken — the speaker is going away).
 Otherwise nothing. Test: `Policy23218Test`.
+
+
+# 2.32.19 (vc109) — §100
+
+Source: emulator run 50882550865 API 30 (eos check) and the owner's decision 2026-12-22: correctness before speed («تأخیر مهم نیست»).
+Pure decision in `Policy23219.kt` (`Policy23219Test`, table).
+
+## 100. The cloud transcript is the turn's text; live/on-device text is only a fallback — `CloudWins` (replaces §95's cancel)
+The cloud STT is never cancelled because another text arrived first (live transcript of §95, on-device recogniser). When it succeeds its text is the
+turn's text, also when it differs from the live text (logged «live «…» ≠ cloud «…» → cloud wins (§100)»), also when it is empty («nothing heard»).
+Only when the cloud STT **fails**: the final live text, else the on-device text, is used if it passes §95's limits (final, not the wake-name check
+turn, audio not contaminated, no Latin letters, nothing that needs exact names/numbers) **and** has ≥ 3 words after the name is removed
+(`CloudWins.MIN_WORDS`; «ساعت چنده؟» is 2 words, the wrong live text was «تا چندی»); a name-only live text is still «بله؟» (nothing runs);
+on-device text also needs `SttPolicy.acceptOnDevice`. Otherwise no text ⇒ the existing STT-error path (honest, §18). Cost: every turn waits for
+the cloud STT (≈ 1.5–5 s); accepted by the owner. §7 `FinalTranscript` and the Latin-alternative of 2.25.1 run as before.

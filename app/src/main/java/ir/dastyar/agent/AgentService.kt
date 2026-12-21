@@ -818,52 +818,39 @@ class AgentService : AccessibilityService() {
                         val cloud = async { try { Result.success(if (verifyWake) gemini.transcribe(AudioCapture.wavForStt(heard.pcm), wake)
                             else sttInContext(heard.pcm, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
                         val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
-                        // ۲.۳۲.۱۷ §95 (LiveFirst): متن زنده‌ی نهاییِ همین ضبط، اگر زودتر از رونویسی ابری رسید و امن است، متن نوبت است (ابری فقط پشتیبان)
+                        // ۲.۳۲.۱۹ §100 (CloudWins، جای «لغو ابری» §95): رونویسی ابری هرگز برای متن زنده یا روی گوشی لغو نمی‌شود؛ ابری موفق ⇒ متن ابری
+                        // (اگر با متن زنده فرق داشت هم ابری). فقط اگر ابری شکست خورد، متن نهایی، امن و نه کوتاه جایگزین می‌شود. درستی پیش از سرعت.
                         val liveS = if (queuedText == null && pre == null && !wakeTurn && local == null) liveTurnSession else null
-                        if (liveS != null) {
-                            val dirty = cmdClip.whole || cmdClip.partial || heard.bargeIn || mediaFollowUp
-                            val liveWait = async {
-                                val tw = System.currentTimeMillis()
-                                while (!liveS.finalAfterEnd() && System.currentTimeMillis() - tw < LIVE_FIRST_MAX_WAIT_MS) delay(40)
-                                val lt = liveS.fullText()
-                                val (ld, lwhy) = LiveFirst.decide(lt, liveS.finalAfterEnd(), verifyWake, dirty, prefs.wakePhrase)
-                                if (ld == LiveFirst.D.USE_LIVE) lt.trim() else { AudioDiag.log("stt", "live transcript not used ($lwhy) → cloud transcription (§95)"); null }
-                            }
-                            val first = kotlinx.coroutines.selects.select<Int> { cloud.onAwait { 0 }; liveWait.onAwait { 1 } }
-                            if (first == 1) {
-                                val lt = liveWait.await()
-                                if (lt != null) {
-                                    cloud.cancel()
-                                    AudioDiag.log("stt", "live transcript final ${System.currentTimeMillis() - tStt}ms after transcription started → used; cloud transcription cancelled (§95) text=«${TurnText.clip(lt)}»")
-                                    return@coroutineScope SttOutcome(lt, "live", null)
-                                }
-                            } else if (cloud.await().isFailure) {
-                                // رونویسی ابری شکست خورد: متن زنده‌ی نهایی و امن (اگر برسد) جای «نشنیدم»
-                                liveWait.await()?.let { lt ->
-                                    AudioDiag.log("stt", "cloud transcription failed → final live transcript used (§95) text=«${TurnText.clip(lt)}»")
-                                    return@coroutineScope SttOutcome(lt, "live (cloud failed)", null)
-                                }
-                            } else liveWait.cancel()
-                        }
-                        var localRes: Pair<String, Float>? = null
-                        if (local != null) {
-                            val first = kotlinx.coroutines.selects.select<Int> { cloud.onAwait { 0 }; local.onAwait { 1 } }
-                            if (first == 1) {
-                                localRes = local.await()
-                                if (SttPolicy.acceptOnDevice(localRes?.first, localRes?.second ?: -1f)) { cloud.cancel(); return@coroutineScope SttOutcome(localRes!!.first.trim(), "on-device", null) }
-                            } else if (cloud.await().getOrNull()?.let { SttScript.strayLatin(it).isNotEmpty() } != true) local.cancel()
-                        }
+                        val dirty = cmdClip.whole || cmdClip.partial || heard.bargeIn || mediaFollowUp
                         val r = cloud.await()
-                        r.getOrNull()?.let { g ->
-                            // ۲.۲۵.۱: آوانویسی لاتین؟ متن روی گوشی (اگر در راه است) تا ۸۰۰ میلی‌ثانیه جایگزین ممکن است
-                            var alt = localRes?.first?.trim().orEmpty()
-                            if (alt.isBlank() && local != null && local.isActive && SttScript.strayLatin(g).isNotEmpty())
-                                alt = withTimeoutOrNull(800) { local.await() }?.first?.trim().orEmpty()
+                        val g = r.getOrNull()
+                        if (g != null) {
+                            val liveNow = liveS?.fullText()?.trim().orEmpty()
+                            val (_, cwhy) = CloudWins.decide(true, true, g, CloudWins.Alt(liveNow, liveS?.finalAfterEnd() == true), null, verifyWake, dirty, prefs.wakePhrase)
+                            if (cwhy.startsWith("cloud differs")) AudioDiag.log("stt", "live «${TurnText.clip(liveNow)}» ≠ cloud «${TurnText.clip(g)}» → cloud wins (§100)")
+                            // ۲.۲۵.۱: آوانویسی لاتین؟ متن روی گوشی (اگر در راه است) تا ۸۰۰ میلی‌ثانیه جایگزین ممکن است (§7 FinalTranscript تصمیم می‌گیرد)
+                            var alt = ""
+                            if (local != null && SttScript.strayLatin(g).isNotEmpty())
+                                alt = (if (local.isCompleted) local.await() else withTimeoutOrNull(800) { local.await() })?.first?.trim().orEmpty()
                             local?.cancel()
                             return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt)
                         }
-                        // Gemini خطا داد ولی گوشی چیزی فهمیده بود
-                        localRes?.first?.takeIf { it.isNotBlank() }?.let { return@coroutineScope SttOutcome(it.trim(), "on-device (gemini failed)", null) }
+                        // ابری شکست خورد: متن زنده (تا نهایی شدن صبر) و روی گوشی، فقط با §100
+                        var liveAlt: CloudWins.Alt? = null
+                        if (liveS != null) {
+                            val tw = System.currentTimeMillis()
+                            while (!liveS.finalAfterEnd() && System.currentTimeMillis() - tw < LIVE_FIRST_MAX_WAIT_MS) delay(40)
+                            liveAlt = CloudWins.Alt(liveS.fullText(), liveS.finalAfterEnd())
+                        }
+                        val localRes = local?.let { withTimeoutOrNull(8000) { it.await() } }
+                        val devAlt = localRes?.let { CloudWins.Alt(it.first, true, SttPolicy.acceptOnDevice(it.first, it.second)) }
+                        val (fd, fwhy) = CloudWins.decide(true, false, null, liveAlt, devAlt, verifyWake, dirty, prefs.wakePhrase)
+                        AudioDiag.log("stt", "cloud transcription failed → $fwhy (§100)")
+                        when (fd) {
+                            CloudWins.D.USE_LIVE -> return@coroutineScope SttOutcome(liveAlt!!.text!!.trim(), "live (cloud failed)", null)
+                            CloudWins.D.USE_ON_DEVICE -> return@coroutineScope SttOutcome(localRes!!.first.trim(), "on-device (gemini failed)", null)
+                            else -> {}
+                        }
                         SttOutcome("", "gemini", r.exceptionOrNull() as? Exception ?: Exception("stt"))
                     } } catch (e: CancellationException) {
                         if (!SessionTrace.strayCancel(kotlinx.coroutines.currentCoroutineContext()[Job]?.isActive == true, sessionActive)) throw e
