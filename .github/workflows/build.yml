@@ -11,10 +11,14 @@ on:
 
 permissions:
   contents: write
+  # ۲.۳۲.۱۸: پاک کردن artifact «untested-apk» بعد از تحویل (فقط نسخه‌ی آزموده‌شده بماند)
+  actions: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      ver: ${{ steps.ver.outputs.ver }}
     steps:
       - uses: actions/checkout@v4
 
@@ -47,6 +51,7 @@ jobs:
           ./gradlew testReleaseUnitTest --no-daemon
 
       - name: Build
+        id: ver
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
@@ -55,6 +60,7 @@ jobs:
           chmod +x gradlew
           VER=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts)
           echo "VER=$VER" >> $GITHUB_ENV
+          echo "ver=$VER" >> $GITHUB_OUTPUT
           ./gradlew assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk Velora-$VER.apk
 
@@ -64,13 +70,121 @@ jobs:
           "$BT/apksigner" verify --verbose --print-certs "Velora-$VER.apk" | tee apksigner.txt
           "$BT/aapt2" dump badging "Velora-$VER.apk" | head -1 | tee -a apksigner.txt
 
-      - name: Upload APK artifact
+      # ۲.۳۲.۱۸ (قانون صاحب پروژه): APK آزموده‌نشده هرگز تحویل نمی‌شود. این artifact فقط ورودی کار «Emulator smoke» است (۱ روز، بعد از
+      # تحویل پاک می‌شود)؛ APK قابل‌تحویل «Velora-<ver>-apk» را فقط کار release بعد از سبز شدن همه‌ی شبیه‌سازها می‌سازد.
+      - name: Upload untested APK (emulator input only — never hand this to the owner)
         uses: actions/upload-artifact@v4
         with:
-          name: Velora-${{ env.VER }}-apk
+          name: untested-apk
           path: |
             Velora-${{ env.VER }}.apk
             apksigner.txt
+          retention-days: 1
+
+  # ۲.۳۲.۱۸: آزمون شبیه‌ساز روی همین APK امضاشده (همان کلید CN=Dastyar). فقط ubuntu-latest x86_64 با KVM — شبیه‌ساز x86_64 روی
+  # رانر arm64 اجرا نمی‌شود (پروژه‌ی خواهر همین‌جا شکست خورد). راهنما: skills/README.md §7 و docs/HANDOFF-2.32.18.md.
+  emulator:
+    name: Emulator smoke (API ${{ matrix.api }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      matrix:
+        # پایدارها، x86_64 google_apis (ترجمه‌ی ARM دارند؛ APK فقط arm64/armv7 کتابخانه دارد). پیش‌نمایش‌ها نه.
+        api: [30, 34, 35]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Runner must be x86_64 (never arm64)
+        run: |
+          uname -m
+          [ "$(uname -m)" = x86_64 ] || { echo "::error::the emulator job needs an x86_64 runner with KVM"; exit 1; }
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          ls -l /dev/kvm
+      - uses: actions/download-artifact@v4
+        with:
+          name: untested-apk
+          path: apk
+      - name: Previous public release (upgrade test) + signer check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+          echo "previous public release: $TAG"
+          mkdir -p apk/prev
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" -p '*.apk' -D apk/prev
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
+          NEW=$(ls apk/Velora-*.apk); OLD=$(ls apk/prev/*.apk)
+          a=$("$BT/apksigner" verify --print-certs "$NEW" | grep -m1 'SHA-256'); b=$("$BT/apksigner" verify --print-certs "$OLD" | grep -m1 'SHA-256')
+          echo "new: $a"; echo "old: $b"
+          [ "${a##*: }" = "6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4" ] || { echo "::error::new APK is not signed with the Dastyar key"; exit 1; }
+          [ "${a##*: }" = "${b##*: }" ] || { echo "::error::previous release has a different signer — install -r would fail"; exit 1; }
+      - name: Test tools (PulseAudio virtual mic, sox, ADBKeyBoard)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq pulseaudio pulseaudio-utils sox libsox-fmt-all >/dev/null
+          pulseaudio --check || pulseaudio --start --exit-idle-time=-1 --disallow-exit
+          sleep 1
+          # vmic: what the emulator hears (default source = its monitor); vspk: what the emulator plays (recorded to prove it was not silent)
+          pactl load-module module-null-sink sink_name=vmic sink_properties=device.description=vmic
+          pactl load-module module-null-sink sink_name=vspk sink_properties=device.description=vspk
+          pactl set-default-source vmic.monitor
+          pactl set-default-sink vspk
+          pactl info | grep -E 'Default (Sink|Source)'
+          mkdir -p tools
+          curl -sSL -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
+          ls -l tools
+      - name: Emulator tests (UI, upgrade, audio)
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          QEMU_AUDIO_DRV: pa
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        with:
+          api-level: ${{ matrix.api }}
+          arch: x86_64
+          target: google_apis
+          profile: pixel_6
+          ram-size: 4096M
+          disk-size: 6000M
+          emulator-boot-timeout: 900
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          disable-animations: true
+          script: bash ci/emulator/run.sh ${{ matrix.api }}
+      - name: Upload screenshots + logcat (every run)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: emulator-api${{ matrix.api }}
+          path: emu-out/
+          if-no-files-found: warn
+          retention-days: 14
+
+  # ۲.۳۲.۱۸ (قانون صاحب پروژه): APK قابل‌تحویل فقط وقتی ساخته/منتشر می‌شود که آزمون‌های شبیه‌ساز (UI، ارتقا با حفظ داده، صدا)
+  # روی همین commit سبز شده باشند.
+  release:
+    needs: [build, emulator]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: untested-apk
+          path: .
+      - name: Mark as emulator-tested
+        run: |
+          echo "emulator smoke passed on ${GITHUB_SHA} (run ${GITHUB_RUN_ID}, APIs 30/34/35)" | tee emulator-passed.txt
+          cat apksigner.txt
+      - name: Upload APK artifact (tested)
+        uses: actions/upload-artifact@v4
+        with:
+          name: Velora-${{ needs.build.outputs.ver }}-apk
+          path: |
+            Velora-${{ needs.build.outputs.ver }}.apk
+            apksigner.txt
+            emulator-passed.txt
           retention-days: 14
 
       # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند
@@ -78,10 +192,15 @@ jobs:
         if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ env.VER }}
-          name: ولورا ${{ env.VER }}
-          files: Velora-${{ env.VER }}.apk
+          tag_name: v${{ needs.build.outputs.ver }}
+          name: ولورا ${{ needs.build.outputs.ver }}
+          files: Velora-${{ needs.build.outputs.ver }}.apk
           make_latest: true
+
+      - name: Remove the untested-apk artifact
+        uses: geekyeggo/delete-artifact@v5
+        with:
+          name: untested-apk
 
   # ۲.۳۰: + تنظیمات (۹ صفحه) و منوی ≡ (طبق design/settings-preview)
   # ۲.۲۹.۲: نمای صفحه‌های واقعی (VeloraMainScreen / VeloraChatScreen / PersonalizePage؛ Robolectric با گرافیک بومی؛ فقط لینوکس x86_64) — کار جدا: جلوی انتشار را نمی‌گیرد،

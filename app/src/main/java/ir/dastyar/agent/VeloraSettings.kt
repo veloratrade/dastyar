@@ -361,8 +361,15 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
     init { ViewCompat.setAccessibilityDelegate(this, touch) }
     private inner class Touch : ExploreByTouchHelper(this@SettingsCanvasView) {
         override fun getVirtualViewAt(x: Float, y: Float): Int = hits.indexOfLast { it.r.contains(x, y) }.let { if (it < 0) INVALID_ID else it }
-        override fun getVisibleVirtualViews(ids: MutableList<Int>) { hits.indices.forEach { ids.add(it) } }
+        override fun getVisibleVirtualViews(ids: MutableList<Int>) { hits.indices.forEach { ids.add(it) }; if (footerNode()) ids.add(hits.size) }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
+            // ۲.۳۲.۱۸: خط نسخه/پانویس یک گره‌ی متنی (لمس‌نشدنی) — TalkBack می‌خواندش و آزمون شبیه‌ساز جایش را با کارت‌ها می‌سنجد (§97)
+            if (id == hits.size && footerNode()) {
+                node.contentDescription = footerLabel; node.text = footerLabel; node.isClickable = false
+                val f = RectF(footerRect).apply { offset(0f, -scrollYf) }  // مثل ناحیه‌های لمس: مختصات صفحه، نه محتوا
+                node.setBoundsInParent(Rect(f.left.toInt(), f.top.toInt(), max(f.left.toInt() + 1, f.right.toInt()), max(f.top.toInt() + 1, f.bottom.toInt())))
+                return
+            }
             val h = hits.getOrNull(id); node.contentDescription = h?.label ?: ""
             val r = h?.r ?: RectF(0f, 0f, 1f, 1f); node.setBoundsInParent(Rect(r.left.toInt(), r.top.toInt(), max(r.left.toInt() + 1, r.right.toInt()), max(r.top.toInt() + 1, r.bottom.toInt())))
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK); node.isClickable = true
@@ -407,6 +414,9 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
     /** ۲.۳۲.۱۷ §97: جای پانویس و پایین محتوا در آخرین کشیدن (برای تست «روی هم نیفتادن») */
     val footerRect = RectF()
     var contentBottomPx = 0f
+    /** متن پانویس آخرین رسم (برای گره‌ی دسترس‌پذیری) */
+    var footerLabel = ""
+    private fun footerNode() = footerLabel.isNotBlank() && footerRect.width() > 0f && footerRect.height() > 0f
     /** طول اسکرول (۰ = صفحه جا می‌شود) — برای تست */
     val contentHeightForTest get() = contentHeight
     /** رندر/تست: اسکرول تا ته (بعد از یک بار کشیدن که طول محتوا معلوم شد) */
@@ -420,6 +430,7 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
         val fixed = H - insetBottom - painter.dp(14f)
         val y = FooterPlace.y(fixed, contentBottom, painter.dp(FOOTER_GAP_DP))
         contentBottomPx = contentBottom
+        footerLabel = t
         footerRect.set(painter.text(c, t, W / 2, y, painter.T_SMALL, false, Color.rgb(146, 138, 122), SettingsPainter.A.C, minX = X0, maxX = X1))
         // پانویسی که پایین‌تر از جای ثابت رفت جزو طول اسکرول است
         FooterPlace.contentHeight(y, fixed, insetBottom + painter.dp(14f)).takeIf { it > 0f }?.let { contentHeight = max(contentHeight, it) }
@@ -840,7 +851,8 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
         contentHeight = FooterPlace.contentHeight(vy, vyFixed, insetBottom + P.dp(28f))
         contentBottomPx = y
         P.hairline(c, gx0, gx1, vy - P.dp(22f))
-        footerRect.set(P.text(c, "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی", PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C, minX = gx0, maxX = gx1))
+        footerLabel = "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی"
+        footerRect.set(P.text(c, footerLabel, PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C, minX = gx0, maxX = gx1))
         c.restore()
     }
 

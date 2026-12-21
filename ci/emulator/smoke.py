@@ -1,0 +1,1374 @@
+#!/usr/bin/env python3
+"""
+Velora emulator smoke + audio test (CI job "Emulator smoke", .github/workflows/build.yml).
+
+Drives the *signed release APK* on an x86_64 google_apis emulator with adb + uiautomator only (no test APK, so the
+signature of the app under test is never touched). Phases (each check is PASS / FAIL / SKIP / INFO in results.json):
+
+  clean    clean install, onboarding, main screen, no FATAL/ANR
+  nokey    every main-screen button + chat send WITHOUT an API key (must not crash, must say why)
+  ui       API key, chat (type + send), bubble buttons, ≡ drawer items, «گفت‌وگوی جدید», «گفت‌وگوهای قبلی»
+           (rename, delete, search «می زنم» vs «می‌زنم», search open/close with back and ×, find bar), personalization
+           controls, every settings row, settings + drawer scrolled to the end (version footer below the cards)
+  audio    synthetic Persian clips (ci/emulator/clips, piper TTS; never a real person's voice) into the emulator mic via a
+           PulseAudio null sink: wake word, end-of-speech timing, §83/§90 continuous speech vs music/مداحی (lock off and on
+           with a synthetic enrolled voice), synthetic stranger, own-TTS echo (§91) with a speaker→mic loopback, never
+           silent (§92), latencies. STT assertions need GEMINI_API_KEY (skipped, not failed, without it).
+  upgrade  previous public release (same key) → data (chat, city, accent, key) → `adb install -r` new APK → data kept
+
+Logs: the app mirrors its «عیب‌یابی صدا» lines to logcat tag VeloraDiag only when `setprop log.tag.VeloraDiag DEBUG`
+(DiagLogcat, 2.32.18); this script sets it. Output: <out>/results.json, summary.md, shots/*.png, logcat.txt, audio/*.wav.
+"""
+import argparse, base64, json, os, re, subprocess, sys, threading, time, wave, random, struct, traceback
+import xml.etree.ElementTree as ET
+
+PKG = "ir.dastyar.agent"
+MAIN = f"{PKG}/.MainActivity"
+A11Y = f"{PKG}/{PKG}.AgentService"
+IME = "com.android.adbkeyboard/.AdbIME"
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--api", required=True)
+ap.add_argument("--apk", required=True)
+ap.add_argument("--old-apk", default="")
+ap.add_argument("--adbkeyboard", default="")
+ap.add_argument("--out", required=True)
+ap.add_argument("--clips", required=True)
+ap.add_argument("--phases", default="clean,nokey,ui,audio,upgrade")
+ap.add_argument("--expect-version", default="")
+args = ap.parse_args()
+
+OUT = args.out
+os.makedirs(f"{OUT}/shots", exist_ok=True)
+os.makedirs(f"{OUT}/audio", exist_ok=True)
+KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+FAKE_KEY = "AIzaSyCI-no-key-fake-0000000000000000"
+RESULTS = []
+PHASE = ["setup"]
+T0 = time.time()
+
+
+def log(*a):
+    print(f"[{time.time() - T0:7.1f}s] [{PHASE[0]}]", *a, flush=True)
+
+
+def scrub(s):
+    return s.replace(KEY, "***") if KEY else s
+
+# ───────────────────────────── adb
+
+
+def adb(*a, timeout=90, quiet=False, inp=None):
+    if not quiet:
+        log("adb", scrub(" ".join(a))[:200])
+    try:
+        r = subprocess.run(["adb", *a], capture_output=True, text=True, timeout=timeout, input=inp)
+        return (r.stdout or "") + (r.stderr or "")
+    except subprocess.TimeoutExpired:
+        log("adb timeout:", scrub(" ".join(a))[:120])
+        return ""
+
+
+def sh(cmd, timeout=60, quiet=False):
+    return adb("shell", cmd, timeout=timeout, quiet=quiet)
+
+
+def dev_ms():
+    """device epoch ms and host epoch ms at the same moment (midpoint of the adb round trip)"""
+    h0 = time.time()
+    o = sh("date +%s%3N", quiet=True).strip()
+    h1 = time.time()
+    try:
+        return int(o.splitlines()[-1]), (h0 + h1) / 2 * 1000
+    except Exception:
+        return None, (h0 + h1) / 2 * 1000
+
+# ───────────────────────────── logcat (epoch timestamps)
+
+
+LOGCAT = f"{OUT}/logcat.txt"
+_lc = {"p": None}
+
+
+def logcat_start():
+    adb("logcat", "-c")
+    f = open(LOGCAT, "a", encoding="utf-8", errors="replace")
+    _lc["p"] = subprocess.Popen(["adb", "logcat", "-v", "threadtime", "-v", "epoch"], stdout=f, stderr=subprocess.STDOUT)
+
+
+def logcat_pos():
+    try:
+        return os.path.getsize(LOGCAT)
+    except OSError:
+        return 0
+
+
+def logcat_since(pos):
+    time.sleep(0.4)
+    with open(LOGCAT, encoding="utf-8", errors="replace") as f:
+        f.seek(pos)
+        return f.read()
+
+
+DIAG_RE = re.compile(r"^\s*(\d+\.\d+)\s+\d+\s+\d+\s+[VDIWEF]\s+VeloraDiag\s*:\s?(.*)$")
+
+
+def diag(text):
+    """[(device_epoch_s, line)] of VeloraDiag lines"""
+    out = []
+    for l in text.splitlines():
+        m = DIAG_RE.match(l)
+        if m:
+            out.append((float(m.group(1)), m.group(2)))
+    return out
+
+
+def crashes(text):
+    bad = []
+    lines = text.splitlines()
+    for i, l in enumerate(lines):
+        if "FATAL EXCEPTION" in l and any(f"Process: {PKG}" in x for x in lines[i:i + 3]):
+            bad.append("\n".join(lines[i:i + 25]))
+        if f"ANR in {PKG}" in l:
+            bad.append("\n".join(lines[i:i + 12]))
+        if "VeloraDiag" in l and "[crash]" in l:
+            bad.append(l)
+    return bad
+
+# ───────────────────────────── results
+
+
+class Skip(Exception):
+    pass
+
+
+class Info(Exception):
+    pass
+
+
+def check(name, fn, required=True):
+    pos = logcat_pos()
+    t = time.time()
+    status, detail = "PASS", ""
+    try:
+        detail = fn() or ""
+    except Skip as e:
+        status, detail = "SKIP", str(e)
+    except Info as e:
+        status, detail = "INFO", str(e)
+    except AssertionError as e:
+        status, detail = ("FAIL" if required else "WARN"), str(e) or "assertion failed"
+    except Exception as e:
+        status, detail = ("FAIL" if required else "WARN"), f"{type(e).__name__}: {e}\n{traceback.format_exc()[-600:]}"
+    c = crashes(logcat_since(pos))
+    if c:
+        status = "FAIL"
+        detail = (detail + "\nCRASH/ANR in this step:\n" + "\n---\n".join(c))[:4000]
+    if status in ("FAIL", "WARN"):
+        shot(f"FAIL_{len(RESULTS):03d}")
+    RESULTS.append({"api": args.api, "phase": PHASE[0], "check": name, "status": status, "detail": scrub(str(detail))[:4000], "sec": round(time.time() - t, 1)})
+    log(f"{status:4s} {name} — {scrub(str(detail))[:300]}")
+    save_results()
+    return status
+
+
+def save_results():
+    with open(f"{OUT}/results.json", "w", encoding="utf-8") as f:
+        json.dump(RESULTS, f, ensure_ascii=False, indent=1)
+
+# ───────────────────────────── UI
+
+
+_shot_n = [0]
+
+
+def shot(name):
+    _shot_n[0] += 1
+    p = f"{OUT}/shots/{_shot_n[0]:03d}_{PHASE[0]}_{re.sub(r'[^A-Za-z0-9_.-]', '_', name)}.png"
+    try:
+        with open(p, "wb") as f:
+            subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=f, timeout=30)
+    except Exception:
+        pass
+    return p
+
+
+BOUNDS = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
+
+
+def dump(tries=4):
+    for i in range(tries):
+        o = sh("uiautomator dump /sdcard/ui.xml", timeout=40, quiet=True)
+        x = adb("exec-out", "cat", "/sdcard/ui.xml", quiet=True, timeout=30)
+        if "<hierarchy" in x:
+            try:
+                root = ET.fromstring(x[x.index("<?xml") if "<?xml" in x else x.index("<hierarchy"):])
+            except ET.ParseError:
+                time.sleep(0.6)
+                continue
+            nodes = []
+            for n in root.iter("node"):
+                b = BOUNDS.match(n.get("bounds", ""))
+                if not b:
+                    continue
+                x1, y1, x2, y2 = map(int, b.groups())
+                nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "rid": n.get("resource-id", ""),
+                              "cls": n.get("class", ""), "pkg": n.get("package", ""), "click": n.get("clickable") == "true",
+                              "long": n.get("long-clickable") == "true", "b": (x1, y1, x2, y2)})
+            return nodes
+        time.sleep(0.8)
+    log("uiautomator dump failed:", o[:200])
+    return []
+
+
+def label(n):
+    return n["desc"] or n["text"]
+
+
+def find(nodes, s, how="eq", pkg=PKG):
+    for n in nodes:
+        if pkg and n["pkg"] != pkg:
+            continue
+        for v in (n["desc"], n["text"]):
+            if not v:
+                continue
+            if (how == "eq" and v == s) or (how == "pre" and v.startswith(s)) or (how == "in" and s in v):
+                return n
+    return None
+
+
+def center(n):
+    x1, y1, x2, y2 = n["b"]
+    return (x1 + x2) // 2, (y1 + y2) // 2
+
+
+def tap(n, wait=1.0):
+    x, y = center(n)
+    sh(f"input tap {x} {y}", quiet=True)
+    log("tap", label(n)[:60], (x, y))
+    time.sleep(wait)
+
+
+def long_press(n, wait=1.2):
+    x, y = center(n)
+    sh(f"input swipe {x} {y} {x} {y} 900", quiet=True)
+    time.sleep(wait)
+
+
+def tap_text(s, how="eq", wait=1.0, nodes=None, pkg=PKG):
+    nodes = nodes if nodes is not None else dump()
+    n = find(nodes, s, how, pkg)
+    assert n is not None, f"«{s}» not on screen (seen: {visible_labels(nodes)[:25]})"
+    tap(n, wait)
+    return n
+
+
+def visible_labels(nodes):
+    return [label(n) for n in nodes if label(n)]
+
+
+def wait_for(pred, timeout=15, step=0.8):
+    end = time.time() + timeout
+    nodes = []
+    while time.time() < end:
+        nodes = dump()
+        r = pred(nodes)
+        if r:
+            return r
+        time.sleep(step)
+    return None
+
+
+def back(wait=0.9):
+    sh("input keyevent 4", quiet=True)
+    time.sleep(wait)
+
+
+def top_activity():
+    o = sh("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:'", quiet=True)
+    m = re.search(r"\{[^}]*\s([\w.]+/[\w.$]+)", o)
+    return m.group(1) if m else ""
+
+
+def dialog_open(nodes):
+    return any(n["rid"] in ("android:id/button1", "android:id/button2", "android:id/button3", "android:id/alertTitle", "android:id/message")
+               for n in nodes)
+
+
+def is_home(nodes):
+    return find(nodes, "تنظیمات") is not None and find(nodes, "گفت‌وگوها") is not None and find(nodes, "منو") is None
+
+
+def is_chat(nodes):
+    return find(nodes, "منو") is not None and find(nodes, "برگشت به خانه") is not None
+
+
+def launch():
+    sh(f"am start -W -n {MAIN}", timeout=60)
+    time.sleep(2.5)
+
+
+def go_home(max_back=5):
+    for _ in range(max_back):
+        nodes = dump()
+        if is_home(nodes):
+            return True
+        if is_chat(nodes) and not dialog_open(nodes):
+            tap(find(nodes, "برگشت به خانه"), 1.2)
+            continue
+        back()
+    launch()
+    nodes = dump()
+    if is_chat(nodes):
+        tap(find(nodes, "برگشت به خانه"), 1.2)
+        nodes = dump()
+    return is_home(nodes)
+
+
+def go_chat():
+    assert go_home(), "main screen not reachable"
+    tap_text("گفت‌وگوها", wait=1.5)
+    assert wait_for(is_chat, 8), "chat page did not open"
+
+
+def type_text(s, secret=False):
+    b = base64.b64encode(s.encode("utf-8")).decode()
+    adb("shell", f"am broadcast -a ADB_INPUT_B64 --es msg {b}", quiet=secret)
+    time.sleep(0.8)
+
+
+def clear_text():
+    adb("shell", "am broadcast -a ADB_CLEAR_TEXT", quiet=True)
+    time.sleep(0.5)
+
+
+def edit_fields(nodes):
+    return [n for n in nodes if n["cls"].endswith("EditText") and n["pkg"] == PKG]
+
+
+def onboarding():
+    """walks OnboardingActivity with the neutral answers (later / not now) until the main screen"""
+    for _ in range(14):
+        nodes = dump()
+        if is_home(nodes) or is_chat(nodes):
+            return True
+        for s in ("شروع سریع", "بزن بریم", "ادامه", "فعلاً نه", "بعداً"):
+            n = find(nodes, s)
+            if n:
+                tap(n, 1.4)
+                break
+        else:
+            if find(nodes, "Allow", "in", pkg="") or find(nodes, "اجازه", "in", pkg=""):
+                tap(find(nodes, "Allow", "in", pkg="") or find(nodes, "اجازه", "in", pkg=""))
+            else:
+                time.sleep(1.5)
+    return is_home(dump())
+
+
+def grant_all():
+    for p in ["RECORD_AUDIO", "POST_NOTIFICATIONS", "READ_CONTACTS", "CALL_PHONE", "READ_PHONE_STATE", "READ_MEDIA_AUDIO",
+              "READ_MEDIA_IMAGES", "READ_MEDIA_VIDEO", "READ_EXTERNAL_STORAGE", "SEND_SMS"]:
+        sh(f"pm grant {PKG} android.permission.{p}", quiet=True)
+    sh(f"appops set {PKG} SYSTEM_ALERT_WINDOW allow", quiet=True)
+
+
+def enable_a11y():
+    sh(f"settings put secure enabled_accessibility_services {A11Y}")
+    sh("settings put secure accessibility_enabled 1")
+    time.sleep(3)
+
+
+def install(apk, flags=("-r", "-g")):
+    extra = ["--bypass-low-target-sdk-block"] if int(args.api) >= 34 and "adbkeyboard" in apk.lower() else []
+    o = adb("install", *flags, *extra, apk, timeout=240)
+    return o
+
+
+def version_name():
+    o = sh(f"dumpsys package {PKG} | grep -E 'versionName|versionCode'", quiet=True)
+    m = re.search(r"versionName=([\w.]+)", o)
+    return m.group(1) if m else ""
+
+
+def open_settings_home():
+    assert go_home(), "main screen not reachable"
+    tap_text("تنظیمات", wait=2)
+    assert wait_for(lambda ns: "SettingsActivity" in top_activity() and find(ns, "حساب و هوش مصنوعی", "pre"), 10), "settings did not open"
+
+
+def open_section(title):
+    nodes = wait_for(lambda ns: ns if find(ns, title, "pre") else None, 8)
+    assert nodes, f"section «{title}» not on settings home"
+    tap(find(nodes, title, "pre"), 1.5)
+
+
+def find_row(title, max_swipes=6):
+    """settings row by its title (row label = «title: value»); scrolls down if needed"""
+    for i in range(max_swipes + 1):
+        nodes = dump()
+        n = find(nodes, title + ":", "pre") or find(nodes, title, "pre")
+        if n and n["b"][3] > n["b"][1] + 10:
+            return n
+        swipe_up()
+    return None
+
+
+def screen_size():
+    o = sh("wm size", quiet=True)
+    m = re.findall(r"(\d+)x(\d+)", o)
+    return tuple(map(int, m[-1])) if m else (1080, 2400)
+
+
+def swipe_up(frac=0.45):
+    w, h = screen_size()
+    sh(f"input swipe {w // 2} {int(h * 0.78)} {w // 2} {int(h * (0.78 - frac))} 350", quiet=True)
+    time.sleep(0.8)
+
+
+def swipe_down(frac=0.45):
+    w, h = screen_size()
+    sh(f"input swipe {w // 2} {int(h * 0.3)} {w // 2} {int(h * (0.3 + frac))} 350", quiet=True)
+    time.sleep(0.8)
+
+
+def set_edit_dialog(row_title, value, secret=False):
+    n = find_row(row_title)
+    assert n, f"row «{row_title}» not found"
+    tap(n, 1.2)
+    nodes = dump()
+    ed = [x for x in nodes if x["cls"].endswith("EditText")]
+    assert ed, f"«{row_title}» dialog has no text field"
+    tap(ed[0], 0.6)
+    clear_text()
+    type_text(value, secret=secret)
+    tap_text("ذخیره", nodes=dump(), wait=1.2)
+
+
+def footer_check(nodes, where):
+    """footer node (ولورا x.y.z… / N مورد) below every row and inside the screen"""
+    w, h = screen_size()
+    foot = [n for n in nodes if n["pkg"] == PKG and not n["click"] and (n["text"] or n["desc"]) and
+            (label(n).startswith("ولورا ") or re.search(r"مورد$|نمونه‌اند$", label(n) or ""))]
+    assert foot, f"{where}: version footer node not found (labels: {visible_labels(nodes)[-12:]})"
+    f = foot[-1]
+    rows = [n for n in nodes if n["pkg"] == PKG and n["click"] and n is not f and (n["b"][3] - n["b"][1]) < h * 0.4 and n["b"][3] <= h]
+    rb = max((n["b"][3] for n in rows), default=0)
+    fy1, fy2 = f["b"][1], f["b"][3]
+    assert fy1 >= rb - 2, f"{where}: footer top {fy1} overlaps the cards (last row bottom {rb})"
+    assert 0 <= fy1 and fy2 <= h, f"{where}: footer {fy1}..{fy2} outside the screen 0..{h}"
+    return f"footer «{label(f)}» y={fy1}..{fy2}, last row bottom {rb}, gap {fy1 - rb}px"
+
+
+def scroll_to_end_and_check_footer(where, max_swipes=8):
+    last = None
+    for _ in range(max_swipes):
+        nodes = dump()
+        sig = tuple(sorted(n["b"] for n in nodes if n["pkg"] == PKG))
+        if sig == last:
+            break
+        last = sig
+        swipe_up(0.5)
+    nodes = dump()
+    shot(where)
+    return footer_check(nodes, where)
+
+# ───────────────────────────── settings catalog (titles from the source, so the test follows the app)
+
+
+def catalog():
+    src = open(os.path.join(os.path.dirname(__file__), "..", "..", "app/src/main/java/ir/dastyar/agent/SettingsModel.kt"), encoding="utf-8").read()
+    secs = []
+    for m in re.finditer(r'Section\("(\w+)", "\w+", "([^"]+)", "[^"]*", listOf\((.*?)\), listOf\(Group', src, re.S):
+        items = re.findall(r'i\("([\w.]+)", "([^"]+)"', m.group(3))
+        secs.append((m.group(1), m.group(2), items))
+    return secs
+
+# ───────────────────────────── audio (PulseAudio: vmic = what the emulator hears, vspk = what it plays)
+
+
+def pa(*a):
+    r = subprocess.run(["pactl", *a], capture_output=True, text=True)
+    return r.stdout + r.stderr
+
+
+def clip_path(name):
+    return os.path.join(args.clips, name + ".flac")
+
+
+def speech_end_s(name):
+    """seconds from the clip start to the end of its last loud frame"""
+    p = f"{OUT}/audio/_{name}.wav"
+    if not os.path.exists(p):
+        subprocess.run(["sox", clip_path(name), "-r", "16000", "-c", "1", "-b", "16", p], capture_output=True)
+    w = wave.open(p)
+    n = w.getnframes()
+    data = w.readframes(n)
+    s = struct.unpack(f"<{n}h", data)
+    fr = 320
+    last = 0
+    for i in range(0, n - fr, fr):
+        e = sum(v * v for v in s[i:i + fr:4]) / (fr / 4)
+        if e > 300 ** 2:
+            last = i + fr
+    return last / 16000, n / 16000
+
+
+def play(name, block=True):
+    """plays a clip into the virtual mic; returns the device epoch ms at playback start"""
+    d, _ = dev_ms()
+    cmd = ["paplay", "--device=vmic", clip_path(name)]
+    if block:
+        subprocess.run(cmd, timeout=120)
+    else:
+        subprocess.Popen(cmd)
+    return d
+
+
+class Recorder:
+    """records what Velora plays (vspk.monitor) to tell whether she was silent"""
+    def __init__(self, path):
+        self.path = path
+        self.start_host = time.time()
+        self.p = subprocess.Popen(["parec", "-d", "vspk.monitor", "--rate=16000", "--channels=1", "--format=s16le", "--raw"], stdout=open(path + ".raw", "wb"))
+
+    def stop(self):
+        self.p.terminate()
+        time.sleep(0.3)
+
+    def loud_spans(self, thr=400):
+        try:
+            raw = open(self.path + ".raw", "rb").read()
+        except OSError:
+            return []
+        n = len(raw) // 2
+        s = struct.unpack(f"<{n}h", raw[:n * 2])
+        fr = 1600
+        spans, cur = [], None
+        for i in range(0, n - fr, fr):
+            e = (sum(v * v for v in s[i:i + fr:8]) / (fr / 8)) ** 0.5
+            t = self.start_host + i / 16000
+            if e > thr:
+                cur = [t, t + 0.1] if cur is None else [cur[0], t + 0.1]
+            elif cur:
+                spans.append(cur)
+                cur = None
+        if cur:
+            spans.append(cur)
+        return spans
+
+
+def audio_setup():
+    """emulator mic = host PulseAudio default source (vmic.monitor) once host-mic passthrough is on"""
+    o = adb("emu", "avd", "hostmicon")
+    log("hostmicon:", o.strip()[:100])
+    # a quiet room-noise bed so the VAD has a real floor (digital zero is not a room)
+    p = f"{OUT}/audio/noise_bed.wav"
+    rnd = random.Random(7)
+    with wave.open(p, "wb") as w:
+        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
+        w.writeframes(b"".join(struct.pack("<h", int(rnd.gauss(0, 30))) for _ in range(16000 * 30)))
+
+    def bed():
+        while not _stop_bed[0]:
+            subprocess.run(["paplay", "--device=vmic", p])
+    threading.Thread(target=bed, daemon=True).start()
+
+
+_stop_bed = [False]
+
+
+def diag_between(pos):
+    return diag(logcat_since(pos))
+
+
+def first(lines, pat, after=0.0):
+    r = re.compile(pat)
+    for t, l in lines:
+        if t >= after and r.search(l):
+            return t, l
+    return None
+
+
+def all_of(lines, pat):
+    r = re.compile(pat)
+    return [(t, l) for t, l in lines if r.search(l)]
+
+
+def wait_diag(pos, pat, timeout, after=0.0):
+    end = time.time() + timeout
+    while time.time() < end:
+        h = first(diag(logcat_since(pos)), pat, after)
+        if h:
+            return h
+        time.sleep(0.7)
+    return None
+
+
+def stop_session():
+    """ends any voice session/task: home screen + stop button if visible"""
+    nodes = dump()
+    n = find(nodes, "توقف کار")
+    if n:
+        tap(n, 1.0)
+    go_home()
+    time.sleep(1.5)
+
+
+def start_listening():
+    """mic button on the main screen → voice session (same path as a user tap)"""
+    assert go_home(), "main screen not reachable"
+    pos = logcat_pos()
+    tap_text("صحبت با ولورا", wait=0.3)
+    h = wait_diag(pos, r"\[turn\] capture start", 12)
+    assert h, "mic tap did not start a capture (no «[turn] capture start»)"
+    return pos, h[0]
+
+# ═════════════════════════════ phases
+
+
+def phase_setup():
+    PHASE[0] = "setup"
+    logcat_start()
+    sh("settings put global window_animation_scale 0"); sh("settings put global transition_animation_scale 0")
+    sh("settings put global animator_duration_scale 0")
+    sh("svc power stayon true"); sh("input keyevent 82"); sh("wm dismiss-keyguard")
+    sh("setprop log.tag.VeloraDiag DEBUG")
+    sh("settings put system screen_off_timeout 1800000")
+    if args.adbkeyboard:
+        o = install(args.adbkeyboard, ("-r", "-g"))
+        log("adbkeyboard:", o.strip()[-120:])
+        sh(f"ime enable {IME}"); sh(f"ime set {IME}")
+
+
+def phase_clean():
+    PHASE[0] = "clean"
+    adb("uninstall", PKG)
+
+    def inst():
+        o = install(args.apk)
+        assert "Success" in o, f"install failed: {o.strip()[-300:]}"
+        v = version_name()
+        if args.expect_version:
+            assert v == args.expect_version, f"installed versionName {v}, expected {args.expect_version}"
+        return f"installed {v}"
+    if check("clean install of the signed APK", inst) != "PASS":
+        raise SystemExit("cannot continue without the app")
+
+    def first_launch():
+        pos = logcat_pos()
+        launch()
+        shot("first_launch")
+        assert "OnboardingActivity" in top_activity() or is_home(dump()), f"first screen is {top_activity()}"
+        ok = onboarding()
+        shot("main_after_onboarding")
+        assert ok, f"onboarding did not reach the main screen (top {top_activity()})"
+        return "onboarding → main screen"
+    check("first launch + onboarding → main screen, no crash", first_launch)
+
+    def relaunch():
+        sh(f"am force-stop {PKG}")
+        launch()
+        nodes = dump()
+        assert is_home(nodes), f"relaunch did not open the main screen ({top_activity()})"
+        return "cold relaunch OK"
+    check("cold relaunch opens the main screen directly", relaunch)
+
+
+def main_buttons(tag):
+    """taps every clickable node of the main screen once, restores, records what each did"""
+    assert go_home(), "main screen not reachable"
+    nodes = dump()
+    shot(f"{tag}_main")
+    btns = []
+    for n in nodes:
+        if n["pkg"] != PKG or not n["click"] or n["cls"].endswith("EditText"):
+            continue
+        l = label(n)
+        if not l or l in [label(b) for b in btns]:
+            continue
+        btns.append(n)
+    assert len(btns) >= 6, f"only {len(btns)} buttons on the main screen: {[label(b) for b in btns]}"
+    did = []
+    for b in btns:
+        l = label(b)
+        go_home()
+        nodes = dump()
+        n = find(nodes, l) or b
+        pos = logcat_pos()
+        tap(n, 1.8)
+        act = top_activity()
+        after = dump()
+        what = ("dialog" if dialog_open(after) else "chat" if is_chat(after) else "home" if is_home(after) else "") + " " + act.split("/")[-1]
+        shot(f"{tag}_btn_{l[:20]}")
+        c = crashes(logcat_since(pos))
+        assert not c, f"button «{l}» crashed:\n{c[0]}"
+        did.append(f"«{l}» → {what.strip()}")
+        stop_session()
+    return "; ".join(did)
+
+
+def phase_nokey():
+    PHASE[0] = "nokey"
+    check("every main-screen button responds without an API key (no crash)", lambda: main_buttons("nokey"))
+
+    def send_nokey():
+        go_chat()
+        nodes = dump()
+        ed = edit_fields(nodes)
+        assert ed, "chat input not found"
+        tap(ed[-1], 0.6)
+        type_text("سلام بدون کلید")
+        tap_text("ارسال", wait=2.0)
+        act = top_activity()
+        assert "SettingsActivity" in act, f"send without a key should open settings with a message, top is {act}"
+        back()
+        nodes = dump()
+        kept = any("بدون کلید" in (n["text"] or "") for n in nodes)
+        return f"settings opened (key missing); typed text kept={kept}"
+    check("chat send without a key opens settings (no crash, text kept)", send_nokey)
+
+
+def set_key():
+    open_settings_home()
+    open_section("حساب و هوش مصنوعی")
+    set_edit_dialog("کلید Gemini", KEY or FAKE_KEY, secret=True)
+    go_home()
+    return "real key from GEMINI_API_KEY" if KEY else "placeholder key (no GEMINI_API_KEY secret) — STT/model assertions skipped"
+
+
+MSG1 = "این یک پیام آزمایشی است؛ فردا دوباره بهت سر می‌زنم."
+
+
+def send_chat(text, want_reply):
+    go_chat()
+    nodes = dump()
+    ed = edit_fields(nodes)
+    assert ed, "chat input not found"
+    tap(ed[-1], 0.6)
+    clear_text()
+    type_text(text)
+    before = len([n for n in nodes if n["pkg"] == PKG and n["text"]])
+    tap_text("ارسال", wait=1.5)
+    probe = text[:14]
+    ok = wait_for(lambda ns: any(probe in (n["text"] or "") and not n["cls"].endswith("EditText") for n in ns), 12)
+    shot("chat_sent")
+    assert ok, f"sent message «{probe}…» not shown in the chat (top {top_activity()})"
+    if not want_reply:
+        return "user message stored and listed"
+    rep = wait_for(lambda ns: len([n for n in ns if n["pkg"] == PKG and n["text"] and not n["cls"].endswith("EditText")]) > before + 1 and
+                   not any("در حال کار" in (n["text"] or "") for n in ns), 60, 2.0)
+    shot("chat_reply")
+    return "user message stored; assistant reply " + ("shown" if rep else "NOT seen within 60 s")
+
+
+def drawer_labels():
+    nodes = dump()
+    base = set(visible_labels(nodes))
+    tap_text("منو", wait=1.2)
+    nodes = dump()
+    return [label(n) for n in nodes if n["pkg"] == PKG and n["click"] and label(n) and label(n) not in base], nodes
+
+
+def phase_ui():
+    PHASE[0] = "ui"
+    check("API key saved through Settings → کلید Gemini", set_key)
+    check("accessibility service bound (Velora's task runner)", lambda: (enable_a11y(), "bound" if PKG in sh("dumpsys accessibility | grep -i 'Bound services' -A3", quiet=True) else (_ for _ in ()).throw(AssertionError("AgentService not bound")))[1])
+    check("chat: type + send → message stored and listed", lambda: send_chat(MSG1, want_reply=bool(KEY)))
+
+    def bubble_buttons():
+        go_chat()
+        nodes = dump()
+        done = []
+        for l in ("کپی متن", "خواندن با صدا"):
+            n = find(nodes, l)
+            if n:
+                tap(n, 1.2)
+                done.append(l)
+        sh(f"am start -n {MAIN}", quiet=True)
+        assert done, "no bubble buttons (کپی/خواندن) found"
+        return "tapped " + ", ".join(done)
+    check("chat bubble buttons (copy, read aloud)", bubble_buttons)
+
+    def chat_buttons():
+        go_chat()
+        out = []
+        tap_text("دیکته (نگه دارید: گفت‌وگوی صوتی)", "pre", wait=1.5)
+        tap_text("دیکته (نگه دارید: گفت‌وگوی صوتی)", "pre", wait=1.0)  # second tap cancels the dictation
+        out.append("dictation start/cancel")
+        go_chat()
+        nodes = dump()
+        tap(find(nodes, "ارسال"), 1.0)  # empty input → focus + keyboard, no send
+        out.append("empty send focuses the input")
+        go_chat()
+        tap_text("برگشت به خانه", wait=1.2)
+        assert is_home(dump()), "«برگشت به خانه» did not return to the main screen"
+        out.append("home")
+        return ", ".join(out)
+    check("chat header/composer buttons (dictation, send, home)", chat_buttons)
+
+    def drawer_all():
+        go_chat()
+        labels, nodes = drawer_labels()
+        shot("drawer_open")
+        assert len(labels) >= 8, f"drawer has only {labels}"
+        did = []
+        for l in labels:
+            go_chat()
+            tap_text("منو", wait=1.0)
+            n = find(dump(), l)
+            if not n:
+                did.append(f"«{l}» not found")
+                continue
+            pos = logcat_pos()
+            tap(n, 1.8)
+            after = dump()
+            what = "dialog" if dialog_open(after) else top_activity().split("/")[-1]
+            shot(f"drawer_{l[:16]}")
+            c = crashes(logcat_since(pos))
+            assert not c, f"drawer item «{l}» crashed:\n{c[0]}"
+            if dialog_open(after):
+                n2 = find(after, "نه") or find(after, "بستن") or find(after, "لغو")
+                tap(n2, 0.8) if n2 else back()
+            did.append(f"«{l}» → {what}")
+            go_chat()
+        return "; ".join(did)
+    check("every ≡ drawer item responds", drawer_all)
+
+    def drawer_footer():
+        go_chat()
+        tap_text("منو", wait=1.0)
+        r = scroll_to_end_and_check_footer("drawer_end")
+        back()
+        return r
+    check("≡ drawer scrolled to the end: version footer visible, not over the rows", drawer_footer)
+
+    def new_chat_archive():
+        go_chat()
+        tap_text("منو", wait=1.0)
+        tap_text("گفت‌وگوی جدید", "pre", wait=1.2)
+        nodes = dump()
+        assert dialog_open(nodes), "«گفت‌وگوی جدید» with messages should ask first"
+        tap_text("شروع کن", nodes=nodes, wait=1.2)
+        nodes = dump()
+        assert not any(MSG1[:14] in (n["text"] or "") for n in nodes), "old message still in the new chat"
+        return "archived; chat is empty"
+    check("«گفت‌وگوی جدید» archives the chat after one question", new_chat_archive)
+
+    def open_history():
+        go_chat()
+        tap_text("منو", wait=1.0)
+        tap_text("گفت‌وگوهای قبلی", "pre", wait=1.8)
+        assert "ChatHistoryActivity" in top_activity(), f"history did not open ({top_activity()})"
+        return dump()
+
+    def rename():
+        nodes = open_history()
+        shot("history_list")
+        cards = [n for n in nodes if n["pkg"] == PKG and n["long"]]
+        assert cards, f"no chat in «گفت‌وگوهای قبلی» (labels {visible_labels(nodes)})"
+        long_press(cards[0])
+        tap_text("تغییر نام", nodes=dump(), wait=1.0, pkg="")
+        ed = [n for n in dump() if n["cls"].endswith("EditText")]
+        assert ed, "rename field missing"
+        tap(ed[0], 0.5)
+        clear_text()
+        type_text("گفت‌وگوی آزمون CI")
+        tap_text("ذخیره", nodes=dump(), wait=1.2, pkg="")
+        ok = wait_for(lambda ns: find(ns, "گفت‌وگوی آزمون CI"), 6)
+        shot("history_renamed")
+        assert ok, "new title not in the list"
+        return "renamed"
+    check("history: rename (long press → تغییر نام)", rename)
+
+    def search():
+        open_history()
+        tap_text("جست‌وجو در گفت‌وگوها", wait=1.0)
+        res = {}
+        for q in ("می زنم", "می‌زنم"):
+            nodes = dump()
+            tap(edit_fields(nodes)[0], 0.4)
+            clear_text()
+            type_text(q)
+            nodes = wait_for(lambda ns: ns if any("سر می" in label(n) for n in ns if n["pkg"] == PKG) or find(ns, "چیزی پیدا نشد.") else None, 8) or dump()
+            shot(f"search_{'space' if ' ' in q else 'zwnj'}")
+            hit = any("سر می" in label(n) for n in nodes if n["pkg"] == PKG)
+            res[q] = hit
+        tap_text("پاک کردن", wait=0.8)
+        assert not (edit_fields(dump())[0]["text"] or "").strip() or edit_fields(dump())[0]["text"] == "جست‌وجو", "× did not clear the field"
+        tap_text("بستن جست‌وجو", wait=0.8)
+        assert find(dump(), "گفت‌وگوهای قبلی"), "→ did not close the search bar"
+        tap_text("جست‌وجو در گفت‌وگوها", wait=0.8)
+        back()
+        nodes = dump()
+        assert find(nodes, "گفت‌وگوهای قبلی") and "ChatHistoryActivity" in top_activity(), "back key should close the search, not the page"
+        assert all(res.values()), "search results: " + ", ".join(f"«{k}»={'found' if v else 'NOT found'}" for k, v in res.items())
+        return "«می زنم» and «می‌زنم» both find «سر می‌زنم»; × clears; → and back close the search"
+    check("history search «می زنم» vs «می‌زنم», × / → / back", search)
+
+    def delete():
+        nodes = open_history()
+        n = find(nodes, "گفت‌وگوی آزمون CI") or ([c for c in nodes if c["long"]] or [None])[0]
+        assert n, "nothing to delete"
+        card = min((c for c in nodes if c["long"] and c["b"][1] <= n["b"][1] <= c["b"][3]), key=lambda c: c["b"][3] - c["b"][1], default=n)
+        long_press(card)
+        tap_text("حذف", nodes=dump(), wait=1.0, pkg="")
+        tap_text("حذف", nodes=dump(), wait=1.2, pkg="")
+        ok = wait_for(lambda ns: not find(ns, "گفت‌وگوی آزمون CI"), 6)
+        shot("history_deleted")
+        assert ok, "chat still listed after delete"
+        back()
+        return "deleted"
+    check("history: delete (long press → حذف → حذف)", delete)
+
+    def find_bar():
+        send_chat("پیام دوم؛ بعداً بهت زنگ می‌زنم.", want_reply=False)
+        open_history()
+        tap_text("جست‌وجو در گفت‌وگوها", wait=0.8)
+        tap(edit_fields(dump())[0], 0.4)
+        type_text("زنگ می‌زنم")
+        n = wait_for(lambda ns: next((x for x in ns if x["pkg"] == PKG and x["click"] and "شما" in label(x)), None) or
+                     next((x for x in ns if x["pkg"] == PKG and "زنگ" in label(x)), None), 8)
+        assert n, "message result not listed"
+        tap(n, 2.0)
+        nodes = dump()
+        shot("find_bar")
+        bar = [l for l in ("نتیجه‌ی قبلی", "نتیجه‌ی بعدی", "بستن جست‌وجو") if find(nodes, l)]
+        assert is_chat(nodes) or bar, f"result did not open the chat ({top_activity()})"
+        for l in bar:
+            tap(find(dump(), l), 0.6)
+        return f"opened in chat, find bar buttons {bar}"
+    check("search result opens the chat with ↑ ↓ × find bar", find_bar)
+
+    def personalize():
+        go_chat()
+        tap_text("منو", wait=1.0)
+        tap_text("شخصی‌سازی", "pre", wait=2.0)
+        assert "PersonalizeActivity" in top_activity(), f"personalize did not open ({top_activity()})"
+        nodes = dump()
+        shot("personalize")
+        ctr = [n for n in nodes if n["pkg"] == PKG and n["click"] and label(n) and label(n) != "بازگشت"]
+        assert len(ctr) >= 10, f"only {len(ctr)} personalization controls"
+        did = 0
+        for c in ctr:
+            l = label(c)
+            cur = find(dump(), l.split(" (")[0], "pre") or c
+            tap(cur, 1.0)
+            if "PersonalizeActivity" not in top_activity():
+                back()
+                if "PersonalizeActivity" not in top_activity():
+                    back()
+            did += 1
+        shot("personalize_after")
+        # back to defaults: reset if offered
+        r = find(dump(), "بازگشت به پیش‌فرض", "pre")
+        if r:
+            tap(r, 1.0)
+        tap_text("بازگشت", wait=1.2)
+        return f"{did} controls tapped ({', '.join(label(c) for c in ctr)[:400]})"
+    check("personalization controls respond", personalize)
+
+    def settings_all():
+        report = []
+        for sid, title, items in catalog():
+            open_settings_home()
+            open_section(title)
+            shot(f"settings_{sid}")
+            for iid, it in items:
+                if iid in ("voice.wake", "ai.test"):
+                    continue
+                n = find_row(it)
+                if not n:
+                    report.append(f"{iid}: row not found")
+                    raise AssertionError(f"{sid}: row «{it}» not found")
+                before_act = top_activity()
+                pos = logcat_pos()
+                tap(n, 1.4)
+                after = dump()
+                act = top_activity()
+                c = crashes(logcat_since(pos))
+                assert not c, f"row {iid} crashed:\n{c[0]}"
+                if dialog_open(after) or act != before_act:
+                    what = "dialog" if dialog_open(after) else act.split("/")[-1]
+                    back()
+                    for _ in range(3):
+                        if top_activity() == before_act and not dialog_open(dump()):
+                            break
+                        back()
+                    if top_activity() != before_act:
+                        open_settings_home(); open_section(title)
+                else:
+                    what = "in place"
+                    if iid not in ("info.version", "info.copy", "info.crash", "look.reset", "perm.restricted"):
+                        n2 = find_row(it)
+                        if n2:
+                            tap(n2, 1.2)  # toggle back
+                            what = "toggled+restored"
+                report.append(f"{iid}:{what}")
+            report.append(f"[{sid} end] " + scroll_to_end_and_check_footer(f"settings_{sid}_end"))
+        open_settings_home()
+        report.append("[home end] " + scroll_to_end_and_check_footer("settings_home_end"))
+        return "; ".join(report)
+    check("every settings row responds; every page scrolled to the end has its footer below the cards", settings_all)
+
+    def settings_search():
+        open_settings_home()
+        swipe_down(0.8)
+        nodes = dump()
+        ed = edit_fields(nodes)
+        assert ed, "settings search field missing"
+        tap(ed[0], 0.5)
+        type_text("صدا")
+        nodes = dump()
+        shot("settings_search")
+        assert find(nodes, "، در ", "in"), "no search result rows («…، در …»)"
+        clear_text()
+        back(); back()
+        return "results listed"
+    check("settings search", settings_search)
+
+    def test_connection():
+        if not KEY:
+            raise Skip("no GEMINI_API_KEY")
+        open_settings_home()
+        open_section("حساب و هوش مصنوعی")
+        tap(find_row("تست اتصال"), 1.0)
+        n = wait_for(lambda ns: find(ns, "اتصال برقرار است", "pre", pkg="") or find(ns, "خطا", "pre", pkg=""), 30)
+        shot("ai_test")
+        assert n and label(n).startswith("اتصال برقرار است"), f"connection test: {label(n) if n else 'no dialog'}"
+        back()
+        return label(n).replace("\n", " ")
+    check("Settings → تست اتصال with the real key", test_connection)
+
+# ───────────────────────────── audio
+
+
+def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False):
+    """starts a voice session with the mic button, plays one clip, checks how the capture ended and that Velora was not silent"""
+    rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
+    pos, t_cap = start_listening()
+    time.sleep(0.4)
+    end_s, dur = speech_end_s(clip)
+    d0 = play(clip)
+    speech_end_dev = d0 / 1000 + end_s
+    h = wait_diag(pos, r"\[turn\] capture end:", timeout)
+    time.sleep(9)  # reply / line
+    rec.stop()
+    lines = diag_between(pos)
+    with open(f"{OUT}/audio/{args.api}_{name}.diag.txt", "w", encoding="utf-8") as f:
+        f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+    stop_session()
+    assert h, f"{name}: no «capture end» line"
+    reason = re.search(r"capture end: ([^,(]+)", h[1]).group(1).strip()
+    out = {"capture_end": reason, "line": h[1][:200]}
+    if expect_close == "background":
+        assert reason.startswith("background audio"), f"{name}: expected the capture to close as background audio, got «{reason}» (diag: {h[1][:200]})"
+    elif expect_close == "not-background":
+        assert not reason.startswith("background audio"), f"{name}: continuous speech was closed as background audio (§90 regression): {h[1][:200]}"
+        eos = h[0] - speech_end_dev
+        out["end_of_speech_ms"] = int(eos * 1000)
+        assert eos > -0.3, f"{name}: capture ended {-eos:.1f}s BEFORE the speech ended"
+    stt = first(lines, r"\[stt\]")
+    if stt:
+        out["stt"] = stt[1][:200]
+        out["stt_after_capture_ms"] = int((stt[0] - h[0]) * 1000)
+    if stt_expect:
+        if not KEY:
+            out["stt_check"] = "SKIPPED (no GEMINI_API_KEY)"
+        else:
+            assert stt and re.search(stt_expect, stt[1]), f"{name}: transcript does not match /{stt_expect}/: {stt[1] if stt else 'no [stt] line'}"
+            out["stt_check"] = "ok"
+    spans = rec.loud_spans()
+    dev, host = dev_ms()
+    off = (host - dev) / 1000 if dev else 0.0
+    after_end = [s for s in spans if s[0] > h[0] + off - 0.2]
+    out["velora_audio_after_capture_s"] = round(after_end[0][0] - (h[0] + off), 2) if after_end else None
+    shown = all_of(lines, r"\[app\] (reply|say|speak|«)") + all_of(lines, r"§92|background line|صدای پس‌زمینه")
+    out["never_silent"] = bool(after_end) or bool(shown)
+    return out
+
+
+def phase_audio():
+    PHASE[0] = "audio"
+    audio_setup()
+    res = {}
+
+    def mic_alive():
+        pos, _ = start_listening()
+        play("cmd_clock_owner")
+        h = wait_diag(pos, r"\[turn\] capture end:", 25)
+        stop_session()
+        assert h, "no capture end — the emulator mic did not deliver the clip"
+        m = re.search(r"voiced=(\d+)ms", h[1])
+        assert m and int(m.group(1)) > 300, f"capture heard no speech (PulseAudio → emulator mic not working?): {h[1][:200]}"
+        return h[1][:200]
+    if check("virtual mic delivers the clip into the app (PulseAudio → emulator)", mic_alive) != "PASS":
+        for n in ("wake", "eos", "§90 speech", "music", "مداحی", "§91 echo", "§92", "owner lock"):
+            check(f"audio: {n}", lambda: (_ for _ in ()).throw(AssertionError("virtual mic not working")))
+        return
+
+    def eos():
+        r = audio_turn("eos_cmd", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
+        res["eos"] = r
+        assert r["end_of_speech_ms"] < 2500, f"end of speech → capture end {r['end_of_speech_ms']}ms (> 2500)"
+        assert r["never_silent"], "Velora stayed silent after the turn (§92)"
+        return json.dumps(r, ensure_ascii=False)
+    check("end-of-speech timing + STT «ساعت چنده؟» + reply (not silent)", eos)
+
+    def cont(lock):
+        def f():
+            r = audio_turn(f"speech_flat_lock{int(lock)}", "speech_flat_owner", "not-background", timeout=45, stt_expect=r"سفر|قطار|هتل")
+            res[f"speech_lock{int(lock)}"] = r
+            return json.dumps(r, ensure_ascii=False)
+        return f
+
+    def music(lock, clip):
+        def f():
+            r = audio_turn(f"{clip}_lock{int(lock)}", clip, "background" if lock else "any", timeout=45)
+            res[f"{clip}_lock{int(lock)}"] = r
+            assert r["never_silent"], f"{clip}: Velora stayed silent"
+            if not lock:
+                assert not r["capture_end"].startswith("background audio"), "lock off: §90 has no voice check, the capture must not close on level alone (owner decision pending)"
+            return json.dumps(r, ensure_ascii=False)
+        return f
+
+    check("§90 lock OFF: level-flat continuous speech is NOT closed as background", cont(False))
+    check("§83/§90 lock OFF: music keeps listening (no voice check), never silent", music(False, "music"))
+
+    def wake():
+        open_settings_home()
+        open_section("صدا و گوی")
+        n = find_row("گوش دادن به کلمه‌ی بیدارباش")
+        assert n, "wake row missing"
+        pos = logcat_pos()
+        if "روشن" not in label(n):
+            tap(n, 1.5)
+        h = wait_diag(pos, r"\[wake\] listening", 300)
+        assert h, "wake listener did not start (Vosk model download?)"
+        go_home()
+        sh("input keyevent 3")  # launcher: wake works from outside the app too
+        time.sleep(3)
+        rec = Recorder(f"{OUT}/audio/{args.api}_wake")
+        pos = logcat_pos()
+        d0 = play("wake_cmd_owner")
+        hit = wait_diag(pos, r"\[wake\] HIT", 10)
+        cap = wait_diag(pos, r"\[turn\] capture end:|\[wake\] command capture done", 25)
+        time.sleep(10)
+        rec.stop()
+        lines = diag_between(pos)
+        with open(f"{OUT}/audio/{args.api}_wake.diag.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+        stop_session()
+        assert hit, "wake name «ولورا» (synthetic voice) not detected"
+        r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160]}
+        stt = first(lines, r"\[stt\]|second-stage")
+        r["stt"] = stt[1][:200] if stt else None
+        if KEY:
+            assert stt and "ساعت" in stt[1], f"wake+command transcript: {stt[1] if stt else 'none'}"
+        spans = rec.loud_spans()
+        r["velora_audio_spans"] = len(spans)
+        assert spans or all_of(lines, r"greeting|reply"), "no audible answer after the wake command"
+        res["wake"] = r
+        return json.dumps(r, ensure_ascii=False)
+    check("wake word «ولورا» (synthetic voice) + command", wake)
+
+    def echo():
+        # Velora's own speaker output looped back into her mic (like a phone speaker): she must not stop herself
+        mod = pa("load-module", "module-loopback", "source=vspk.monitor", "sink=vmic", "latency_msec=80").strip()
+        try:
+            r = audio_turn("echo_cmd", "cmd_clock_owner", "not-background", timeout=30)
+            lines = open(f"{OUT}/audio/{args.api}_echo_cmd.diag.txt", encoding="utf-8").read()
+            self_stop = re.findall(r"voice stopped at|barge-in.*STOP|stopped by the user", lines)
+            other = re.findall(r"other voice", lines)
+            r["self_stops"] = len(self_stop)
+            r["§91_lines"] = len(re.findall(r"§91", lines))
+            res["echo"] = r
+            assert not self_stop, f"Velora's own voice (loopback) stopped her: {self_stop[:3]}"
+            assert not other, f"a capture with Velora's own voice was scored as another speaker: {other[:2]}"
+            assert r["never_silent"], "silent turn"
+            return json.dumps(r, ensure_ascii=False)
+        finally:
+            if mod.isdigit():
+                pa("unload-module", mod)
+    check("§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", echo)
+
+    def enroll():
+        open_settings_home()
+        open_section("حریم خصوصی و امنیت")
+        tap(find_row("ثبت یا آزمایش صدای من"), 2.0)
+        assert "VoiceEnrollActivity" in top_activity(), f"enroll page did not open ({top_activity()})"
+        done = 0
+        for i in range(14):
+            nodes = dump()
+            b = find(nodes, "شروع ضبط", "pre") or find(nodes, "ضبط", "in")
+            if not b:
+                break
+            pos = logcat_pos()
+            tap(b, 0.3)
+            wait_diag(pos, r"enroll capture|دانلود|CAM", 3)
+            time.sleep(1.2)
+            play(f"enroll{(done % 8) + 1}_owner")
+            h = wait_diag(pos, r"enroll sample #\d+: |too short|inconsistent|profile|enrolled", 60)
+            if h and re.search(r"enroll sample #\d+: ", h[1]):
+                done += 1
+            time.sleep(1.5)
+            if find(dump(), "آزمایش", "pre") and done >= 8:
+                break
+        shot("enrolled")
+        back()
+        lines = logcat_since(0)
+        assert done >= 8, f"only {done} enrollment samples accepted"
+        return f"{done} samples (synthetic voice «ganji»)"
+    st = check("owner voice enrolled with a SYNTHETIC voice (8 sentences)", enroll)
+    if st == "PASS":
+        check("§90 lock ON: owner's level-flat continuous speech is NOT closed", cont(True))
+        check("§83/§90 lock ON: music closes the capture with the background line (never silent)", music(True, "music"))
+        check("§83/§90 lock ON: مداحی closes the capture with the background line", music(True, "madahi"))
+
+        def stranger():
+            pos = logcat_pos()
+            sh("input keyevent 3")
+            time.sleep(2)
+            play("wake_cmd_other")
+            time.sleep(14)
+            lines = diag_between(pos)
+            with open(f"{OUT}/audio/{args.api}_stranger.diag.txt", "w", encoding="utf-8") as f:
+                f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+            stop_session()
+            ran = all_of(lines, r"\[app\] owner-lock: OWNER")
+            ign = all_of(lines, r"ignored by owner-lock|owner-lock: (GUEST|OTHER|STRANGER)|turn ignored")
+            res["stranger"] = {"owner_decisions": len(ran), "ignored": len(ign), "first": (ign or ran or [(0, "")])[0][1][:160]}
+            if not all_of(lines, r"\[wake\] HIT"):
+                raise Info("stranger clip did not wake (nothing to gate)")
+            assert not ran, f"a synthetic stranger was accepted as the owner: {ran[0][1][:200]}"
+            return json.dumps(res["stranger"], ensure_ascii=False)
+        check("owner lock: a different synthetic voice is not run as the owner", stranger)
+    with open(f"{OUT}/audio_results.json", "w", encoding="utf-8") as f:
+        json.dump(res, f, ensure_ascii=False, indent=1)
+    _stop_bed[0] = True
+
+# ───────────────────────────── upgrade
+
+
+def phase_upgrade():
+    PHASE[0] = "upgrade"
+    if not args.old_apk or not os.path.exists(args.old_apk):
+        check("upgrade from the previous public build", lambda: (_ for _ in ()).throw(AssertionError("previous APK missing")))
+        return
+    adb("uninstall", PKG)
+    state = {}
+
+    def old():
+        o = install(args.old_apk)
+        assert "Success" in o, f"old APK install failed: {o.strip()[-200:]}"
+        state["old"] = version_name()
+        launch()
+        assert onboarding(), "old version onboarding did not finish"
+        enable_a11y()
+        open_settings_home()
+        open_section("حساب و هوش مصنوعی")
+        set_edit_dialog("کلید Gemini", KEY or FAKE_KEY, secret=True)
+        open_settings_home()
+        open_section("ظاهر و شخصی‌سازی")
+        set_edit_dialog("شهر هوا", "تبریز")
+        tap(find_row("رنگ اصلی"), 2.0)
+        n = find(dump(), "رنگ اصلی: زمردی", "pre")
+        assert n, "accent «زمردی» not offered in the old version"
+        tap(n, 2.5)
+        back()
+        r = send_chat("پیام پیش از به‌روزرسانی برای آزمون داده", want_reply=False)
+        shot("old_with_data")
+        return f"old {state['old']}: key, city=تبریز, accent=زمردی, chat «پیام پیش از به‌روزرسانی…»"
+    if check("previous public build installed + data created", old) != "PASS":
+        return
+
+    def upgrade():
+        o = adb("install", "-r", args.apk, timeout=240)
+        assert "Success" in o, f"`adb install -r` over {state['old']} failed: {o.strip()[-300:]}"
+        v = version_name()
+        launch()
+        nodes = dump()
+        shot("after_upgrade")
+        assert is_home(nodes), f"after upgrade the app did not open the main screen ({top_activity()}) — onboarding again?"
+        return f"{state['old']} → {v} (same signing key)"
+    if check("`adb install -r` new APK over the old one, launches to the main screen", upgrade) != "PASS":
+        return
+
+    def kept():
+        out = []
+        go_chat()
+        ok = wait_for(lambda ns: any("پیش از به‌روزرسانی" in (n["text"] or "") for n in ns), 6)
+        assert ok, "chat message from the old version is gone"
+        out.append("chat kept")
+        open_settings_home()
+        open_section("ظاهر و شخصی‌سازی")
+        tap(find_row("شهر هوا"), 1.2)
+        ed = [n for n in dump() if n["cls"].endswith("EditText")]
+        city = ed[0]["text"] if ed else ""
+        back()
+        assert "تبریز" in city, f"weather city not kept (field shows «{city}»)"
+        out.append("city kept")
+        tap(find_row("رنگ اصلی"), 2.0)
+        sel = find(dump(), "رنگ اصلی: زمردی (انتخاب‌شده)")
+        back()
+        assert sel, "accent «زمردی» not kept"
+        out.append("accent kept")
+        g = sh(f"dumpsys package {PKG} | grep 'android.permission.RECORD_AUDIO: granted=true'", quiet=True)
+        assert "granted=true" in g, "microphone permission lost"
+        out.append("mic permission kept")
+        r = send_chat("پیام بعد از به‌روزرسانی", want_reply=bool(KEY))
+        assert "SettingsActivity" not in top_activity(), "API key lost: send opened settings"
+        out.append("key kept (" + r + ")")
+        return ", ".join(out)
+    check("data and settings survive the upgrade (chat, city, accent, key, permission)", kept)
+
+
+def summary():
+    rows = [f"| {r['phase']} | {r['check']} | {r['status']} | {r['detail'][:180].replace('|', '/').replace(chr(10), ' ')} |" for r in RESULTS]
+    cnt = {s: sum(1 for r in RESULTS if r["status"] == s) for s in ("PASS", "FAIL", "WARN", "SKIP", "INFO")}
+    md = [f"## Emulator smoke — API {args.api} — " + ", ".join(f"{k} {v}" for k, v in cnt.items() if v),
+          "", "| phase | check | result | detail |", "|---|---|---|---|", *rows, ""]
+    s = scrub("\n".join(md))
+    open(f"{OUT}/summary.md", "w", encoding="utf-8").write(s)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8").write(s + "\n")
+    return cnt
+
+
+def main():
+    phases = args.phases.split(",")
+    try:
+        phase_setup()
+        for p, f in (("clean", phase_clean), ("nokey", phase_nokey), ("ui", phase_ui), ("audio", phase_audio), ("upgrade", phase_upgrade)):
+            if p in phases:
+                try:
+                    f()
+                except SystemExit as e:
+                    log("stop:", e)
+                    break
+                except Exception as e:
+                    PHASE[0] = p
+                    RESULTS.append({"api": args.api, "phase": p, "check": "phase aborted", "status": "FAIL", "detail": scrub(traceback.format_exc()[-1500:]), "sec": 0})
+                    save_results()
+    finally:
+        _stop_bed[0] = True
+        if _lc["p"]:
+            time.sleep(1)
+            _lc["p"].terminate()
+        cnt = summary()
+        # never ship the key inside an artifact
+        if KEY:
+            for root, _, files in os.walk(OUT):
+                for fn in files:
+                    if fn.endswith((".txt", ".json", ".md", ".xml")):
+                        p = os.path.join(root, fn)
+                        try:
+                            t = open(p, encoding="utf-8", errors="replace").read()
+                            if KEY in t:
+                                open(p, "w", encoding="utf-8").write(t.replace(KEY, "***"))
+                        except OSError:
+                            pass
+    sys.exit(1 if cnt["FAIL"] else 0)
+
+
+if __name__ == "__main__":
+    main()
