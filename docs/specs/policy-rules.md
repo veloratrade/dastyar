@@ -510,3 +510,71 @@ Bank-specific labels are a hypothesis until seen on the owner's phone. Approved 
 Action or call command of ≤ 6 words (or an uncertain phrase) on clean audio ⇒ the context-free second transcription runs in parallel; it is checked (≤ 4 s) before
 the first real action (local fast intent, first non-`say` tool call, local media). Mismatch (`ShortVerify.agree` false and `ActionSafety.afterVerify` = Confirm) ⇒
 one question, nothing executed. Contaminated audio ⇒ blocking as before. Approved proposal (5).
+
+---
+
+# 2.32.15 (vc105) — §62–§76
+
+Source: first device test of 2.32.14 (SM-A266B, 2026-12-21 12:32–12:43) and owner decisions (12:39–12:45). Pure decision functions in `Policy23215.kt`
+(table tests `Policy23215Test`, 16 tests; Robolectric `OrbPickerLayoutTest`, 3 tests). Evidence: `docs/specs/evidence/device-2.32.14-full-diag.txt` ("diag N"),
+`device-2.32.14-app-log.txt`, `device-2.32.14-app-log-2.txt`, `orb-picker-2.32.14.jpg`. Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.14-fixes.md`.
+
+## 62. Every TTS text is sanitized at the engine's own door — `SpokenSink`
+`LiveTts.speak` and the phone TTS call `SpokenText.normalize` themselves (idempotent), so no caller can bypass §50. Logs print the spoken form
+(`Overlay` question, prerender lines). The model prompt no longer asks for harakat (the removed «اعراب‌گذاری کامل» path, §73). Evidence: diag 26 (text sent to
+Live was already clean; the marked text at diag 28/46/55/179 was the raw source printed in the log).
+
+## 63. A Live transcript that is a prefix of the line, with audio long enough for the whole line, is not «not read» — `TranscriptLag.isLag`
+`VerbatimCheck.check(expected, heard, audioMs)`: coverage < 70 % but the heard letters are an exact prefix of the expected letters and
+55 ms × letters ≤ audio ≤ 230 ms × letters ⇒ UNKNOWN (cached / not retried). Another sentence (diag 26) or a stale one (diag 362) stays DEVIATED. Evidence: diag 43–60, 143.
+
+## 64. One Live connection speaks one line — `LiveReuse`
+A used connection is never kept as the spare (the Live session keeps turn history; diag 357–362 it spoke the previous line again). A fresh prewarmed
+connection (uses = 0) is the only spare.
+
+## 65. The parallel plain transcript of a call command — `CallVerify2.decide`
+Plain = same command with near spelling (`ShortVerify.agree`) ⇒ KEEP (contact rule decides; diag 171 «سامانه/سمانه» no longer forces «به سمانه؟»).
+Plain is not a call and agrees with the live transcript (and the primary does not) ⇒ USE_PLAIN: that sentence runs instead of a call (diag 303–324).
+Otherwise not a call ⇒ UNCERTAIN (one question).
+
+## 66. One spoken question, then silent listening ≤ 30 s — `ConfirmListen`
+After the only question nothing else is spoken (no «صدات واضح نبود؛ آره یا نه؟», no «آره یا نه؟»); up to 4 captures within 30 s from the start of
+listening; then the honest «no/unclear» ending. Evidence: diag 195–229.
+
+## 67. The send tap uses the text Velora prepared — `SendDraft.text`
+Field readable ⇒ its text; unreadable ⇒ the text `send_message` prepared in the same app; the button label is never the message. The prepared text's
+approval therefore matches and no «پیامِ «ارسال پیامک» رو بفرستم؟» is asked (diag 434–495).
+
+## 68. Prerendered lines: no endless retries — `PrerenderBudget`
+A line not cached in 2 rounds is not rebuilt for 6 h in this app run (spoken live). Cache file names unchanged in 2.32.15 ⇒ no rebuild after install.
+
+## 69. One line per turn with every stage — `TurnStages.line`
+`turn stages: wake→listen · speech · end→stt · model (n steps) · end→first audio` after the first audio of each turn (approved proposal 2).
+
+## 70. Models down: the last clause may still be local — `ModelDown.rerun`
+Simple commands already run locally before any model. If all models fail with 5xx on step 1 and the last clause (`CommandClause`) is a local
+command, that clause runs locally once (approved proposal 3).
+
+## 71. Low-tier command on a short unsure voice runs — `ShortVoiceLow` (owner 12:44)
+Timer/alarm + UNSURE/SHORT voice (no reject score) ⇒ run, no repeat; REJECTED ⇒ repeat as before. Low tier only.
+
+## 72. No «ادامه بدم؟» after a deliberate stop — `ContinueOffer` (owner 12:44)
+Long-press stop (floating orb or in-app orb) drops the pending task; other interruptions keep the offer.
+
+## 73. «اعراب‌گذاری کامل» removed — `RemovedPrefs` (owner 12:44)
+Setting item gone (56 items), `Prefs.diacritics` = false and the old key is deleted on first read.
+
+## 74. Shortcut tap while Velora only listens docks the orb — `ShortcutWhileListening` (owner 12:44)
+
+## 75. «گوی ولورا» picker — `OrbPickerSpec`, `OrbPicker`, `OrbArt.CIRCLE_FRAC` (owner UI request 12:40–12:45)
+Full-height sheet with its own header (preview no longer under the dialog title), preview 150 dp with a soft halo, 4-column grid with equal cells (no
+horizontal rows, no cut), one thumbnail size (art drawn so its visible circle = 56 dp using `OrbArt.CIRCLE_FRAC` / `EMBLEM_CIRCLE_FRAC`), selection = true
+circle concentric with the orb/swatch (square frame = inner + 2 × (gap 4 + stroke 2) dp) + halo, check badge, 6 % scale animation 220 ms; swatches the
+same. `skills/tools/orb_normalize/norm.py` reads `OrbArt.CIRCLE_FRAC` (approved proposal 1). Robolectric `OrbPickerLayoutTest` checks circles,
+concentricity, equal cells, one start edge, preview below header, and the home header/shortcut symmetry (approved proposal 5). CI renders
+`orb_picker_before.png` / `orb_picker_after.png` / `orb_picker_after_bottom.png`.
+
+## 76. Hearing — `CaptureHold`, `Hangover`, `ShortCapture`, `NsChoice` (owner 12:44 «توی شنیدن صدا ضعیفه»)
+After onset, «still speaking» uses noise × 1.6 (≥ 100) instead of the onset threshold (noise × 2.6); speech < 1 s ends only after 1 s of silence;
+a turn capture with < 300 ms voiced listens 1.5 s more and joins the new speech; platform NS only when the previous turn's noise floor ≥ 120 rms
+(quiet room ⇒ NS off). Voice security unchanged (same audio, same gate). Evidence: diag 343–351, 367–376; app-log-2 lines 19, 98.

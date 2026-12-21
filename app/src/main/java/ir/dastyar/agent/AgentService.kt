@@ -1668,6 +1668,8 @@ class AgentService : AccessibilityService() {
                         duplexMuted = false; duplex.reset(); continue
                     }
                     speaker.log("duplex: interrupt routed as next turn (${r.voicedMs}ms voiced)")
+                    // ۲.۳۲.۱۵: زمان‌سنج نوبت از همین حرف (app-log-2 خط 137: «end-of-speech→stt 13761ms» از پایان حرفِ نوبت قبل حساب شده بود)
+                    StageTiming.app.captureEnded(r.endSilenceMs); StageTiming.app.speech(r.pcm.size / 32L)
                     return r
                 }
                 DuplexMachine.Effect.DECIDE -> {

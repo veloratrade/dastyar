@@ -1,3 +1,20 @@
+# Velora — Handoff (2026-12-21, main = 2.32.11; PR #23 = 2.32.12; #24 = 2.32.13; #25 = 2.32.14; PR #26 = 2.32.15 vc105)
+
+> **۲.۳۲.۱۵ (vc105، شاخه‌ی `fix/v2.32.15` بر پایه‌ی ۲.۳۲.۱۴ `76f50b5`، PR #26 شامل #25/#24/#23) — merge فقط با تأیید صریح صاحب پروژه.**
+> از اولین آزمون گوشی ۲.۳۲.۱۴ (۱۲:۳۲–۱۲:۴۳) و تصمیم‌های صاحب پروژه (۱۲:۳۹–۱۲:۴۵): §62 پاک‌سازی متن در خود موتور، §63 رونوشت عقب‌مانده‌ی Live،
+> §64 هر اتصال Live یک جمله، §65 رونویسی دوم تماس، §66 یک سؤال و ۳۰ ثانیه گوش دادن بی‌صدا، §67 متن پیام = متن آماده‌شده، §68 بودجه‌ی ساخت سلام‌ها،
+> §69 خط مرحله‌های نوبت، §70 دستور محلی وقتی مدل‌ها ۵xx، §71–§74 تصمیم‌های باز (تایمر با صدای کوتاه، بی «ادامه بدم؟» بعد از لمس طولانی، حذف
+> «اعراب‌گذاری کامل»، میان‌بر هنگام گوش دادن)، §75 صفحه‌ی تازه‌ی «گوی ولورا»، §76 شنیدن (آستانه‌ی نگه‌داشت، مکث پایانی حرف کوتاه، پنجره‌ی دوم، NS).
+> جزئیات: `docs/specs/device-2.32.14-fixes.md`. **روی گوشی آزموده نشده.**
+
+| 2.32.15 | where |
+|---|---|
+| §62–§74, §76 | `Policy23215.kt`; callers `LiveTts.speak` (SpokenSink, LiveReuse, VerbatimCheck audioMs), `Policy2329.VerbatimCheck`, `Speaker` (logs, PrerenderBudget), `Overlay` (log), `AgentRunner` (CallVerify2, ModelDown, StageTiming.model), `AgentService` (ConfirmListen in listenYesNo, ShortVoiceLow in secDropped, ContinueOffer in stopAgent, timer on duplex interrupt), `ActionExecutor` (SendDraft/prepared), `FastWake.StageTiming` (TurnStages), `MainActivity` (ShortcutWhileListening, long-press stop), `Prefs.diacritics`/`SettingsModel` (§73), `VadGate(hold)`, `TurnTaking.EndOfSpeech` (Hangover), `AudioCapture.record` (ShortCapture, NsChoice) |
+| §75 | `OrbPicker.kt` (new sheet), `SettingsActivity.orbDialog`, `OrbArt.CIRCLE_FRAC/EMBLEM_CIRCLE_FRAC`, `skills/tools/orb_normalize/norm.py` |
+| Tests | `Policy23215Test` (16), `OrbPickerLayoutTest` (Robolectric, 3), `ScreenRenderTest.orbPickerBeforeAfter`, `SettingsModelTest` (56 items) |
+
+---
+
 # Velora — Handoff (2026-12-21, main = 2.32.11; PR #23 = 2.32.12 vc102; PR #24 = 2.32.13 vc103; PR #25 = 2.32.14 vc104)
 
 > **۲.۳۲.۱۴ (vc104، شاخه‌ی `fix/v2.32.14` بر پایه‌ی ۲.۳۲.۱۳) — merge فقط با تأیید صریح صاحب پروژه.** از اولین آزمون گوشی ۲.۳۲.۱۳ (۱۱:۲۹–۱۱:۳۲) و
