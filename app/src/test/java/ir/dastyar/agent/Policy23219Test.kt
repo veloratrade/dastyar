@@ -2,6 +2,7 @@ package ir.dastyar.agent
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import ir.dastyar.agent.CloudWins.D
 
 class Policy23219Test {
     private data class Row(
@@ -18,7 +19,6 @@ class Policy23219Test {
 
     /** §100 table: (cloud state, live text, on-device text, wake check, contaminated) → whose text is the turn's text */
     @Test fun cloudWinsTable() {
-        val D = CloudWins.D
         val rows = listOf(
             // run 50882550865 API 30: live final «تا چندی» for «ساعت چنده؟» — cloud must not be cancelled
             Row("short wrong live, cloud pending", false, false, null, live("تا چندی"), null, false, false, D.WAIT_CLOUD),
