@@ -92,6 +92,29 @@ object SherpaSpeaker {
         }
     }
 
+    /**
+     * ۲.۳۲.۱۷ §90: بردار صدای کل یک پنجره (بی انتخاب قاب گفتار با [SpeechSpan]) — برای «این صدای پیوسته مال صاحب گوشی است؟»
+     * روی پنجره‌ای که سطحش پیوسته است (حرف پیوسته یا آهنگ) قاب‌گزینی چیزی نمی‌ماند. frames = کل قاب‌های ۱۰ms.
+     */
+    @Synchronized fun embedWhole(ctx: Context, pcm: ShortArray): SpeakerEmbedder.Emb {
+        val t0 = System.currentTimeMillis()
+        val e = extractor(ctx) ?: return SpeakerEmbedder.Emb(null, 0, false, 0)
+        val frames = pcm.size / SpeechSpan.FRAME
+        if (pcm.size < 16000) return SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+        val f = FloatArray(pcm.size) { pcm[it] / 32768f }
+        return try {
+            val st = e.createStream()
+            try {
+                st.acceptWaveform(f, 16000); st.inputFinished()
+                if (!e.isReady(st)) SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+                else SpeakerEmbedder.Emb(e.compute(st), frames, true, System.currentTimeMillis() - t0)
+            } finally { try { st.release() } catch (_: Throwable) {} }
+        } catch (t: Throwable) {
+            AudioDiag.log("security", "CAM++ embed (whole window) failed: ${t.javaClass.simpleName}")
+            SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+        }
+    }
+
     /** دانلود یک‌باره‌ی مدل (پوشه‌ی موقت، بررسی اندازه و SHA-256، بعد جابه‌جایی) */
     suspend fun download(ctx: Context, progress: (Int) -> Unit) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val dest = file(ctx); dest.parentFile?.mkdirs()
@@ -411,6 +434,24 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (verdict != null) return TurnCheck(VoiceTrust.Evidence(verdict, Double.NaN, 0), null, null)
         val sc = SpeakerVerify.score(v!!, p)
         return TurnCheck(VoiceTrust.Evidence(SpeakerVerify.decide(sc, e.frames, p), sc, e.frames), null, v, guest.score(v))
+    }
+
+    /**
+     * ۲.۳۲.۱۷ §90 (BackgroundClose): صدای پیوسته‌ی یک پنجره‌ی ضبط (که سطحش «پس‌زمینه» به نظر می‌رسد) مال صاحب گوشی است؟
+     * فقط با قفل روشن و موتور CAM++ (مرزها روی توزیع CAM++ سنجیده شده‌اند)؛ وگرنه UNKNOWN (ضبط بسته نمی‌شود).
+     */
+    fun backgroundProbe(pcm: ByteArray): Pair<BackgroundClose.Voice, String> {
+        if (!lockOn()) return BackgroundClose.Voice.UNKNOWN to "owner lock off"
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (p.engine != SpkEngines.CAMPP) return BackgroundClose.Voice.UNKNOWN to "engine ${p.engine}"
+        val e = SherpaSpeaker.embedWhole(ctx, ReplayGuard.pcm16(pcm))
+        val v = e.vector ?: return BackgroundClose.Voice.UNKNOWN to if (!e.available) "engine unavailable" else "no vector"
+        val sc = SpeakerVerify.score(v, p)
+        val rej = SpeakerVerify.rejectThreshold(p)
+        val voice = BackgroundClose.voice(sc, pcm.size / 32L, rej, true)
+        val why = "score=${f2(sc)} reject=${f2(rej)} on the whole ${pcm.size / 32}ms window, ${e.ms}ms"
+        AudioDiag.log("owner-lock", "background check: ${voice.name.lowercase()} ($why)")
+        return voice to why
     }
 
     /**

@@ -404,8 +404,30 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
         painter.text(c, t, CX1, y + painter.dp(12f), painter.sp(12f), true, painter.cap, minX = X0); return y + painter.dp(24f)
     }
 
-    protected fun footer(c: Canvas, t: String) {
-        painter.text(c, t, W / 2, H - insetBottom - painter.dp(14f), painter.T_SMALL, false, Color.rgb(146, 138, 122), SettingsPainter.A.C)
+    /** ۲.۳۲.۱۷ §97: جای پانویس و پایین محتوا در آخرین کشیدن (برای تست «روی هم نیفتادن») */
+    val footerRect = RectF()
+    var contentBottomPx = 0f
+    /** طول اسکرول (۰ = صفحه جا می‌شود) — برای تست */
+    val contentHeightForTest get() = contentHeight
+    /** رندر/تست: اسکرول تا ته (بعد از یک بار کشیدن که طول محتوا معلوم شد) */
+    fun scrollToEndForTest() { scrollYf = max(0f, contentHeight - height); invalidate() }
+
+    /**
+     * پانویس (مثلاً «ولورا ۲.۳۲.۱۷، نسخه‌ی شخصی»). ۲.۳۲.۱۷ §97 (FooterPlace): جای ثابتش ته صفحه است مگر محتوا به آن برسد؛ آن‌وقت بعد از
+     * محتوا ([contentBottom]) با فاصله — هرگز روی کارت‌ها (صاحب پروژه ۱۴:۵۰: «شماره نسخه با متن‌ها روی هم افتاده»).
+     */
+    protected fun footer(c: Canvas, t: String, contentBottom: Float) {
+        val fixed = H - insetBottom - painter.dp(14f)
+        val y = FooterPlace.y(fixed, contentBottom, painter.dp(FOOTER_GAP_DP))
+        contentBottomPx = contentBottom
+        footerRect.set(painter.text(c, t, W / 2, y, painter.T_SMALL, false, Color.rgb(146, 138, 122), SettingsPainter.A.C, minX = X0, maxX = X1))
+        // پانویسی که پایین‌تر از جای ثابت رفت جزو طول اسکرول است
+        FooterPlace.contentHeight(y, fixed, insetBottom + painter.dp(14f)).takeIf { it > 0f }?.let { contentHeight = max(contentHeight, it) }
+    }
+
+    companion object {
+        /** فاصله‌ی مرکز پانویس از پایین محتوا (متن ۱۱sp ⇒ ≥ ۱۰dp فاصله‌ی خالی) */
+        const val FOOTER_GAP_DP = 22f
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); scrollYf = 0f }
@@ -465,7 +487,7 @@ class SettingsSectionView(ctx: Context, val section: SettingsCatalog.Section, va
         contentHeight = if (overflowPx > 0) y + insetBottom + P.dp(36f) else 0f
         val nn = SettingsState.needCount(sid, env)
         val dot = "، "
-        footer(c, "${FaDigits.toFa(section.items.size)} مورد" + (if (nn > 0) "$dot${FaDigits.toFa(nn)} مورد نیاز به دسترسی" else "") + (if (footerSample) "${dot}وضعیت‌ها نمونه‌اند" else ""))
+        footer(c, "${FaDigits.toFa(section.items.size)} مورد" + (if (nn > 0) "$dot${FaDigits.toFa(nn)} مورد نیاز به دسترسی" else "") + (if (footerSample) "${dot}وضعیت‌ها نمونه‌اند" else ""), y)
     }
 
     private fun row(c: Canvas, y: Float, rh: Float, item: SettingsCatalog.Item, first: Boolean) {
@@ -638,7 +660,7 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
         var y = appBar(c, "تنظیمات") { actions.back() } + P.dp(8f)
         y += summary(c, y) + P.dp(16f)
         y += search(c, y) + P.dp(8f)
-        if (query.isNotBlank()) { results(c, y); footer(c, footerText); return }
+        if (query.isNotBlank()) { footer(c, footerText, results(c, y)); return }
         val rh = P.dp(60f)
         for ((gi, g) in SettingsCatalog.HOME_GROUPS.withIndex()) {
             if (gi > 0) y += P.dp(8f)
@@ -661,7 +683,7 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
         }
         overflowPx = max(0f, y - limitY)
         contentHeight = if (overflowPx > 0) y + insetBottom + P.dp(36f) else 0f
-        footer(c, footerText)
+        footer(c, footerText, y)
     }
 
     private fun summary(c: Canvas, y: Float): Float {
@@ -704,13 +726,16 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
     }
 
     /** نتیجه‌های جستجو: همان ردیف‌های دوخطی (عنوان + «بخش › توضیح»)، تا جایی که جا شود */
-    private fun results(c: Canvas, y0: Float) {
+    /** @return پایین محتوای نتیجه‌ها (برای پانویس، §97) */
+    private fun results(c: Canvas, y0: Float): Float {
         val P = painter; var y = y0
         val hits0 = SettingsSearch.filter(query)
         y = caption(c, if (hits0.isEmpty()) "چیزی پیدا نشد" else "${FaDigits.toFa(hits0.size)} نتیجه", y)
-        if (hits0.isEmpty()) return
+        if (hits0.isEmpty()) return y
         val rh = P.dp(60f)
-        val fit = ((limitY - y) / rh).toInt().coerceAtLeast(1)
+        // ۲.۳۲.۱۷ §97: جای خط «و N مورد دیگر» کنار گذاشته می‌شود (قبلاً تا ۱۲dp مانده به ته صفحه، روی پانویس نسخه)
+        var fit = ((limitY - y) / rh).toInt().coerceAtLeast(1)
+        if (hits0.size > fit) fit = ((limitY - y - P.dp(28f)) / rh).toInt().coerceAtLeast(1)
         val shown = hits0.take(fit)
         P.card(c, RectF(X0, y, X1, y + rh * shown.size))
         for ((j, h) in shown.withIndex()) {
@@ -724,7 +749,8 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
             hit(RectF(X0, y, X1, y + rh), "${h.item.title}، در ${h.section.title}") { actions.openSection(h.section.id + "#" + h.item.id) }
             y += rh
         }
-        if (hits0.size > shown.size) P.text(c, "و ${FaDigits.toFa(hits0.size - shown.size)} مورد دیگر؛ دقیق‌تر بنویسید", CX1, y + P.dp(16f), P.T_SMALL, false, SettingsInk.SUB, minX = X0)
+        if (hits0.size > shown.size) { P.text(c, "و ${FaDigits.toFa(hits0.size - shown.size)} مورد دیگر؛ دقیق‌تر بنویسید", CX1, y + P.dp(16f), P.T_SMALL, false, SettingsInk.SUB, minX = X0); y += P.dp(26f) }
+        return y
     }
 }
 
@@ -798,10 +824,15 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
                 y += rh
             }
         }
-        val vy = H - insetBottom - P.dp(28f)
-        overflowPx = max(0f, y - (vy - P.dp(30f)))
+        // ۲.۳۲.۱۷ §97 (FooterPlace): خط نسخه جای ثابتش را دارد مگر ردیف‌ها به آن برسند (۲.۳۲.۱۶ ردیف «گفت‌وگوهای قبلی» اضافه شد)؛ آن‌وقت
+        // بعد از آخرین کارت و منو اسکرول می‌شود — هرگز روی «درباره‌ی ولورا»
+        val vyFixed = H - insetBottom - P.dp(28f)
+        val vy = FooterPlace.y(vyFixed, y + P.dp(22f), P.dp(30f))
+        overflowPx = max(0f, y - (vyFixed - P.dp(30f)))
+        contentHeight = FooterPlace.contentHeight(vy, vyFixed, insetBottom + P.dp(28f))
+        contentBottomPx = y
         P.hairline(c, gx0, gx1, vy - P.dp(22f))
-        P.text(c, "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی", PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C)
+        footerRect.set(P.text(c, "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی", PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C, minX = gx0, maxX = gx1))
         c.restore()
     }
 

@@ -183,6 +183,12 @@ class SttLatency(private val alpha: Double = 0.35) {
 
     @Synchronized fun samples(model: String): Int = count[model] ?: 0
 
+    /** ۲.۳۲.۱۷ §94: صدک ۷۵ زمان‌های اخیر این مدل (null = نمونه نیست) */
+    @Synchronized fun p75(model: String): Long? {
+        val w = window[model]?.map { it.first }?.sorted().orEmpty()
+        return if (w.isEmpty()) null else w[((w.size * 3) / 4).coerceAtMost(w.size - 1)]
+    }
+
     @Synchronized fun typical(model: String): Double? = if ((count[model] ?: 0) >= MIN_SAMPLES) ewma[model] else null
 
     /** ترتیب [plan]: سریع‌تر اول، فقط وقتی هر دو دست‌کم [MIN_SAMPLES] نمونه دارند و تفاوت معنادار است */
@@ -282,11 +288,15 @@ object ClipAudit {
      * یک نوبت گفت‌وگو. [bargeIn]: هم‌زمان با گفتن ولورا ضبط شد (صدای خودش در آن است) → کلش؛ [ownAudioMs]: میلی‌ثانیه‌های اول که پخش‌کننده‌ی
      * ولورا هنوز صدا داشت → از بعدش.
      */
-    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long, otherAudio: Boolean = false): Clip = when {
+    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long, otherAudio: Boolean = false,
+                /** ۲.۳۲.۱۷ §91 (TtsOverlap): ولورا تا این میلی‌ثانیه‌ی ضبط حرف زد (۰ = نه) */
+                ownSpeechUntilMs: Long = 0L): Clip = when {
         bargeIn -> Clip(totalBytes, true, "barge-in during Velora's own speech")
         // ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط: کل صدا آلوده. تا ۲.۳۲.۷ این را «unreliableAudio» از وضعیت کل گفت‌وگو (mediaFollowUp)
         // می‌گرفت، نه از همین ضبط: لاگ ۱۹:۲۲:۲۸ — پخش‌کننده مکث بود (ownPlaying=false) ولی امتیاز VERIFIED 0.50 «آلوده» شد
         otherAudio -> Clip(totalBytes, true, "other app's playback (no echo reference)")
+        // ۲.۳۲.۱۷ §91: سؤال/جواب خود ولورا وسط این ضبط — فقط بعد از پایانش سنجیده می‌شود (هرگز «فقط آهنگ خودش»)
+        ownSpeechUntilMs > 0 -> clip(totalBytes, (maxOf(ownSpeechUntilMs, ownAudioMs) + MARGIN_MS) * BYTES_PER_MS, "Velora's own speech until ${ownSpeechUntilMs}ms of this capture")
         ownAudioMs > 0 -> clip(totalBytes, (ownAudioMs + MARGIN_MS) * BYTES_PER_MS, "own playback in the first ${ownAudioMs}ms").copy(ownPlaybackOnly = true)
         else -> CLEAN
     }

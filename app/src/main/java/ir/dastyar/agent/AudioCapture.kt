@@ -46,6 +46,10 @@ object AudioCapture {
         @Volatile var otherAudio: Boolean = false
         /** ۲.۳۲.۱۶ §83 (BackgroundAudio): ضبط با صدای پیوسته‌ی پس‌زمینه (آهنگ/صدای دیگر) زود بسته شد؛ رونویسی و سنجش صدا نمی‌شود */
         @Volatile var background: Boolean = false
+        /** ۲.۳۲.۱۷ §90: سنجش صدای پنجره‌ی پس‌زمینه (برای لاگ کوتاه) */
+        @Volatile var backgroundWhy: String = ""
+        /** ۲.۳۲.۱۷ §91: میلی‌ثانیه‌ای از ابتدای این صدا که بعدش صدای خود ولورا (TTS) نیست؛ ۰ = هم‌پوشانی نبود */
+        @Volatile var ownSpeechUntilMs: Long = 0L
         /** ۲.۳۲.۲: هم‌زمان با گفتن ولورا ضبط شد (حرف وسط جواب) */
         val bargeIn get() = heardMsAtBarge >= 0 || spokenAtBarge.isNotBlank()
     }
@@ -70,6 +74,12 @@ object AudioCapture {
     }
 
     @Volatile private var bargeOpenFailLoggedAt = 0L
+
+    /**
+     * ۲.۳۲.۱۷ §90 (BackgroundClose): سنجش صدای صاحب گوشی روی پنجره‌ی «شاید پس‌زمینه» (کل پنجره)؛ AgentService تنظیمش می‌کند.
+     * null = سنجش در دسترس نیست ⇒ ضبط بسته نمی‌شود.
+     */
+    @Volatile var backgroundProbe: ((ByteArray) -> Pair<BackgroundClose.Voice, String>)? = null
 
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
@@ -113,14 +123,12 @@ object AudioCapture {
             var idx = 0
             while (idx < plan.sources.size) {
                 val src = plan.sources[idx]
-                val effects = !(plan.ownAec && src != MicPolicy.VOICE_COMMUNICATION)
+                // ۲.۳۲.۱۷ §96 (CaptureProfile): یک نمایه برای همه‌ی نوبت‌ها — AEC گوشی (جز وقتی AEC خود ولورا کار می‌کند)، NS و AGC گوشی خاموش
+                // (line 30 ns=true در برابر ns=false بقیه؛ §76 NsChoice کنار رفت). بلندی با بهره‌ی نرم‌افزاری پیش از رونویسی (SoftAgc / StreamGain).
+                val fx = CaptureProfile.forTurn(src == MicPolicy.VOICE_COMMUNICATION, plan.ownAec)
                 // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست اپ دیگری است؛ یک بار دیگر صبر و تلاش
-                // ۲.۳۲.۱۵ §76 (NsChoice): کاهش نویز فقط وقتی اتاق نوبت قبل پرنویز بود
-                val priorN = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
-                val ns = NsChoice.ns(effects, priorN)
-                if (effects && !ns) AudioDiag.log("turn", "quiet room (prior noise ${priorN.toInt()} < ${NsChoice.QUIET_FLOOR.toInt()}) → platform NS off (§76)")
-                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
-                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns) }
+                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec)
+                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec) }
                 if (mic == null) { AudioDiag.log("turn", "${MicPolicy.name(src)} would not open"); idx++; continue }
                 AudioDiag.micSource = mic.describe()
                 try { DastyarApp.app.speaker.log("capture: ${mic.describe()} ownPlaying=$ownPlaying otherAudible=$otherAudible") } catch (_: Throwable) {}
@@ -144,7 +152,7 @@ object AudioCapture {
                 val r0 = a.result
                 if (r0 != null && !r0.background && endSilenceMs < 0 && ShortCapture.extend(r0.voicedMs, false, ownPlaying)) {
                     AudioDiag.log("turn", "only ${r0.voicedMs}ms voiced → listening ${ShortCapture.EXTRA_WAIT_MS}ms more before transcription (§76)")
-                    val mic2 = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
+                    val mic2 = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec)
                     val b = if (mic2 == null) null else try { captureWith(mic2, plan, ShortCapture.EXTRA_WAIT_MS, endSilenceMs, onLevel, {}, false, ownPlaying) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } finally { mic2.release() }
                     val r1 = b?.result
                     if (r1 != null) {
@@ -179,6 +187,9 @@ object AudioCapture {
         // ۲.۳۲.۱۶ §83: صدای پیوسته‌ی پس‌زمینه (آهنگ، تلویزیون) بعد از شروع «حرف»
         val bg = BackgroundAudio()
         var background = false
+        // ۲.۳۲.۱۷ §90: سطح «شاید پس‌زمینه» فقط با سنجش صدای همان پنجره ضبط را می‌بندد
+        val bgResult = java.util.concurrent.atomic.AtomicReference<Pair<BackgroundClose.Voice, String>?>(null)
+        var bgProbing = false; var bgProbeAt = 0L; var bgCleared = false; var bgLevelWhy = ""; var bgWhy = ""
         val buf = ShortArray(frame)
         // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود؛
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
@@ -299,8 +310,31 @@ object AudioCapture {
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
                     if (pausedThr == 0.0 && playbackEnd != null && playbackEnd.feed(rms, loudNow, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
-                    if (pausedThr == 0.0 && !ownPlayingAtStart && bg.feed(rms, gate.noise)) {
-                        background = true; endReason = "background audio (${bg.why()})"; break
+                    if (pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && !bgProbing && bg.feed(rms, gate.noise)) {
+                        bgLevelWhy = bg.why()
+                        val probe = backgroundProbe
+                        if (probe == null) {
+                            bgCleared = true; bgWhy = "no voice check available → kept listening"
+                            AudioDiag.log("turn", "background-like level ($bgLevelWhy) but no voice check available → keep listening (§90)")
+                        } else {
+                            val all = out.toByteArray()
+                            val win = all.copyOfRange(maxOf(0, all.size - BackgroundAudio.WINDOW_MS * 32), all.size)
+                            bgProbing = true; bgProbeAt = elapsed; bgResult.set(null)
+                            Thread { bgResult.set(try { probe(win) } catch (t: Throwable) { BackgroundClose.Voice.UNKNOWN to "check failed (${t.javaClass.simpleName})" }) }.apply { name = "bg-voice-check" }.start()
+                        }
+                    }
+                    if (bgProbing) {
+                        val r = bgResult.get()
+                        if (r != null || elapsed - bgProbeAt > BackgroundClose.PROBE_TIMEOUT_MS) {
+                            bgProbing = false
+                            val v = r?.first ?: BackgroundClose.Voice.UNKNOWN
+                            bgWhy = "${v.name.lowercase()} (${r?.second ?: "voice check not ready in ${BackgroundClose.PROBE_TIMEOUT_MS}ms"})"
+                            if (BackgroundClose.decide(true, v) == BackgroundClose.D.CLOSE) {
+                                background = true; endReason = "background audio ($bgLevelWhy; voice: $bgWhy)"; break
+                            }
+                            bgCleared = true
+                            AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check says $bgWhy → keep listening, not checked again in this capture (§90)")
+                        }
                     }
                     if (eos != null) { if (eos.feed(loudNow, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }
                     else {
@@ -327,7 +361,7 @@ object AudioCapture {
             "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
         val endWait = if (endReason == "silence") silenceMs.coerceAtLeast(eos?.silenceMs?.toLong() ?: 0L) else 0L
         Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr).also {
-            it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait
+            it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
             it.background = background
             if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")
         }, false)
