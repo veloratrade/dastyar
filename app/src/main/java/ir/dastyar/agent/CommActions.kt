@@ -100,6 +100,34 @@ class CommActions(private val service: AgentService) {
         names.map { (lk, n) -> ContactMatch.Contact(n, lk, nick[lk].orEmpty(), rel[lk].orEmpty()) } to nums
     }
 
+    // ۲.۳۲.۱۲ §35 (ContactCache): فهرست مخاطب‌ها یک بار خوانده و تا تغییر مخاطبین (ContentObserver) یا ContactCache.TTL_MS دوباره استفاده می‌شود
+    @Volatile private var snapshot: Pair<List<ContactMatch.Contact>, Map<String, List<Num>>>? = null
+    @Volatile private var snapshotAt = 0L
+    @Volatile private var contactsChangedAt = 0L
+    @Volatile private var lastSnapshotCached = false
+    @Volatile private var observing = false
+    private fun observeContacts() {
+        if (observing) return
+        observing = true
+        try {
+            service.contentResolver.registerContentObserver(ContactsContract.Contacts.CONTENT_URI, true,
+                object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) { contactsChangedAt = System.currentTimeMillis() }
+                })
+        } catch (_: Exception) { observing = false }
+    }
+    private suspend fun contactsSnapshot(): Pair<List<ContactMatch.Contact>, Map<String, List<Num>>> {
+        observeContacts()
+        val now = System.currentTimeMillis()
+        snapshot?.takeIf { ContactCache.fresh(snapshotAt, now, contactsChangedAt) }?.let { lastSnapshotCached = true; return it }
+        lastSnapshotCached = false
+        val s = allContacts()
+        if (s.first.isNotEmpty()) { snapshot = s; snapshotAt = System.currentTimeMillis() }
+        return s
+    }
+    /** ۲.۳۲.۱۲: گرم کردن فهرست مخاطب‌ها وقتی دستور تماس/پیام شنیده شد (پیش از قفل صدا و مسیر محلی) */
+    suspend fun prewarmContacts() { if (HelperActivity.has(service, Manifest.permission.READ_CONTACTS)) try { contactsSnapshot() } catch (_: Exception) {} }
+
     /** ۲.۲۹.۱: مخاطبی که شماره‌اش همین الان از «یادگرفته» انتخاب شد (اگر کاربر تأیید را رد کرد، ترجیح پاک می‌شود و بار بعد پرسیده می‌شود) */
     @Volatile private var autoPicked: String? = null
 
@@ -107,18 +135,44 @@ class CommActions(private val service: AgentService) {
     @Volatile var lastMatch: CallConfirm.Match = CallConfirm.Match.FUZZY
         private set
 
+    /**
+     * ۲.۳۲.۱۲ §34 (TurnNames): آیا [who] به مخاطبی می‌رسد؟ (بی اثر جانبی؛ برای سنجیدن اسم در رونویسی‌های دیگر همین نوبت)
+     */
+    suspend fun probe(who: String): TurnNames.Cand {
+        if (who.isBlank() || PhoneUtil.looksLikeNumber(who)) return TurnNames.Cand(who, TurnNames.Hit.NONE)
+        if (!HelperActivity.has(service, Manifest.permission.READ_CONTACTS)) return TurnNames.Cand(who, TurnNames.Hit.NONE)
+        val (contacts, _) = contactsSnapshot()
+        val m = ContactMatch.rank(who, contacts, null)
+        return when (m.kind) {
+            ContactMatch.Kind.STRONG -> TurnNames.Cand(who, TurnNames.Hit.STRONG, m.best!!.c.lookupKey)
+            ContactMatch.Kind.CANDIDATES -> TurnNames.Cand(who, TurnNames.Hit.WEAK, m.ranked.joinToString("|") { it.c.lookupKey })
+            ContactMatch.Kind.NONE -> TurnNames.Cand(who, TurnNames.Hit.NONE)
+        }
+    }
+
+    /** ۲.۳۲.۱۲ §34: اسم از رونویسی دیگر همین نوبت آمد ⇒ تطبیق «قطعی» حساب نمی‌شود (یک سؤال §28)؛ یک بار مصرف */
+    @Volatile var nextUncertain = false
+
     /** شماره را پیدا می‌کند. خروجی: شماره، یا پیامی برای مدل (چندتایی/نامزدها/پیدا نشد/اجازه). */
     internal suspend fun resolve(who: String, choice: Int): Pair<Num?, String?> {
+        val r = resolveInner(who, choice)
+        if (nextUncertain) { nextUncertain = false; if (r.first != null && lastMatch == CallConfirm.Match.EXACT) { lastMatch = CallConfirm.Match.FUZZY; AudioDiag.log("call", "stage=resolve name from another transcript of the turn → uncertain (one question)") } }
+        return r
+    }
+
+    private suspend fun resolveInner(who: String, choice: Int): Pair<Num?, String?> {
         autoPicked = null
         lastMatch = CallConfirm.Match.FUZZY
         if (PhoneUtil.looksLikeNumber(who)) { lastMatch = CallConfirm.Match.NUMBER; return Num(who, PhoneUtil.clean(who), "") to null }
         if (!HelperActivity.ensure(service, "ولورا برای پیدا کردن مخاطب به اجازه‌ی مخاطبین نیاز دارد", Manifest.permission.READ_CONTACTS))
             return null to "NEED_PERMISSION: اجازه‌ی مخاطبین داده نشد. یا با ask_user شماره را بپرس، یا اپ مخاطبین/تلفن را باز کن و دستی پیدا کن."
         // ۲.۲۸.۱: اسم گفتاری/نسبت/نام مستعار یادگرفته (ContactMatch)؛ «اسم دقیق را بگو» دیگر نه
-        val (contacts, byKey) = allContacts()
+        val tq = System.currentTimeMillis()
+        val (contacts, byKey) = contactsSnapshot()
+        val tr = System.currentTimeMillis()
         val alias = ContactAliases.find(service.prefs.contactAliases, who)?.takeIf { a -> byKey.containsKey(a.lookupKey) }
         val m = ContactMatch.rank(who, contacts, alias?.lookupKey)
-        AudioDiag.log("call", "resolve ${m.describe()} rel=${Relation.of(who)?.name?.lowercase() ?: "-"} contacts=${contacts.size}")
+        AudioDiag.log("call", "resolve ${m.describe()} rel=${Relation.of(who)?.name?.lowercase() ?: "-"} contacts=${contacts.size} read=${tr - tq}ms${if (lastSnapshotCached) " (cached)" else ""} rank=${System.currentTimeMillis() - tr}ms")
         val list: List<Num> = when (m.kind) {
             ContactMatch.Kind.NONE -> lookup(who)
             ContactMatch.Kind.STRONG -> byKey[m.best!!.c.lookupKey].orEmpty()
@@ -319,9 +373,17 @@ class CommActions(private val service: AgentService) {
     private suspend fun askSim(q: Pair<String, String>, sims: List<SimChoice.Sim>, combined: Boolean): SimAsk {
         var question = q
         for (attempt in 0..1) {
-            val ans = service.askOnce(question.first, question.second) ?: run { AudioDiag.log("call", "stage=sim answer=none (attempt ${attempt + 1})"); return SimAsk.Unanswered }
-            val d = SimAnswer.decide(ans, sims.map { it.carrier }.filter { it.isNotBlank() })
-            val sim = (d as? SimAnswer.R.Pick)?.let { SimChoice.resolve(it.ref, sims) }
+            val readings = service.askOnceAll(question.first, question.second)
+            if (readings.isEmpty()) { AudioDiag.log("call", "stage=sim answer=none (attempt ${attempt + 1})"); return SimAsk.Unanswered }
+            val ans = readings.first()
+            val carriers = sims.map { it.carrier }.filter { it.isNotBlank() }
+            // ۲.۳۲.۱۳ §41: جواب از همه‌ی رونویسی‌های همان صدا؛ دقیقاً یک سیمِ روشن ⇒ بی سؤال دوباره. لغو فقط از رونویسی اصلی.
+            val first = SimAnswer.decide(ans, carriers)
+            fun slotOf(r: SimAnswer.R) = (r as? SimAnswer.R.Pick)?.let { SimChoice.resolve(it.ref, sims) }?.slot
+            val picked = OneAnswer.pick(slotOf(first), readings.drop(1).map { slotOf(SimAnswer.decide(it, carriers)) })
+            val d = first
+            val sim = if (d is SimAnswer.R.Cancel) null else picked?.let { sl -> sims.firstOrNull { it.slot == sl } }
+            if (sim != null && first !is SimAnswer.R.Pick) AudioDiag.log("call", "stage=sim answer from another reading of the same audio (${readings.size} readings)")
             AudioDiag.log("call", "stage=sim answer=${when { sim != null -> "slot${sim.slot}"; d is SimAnswer.R.Cancel -> "cancel"; else -> "unclear" }} (attempt ${attempt + 1}, ${ans.length} chars)")
             if (sim != null) return SimAsk.Picked(sim)
             if (d is SimAnswer.R.Cancel) return SimAsk.Cancelled
@@ -394,7 +456,9 @@ class CommActions(private val service: AgentService) {
             ?: return "خطا: اپی برای ${if (whatsapp) "واتساپ" else "پیامک"} پیدا نشد."
         val label = if (num.type.isNotBlank()) "${num.name} (${num.type})" else num.number
         // ۲.۳۲.۱۱ §20 (همان قانون تماس، تأیید صاحب پروژه): گیرنده‌ی قطعی + متن + صدای ≥ مرز حساس ⇒ بی سؤال؛ متن روی صفحه نشان داده می‌شود
-        val direct = (lastMatch == CallConfirm.Match.EXACT || lastMatch == CallConfirm.Match.PICKED) && service.security.voiceOkFor("send_message")
+        // ۲.۳۲.۱۲ §28: همان یک نقطه‌ی تصمیم برای همه‌ی ابزارها (ConfirmPolicy)
+        val direct = ConfirmPolicy.decide(ConfirmPolicy.In(SafetyGuard.Risk.SEND_MESSAGE,
+            targetCertain = lastMatch == CallConfirm.Match.EXACT || lastMatch == CallConfirm.Match.PICKED, voiceOk = service.security.voiceOkFor("send_message"))) == ConfirmPolicy.D.RUN
         AudioDiag.log("message", "stage=plan ${if (direct) "SEND_NOW" else "CONFIRM"} (match=${lastMatch.name.lowercase()})")
         if (direct) service.notifyStep("پیام به ${num.name}: «${text.take(140)}»")
         else if (!confirm(SafetyGuard.Risk.SEND_MESSAGE, ConfirmScope.draftTarget(text), "پیام به $label:\n«$text»", "پیامِ «${text.take(80)}» رو بَرایِ ${num.name} بِفرِستَم؟")) return ActionExecutor.REJECTED
@@ -429,7 +493,11 @@ class CommActions(private val service: AgentService) {
             val r = placeCall(num.number, 0, always, guard, interactive, labelOverride ?: num.name, account, simRef)
             return "SMART_CALL_UNAVAILABLE: $why. به‌جایش تماس عادی: $r\nبه کاربر صادقانه بگو ولورا این بار نمی‌تواند خودش حرف بزند (دلیل بالا) و خودش باید صحبت کند. هرگز نگو ولورا دارد حرف می‌زند. place_call را دوباره نزن؛ تماس گرفته شده."
         }
-        if (!confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
+        // ۲.۳۲.۱۲ §28: مخاطب قطعی + هدف گفته‌شده‌ی خود کاربر + صدای کافی ⇒ بی «زنگ بزنم و بپرسم؟»
+        val smartPlan = if (!interactive) ConfirmPolicy.D.ASK_ONE else ConfirmPolicy.decide(ConfirmPolicy.In(SafetyGuard.Risk.CALL,
+            targetCertain = lastMatch == CallConfirm.Match.EXACT || lastMatch == CallConfirm.Match.PICKED, voiceOk = service.security.voiceOkFor("smart_call")))
+        AudioDiag.log("call", "stage=plan smart ${smartPlan.name} (match=${lastMatch.name.lowercase()})")
+        if (smartPlan == ConfirmPolicy.D.ASK_ONE && !confirm(SafetyGuard.Risk.CALL, "smartcall:$intl|" + goal.take(80), "ولورا به $label زنگ بزند و خودش بگوید/بپرسد:\n«${goal.take(140)}»\n(اول تماس می‌گوید دستیار هوش مصنوعی است؛ صدا ضبط نمی‌شود)",
                 "بِه ${num.name} زَنگ بِزَنَم و خودَم بِپُرسَم؟")) { ready.client.close(); return ActionExecutor.REJECTED }
         val r = ir.dastyar.agent.calls.SmartCall.start(service, ready, num.name, goal) { placeCall(num.number, 0, always, guard, interactive, labelOverride ?: num.name, account, simRef) }
         if (!r.startsWith(FinishGate.VERIFIED)) return r

@@ -14,10 +14,12 @@ object FaText {
         s.lowercase().replace('ي', 'ی').replace('ى', 'ی').replace('ك', 'ک').replace('ۀ', 'ه').replace('أ', 'ا').replace('إ', 'ا'), "")
 
     /** نیم‌فاصله = فاصله (برای جست‌وجوی کلمه‌ها در برچسب‌ها) */
-    fun norm(s: String): String = base(s).replace("\u200c", " ").replace(Regex("\\s+"), " ").trim()
+    /** ۲.۳۲.۱۲ §35: یک بار ساخته می‌شود (هر norm یک Regex تازه می‌ساخت) */
+    private val ws = Regex("\\s+")
+    fun norm(s: String): String = base(s).replace("\u200c", " ").replace(ws, " ").trim()
 
     /** نیم‌فاصله حذف («علی‌رضا» = «علیرضا») */
-    fun normJoined(s: String): String = base(s).replace("\u200c", "").replace(Regex("\\s+"), " ").trim()
+    fun normJoined(s: String): String = base(s).replace("\u200c", "").replace(ws, " ").trim()
 
     fun stripBidi(s: String): String = bidi.replace(s, "")
 }

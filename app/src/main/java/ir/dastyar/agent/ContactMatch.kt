@@ -30,7 +30,10 @@ object ContactMatch {
     private val suffixes = listOf("مون", "مو", "تو", "شو", "م", "ت", "ش", "و", "ی")
 
     /** شکل پایه‌ی یک اسم: حروف یکسان، بی اعراب، بی نیم‌فاصله، کوچک */
-    fun base(s: String): String = digits(FaText.norm(s)).lowercase().replace('آ', 'ا').replace('ة', 'ه').replace(Regex("[^\\p{L}\\p{N} ]"), " ").replace(Regex("\\s+"), " ").trim()
+    // ۲.۳۲.۱۲ §35: regexها یک بار ساخته می‌شوند (قبلاً هر فراخوانی base دو Regex تازه می‌ساخت؛ resolve با ۸۱۷ مخاطب ۲٫۷–۴٫۶ ثانیه)
+    private val nonWord = Regex("[^\\p{L}\\p{N} ]")
+    private val spaces = Regex("\\s+")
+    fun base(s: String): String = digits(FaText.norm(s)).lowercase().replace('آ', 'ا').replace('ة', 'ه').replace(nonWord, " ").replace(spaces, " ").trim()
 
     /** ارقام فارسی/عربی → لاتین («علی ۲» = «علی 2») */
     fun digits(s: String): String = buildString(s.length) { for (ch in s) append(when (ch) { in '۰'..'۹' -> '0' + (ch - '۰'); in '٠'..'٩' -> '0' + (ch - '٠'); else -> ch }) }

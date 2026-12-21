@@ -100,7 +100,7 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
-          for f in out/main_screen.png out/chat_screen.png out/main_listening.png out/personalize.png out/chat_rose.png out/main_typing.png out/main_listening_orb.png out/settings_main.png out/settings_ai.png out/settings_voice.png out/settings_look.png out/settings_perm.png out/settings_call.png out/settings_bell.png out/settings_lock.png out/settings_info.png out/drawer_menu.png; do
+          for f in out/main_screen.png out/chat_screen.png out/main_listening.png out/personalize.png out/chat_rose.png out/main_typing.png out/main_listening_orb.png out/settings_main.png out/settings_ai.png out/settings_voice.png out/settings_look.png out/settings_perm.png out/settings_call.png out/settings_bell.png out/settings_lock.png out/settings_info.png out/drawer_menu.png out/orb_picker_before.png out/orb_picker_after.png out/orb_picker_after_bottom.png; do
             [ -s "$f" ] || { echo "::error::$f was not rendered"; exit 1; }
           done
       - name: Upload test report on failure
@@ -132,5 +132,8 @@ jobs:
             out/settings_lock.png
             out/settings_info.png
             out/drawer_menu.png
+            out/orb_picker_before.png
+            out/orb_picker_after.png
+            out/orb_picker_after_bottom.png
           if-no-files-found: error
           retention-days: 14

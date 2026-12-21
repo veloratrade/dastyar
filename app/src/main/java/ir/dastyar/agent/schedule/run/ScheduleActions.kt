@@ -56,6 +56,9 @@ class ScheduleActions(private val service: AgentService) {
         const val FAILED_SAVE = "FAILED_SAVE"
     }
 
+    /** ۲.۳۲.۱۲ §28: مخاطبِ همین زمان‌بندی دقیقاً یکی بود (اسم دقیق یا انتخاب کاربر)؛ شماره‌ی خام قطعی نیست */
+    private fun targetCertain(): Boolean = service.actions.comm.lastMatch.let { it == ir.dastyar.agent.CallConfirm.Match.EXACT || it == ir.dastyar.agent.CallConfirm.Match.PICKED }
+
     suspend fun schedule(call: CallIntent.Call, at: TimeExprFa.Result.At, choice: Int, actor: Actor, source: String,
                          simRef: ir.dastyar.agent.SimChoice.Ref? = null, simPicked: ir.dastyar.agent.SimChoice.Sim? = null): String {
         val now = LocalDateTime.now()
@@ -99,7 +102,12 @@ class ScheduleActions(private val service: AgentService) {
         val draft = TaskPlanner.draft(call, params, at, zone, exact, actor, source)
         val simWarn = sim == null && PermissionProbe.sim(ctx) == SimPolicy.Verdict.NEEDS_USER
         val card = TaskPlanner.card(draft, at.at, now, simWarn)
-        val ok = service.overlay.askConfirmation(card.text, card.speech, SafetyGuard.Risk.CALL, card.desc, card.detail)
+        // ۲.۳۲.۱۲ §28 (ConfirmPolicy): مخاطب قطعی + زمان معلوم + صدای کافی ⇒ بی سؤال (متن کار روی صفحه)؛ وگرنه یک سؤال گفتاری
+        val plan = ir.dastyar.agent.ConfirmPolicy.decide(ir.dastyar.agent.ConfirmPolicy.In(SafetyGuard.Risk.CALL,
+            targetCertain = targetCertain(), voiceOk = service.security.voiceOkFor("schedule_task")))
+        Schedule.log("confirm policy=${plan.name} op=call")
+        if (plan == ir.dastyar.agent.ConfirmPolicy.D.RUN) service.notifyStep(card.text.take(160))
+        val ok = plan == ir.dastyar.agent.ConfirmPolicy.D.RUN || service.overlay.askConfirmation(card.text, card.speech, SafetyGuard.Risk.CALL, card.desc, card.detail)
         if (!ok) { Schedule.log("confirm card rejected"); return ActionExecutor.REJECTED }
         // ۲.۲۸.۱: فقط بعد از ذخیره + آلارم + بازخوانی «زمان‌بندی کردم» گفته می‌شود
         val repo = Schedule.repo(ctx)
@@ -204,7 +212,12 @@ class ScheduleActions(private val service: AgentService) {
         // کارت تأیید: پیامک/واتساپ همیشه (متن + گیرنده + زمان)؛ تأییدهای قبلی اثری ندارند
         if (op.hasContact) {
             val card = ir.dastyar.agent.schedule.TaskTexts.card(draft, at.at, now, spec.intervalRaised)
-            val ok = service.overlay.askConfirmation(card.text, card.speech, SafetyGuard.Risk.SEND_MESSAGE, card.desc, card.detail)
+            // ۲.۳۲.۱۲ §28: گیرنده‌ی قطعی + متن و زمانِ گفته‌شده + صدای کافی ⇒ بی سؤال؛ وگرنه یک سؤال گفتاری
+            val plan = ir.dastyar.agent.ConfirmPolicy.decide(ir.dastyar.agent.ConfirmPolicy.In(SafetyGuard.Risk.SEND_MESSAGE,
+                targetCertain = targetCertain(), paramsCertain = spec.text.isNotBlank(), voiceOk = service.security.voiceOkFor("schedule_task")))
+            Schedule.log("confirm policy=${plan.name} op=$op")
+            if (plan == ir.dastyar.agent.ConfirmPolicy.D.RUN) service.notifyStep(card.text.take(160))
+            val ok = plan == ir.dastyar.agent.ConfirmPolicy.D.RUN || service.overlay.askConfirmation(card.text, card.speech, SafetyGuard.Risk.SEND_MESSAGE, card.desc, card.detail)
             if (!ok) { Schedule.log("confirm card rejected op=$op"); return ActionExecutor.REJECTED }
         }
         if (op == ir.dastyar.agent.schedule.OpType.TELEGRAM) return telegramNow(tgPkg!!, params, draft, at, now)

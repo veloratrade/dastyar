@@ -145,8 +145,8 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "ai.shot" -> prefs.sendScreenshot = b
             "ai.narrate" -> prefs.narrateWork = b
             "ai.natural" -> { prefs.naturalTalk = b; AudioDiag.log("settings", "naturalTalk=$b") }
+            "info.turns" -> { prefs.logTurnText = b; AudioDiag.log("settings", "logTurnText=$b") }
             "voice.speak" -> prefs.speakReplies = b
-            "voice.dia" -> prefs.diacritics = b
             "voice.wake" -> toggleWake(b)
             "voice.off" -> prefs.wakeScreenOff = b
             "voice.verify" -> prefs.wakeVerify = b
@@ -303,12 +303,18 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
         enableWake { refresh() }
     }
 
+    /** ۲.۳۲.۱۵ §75: برگه‌ی تمام‌قد تازه‌ی «گوی ولورا» (OrbPicker)؛ منطق انتخاب همان OrbArt.select/setTint */
     private fun orbDialog() {
-        orbTiles.clear(); tintViews.clear()
-        val card = buildOrbPicker()
-        AlertDialog.Builder(this).setTitle("گوی ولورا")
-            .setView(ScrollView(this).apply { addView(card) })
-            .setPositiveButton("بستن") { _, _ -> refresh() }.setOnDismissListener { refresh() }.show()
+        val dlg = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        var h: OrbPicker.Handle? = null
+        h = OrbPicker.build(this, prefs.orbStyle, prefs.orbTint(prefs.orbStyle), object : OrbPicker.Callbacks {
+            override fun pickOrb(id: String) { OrbArt.select(id); h?.repaint?.invoke(id, prefs.orbTint(id)) }
+            override fun pickTint(id: String) { OrbArt.setTint(prefs.orbStyle, id); h?.repaint?.invoke(prefs.orbStyle, id) }
+            override fun close() { dlg.dismiss() }
+        })
+        dlg.setContentView(h!!.root)
+        dlg.setOnDismissListener { refresh() }
+        dlg.show()
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
@@ -481,6 +487,7 @@ object SettingsEnvReader {
         return SettingsEnv(
             hasKey = p.apiKey.isNotBlank(), model = p.model, quickModel = p.quickModel, thinking = p.thinking,
             proxy = if (p.baseUrl == Prefs.DEFAULT_BASE_URL) "" else p.baseUrl,
+            turnLog = p.logTurnText,
             backgroundTasks = p.backgroundTasks, screenshot = p.sendScreenshot, narrate = p.narrateWork, maxSteps = p.maxSteps, natural = p.naturalTalk,
             orbId = p.orbStyle, speak = p.speakReplies, femaleVoice = Prefs.isFemale(p.ttsVoice), diacritics = p.diacritics,
             wakeOn = p.wakeEnabled, wakePhrase = p.wakePhrase, wakeScreenOff = p.wakeScreenOff, wakeSens = p.wakeSensitivity, wakeVerify = p.wakeVerify,

@@ -35,6 +35,29 @@ class ChatStore(private val prefs: Prefs) {
 
     fun clear() { items.clear(); save(); listeners.toList().forEach { it() } }
 
+    /**
+     * ۲.۳۲.۱۴ §56: «گفت‌وگوی جدید» = رشته‌ی دیدنی تازه؛ پیام‌های همین رشته بایگانی می‌شوند (ChatArchive، محدود) و ولورا بعداً می‌تواند
+     * با اشاره‌ی کاربر به گذشته («یادته…») آن‌ها را بخواند. هیچ صدایی ذخیره نمی‌شود (فقط متن).
+     */
+    @Synchronized
+    fun newThread() {
+        val cur = items.map { ChatArchive.Msg(it.role, it.text, it.time) }
+        prefs.chatArchiveJson = encodeArchive(ChatArchive.archive(archived(), cur, System.currentTimeMillis()))
+        clear()
+    }
+
+    fun archived(): List<ChatArchive.Thread> = try {
+        val arr = JSONArray(prefs.chatArchiveJson)
+        (0 until arr.length()).map { i ->
+            val o = arr.getJSONObject(i); val ms = o.getJSONArray("m")
+            ChatArchive.Thread(o.optLong("e"), (0 until ms.length()).map { j -> ms.getJSONObject(j).let { m -> ChatArchive.Msg(m.getString("r"), m.getString("t"), m.optLong("ts")) } })
+        }
+    } catch (_: Exception) { emptyList() }
+
+    private fun encodeArchive(ts: List<ChatArchive.Thread>): String = JSONArray().also { a ->
+        ts.forEach { t -> a.put(JSONObject().put("e", t.endedAt).put("m", JSONArray().also { m -> t.msgs.forEach { x -> m.put(JSONObject().put("r", x.role).put("t", x.text).put("ts", x.time)) } })) }
+    }.toString()
+
     private fun save() {
         val arr = JSONArray()
         items.forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text).put("ts", it.time)) }

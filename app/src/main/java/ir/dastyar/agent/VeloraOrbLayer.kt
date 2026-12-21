@@ -210,9 +210,31 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
     }
 
     private var downIn = false
+    private var downAt = 0L
+    private var maxPointers = 1
+    private var maxMajorDp = 0f
+    private var maxSize = 0f
+    private var longFired = false
+    private val longPress = Runnable {
+        if (!downIn || longFired) return@Runnable
+        longFired = true
+        onOrbGesture?.invoke(System.currentTimeMillis() - downAt, maxPointers, maxMajorDp, maxSize)
+    }
     /**
-     * ۲.۲۹.۳: لمس بیرون دایره دیگر بلعیده نمی‌شود: گفت‌وگو بسته می‌شود (اُرب برمی‌گردد) **و** همان لمس به دکمه‌ی زیر پرده
-     * (چرخ‌دنده، گفت‌وگوها، کارت‌ها، میان‌برها) می‌رسد. ۲.۲۹.۲ اولین لمس را فقط برای بستن مصرف می‌کرد ← «دکمه کار نمی‌کند».
+     * ۲.۳۲.۱۲ §30 (OrbTouch): لمس اُرب با مدت، تعداد انگشت و اندازه‌ی سطح لمس؛ تصمیم فقط در [OrbTouch.decide] (MainActivity).
+     * لمس طولانی همان لحظه‌ی رسیدن به [OrbTouch.LONG_MS] (انگشت هنوز روی اُرب) گزارش می‌شود؛ لمس کوتاه با بلند شدن انگشت.
+     */
+    var onOrbGesture: ((downMs: Long, pointers: Int, touchMajorDp: Float, size: Float) -> Unit)? = null
+
+    private fun noteTouch(ev: MotionEvent) {
+        maxPointers = maxOf(maxPointers, ev.pointerCount)
+        val dpx = resources.displayMetrics.density.coerceAtLeast(0.5f)
+        for (i in 0 until ev.pointerCount) { maxMajorDp = maxOf(maxMajorDp, ev.getTouchMajor(i) / dpx); maxSize = maxOf(maxSize, ev.getSize(i)) }
+    }
+
+    /**
+     * ۲.۲۹.۳: لمس بیرون دایره بلعیده نمی‌شد و به دکمه‌ی زیر پرده می‌رسید (۲.۳۲.۱۴ §46: دیگر نمی‌رسد). ۲.۳۲.۱۲ §30: لمس بیرون دایره دیگر گفت‌وگو را نمی‌بندد
+     * (لاگ ۲.۳۲.۱۱: پنج بار «endVoiceSession … scrimTap» با لمس ناخواسته)؛ فقط اُرب را به جای نشان برمی‌گرداند (کار ادامه دارد).
      */
     override fun onTouchEvent(ev: MotionEvent): Boolean {
         val f = fit() ?: return false
@@ -222,12 +244,27 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 downIn = hypot(ev.x - g.cx, ev.y - g.cy) <= g.d / 2f
-                if (!downIn) { onScrimTap?.invoke(); return false }
+                downAt = System.currentTimeMillis(); maxPointers = 1; maxMajorDp = 0f; maxSize = 0f; longFired = false
+                noteTouch(ev)
+                if (!downIn) {
+                    // پرده: لمس کوتاه = برگشت اُرب (بی توقف)؛ کف دست نادیده
+                    onScrimGesture?.invoke(maxPointers, maxMajorDp, maxSize)
+                    // ۲.۳۲.۱۴ §46 (ScreenTap): وقتی اُرب وسط است، لمس پرده به دکمه‌ی زیرش نمی‌رسد (diag 105–106: میان‌بر «زنگ» زیر پرده گفت‌وگو را بست)
+                    return ScreenTap.backdrop(sessionOrTask = true, orbOut = true, palmOrMulti = false) != ScreenTap.D.PASS
+                }
+                removeCallbacks(longPress); postDelayed(longPress, OrbTouch.LONG_MS)
             }
-            MotionEvent.ACTION_UP -> { if (downIn) { downIn = false; onOrbTap?.invoke(); performClick() } }
-            MotionEvent.ACTION_CANCEL -> downIn = false
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> noteTouch(ev)
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                if (downIn && !longFired) { onOrbGesture?.invoke(System.currentTimeMillis() - downAt, maxPointers, maxMajorDp, maxSize); performClick() }
+                downIn = false
+            }
+            MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); downIn = false }
         }
         return true
     }
+    /** ۲.۳۲.۱۲ §30: لمس پرده‌ی پشت اُرب (بیرون دایره) */
+    var onScrimGesture: ((pointers: Int, touchMajorDp: Float, size: Float) -> Unit)? = null
     override fun performClick(): Boolean { super.performClick(); return true }
 }

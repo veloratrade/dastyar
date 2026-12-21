@@ -12,11 +12,11 @@ class SettingsModelTest {
     private val script by lazy { root().resolve("design/settings-preview/settings_preview.py").readText() }
 
     /** موارد تازه یا تغییرکرده‌ی ۲.۳۰ (در گزارش علامت خورده‌اند) */
-    private val changed = setOf("ai.natural", "lock.strict", "info.version")
+    private val changed = setOf("ai.natural", "lock.strict", "info.version", "info.turns")
 
     @Test fun inventoryMatchesApprovedPreview() {
         assertEquals(8, SettingsCatalog.SECTIONS.size)
-        assertEquals(56, SettingsCatalog.TOTAL)                       // ۵۵ پیش‌نمایش + «گفت‌وگوی طبیعی»
+        assertEquals(56, SettingsCatalog.TOTAL)                       // ۵۵ پیش‌نمایش + «گفت‌وگوی طبیعی» + ۲.۳۲.۱۴ «متن نوبت‌ها در گزارش» − ۲.۳۲.۱۵ «اعراب‌گذاری کامل» (§73)
         assertEquals(SettingsCatalog.TOTAL, SettingsCatalog.ALL_ITEMS.map { it.id }.toSet().size)
         for (s in SettingsCatalog.SECTIONS) {
             assertTrue(s.title, script.contains("\"${s.title}\", \"${s.desc}\""))

@@ -149,7 +149,9 @@ object CallConfirm {
 
     /** تنها نقطه‌ی تصمیم */
     fun decide(i: In): Plan {
-        val confirm = i.match == Match.FUZZY || i.match == Match.NUMBER || !i.voiceOk
+        // ۲.۳۲.۱۲ §28: همان قانون عمومی تأیید (ConfirmPolicy) — این‌جا فقط نگاشت به برنامه‌ی تماس
+        val p = ConfirmPolicy.In(SafetyGuard.Risk.CALL, targetCertain = i.match == Match.EXACT || i.match == Match.PICKED, channelKnown = !i.simNeeded, voiceOk = i.voiceOk)
+        val confirm = ConfirmPolicy.decide(p) == ConfirmPolicy.D.ASK_ONE && !ConfirmPolicy.onlyChannel(p)
         return when {
             confirm && i.simNeeded -> Plan.CONFIRM_WITH_SIM
             confirm -> Plan.CONFIRM

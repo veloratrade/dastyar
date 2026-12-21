@@ -517,6 +517,12 @@ object Coref {
 }
 
 /** ادامه‌ی کار نیمه‌کاره بعد از قطع شدن گفت‌وگو. */
+/** ۲.۳۲.۱۲: متن کار نیمه‌کاره — جمله‌ی «ادامه بده» جای کار اصلی را نمی‌گیرد */
+object PendingText {
+    fun keep(userTurn: String, previous: String?): String =
+        if (!previous.isNullOrBlank() && Coref.detect(userTurn).contains(Coref.Kind.CONTINUE) && MemText.norm(userTurn).split(' ').size <= 4) previous else userTurn
+}
+
 object Continuity {
     const val OFFER_WINDOW_MS = 30 * 60_000L
 
@@ -526,6 +532,9 @@ object Continuity {
         // ۲.۳۲.۷ (قانون جمله‌های خود ولورا، SelfLine): متن خام کار نیمه‌کاره در جمله نمی‌آید؛ پرسش بله/نه چون تأیید یک اقدام (ادامه) است
         return SelfLine.vet(OFFER_SHOWN, OFFER_SPOKEN, SelfLine.Purpose.CONFIRM)
     }
+
+    /** ۲.۳۲.۱۳: همان شکل گفتاری که [offer] برمی‌گرداند (برای صدای ازپیش‌ساخته؛ کلید فایل = همین متن) */
+    fun offerSpoken(): String = SelfLine.vet(OFFER_SHOWN, OFFER_SPOKEN, SelfLine.Purpose.CONFIRM)?.second ?: OFFER_SPOKEN
 
     const val OFFER_SHOWN = "کار قبلی نیمه‌کاره موند؛ ادامه بدم؟"
     const val OFFER_SPOKEN = "کارِ قَبلی نیمه‌کارِه موند؛ اِدامه بِدَم؟"
@@ -561,6 +570,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         const val K_FACTS = "mem_facts"
         const val HISTORY_BUDGET = 3000
         const val K_SUMMARY = "mem_summary"
+        const val K_THREAD = "mem_thread_start"
         /** ۲.۳۲.۴: نمایه‌ی سبک حرف زدن کاربر (StyleProfile؛ در همین ذخیره‌ی رمزگذاری‌شده) */
         const val K_STYLE = "mem_style"
         /** چند نوبت آخر به‌صورت پیام‌های واقعی user/model به مدل داده می‌شوند */
@@ -667,7 +677,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         history.add(MemTurn(curTs, u, assistant, curTools.toList(), interrupted))
         val now = clock()
         when {
-            interrupted -> context.pending = Pending(MemText.short(u, 120), now)
+            // ۲.۳۲.۱۲: کارِ «ادامه بده» که دوباره قطع شد همان کار اصلی است، نه متن «ادامه بده» (لاگ ۲.۳۲.۱۱ خط ۴۲۸ → ۴۴۸/۴۷۷: پیشنهاد «ادامه بدم؟» برای خودِ «ادامه بده»)
+            interrupted -> context.pending = Pending(MemText.short(PendingText.keep(u, context.pending?.task), 120), now)
             askedQuestion -> context.pending = context.pending?.takeIf { it.ts >= curTs } ?: Pending(MemText.short("$u (منتظر جواب: $assistant)", 140), now)
             success && (context.pending?.ts ?: 0) < curTs -> context.pending = null
         }
@@ -699,7 +710,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
      */
     @Synchronized fun recentTurns(n: Int = RECENT_TURNS, maxAgeMs: Long = 3 * 86_400_000L): List<Pair<String, String>> {
         val now = clock()
-        return history.turns.filter { now - it.ts <= maxAgeMs }.takeLast(n).map { t ->
+        return history.turns.filter { now - it.ts <= maxAgeMs && it.ts >= threadStart }.takeLast(n).map { t ->
             val tools = t.tools.filter { it.name !in setOf("say", "finish", "ask_user", "wait") }.map { it.oneLine() }
             val u = "[${MemText.age(now, t.ts)}] " + MemText.short(t.user, 600)
             val a = MemText.short(t.assistant, 400).ifBlank { "…" } + (if (tools.isNotEmpty()) "\n[کارها: " + tools.takeLast(8).joinToString("؛ ") + "]" else "") +
@@ -773,6 +784,13 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun addFact(text: String): UserFacts.AddResult = remember(text)
 
     /** «گفت‌وگوی جدید»: تاریخچه و زمینه پاک می‌شود، واقعیت‌های بلندمدت می‌مانند. */
+    /**
+     * ۲.۳۲.۱۴ §56: «گفت‌وگوی جدید» حافظه را پاک نمی‌کند: تاریخچه‌ی نوبت‌ها، خلاصه، سبک و واقعیت‌ها می‌مانند (مدل در بلوک حافظه می‌بیندشان)؛
+     * فقط «چند نوبت آخر» که مثل پیام واقعی به مدل می‌رود از همین لحظه شروع می‌شود و زمینه‌ی ارجاع («اون»، «همون آهنگ») تازه می‌شود.
+     */
+    @Synchronized fun startThread() { threadStart = clock(); kv.put(K_THREAD, threadStart.toString()); context.clear(); save() }
+    @Volatile private var threadStart: Long = try { kv.get(K_THREAD)?.toLongOrNull() ?: 0L } catch (_: Throwable) { 0L }
+
     @Synchronized fun clearConversation() { history.clear(); context.clear(); sessionSummary = ""; curUser = null; curTools.clear(); clearStyle(); save() }
     /** ۲.۳۲.۴: فراموش کردن سبک حرف زدن (با پاک کردن گفت‌وگوها/همه‌ی حافظه) */
     @Synchronized fun clearStyle() { val f = StyleProfile(); style.turns = f.turns; style.colloquial = f.colloquial; style.words = 0.0; style.english = 0.0; style.polite = 0.0; style.slang.clear(); style.address.clear(); kv.put(K_STYLE, style.toJson()) }

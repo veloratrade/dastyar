@@ -34,7 +34,6 @@ object SettingsCatalog {
             i("voice.orb", "گوی ولورا", "شکل گوی هنگام گوش دادن؛ پیش‌فرض نشان ولورا"),
             i("voice.speak", "جواب صوتی", "پاسخ‌ها با صدا خوانده شوند"),
             i("voice.voice", "گوینده", "صدای ثابت ولورا (زن/مرد) و تست صدا"),
-            i("voice.dia", "اعراب‌گذاری کامل", "تلفظ دقیق‌تر کلمه‌ها"),
             i("voice.wake", "گوش دادن به کلمه‌ی بیدارباش", "صدا زدن ولورا بی‌لمس، آفلاین"),
             i("voice.phrase", "کلمه‌ی بیدارباش", "اسمی که با آن صدا می‌زنید"),
             i("voice.off", "صفحه خاموش هم گوش بده", "مصرف باتری بیشتر"),
@@ -43,7 +42,7 @@ object SettingsCatalog {
             i("voice.sound", "صدای بیدار شدن و لرزش", "بازخورد لحظه‌ی بیدار شدن"),
             i("voice.duplex", "گفت‌وگوی هم‌زمان", "وسط حرف ولورا هم می‌شنود"),
             i("voice.barge", "قطع حرف ولورا", "همیشه، فقط با هدفون یا خاموش"),
-        ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.dia", "voice.duplex", "voice.barge")),
+        ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.duplex", "voice.barge")),
             Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")))),
         Section("look", "look", "ظاهر و شخصی‌سازی", "پس‌زمینه‌ی گفتگو، رنگ اصلی، شیشه‌ی حباب‌ها", listOf(
             i("look.bg", "پس‌زمینه‌ی گفتگو", "طرح پیش‌فرض، شش رنگ تیره یا عکس خودتان"),
@@ -90,7 +89,8 @@ object SettingsCatalog {
             i("info.diag", "عیب‌یابی صدا", "میکروفون فعال، سطح صدا و رخدادها"),
             i("info.copy", "کپی گزارش صدا", "برای فرستادن به پشتیبانی"),
             i("info.crash", "گزارش خطا", "فقط بعد از یک خطا دیده می‌شود"),
-        ), listOf(Group("", listOf("info.version", "info.diag", "info.copy", "info.crash")))),
+            i("info.turns", "متن نوبت‌ها در گزارش", "کوتاه‌شده، فقط برای عیب‌یابی"),
+        ), listOf(Group("", listOf("info.version", "info.diag", "info.copy", "info.crash", "info.turns")))),
     )
 
     val HOME_GROUPS = listOf("دستیار" to listOf("ai", "voice", "look"), "دسترسی و ارتباط" to listOf("perm", "call", "bell"), "امنیت و پشتیبانی" to listOf("lock", "info"))
@@ -132,6 +132,8 @@ data class SettingsEnv(
     val voiceprint: Boolean, val speakerVerify: Boolean, val antiReplay: Boolean, val lockStrict: Boolean,
     val memory: Boolean, val memItems: Int,
     val versionName: String, val versionCode: Int, val crash: Boolean,
+    /** ۲.۳۲.۱۴ §58 */
+    val turnLog: Boolean = false,
 ) {
     companion object {
         /** داده‌ی نمونه‌ی پیش‌نمایش تأییدشده (settings_preview.py → CTRL) برای رندر CI و مقایسه‌ی پیکسلی */
@@ -173,7 +175,6 @@ object SettingsState {
         "voice.orb" -> Ctrl.Orb
         "voice.speak" -> Ctrl.Sw(e.speak)
         "voice.voice" -> Ctrl.Value(if (e.femaleVoice) "صدای زن" else "صدای مرد")
-        "voice.dia" -> Ctrl.Sw(e.diacritics)
         "voice.wake" -> if (!e.micNotif) Ctrl.Need else Ctrl.Sw(e.wakeOn)
         "voice.phrase" -> Ctrl.Value(e.wakePhrase.ifBlank { "ولورا" }, dim = !e.wakeOn)
         "voice.off" -> Ctrl.Sw(e.wakeScreenOff, dim = !e.wakeOn)
@@ -214,6 +215,7 @@ object SettingsState {
         "info.version" -> Ctrl.Plain("vc${e.versionCode}")
         "info.diag" -> Ctrl.Value("")
         "info.copy" -> Ctrl.Btn("کپی")
+        "info.turns" -> Ctrl.Sw(e.turnLog)
         "info.crash" -> if (e.crash) Ctrl.Btn("کپی") else Ctrl.Value("خطایی نیست", dim = true)
         else -> Ctrl.Value("")
     }

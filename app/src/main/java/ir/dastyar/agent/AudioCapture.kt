@@ -113,8 +113,12 @@ object AudioCapture {
                 val src = plan.sources[idx]
                 val effects = !(plan.ownAec && src != MicPolicy.VOICE_COMMUNICATION)
                 // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست اپ دیگری است؛ یک بار دیگر صبر و تلاش
-                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = effects)
-                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = effects) }
+                // ۲.۳۲.۱۵ §76 (NsChoice): کاهش نویز فقط وقتی اتاق نوبت قبل پرنویز بود
+                val priorN = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
+                val ns = NsChoice.ns(effects, priorN)
+                if (effects && !ns) AudioDiag.log("turn", "quiet room (prior noise ${priorN.toInt()} < ${NsChoice.QUIET_FLOOR.toInt()}) → platform NS off (§76)")
+                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
+                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns) }
                 if (mic == null) { AudioDiag.log("turn", "${MicPolicy.name(src)} would not open"); idx++; continue }
                 AudioDiag.micSource = mic.describe()
                 try { DastyarApp.app.speaker.log("capture: ${mic.describe()} ownPlaying=$ownPlaying otherAudible=$otherAudible") } catch (_: Throwable) {}
@@ -134,6 +138,21 @@ object AudioCapture {
                 MicPolicy.markWorking(src)
                 // ۲.۳۲.۸: صدای اپ دیگری (بی مرجع پژواک) در همین ضبط شنیدنی ماند (مکثش نکردیم) ⇒ برای سنجش صدا آلوده (ClipAudit)
                 a.result?.otherAudio = otherAudible && !otherPausedByUs
+                // ۲.۳۲.۱۵ §76 (ShortCapture): کمتر از ۳۰۰ms گفتار ⇒ یک پنجره‌ی دیگر؛ حرف تازه به همین ضبط چسبیده می‌شود
+                val r0 = a.result
+                if (r0 != null && endSilenceMs < 0 && ShortCapture.extend(r0.voicedMs, false, ownPlaying)) {
+                    AudioDiag.log("turn", "only ${r0.voicedMs}ms voiced → listening ${ShortCapture.EXTRA_WAIT_MS}ms more before transcription (§76)")
+                    val mic2 = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
+                    val b = if (mic2 == null) null else try { captureWith(mic2, plan, ShortCapture.EXTRA_WAIT_MS, endSilenceMs, onLevel, {}, false, ownPlaying) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } finally { mic2.release() }
+                    val r1 = b?.result
+                    if (r1 != null) {
+                        AudioDiag.log("turn", "more speech after the short capture: +${r1.voicedMs}ms voiced (§76)")
+                        return@withContext Result(r0.pcm + r1.pcm, r0.voicedMs + r1.voicedMs, maxOf(r0.snr, r1.snr), r0.erleDb, maxOf(r0.rawSnr, r1.rawSnr)).also {
+                            it.ownAudioMs = r0.ownAudioMs; it.endSilenceMs = r1.endSilenceMs; it.otherAudio = r0.otherAudio
+                        }
+                    }
+                    AudioDiag.log("turn", "nothing more → the short capture is used as is (§76)")
+                }
                 return@withContext a.result
             }
             AudioDiag.log("turn", "no microphone source delivered audio")
@@ -157,7 +176,7 @@ object AudioCapture {
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
         val now0 = System.currentTimeMillis()
         val prior = if (plan.trustPrior && now0 - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
-        val gate = VadGate(prior = prior, relative = true)
+        val gate = VadGate(prior = prior, relative = true, hold = true)
         val dead = SilentCaptureDetector()
         val aec = if (plan.ownAec) OwnAecTap(rec, "turn") else null
         val playbackEnd = if (plan.playbackSafeEnd) PlaybackSpeechEnd() else null

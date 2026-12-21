@@ -63,7 +63,24 @@ class ActionExecutor(private val service: AgentService) {
     }
 
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long, request: String = "") { scope.newTask(id); music.lastVerified = null; calls.newTask(request) }
+    fun newTask(id: Long, request: String = "") { scope.newTask(id); transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
+
+    /** ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای همین کار (درخواست، کار نیمه‌کاره‌ی ادامه‌داده‌شده، جواب سؤال) — منبع قطعیت پیام */
+    private val taskTexts = ArrayList<String>()
+    fun noteTaskText(t: String?) { if (!t.isNullOrBlank()) synchronized(taskTexts) { if (t !in taskTexts) taskTexts.add(t) } }
+
+    private fun screenText(state: ScreenState): String = state.elements.take(80).joinToString(" ") { it.label }
+    private fun labelsOf(state: ScreenState): List<String> = state.elements.take(80).map { it.label }
+
+    /** ۲.۳۲.۱۳ §36: نام دارنده‌ی کارت مقصد که در همین کار روی صفحه دیده شد */
+    @Volatile private var transferName: String? = null
+    /** ۲.۳۲.۱۳ §36: کاربر به همان یک بررسی اسم «آره» گفت (فقط همین؛ «آره» به سؤال‌های دیگر جای بررسی اسم را نمی‌گیرد) */
+    @Volatile private var transferConfirmed = false
+    /** ۲.۳۲.۱۳ §36: کاربر به بررسی اسم «نه» گفت یا جواب نداد ⇒ باقی همین انتقال بی سؤال دوباره زده نمی‌شود (زنجیره‌ی سؤال نه) */
+    @Volatile private var transferDeclined = false
+    /** ۲.۳۲.۱۳ §36: نتیجه‌ی ردِ بی‌سؤال (دکمه‌ی انتقال بی اسم دارنده) برای همین اقدام؛ یک بار مصرف */
+    @Volatile private var refusal: String? = null
+    private fun takeRefusal(): String { val r = refusal; refusal = null; return r ?: REJECTED }
 
     /** ریسکی که آخرین اقدام برایش بررسی شد (برای گزارش اقدام‌ها). */
     @Volatile var lastRisk: SafetyGuard.Risk = SafetyGuard.Risk.NONE
@@ -77,6 +94,8 @@ class ActionExecutor(private val service: AgentService) {
      */
     fun approveFromQuestion(risk: SafetyGuard.Risk, target: String?) {
         if (risk == SafetyGuard.Risk.NONE) return
+        // ۲.۳۲.۱۳ §28: «آره» به سؤالِ همین اقدام ⇒ سؤال دومی («حذفش کنم؟»…) در همین کار دنبالش نمی‌آید
+        scope.markAnswered(risk)
         val t = ConfirmScope.questionTarget(target)
         val broadOk = risk == SafetyGuard.Risk.SEND_MESSAGE || risk == SafetyGuard.Risk.CALL || risk == SafetyGuard.Risk.SHARE_FILE
         if (t == ConfirmScope.ANY && !broadOk) return
@@ -86,7 +105,10 @@ class ActionExecutor(private val service: AgentService) {
         scope.approve(ConfirmScope.Key(risk, ConfirmScope.ANY, target), uses = 1)
     }
 
-    private fun draftOf(state: ScreenState): String? =
+    /** ۲.۳۲.۱۵ §67: متنی که خود ولورا در هر اپ آماده کرد (send_message)، برای وقتی فیلد متن خوانده نمی‌شود */
+    private val prepared = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private fun draftOf(state: ScreenState): String? = SendDraft.text(draftField(state), prepared[state.packageName])
+    private fun draftField(state: ScreenState): String? =
         state.elements.firstOrNull { it.editable && !it.isPassword && it.node.text?.isNotBlank() == true && !it.node.isShowingHintText }?.node?.text?.toString()
 
     /** آیا گره هنوز همان المانی است که مدل دید؟ (نوبت چندتابعی بعد از اقدامی که صفحه را عوض کرد) */
@@ -133,7 +155,7 @@ class ActionExecutor(private val service: AgentService) {
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
                 val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE && draft != null) ConfirmScope.draftTarget(draft)
                     else if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget("") else elTarget(e)
-                if (!confirm(risk, state.packageName, target, desc, draft ?: e.label)) return REJECTED
+                if (!confirm(risk, state.packageName, target, desc, draft ?: e.label, screen = screenText(state), labels = labelsOf(state), tapLabel = e.label)) return takeRefusal()
                 if (call.name == "tap") tap(e, afterChange) else longPress(e, afterChange)
             }
             "tap_xy" -> {
@@ -147,7 +169,7 @@ class ActionExecutor(private val service: AgentService) {
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
                 val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget(draft) else "xy:${a.optInt("x")},${a.optInt("y")}|$under"
-                if (!confirm(risk, state.packageName, target, desc, draft ?: under)) return REJECTED
+                if (!confirm(risk, state.packageName, target, desc, draft ?: under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
                 if (gesture(x, y, x, y, 60)) "تپ روی ($x,$y) انجام شد." else "خطا: تپ انجام نشد."
             }
             "type_text" -> {
@@ -159,7 +181,8 @@ class ActionExecutor(private val service: AgentService) {
                 val auto = if (submit) SafetyGuard.submitRisk(state.packageName, e.node.viewIdResourceName, e.node.hintText?.toString(), e.label) else SafetyGuard.Risk.NONE
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 val text = a.optString("text")
-                if (!confirm(risk, state.packageName, ConfirmScope.draftTarget(text), desc, text)) return REJECTED
+                if (!confirm(risk, state.packageName, ConfirmScope.draftTarget(text), desc, text, screen = screenText(state),
+                        labels = if (submit) labelsOf(state) else null, tapLabel = if (submit) "تایید" else null)) return takeRefusal()
                 // مدل نوشتن را حساس علامت زد و کاربر تأیید کرد: تپ ارسالِ همین متن در همین اپ دوباره پرسیده نمی‌شود
                 if (risk == SafetyGuard.Risk.SEND_MESSAGE && !submit) scope.approve(ConfirmScope.Key(risk, state.packageName, ConfirmScope.draftTarget(text)))
                 typeText(e, text, submit, a.optString("mode") == "append")
@@ -176,7 +199,7 @@ class ActionExecutor(private val service: AgentService) {
                 val under = (labelUnder(state, x1, y1) + " " + labelUnder(state, x2, y2)).trim()
                 val auto = SafetyGuard.detect(under, state.packageName)
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
-                if (!confirm(risk, state.packageName, "swipe:$under", desc, under)) return REJECTED
+                if (!confirm(risk, state.packageName, "swipe:$under", desc, under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
                 val ok = gesture(x1, y1, x2, y2, a.optLong("duration_ms", 350).coerceIn(50, 3000))
                 if (ok) "کشیدن انجام شد." else "خطا: کشیدن انجام نشد."
             }
@@ -220,6 +243,7 @@ class ActionExecutor(private val service: AgentService) {
             "send_message" -> { lastRisk = SafetyGuard.Risk.SEND_MESSAGE
                 comm.sendMessage(a.optString("who"), a.optString("text"), a.optString("app"), a.optInt("choice", 0), ::confirmDirect) { pkg, text ->
                     scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, pkg, ConfirmScope.draftTarget(text)))
+                    prepared[pkg] = text
                 } }
             "set_alarm" -> setAlarm(a)
             "schedule_task" -> { lastRisk = when (a.optString("op")) { "call", "smart_call", "" -> SafetyGuard.Risk.CALL; "sms", "whatsapp" -> SafetyGuard.Risk.SEND_MESSAGE; else -> SafetyGuard.Risk.NONE }
@@ -250,9 +274,13 @@ class ActionExecutor(private val service: AgentService) {
         }
         lastRisk = SafetyGuard.Risk.SHARE_FILE
         val where = pkg?.let { service.apps.label(it) } ?: "اپی که انتخاب کنی"
-        val ok = confirmDirect(SafetyGuard.Risk.SHARE_FILE, "file:${f.uri}|${pkg ?: "*"}|" + ConfirmScope.normDraft(message),
-            "فرستادن فایل «${f.name}» به $where" + if (message.isNotBlank()) "\nبا متن: «$message»" else "",
-            "فایلِ ${f.name.substringBeforeLast('.')} رو بِفرِستَم بَرایِ ${where}؟")
+        // ۲.۳۲.۱۲ §28: فایل یکتا (از find/pick) + اپ مقصدِ گفته‌شده + متنِ خود کاربر + صدای کافی ⇒ بی سؤال
+        val texts = synchronized(taskTexts) { taskTexts.toList() }
+        val msgOk = message.isBlank() || texts.any { ConfirmScope.normDraft(it).contains(ConfirmScope.normDraft(message)) }
+        val sharePolicy = ConfirmPolicy.In(SafetyGuard.Risk.SHARE_FILE, targetCertain = pkg != null, paramsCertain = msgOk, voiceOk = service.security.voiceOkFor("share_file"))
+        val ok = confirm(SafetyGuard.Risk.SHARE_FILE, "direct", "file:${f.uri}|${pkg ?: "*"}|" + ConfirmScope.normDraft(message),
+            "فرستادن فایل «${f.name}» به $where" + if (message.isNotBlank()) "\nبا متن: «$message»" else "", message,
+            "فایلِ ${f.name.substringBeforeLast('.')} رو بِفرِستَم بَرایِ ${where}؟", policy = sharePolicy)
         if (!ok) return REJECTED
         val (res, target) = files.share(f, pkg, message)
         if (target != null) {
@@ -273,34 +301,92 @@ class ActionExecutor(private val service: AgentService) {
     /** ۲.۳۲: ابزاری که الان اجرا می‌شود (برای تأییدِ صاحب گوشی روی کار حساسِ مهمان) */
     private var execTool = ""
 
-    private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null): Boolean {
+    private suspend fun confirm(risk: SafetyGuard.Risk, pkg: String, target: String, desc: String, detail: String, spokenOverride: String? = null,
+                                screen: String? = null, policy: ConfirmPolicy.In? = null, labels: List<String>? = null, tapLabel: String? = null): Boolean {
         lastRisk = risk
-        if (risk == SafetyGuard.Risk.NONE) return true
-        // کار حساسِ مهمان را صاحب گوشی همین حالا با صدا تأیید کرد (VoiceSecurityHub.gate): دوباره پرسیده نمی‌شود
-        if (service.security.consumeOwnerApproval(execTool)) return true
-        val key = ConfirmScope.Key(risk, pkg, target)
+        val texts = synchronized(taskTexts) { taskTexts.toList() }
+        // ۲.۳۲.۱۳ §36 (CardTransfer): در کار انتقال پول هر لمس روی صفحه‌ی بانک سنجیده می‌شود، حتی بی واژه‌ی پرداخت (دکمه‌ی «تایید»)
+        val transfer = if (labels != null && tapLabel != null) transferStep(risk, labels, tapLabel, texts) else null
+        if (risk == SafetyGuard.Risk.NONE && transfer == null) return true
+        val effRisk = if (transfer != null) SafetyGuard.Risk.PAYMENT else risk
+        lastRisk = effRisk
+        if (transfer != null && transferDeclined && !transfer.backOrEdit && CardTransfer.decide(transfer) != CardTransfer.D.RUN) {
+            AudioDiag.log("confirm", "transfer already declined in this task → not pressed, no second question"); return false
+        }
+        // ۲.۳۲.۱۲/۱۳ §28 (ConfirmPolicy): تنها نقطه‌ی تصمیم برای همه‌ی ابزارها. مسیرهای مستقیم (تماس/پیامک/اشتراک) [policy] را خودشان ساخته‌اند؛
+        // لمس روی صفحه این‌جا از متن خود کاربر و صفحه سنجیده می‌شود. «آره»ی قبلی همین اقدام در همین کار ⇒ هیچ سؤال دومی.
+        val answered = scope.answered(effRisk)
+        val pin = policy?.let { if (answered) it.copy(answeredOnce = true) else it } ?: when {
+            // بررسی اسم را فقط «آره»ی خودِ بررسی اسم برمی‌دارد (نه «آره» به سؤال پرداختِ مدل، نه تأیید قبلی همین دکمه)
+            transfer != null -> ConfirmPolicy.In(SafetyGuard.Risk.PAYMENT, targetCertain = true, voiceOk = true, answeredOnce = transferConfirmed, transfer = transfer)
+            screen != null -> {
+                val mc = if (risk == SafetyGuard.Risk.SEND_MESSAGE) MessageCertainty.of(texts, detail, screen) else null
+                val tc = if (risk in ConfirmPolicy.IDENTITY_ONLY) RiskTarget.certain(texts, screen, service.prefs.wakePhrase) else mc?.targetCertain == true
+                val pc = if (risk in ConfirmPolicy.IDENTITY_ONLY) true else mc?.paramsCertain == true
+                ConfirmPolicy.In(risk, targetCertain = tc, paramsCertain = pc, voiceOk = service.security.voiceOkNow(), answeredOnce = answered)
+            }
+            answered -> ConfirmPolicy.In(risk, targetCertain = false, voiceOk = false, answeredOnce = true)
+            else -> null
+        }
+        var ask = ConfirmPolicy.Ask.COMBINED
+        if (pin != null) {
+            val d = ConfirmPolicy.decide(pin)
+            ask = ConfirmPolicy.ask(pin)
+            AudioDiag.log("confirm", "policy ${d.name} risk=${effRisk.name.lowercase()} ask=${ask.name.lowercase()} answeredOnce=${pin.answeredOnce} gaps=${ConfirmPolicy.gaps(pin).joinToString(",") { it.name.lowercase() }.ifBlank { "none" }}" +
+                (transfer?.let { " transfer(name=${if (it.nameOnScreen != null) "on screen" else if (it.nameSeen != null) "seen" else "none"} commit=${it.commit} card=${it.cardFilled})" } ?: ""))
+            when (d) {
+                ConfirmPolicy.D.RUN -> {
+                    if (transfer == null) ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(ConfirmScope.Key(effRisk, pkg, target), uses = it) }
+                    else lastRisk = risk   // لمس عادیِ مسیر بانک در گزارش اقدام‌ها «پرداخت» نیست
+                    return true
+                }
+                ConfirmPolicy.D.REFUSE -> { refusal = CardTransfer.REFUSE_RESULT; return false }
+                else -> {}
+            }
+        }
+        val nameCheck = ask == ConfirmPolicy.Ask.NAME_CHECK
+        // کار حساسِ مهمان را صاحب گوشی همین حالا با صدا تأیید کرد (VoiceSecurityHub.gate): دوباره پرسیده نمی‌شود (بررسی اسم کارت به کارت همیشه پرسیده می‌شود)
+        if (!nameCheck && service.security.consumeOwnerApproval(execTool)) { scope.markAnswered(effRisk); return true }
+        val key = ConfirmScope.Key(effRisk, pkg, target)
         // همین اقدام روی همین هدف که در همین کار تأیید شده (تا دو بار؛ تلاش دوباره دوباره نمی‌پرسد)
-        if (scope.consume(key)) return true
+        if (!nameCheck && scope.consume(key)) return true
         // کاربر همین را در همین کار رد کرده: دوباره پرسیده نمی‌شود
         if (scope.isRejected(key)) return false
         val text = buildString {
-            append("تأیید لازم است (").append(risk.fa).append(")\n")
+            append("تأیید لازم است (").append(effRisk.fa).append(")\n")
             append(desc.ifBlank { "اقدام حساس" })
             if (detail.isNotBlank()) append("\n«").append(detail.take(160)).append("»")
         }
-        val spoken = spokenOverride ?: when (risk) {
-            SafetyGuard.Risk.SEND_MESSAGE -> if (detail.isNotBlank()) "پیامِ «${detail.take(80)}» رو بِفرِستَم؟" else "بِفرِستَمِش؟"
-            SafetyGuard.Risk.PAYMENT -> "پَرداخت رو اَنجام بِدَم؟"
-            SafetyGuard.Risk.DELETE -> "پاکِش کُنَم؟"
-            SafetyGuard.Risk.INSTALL -> "نَصبِش کُنَم؟"
-            SafetyGuard.Risk.CALL -> "زَنگ بِزَنَم؟"
-            SafetyGuard.Risk.SHARE_FILE -> "بِفرِستَمِش؟"
-            SafetyGuard.Risk.SETTINGS_SECURITY -> "این تَنظیمِ اَمنیتی رو عَوَض کُنَم؟"
-            else -> "اَنجامِش بِدَم؟"
+        val transferName = transfer?.let { CardTransfer.name(it) }
+        val (spoken, fail) = when {
+            ask == ConfirmPolicy.Ask.NAME_CHECK && transferName != null ->
+                CardTransfer.question(transferName).second to (CardTransfer.NO_SPOKEN to CardTransfer.GIVE_UP_SPOKEN)
+            // ۲.۳۲.۱۳ §28: پرداخت/حذف/نصب/تنظیم امنیتی ⇒ تنها سؤال، هویت هدف («[X]، همینه؟»)، نه «پاکش کنم؟»
+            effRisk in ConfirmPolicy.IDENTITY_ONLY -> ConfirmPolicy.identityQuestion(RiskTarget.name(desc, tapLabel ?: detail)).second to null
+            else -> (spokenOverride ?: when (effRisk) {
+                SafetyGuard.Risk.SEND_MESSAGE -> if (detail.isNotBlank()) "پیامِ «${detail.take(80)}» رو بِفرِستَم؟" else "بِفرِستَمِش؟"
+                SafetyGuard.Risk.CALL -> "زَنگ بِزَنَم؟"
+                SafetyGuard.Risk.SHARE_FILE -> "بِفرِستَمِش؟"
+                else -> "اَنجامِش بِدَم؟"
+            }) to null
         }
-        val ok = service.overlay.askConfirmation(text, spoken, risk, desc.ifBlank { risk.fa }, detail)
-        if (ok) ConfirmScope.leftoverUses(risk).let { if (it > 0) scope.approve(key, uses = it) } else scope.reject(key)
+        val ok = service.overlay.askConfirmation(text, spoken, effRisk, desc.ifBlank { effRisk.fa }, detail, failSpoken = fail,
+            onScreen = if (ask == ConfirmPolicy.Ask.NAME_CHECK && transferName != null) CardTransfer.question(transferName).first else null)
+        if (ok) {
+            if (nameCheck) transferConfirmed = true
+            scope.markAnswered(effRisk); ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(key, uses = it) }
+        } else { scope.reject(key); if (nameCheck) transferDeclined = true }
+        AudioDiag.log("confirm", "one question (${ask.name.lowercase()}) → ${if (ok) "yes: done without another question" else "no/unclear: not done"}")
         return ok
+    }
+
+    /** ۲.۳۲.۱۳ §36: گام کارت به کارت برای این لمس، یا null اگر این کار انتقال پول نیست */
+    private fun transferStep(risk: SafetyGuard.Risk, labels: List<String>, tapLabel: String, texts: List<String>): CardTransfer.In? {
+        val nameNow = CardTransfer.holderName(labels)
+        if (!CardTransfer.isTask(texts) && !(risk == SafetyGuard.Risk.PAYMENT && nameNow != null)) return null
+        if (nameNow != null) transferName = nameNow
+        val fin = CardTransfer.commitLabel(tapLabel) && (risk == SafetyGuard.Risk.PAYMENT || CardTransfer.finalLabel(tapLabel))
+        return CardTransfer.In(nameNow, transferName, fin, CardTransfer.backLabel(tapLabel), CardTransfer.cardFilled(labels))
     }
 
     /** متن و شناسه‌ی المان‌های کوچکِ زیر یک نقطه (برای بررسی امنیتی tap_xy و swipe). ردیف‌های بلند لیست حساب نمی‌شوند. */

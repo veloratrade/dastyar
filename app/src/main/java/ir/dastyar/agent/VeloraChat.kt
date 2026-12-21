@@ -61,7 +61,6 @@ class VeloraChatScreen(
     private val emblemB = art(R.drawable.vl_emblem_brand)
     private val wordmark = art(R.drawable.vl_wordmark)
     private val capBmp = art(R.drawable.vl_capsule)
-    private val gear: Bitmap = gearFromButton(art(R.drawable.vl_btn_settings))
     private val bubbleAlpha = (255 * look.bubblePct / 100f).roundToInt()
     private val cream = Color.rgb(244, 240, 232)
 
@@ -140,24 +139,23 @@ class VeloraChatScreen(
         }
     }
 
-    // ───────── سربرگ: نشان B، VELORA، ≡ و چرخ‌دنده
+    // ───────── سربرگ: نشان B، VELORA و ≡ (۲.۳۲.۱۴: بی چرخ‌دنده)
     private val header = object : FrameLayout(ctx) {
         private val p = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
         private val glow = Paint(Paint.ANTI_ALIAS_FLAG)
         val menuHit = View(ctx).apply { contentDescription = "منو"; isClickable = true; isFocusable = true }
-        val gearHit = View(ctx).apply { contentDescription = "تنظیمات"; isClickable = true; isFocusable = true }
         val homeHit = View(ctx).apply { contentDescription = "برگشت به خانه"; isClickable = true; isFocusable = true }
         init {
             setWillNotDraw(false); importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_AUTO
-            addView(menuHit); addView(gearHit); addView(homeHit)
-            menuHit.setOnClickListener { cb.menu(menuHit) }; gearHit.setOnClickListener { cb.settings() }; homeHit.setOnClickListener { cb.home() }
+            // ۲.۳۲.۱۴ (صاحب پروژه، ۱۱:۳۸): چرخ‌دنده‌ی سربرگ گفت‌وگو برداشته شد؛ تنظیمات و شخصی‌سازی از منوی ≡
+            addView(menuHit); addView(homeHit)
+            menuHit.setOnClickListener { cb.menu(menuHit) }; homeHit.setOnClickListener { cb.home() }
             visibility = if (preview) View.GONE else View.VISIBLE
         }
         override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
             val T = root.T; val ic = px(C.ICON); val pad = px(20f)
             fun lay(v: View, x: Float, y: Float, s: Float) = v.layout((x - pad).roundToInt(), (y - pad).roundToInt(), (x + s + pad).roundToInt(), (y + s + pad).roundToInt())
             lay(menuHit, px(C.MENU_X), T + px(C.ICON_Y), ic)
-            lay(gearHit, width - px(C.MENU_X) - ic - px(6f), T + px(C.ICON_Y) - px(3f), ic + px(6f))
             val ed = px(C.EMBLEM_D * C.EMBLEM_B_OVER_A)
             homeHit.layout((width / 2f - ed / 2).roundToInt(), (T + px(C.EMBLEM_CY) - ed / 2).roundToInt(), (width / 2f + ed / 2).roundToInt(), (T + px(C.WORDMARK_CY + 30)).roundToInt())
         }
@@ -172,8 +170,6 @@ class VeloraChatScreen(
             glow.shader = RadialGradient(mx + ic / 2, my + ic / 2, ic * .8f, intArrayOf((accentColor and 0xFFFFFF) or (0x40 shl 24), Color.TRANSPARENT), null, Shader.TileMode.CLAMP)
             c.drawCircle(mx + ic / 2, my + ic / 2, ic * .8f, glow)
             VeloraIcons.draw(c, VeloraIcons.Kind.MENU, mx, my, ic, accentColor)
-            val gs = ic + px(6f)
-            c.drawBitmap(gear, null, RectF(w - mx - gs, my - px(3f), w - mx, my - px(3f) + gs), p)
         }
     }
 

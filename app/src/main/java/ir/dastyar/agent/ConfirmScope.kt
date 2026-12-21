@@ -20,7 +20,15 @@ class ConfirmScope {
     private var task = 0L
 
     /** شروع یک کار تازه (درخواست جدید کاربر): همه‌ی تأییدها و ردهای قبلی باطل می‌شوند. */
-    fun newTask(id: Long) { task = id; tokens.clear(); rejected.clear() }
+    fun newTask(id: Long) { task = id; tokens.clear(); rejected.clear(); synchronized(answered) { answered.clear() } }
+
+    /**
+     * ۲.۳۲.۱۳ §28 (حداکثر یک سؤال برای هر اقدام): خطرهایی که کاربر در همین کار به سؤالشان «آره» گفت. سؤال دوم برای همان اقدام پرسیده نمی‌شود
+     * (ConfirmPolicy.In.answeredOnce). تماس جدا: هر تماس یک شماره‌گیری ([ConfirmPolicy.remembersYes]).
+     */
+    private val answered = HashSet<SafetyGuard.Risk>()
+    fun markAnswered(risk: SafetyGuard.Risk) { if (ConfirmPolicy.remembersYes(risk)) synchronized(answered) { answered.add(risk) } }
+    fun answered(risk: SafetyGuard.Risk): Boolean = ConfirmPolicy.remembersYes(risk) && synchronized(answered) { risk in answered }
 
     fun approve(key: Key, uses: Int = MAX_USES) {
         rejected.removeAll { it.first == task && matches(key, it.second) }

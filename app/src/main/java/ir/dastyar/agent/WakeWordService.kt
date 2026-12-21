@@ -297,6 +297,9 @@ class WakeWordService : Service() {
                 val cap = java.io.ByteArrayOutputStream()
                 var wc: WakeCapture? = null
                 var frame = 0
+                // ۲.۳۲.۱۴ §52 (WakeEarly): نتیجه‌ی ناتمام پایدار که با اسم تمام می‌شود ⇒ فقط گرم کردن اتصال‌ها (بی بازخورد)
+                var earlyStable = 0
+                var earlyWarmed = false
                 var music = false
                 var silentFrames = 0
                 var utterFrames = 0
@@ -305,6 +308,9 @@ class WakeWordService : Service() {
                 var wakeMusic = false
                 var preRollMs = 0; var preRollAvailMs = 0; var preRollWhy = ""
                 val afterFinals = ArrayList<String>()
+                // ۲.۳۲.۱۳ §39: حدس‌های Vosk هر بخش (جمله‌ی اسم، بخش‌های نهایی بعدش، ته) برای اسم مخاطب (منبع سوم)
+                var wakeAltTexts: List<String> = emptyList()
+                val afterAlts = ArrayList<List<String>>()
                 var hitFinal = false; var hitInline = false; var hitStrong = false
                 var hitPreRollBytes = 0
                 var hitFullPre: ByteArray? = null
@@ -410,6 +416,19 @@ class WakeWordService : Service() {
                             val p = WakeMatcher.parsePartial(r.partialResult)
                             if (p.isNotBlank()) { json = org.json.JSONObject().put("text", p).toString(); hit = wakeIn(json) }
                         }
+                        else if (!music && !earlyWarmed && frame % 2 == 0) {
+                            val p = try { WakeMatcher.parsePartial(r.partialResult) } catch (_: Throwable) { "" }
+                            val last = p.trim().split(' ').lastOrNull().orEmpty()
+                            val endsName = last.isNotBlank() && WakeMatcher.containsJoined(last, WakeMatcher.spotTargets(prefs.wakePhrase))
+                            earlyStable = if (endsName) earlyStable + 1 else 0
+                            if (WakeEarly.prewarm(endsName, earlyStable, music, earlyWarmed)) {
+                                earlyWarmed = true
+                                AudioDiag.log("wake", "stable partial ends with the name → connections prewarmed only (no beep/orb; the final result still decides) (§52)")
+                                try { DastyarApp.app.speaker.prewarm() } catch (_: Throwable) {}
+                                try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
+                            }
+                        }
+                        if (final) { earlyStable = 0; earlyWarmed = false }
                         if (hit) {
                             capturing = true
                             hitInProgress = true
@@ -454,6 +473,7 @@ class WakeWordService : Service() {
                             hitStrong = WakeMatcher.strongHit(final, alts, prefs.wakePhrase)
                             hitVariant = lastSpotVariant && !hitStrong
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
+                            wakeAltTexts = listOf(wakeText) + alts.map { it.first }.filter { it.isNotBlank() && it != wakeText }
                             // اگر فقط اسم گفته شده، چند ثانیه منتظر دستور می‌ماند (WakeCapture)
                             val inline = WakeMatcher.hasWordsAfterWake(alts, prefs.wakePhrase)
                             // روی موزیک آستانه بعد از مکث/آرام شدن آهنگ دوباره اندازه گرفته می‌شود (WakeCapture.forWake)
@@ -462,7 +482,7 @@ class WakeWordService : Service() {
                             wakeMusic = music
                             // بعد از اسم، تشخیص‌گر ادامه‌ی جمله را هم می‌نویسد (برای فرمان‌های پخش آفلاین)
                             if (!final) { try { r.reset() } catch (_: Throwable) {}; voskSinceReset = 0L; voskSinceFinal = 0L }
-                            afterFinals.clear()
+                            afterFinals.clear(); afterAlts.clear()
                             StageTiming.app.hit()
                             hitPreRollBytes = cap.size()
                             // ۲.۳۲.۲: اسم تنها با نتیجه‌ی نهایی مطمئن (بهترین حدس، بی کلمه‌ی بعدش، بی پخش): همین حالا سلام و گوش دادن —
@@ -519,13 +539,18 @@ class WakeWordService : Service() {
                         val fin = try { r.acceptWaveForm(buf, n) } catch (_: Throwable) { false }
                         voskFed += n; voskSinceReset += n; voskSinceFinal += n
                         if (fin) voskSinceFinal = 0L
-                        if (fin) { try { WakeMatcher.parseAlternatives(r.result).firstOrNull()?.first?.takeIf { it.isNotBlank() }?.let { afterFinals.add(it) } } catch (_: Throwable) {} }
+                        if (fin) { try {
+                            val fa = WakeMatcher.parseAlternatives(r.result)
+                            fa.firstOrNull()?.first?.takeIf { it.isNotBlank() }?.let { afterFinals.add(it); afterAlts.add(fa.map { a -> a.first }) }
+                        } catch (_: Throwable) {} }
                         val partialWords = if (fin) 0 else try { WakeMatcher.parsePartial(r.partialResult).split(' ').count { it.isNotBlank() } } catch (_: Throwable) { 0 }
                         wc?.words(afterFinals.sumOf { it.split(' ').count { w -> w.isNotBlank() } } + partialWords)
                         // بعد از اسم: اگر دستور در همان نفس بود یا بعد از بوق شروع شد، با ۱٫۲ ثانیه سکوت تمام؛ اگر حرفی نزد، بعد از مهلت
                         if (wc?.feed(level, (n * 1000 / 16000).coerceAtLeast(1)) != false) {
                             val pcm = cap.toByteArray()
-                            val tail = try { WakeMatcher.parseAlternatives(r.finalResult).firstOrNull()?.first.orEmpty() } catch (_: Throwable) { "" }
+                            val tailAlts = try { WakeMatcher.parseAlternatives(r.finalResult) } catch (_: Throwable) { emptyList() }
+                            val tail = tailAlts.firstOrNull()?.first.orEmpty()
+                            val nbest = try { VoskNbest.texts(listOf(wakeAltTexts) + afterAlts + listOf(tailAlts.map { it.first })) } catch (_: Throwable) { emptyList() }
                             val after = (afterFinals + tail).filter { it.isNotBlank() }.joinToString(" ")
                             val voskText = (wakeText + " " + after).trim()
                             loopRun = false
@@ -563,7 +588,7 @@ class WakeWordService : Service() {
                             val fullPre = hitFullPre
                             val fullPcm = if (fullPre != null && !nameOnly && pcm.size >= hitPreRollBytes) fullPre + pcm.copyOfRange(hitPreRollBytes, pcm.size) else null
                             val variant = hitVariant
-                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip, fullPcm = fullPcm, variant = variant) }
+                            main.post { onWakeDone(pcm, voskText, wm, nameOnly, strong, clip = clip, fullPcm = fullPcm, variant = variant, voskNbest = nbest) }
                             break
                         }
                     }
@@ -666,7 +691,8 @@ class WakeWordService : Service() {
     }
 
     private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false,
-                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN, fullPcm: ByteArray? = null, variant: Boolean = false) {
+                           fast: Boolean = false, clip: ClipAudit.Clip = ClipAudit.CLEAN, fullPcm: ByteArray? = null, variant: Boolean = false,
+                           voskNbest: List<String> = emptyList()) {
         hitInProgress = false
         listening = false
         loopThread = null
@@ -681,7 +707,7 @@ class WakeWordService : Service() {
             return
         }
         val started = agent.startVoiceSession(fromWake = true, firstPcm = pcm, firstVosk = voskText, wakeMusic = music, wakeNameOnly = nameOnly, wakeStrong = strong,
-            wakeFast = fast, wakeClip = clip, wakeFullPcm = fullPcm, wakeVariant = variant)
+            wakeFast = fast, wakeClip = clip, wakeFullPcm = fullPcm, wakeVariant = variant, wakeVoskNbest = voskNbest)
         if (!started) {
             // گفت‌وگو شروع نشد (مثلاً تماس واقعی یا گفت‌وگوی دیگری باز است): موزیک برگردد و بیدارباش فوراً دوباره گوش بدهد،
             // نه این‌که ۱۵ ثانیه کر بماند

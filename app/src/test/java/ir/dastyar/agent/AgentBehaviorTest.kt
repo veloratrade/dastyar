@@ -316,7 +316,10 @@ class AgentBehaviorTest {
 
     @Test fun speechLatency_wakeToFirstAudio() {
         SpeechLatency.mark("wake", 1000)
-        SpeechLatency.mark("turn", 2500)        // پایان حرف کاربر، شمارش بیدارباش را عوض نمی‌کند
+        // ۲.۳۲.۱۲ (LatencyMark): پایان حرف کاربر شمارش تازه است (سکوت فکر کردن کاربر جزو تأخیر ولورا نیست؛ لاگ ۲.۳۲.۱۱ خط ۶۳)
+        SpeechLatency.mark("turn", 2500)
+        assertEquals("latency: turn→first audio 500ms", SpeechLatency.firstAudio(3000))
+        SpeechLatency.mark("wake", 1000)
         assertEquals("latency: wake→first audio 2000ms", SpeechLatency.firstAudio(3000))
         assertNull(SpeechLatency.firstAudio(4000))
     }

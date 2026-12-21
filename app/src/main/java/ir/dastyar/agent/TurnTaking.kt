@@ -141,7 +141,8 @@ class EndOfSpeech(
         private set
 
     fun needed(): Int {
-        val base = if (speechMs < 1500) shortMs else flowingMs
+        // ۲.۳۲.۱۵ §76 (Hangover): حرف کوتاه‌تر از ۱ ثانیه با ۱ ثانیه سکوت تمام می‌شود (diag 344، 369)
+        val base = Hangover.base(speechMs, shortMs, flowingMs)
         val learned = maxOf(longestResumedPause, prior)
         val adapt = if (learned > 0) learned + 250 else 0
         return maxOf(base, adapt).coerceAtMost(capMs)

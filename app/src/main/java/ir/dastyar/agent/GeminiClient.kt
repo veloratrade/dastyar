@@ -71,7 +71,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
          */
         val FRESH_HTTP: OkHttpClient = SHARED_HTTP.newBuilder()
             .connectTimeout(6, TimeUnit.SECONDS)
-            .connectionPool(okhttp3.ConnectionPool(2, 30, TimeUnit.SECONDS))
+            // ۲.۳۲.۱۳ §43 (HedgePool): استخر جدا می‌ماند ولی گرم (۳۰ ثانیه ⇒ ۵ دقیقه). لاگ ۲.۳۲.۱۲ خط ۸۱–۸۲: درخواست دوم ۳۱ ثانیه بعد از گرم کردن ⇒ ۳٫۹ ثانیه
+            .connectionPool(okhttp3.ConnectionPool(2, HedgePool.KEEP_ALIVE_S, TimeUnit.SECONDS))
             .build()
 
         /** اتصال‌های استخر مشترک دور ریخته می‌شوند (بعد از رونویسیِ بی‌جواب) تا نوبت بعد اتصال تازه بگیرد */
@@ -164,7 +165,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         when (ModelQuota.allOut(chain, dayOut(), anyQuota)) {
             ModelQuota.AllOut.DAY -> GeminiException(prefix + ModelQuota.TODAY_TEXT, quotaToday = true)
             ModelQuota.AllOut.MINUTE -> GeminiException(prefix + ModelQuota.MINUTE_TEXT)
-            ModelQuota.AllOut.BUSY -> last ?: GeminiException(prefix + "سرور Gemini شلوغ است. کمی بعد امتحان کنید.")
+            // ۲.۳۲.۱۴ §49: همه از کار افتاده (5xx/بی‌پاسخی) ⇒ یک جمله‌ی کوتاه و صادق، نه متن خطای فنی
+            ModelQuota.AllOut.BUSY -> if (last == null || last.message.orEmpty().startsWith("خطای 5")) GeminiException(prefix + ModelRace.DOWN_SHOWN) else last
         }
 
     /** چرا هر مدل کنار رفته (برای گزارش صدا؛ فقط در حافظه) */
@@ -245,6 +247,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         var lastErr: GeminiException? = null
         // مدل اصلی کنار گذاشته شده: دلیلش در گزارش صدا (قبلاً بی‌صدا روی مدل lite می‌رفت)
         chain.firstOrNull()?.takeIf { it != models.firstOrNull() }?.let { logThinking("model: $it not used first (${skipWhy[it] ?: "unavailable today"}) → ${models.firstOrNull() ?: "none"}") }
+        // ۲.۳۲.۱۴ §49 (ModelRace): گام کار — زنجیره‌ی پلکانی با سقف کل؛ مدل خنک‌شده فقط وقتی مدل تازه‌ای در جریان نیست
+        if (!quick && models.size > 1) return race(chain, models, coolingNow(), systemInstruction, contents, tools, think, maxOutputTokens)
         for ((i, m) in models.withIndex()) {
             if (i > 0) logThinking("fallback: using $m after ${models[i - 1]} (${skipWhy[models[i - 1]] ?: lastErr?.message?.take(60) ?: "failed"})")
             // امضای فکر مدل دیگر برای این مدل معتبر نیست
@@ -263,6 +267,60 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             }
         }
         throw allOutError(chain, quotaHit, lastErr)
+    }
+
+    /**
+     * ۲.۳۲.۱۴ §49: diag 251–268 — گام ۳ کار ۲۲٫۵ ثانیه (3.1 ۶٫۵ ثانیه تا 503، helium خنک‌شده ۳٫۳ ثانیه تا 503، بعد 3.5). حالا مدل بعدی اگر
+     * قبلی تا [ModelRace.STAGGER_MS] جواب نداد هم‌زمان شروع می‌شود (شکست زود ⇒ بی‌معطلی)، اولین جواب درست برنده و بقیه لغو، کل گام ≤ [ModelRace.STEP_CAP_MS].
+     */
+    private suspend fun race(chain: List<String>, models: List<String>, cooling: Set<String>, systemInstruction: String, contents: JSONArray, tools: JSONArray,
+                             think: ThinkingPolicy.Want, maxOutputTokens: Int?): ModelTurn = coroutineScope {
+        val t0 = System.currentTimeMillis()
+        val results = kotlinx.coroutines.channels.Channel<Pair<Int, Outcome>>(kotlinx.coroutines.channels.Channel.UNLIMITED)
+        val jobs = ArrayList<kotlinx.coroutines.Job>()
+        val done = HashSet<Int>()
+        var started = 0
+        var quotaHit = false
+        var lastErr: GeminiException? = null
+        fun start(i: Int) {
+            val m = models[i]
+            if (i > 0) logThinking("fallback: starting $m at +${System.currentTimeMillis() - t0}ms (${skipWhy[models[i - 1]] ?: if ((i - 1) in done) "failed" else "no answer yet"})")
+            val c = if (i > 0) JSONArray(contents.toString()).also { ModelHistory.forOtherModel(it) } else contents
+            jobs.add(launch {
+                val o = try { generateOn(systemInstruction, c, tools, m, think, maxOutputTokens, fallback = i > 0, last = i == models.lastIndex) }
+                    catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (e: GeminiException) { Outcome.Failed(e) }
+                results.trySend(i to o)
+            })
+            started++
+        }
+        try {
+            start(0)
+            while (true) {
+                val elapsed = System.currentTimeMillis() - t0
+                val running = started - done.size
+                if (started < models.size) {
+                    val anyFreshRunning = (0 until started).any { it !in done && models[it] !in cooling }
+                    if (ModelRace.shouldStart(started, elapsed, running == 0, models[started] !in cooling, anyFreshRunning)) { start(started); continue }
+                }
+                if (ModelRace.giveUp(elapsed, running, models.size - started)) {
+                    if (running > 0) logThinking("model step cap ${ModelRace.STEP_CAP_MS}ms reached → giving up (${running} still running)")
+                    break
+                }
+                // مدل بعدی خنک‌شده است و مدل تازه‌ای هنوز در جریان ⇒ تا رسیدن یک جواب (یا سقف) صبر، نه چرخش ۵۰ میلی‌ثانیه‌ای
+                val blockedByFresh = started < models.size && models[started] in cooling && (0 until started).any { it !in done && models[it] !in cooling }
+                val nextAt = if (started < models.size && !blockedByFresh) ModelRace.startAt(started) else ModelRace.STEP_CAP_MS
+                val wait = (minOf(nextAt, ModelRace.STEP_CAP_MS) - elapsed).coerceAtLeast(50L)
+                val r = withTimeoutOrNull(wait) { results.receive() } ?: continue
+                done.add(r.first)
+                when (val o = r.second) {
+                    is Outcome.Ok -> { lastModel = models[r.first]; return@coroutineScope o.turn }
+                    Outcome.Quota -> quotaHit = true
+                    Outcome.Unavailable -> {}
+                    is Outcome.Failed -> { lastErr = o.e; skipWhy[models[r.first]] = "error: ${o.e.message?.take(60)}" }
+                }
+            }
+            throw allOutError(chain, quotaHit, lastErr)
+        } finally { jobs.forEach { it.cancel() } }
     }
 
     /** اولین جواب موفق از یک یا (بعد از [QUICK_HEDGE_MS]) دو درخواست هم‌زمان */

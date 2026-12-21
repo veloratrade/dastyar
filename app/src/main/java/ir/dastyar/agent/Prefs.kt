@@ -74,10 +74,9 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("background_tasks", true)
         set(v) = sp.edit().putBoolean("background_tasks", v).apply()
 
-    /** اعراب‌گذاری کامل متن‌هایی که با صدا خوانده می‌شوند. */
-    var diacritics: Boolean
-        get() = sp.getBoolean("diacritics", true)
-        set(v) = sp.edit().putBoolean("diacritics", v).apply()
+    /** ۲.۳۲.۱۵ §73: «اعراب‌گذاری کامل» برداشته شد (از §50 هیچ موتوری اِعراب نمی‌گیرد)؛ کلید قدیمی یک بار پاک می‌شود */
+    val diacritics: Boolean
+        get() { if (RemovedPrefs.KEYS.any { sp.contains(it) }) sp.edit().apply { RemovedPrefs.KEYS.forEach { remove(it) } }.apply(); return false }
 
     var sendScreenshot: Boolean
         get() = sp.getBoolean("send_screenshot", true)
@@ -153,6 +152,11 @@ class Prefs(context: Context) {
             return sp.getString("tts_voice", "Leda") ?: "Leda"
         }
         set(v) = sp.edit().putString("tts_voice", v).apply()
+
+    /** ۲.۳۲.۱۳ §40: راهنمای یک‌باره‌ی «لمس طولانی یعنی توقف» گفته شد (یک بار برای همیشه) */
+    var orbHintSaid: Boolean
+        get() = sp.getBoolean("orb_hint_said", false)
+        set(v) = sp.edit().putBoolean("orb_hint_said", v).apply()
 
     // ───── کلمه‌ی بیدارباش
     var wakeEnabled: Boolean
@@ -341,6 +345,16 @@ class Prefs(context: Context) {
     var chatJson: String
         get() = sp.getString("chat_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("chat_json", v).apply()
+
+    /** ۲.۳۲.۱۴ §56: گفت‌وگوهای بسته‌شده با «گفت‌وگوی جدید» (بایگانی محدود، ChatArchive) */
+    var chatArchiveJson: String
+        get() = sp.getString("chat_archive_json", "[]") ?: "[]"
+        set(v) = sp.edit().putString("chat_archive_json", v).apply()
+
+    /** ۲.۳۲.۱۴ §58: متن کوتاه‌شده‌ی هر نوبت در «گزارش کوتاه» (پیش‌فرض خاموش؛ حریم خصوصی) */
+    var logTurnText: Boolean
+        get() = sp.getBoolean("log_turn_text", false)
+        set(v) = sp.edit().putBoolean("log_turn_text", v).apply()
 
     /** حافظه‌ی ولورا روشن است؟ (تنظیمات › حافظه ولورا) */
     var memoryEnabled: Boolean

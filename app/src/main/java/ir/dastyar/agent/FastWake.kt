@@ -86,7 +86,21 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
     @Volatile var sttDoneAt = 0L; private set
     @Volatile private var endSilenceMs = 0L
 
-    fun hit() { hitAt = now(); feedbackLogged = false; greetLogged = false; listenLogged = false }
+    fun hit() { hitAt = now(); feedbackLogged = false; greetLogged = false; listenLogged = false; wakeListenMs = -1L }
+
+    // ۲.۳۲.۱۵ §69 (TurnStages): یک خط برای هر نوبت با همه‌ی مرحله‌ها
+    @Volatile private var wakeListenMs = -1L
+    @Volatile private var speechMs = -1L
+    @Volatile private var modelMs = 0L
+    @Volatile private var modelSteps = 0
+    fun speech(ms: Long) { speechMs = ms }
+    @Volatile private var pendingStages: String? = null
+    /** خط «turn stages» نوبتی که همین الان اولین صدایش پخش شد (یک بار) */
+    fun takeStages(): String? = pendingStages.also { pendingStages = null }
+    fun model(ms: Long) { modelMs += ms.coerceAtLeast(0); modelSteps++ }
+
+    /** ۲.۳۲.۱۲: شروع گفت‌وگو ⇒ پایان حرفِ گفت‌وگوی قبلی کنار می‌رود (لاگ ۲.۳۲.۱۱ خط ۲۹۳: «end-of-speech→first audio 10928ms» برای پیشنهاد ادامه، از نوبت خط ۲۶۴) */
+    fun newSession() { speechEndAt = 0L; sttDoneAt = 0L; endSilenceMs = 0L }
 
     /**
      * ۲.۳۲.۴: اولین دستور واقعیِ این بیدارباش شنیده شد ⇒ خط‌های «hit→…» برای این بیدارباش تمام است. لاگ ۲.۳۲.۳: «hit→listening 15600ms»
@@ -98,10 +112,10 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
     /** بوق/گوی/سلام: اولین بازخورد (یک بار برای هر بیدارباش) */
     fun feedback(what: String): String? { if (hitAt == 0L || feedbackLogged) return null; feedbackLogged = true; return "timing: hit→feedback ${since(hitAt)}ms ($what)" }
     fun greetingAudio(): String? { if (hitAt == 0L || greetLogged) return null; greetLogged = true; return "timing: hit→greeting audio ${since(hitAt)}ms" }
-    fun listening(): String? { if (hitAt == 0L || listenLogged) return null; listenLogged = true; return "timing: hit→listening ${since(hitAt)}ms" }
+    fun listening(): String? { if (hitAt == 0L || listenLogged) return null; listenLogged = true; wakeListenMs = since(hitAt); return "timing: hit→listening ${wakeListenMs}ms" }
 
     /** ضبط با [silenceMs] سکوت تمام شد: پایان واقعی حرف [silenceMs] پیش از حالا بود */
-    fun captureEnded(silenceMs: Long) { endSilenceMs = silenceMs.coerceAtLeast(0); speechEndAt = now() - endSilenceMs; sttDoneAt = 0L }
+    fun captureEnded(silenceMs: Long) { modelMs = 0L; modelSteps = 0; endSilenceMs = silenceMs.coerceAtLeast(0); speechEndAt = now() - endSilenceMs; sttDoneAt = 0L }
     fun sttDone(): String? {
         if (speechEndAt == 0L) return null
         sttDoneAt = now()
@@ -112,7 +126,9 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
         if (speechEndAt == 0L) return null
         val t = now()
         val line = "timing: end-of-speech→first audio ${t - speechEndAt}ms${if (sttDoneAt > 0) " (stt→first audio ${t - sttDoneAt}ms)" else ""}"
-        speechEndAt = 0L; sttDoneAt = 0L
+        val stages = TurnStages.line(wakeListenMs, speechMs, if (sttDoneAt > 0) sttDoneAt - speechEndAt else -1L, if (modelSteps > 0) modelMs else -1L, modelSteps, t - speechEndAt)
+        speechEndAt = 0L; sttDoneAt = 0L; wakeListenMs = -1L; speechMs = -1L; modelMs = 0L; modelSteps = 0
+        pendingStages = stages
         return line
     }
 

@@ -104,7 +104,9 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
      * کل تلاش (اتصال تا رسیدن اولین تکه‌ی صدا) زیر [budgetMs] می‌ماند تا گفت‌وگو گیر نکند.
      * false یعنی Live الان جواب نداد و Speaker برای بقیه‌ی گفت‌وگو سراغ پشتیبان هم‌جنس می‌رود.
      */
-    suspend fun speak(text: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Boolean {
+    suspend fun speak(text0: String, budgetMs: Long = 10_000, capture: java.io.ByteArrayOutputStream? = null, silent: Boolean = false): Boolean {
+        // ۲.۳۲.۱۵ §62 (SpokenSink): در خود موتور؛ هیچ فراخواننده‌ای نمی‌تواند متن اِعراب‌دار/علامت‌دار بفرستد
+        val text = SpokenSink.engineText(text0)
         val deadline = System.currentTimeMillis() + budgetMs
         val pinned = sessionModel
         lastFailHard = false
@@ -234,6 +236,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
         var sawTurnComplete = false
+        var sawGenerationComplete = false
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
         val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
         val lastChunkAt = java.util.concurrent.atomic.AtomicLong(0)
@@ -244,7 +247,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
 
         val s = spare; spare = null
         // اتصال آماده‌ای که سرور بی‌صدا (کد ۱۰۰۰) بسته بود دوباره استفاده می‌شد → «بی‌صدا تا ته مهلت» → قفل پشتیبان و عوض شدن صدا
-        val conn = if (s != null && s.usable(model, voice(), 90_000)) s
+        val conn = if (s != null && LiveReuse.takeSpare(s.uses) && s.usable(model, voice(), 90_000)) s
             else { try { s?.ws?.close(1000, null) } catch (_: Exception) {}; open(model) }
         conn.onMsg = { msg ->
             val o = try { JSONObject(msg) } catch (_: Exception) { null }
@@ -258,8 +261,12 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); lastChunkAt.set(System.currentTimeMillis()); firstAudio.complete(Unit) }
                     }
                     sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) synchronized(heard) { heard.append(it) } }
-                    if (sc.optBoolean("turnComplete")) sawTurnComplete = true
-                    if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
+                    if (sc.optBoolean("turnComplete")) { sawTurnComplete = true; done.complete(Unit) }
+                    // ۲.۳۲.۱۴ §51 (LiveEnd): generationComplete پیش از turnComplete می‌رسد و رونوشت خروجی بینشان؛ تا TURN_GRACE_MS صبر (diag 302–306)
+                    if (sc.optBoolean("generationComplete") && !sawGenerationComplete) {
+                        sawGenerationComplete = true
+                        Thread { try { Thread.sleep(LiveEnd.TURN_GRACE_MS) } catch (_: InterruptedException) {}; done.complete(Unit) }.apply { isDaemon = true; name = "live-gen-grace" }.start()
+                    }
                 }
             }
         }
@@ -289,6 +296,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         log("live $model first audio in ${System.currentTimeMillis() - t0}ms")
                         SpeechLatency.firstAudio(System.currentTimeMillis())?.let { log(it) }
                         StageTiming.app.firstAudio()?.let { log(it) }
+                        StageTiming.app.takeStages()?.let { log(it) }
                         val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
                         t = AudioTrack.Builder()
                             .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
@@ -347,7 +355,8 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         // یک اتصال Live برای جمله‌های پشت‌سرهمِ همین گفت‌وگو (کمتر شدن ~۸۰۰ میلی‌ثانیه تأخیر و یکدست‌تر شدن صدا)؛
         // فقط اگر جمله تمیز تمام شده (turnComplete رسیده، خطایی نبوده و قطع نشده)، وگرنه بسته می‌شود.
         conn.onMsg = null; conn.onEnd = null
-        val reusable = inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
+        // ۲.۳۲.۱۵ §64 (LiveReuse): هر اتصال فقط یک جمله؛ اتصال استفاده‌شده تاریخچه دارد و Live جمله‌ی قبلی را دوباره گفت (diag 357–362)
+        val reusable = LiveReuse.reusable(conn.uses) && inSession && played > 0 && setupError == null && sawTurnComplete && !conn.closed &&
             kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]?.isActive != false
         if (reusable && spare == null) { conn.uses++; conn.lastUsed = System.currentTimeMillis(); spare = conn }
         else {
@@ -355,13 +364,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             // همیشه یک اتصال گرمِ آماده برای جمله‌ی بعدِ همین گفت‌وگو
             if (inSession && played > 0 && spare == null) try { prewarm() } catch (_: Exception) {}
         }
-        lastComplete = played > 0 && setupError == null && sawTurnComplete
+        lastComplete = LiveEnd.complete(played, setupError != null, sawTurnComplete, sawGenerationComplete)
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
         val said = synchronized(heard) { heard.toString() }
         // ۲.۳۲.۹ §9: کلمه‌به‌کلمه؟ (شخص فعل/ضمیر، کلمه‌های جاافتاده یا اضافه، پرکننده). ناهم‌خوان ⇒ ثبت، دستورالعمل سخت‌گیرانه از اتصال بعد،
         // و صدا ذخیره نمی‌شود (Speaker)
-        lastVerbatim = if (played > 0) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said) else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, "no audio")
+        lastVerbatim = if (played > 0 && LiveEnd.transcriptFinal(sawTurnComplete)) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said, played / 48L)
+            else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, if (played > 0) "transcript not final (no turnComplete)" else "no audio")
         if (lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
             val line = "⚠ Live did not read verbatim (${lastVerbatim.why}): expected «${text.take(50)}» heard «${said.take(50)}»"
             log(line); AudioDiag.log("voice", line)
@@ -428,7 +438,9 @@ object SpeechLatency {
 
     /** شروع شمارش؛ «wake» بر «turn» مقدم است (اگر همین الان بیدار شد، پایان حرف همان را عوض نمی‌کند). */
     fun mark(what: String, now: Long = System.currentTimeMillis()) {
-        if (what == "turn" && label == "wake" && now - at < 20_000) return
+        // ۲.۳۲.۱۲ (LatencyMark): پایان دستور کاربر همیشه شروع شمارش جواب است. لاگ ۲.۳۲.۱۱ خط ۶۳ و ۱۳۲: «wake→first audio 15361/10811ms»
+        // سکوتِ فکر کردن کاربر بعد از سلام (شروع حرف ۴۹۶۰ms بعد از گوش دادن، خط ۳۹) را هم حساب می‌کرد.
+        if (!LatencyMark.replaces(label, what)) return
         at = now; label = what
     }
 
@@ -454,8 +466,8 @@ object AckAudio {
     /** ۲.۲۵.۳: پخش محلی تکه‌به‌تکه (۱۰۰ میلی‌ثانیه) تا مرجع پژواک و سطح پخش هم‌زمان با صدا جلو بروند */
     const val CHUNK_BYTES = 4800
 
-    /** ۲.۳۲.۹: «ack9_» — صدای قدیمیِ «یه لحظه، دارم فکر می‌کنم…» با نام قبلی دیگر خوانده نمی‌شود */
-    fun fileName(voice: String): String = "ack9_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
+    /** ۲.۳۲.۹: «ack9_» — صدای قدیمیِ «یه لحظه، دارم فکر می‌کنم…» با نام قبلی دیگر خوانده نمی‌شود. ۲.۳۲.۱۴ §50: «ack14_» — صدای ساخته‌شده از متن اِعراب‌دار کنار رفت */
+    fun fileName(voice: String): String = "ack14_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
 
     /** نتیجه‌ی ضبط‌شده قابل نگه‌داشتن است؟ (کامل، نه بریده؛ اندازه‌ی معقول) */
     fun keep(bytes: Int, capped: Boolean): Boolean = !capped && bytes in MIN_BYTES..MAX_BYTES
