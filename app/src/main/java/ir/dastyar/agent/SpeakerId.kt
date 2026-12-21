@@ -448,8 +448,10 @@ class VoiceSecurityHub(private val ctx: Context) {
         val v = e.vector ?: return BackgroundClose.Voice.UNKNOWN to if (!e.available) "engine unavailable" else "no vector"
         val sc = SpeakerVerify.score(v, p)
         val rej = SpeakerVerify.rejectThreshold(p)
-        val voice = BackgroundClose.voice(sc, pcm.size / 32L, rej, true)
-        val why = "score=${f2(sc)} reject=${f2(rej)} on the whole ${pcm.size / 32}ms window, ${e.ms}ms"
+        val acc = SpeakerVerify.acceptThreshold(p)
+        // ۲.۳۲.۱۹ §101: بین رد و پذیرش = نامطمئن (دوباره سنجیده می‌شود)، نه «شبیه صاحب گوشی»
+        val voice = BackgroundRecheck.voice(sc, pcm.size / 32L, rej, acc, true)
+        val why = "score=${f2(sc)} reject=${f2(rej)} accept=${f2(acc)} on the whole ${pcm.size / 32}ms window, ${e.ms}ms"
         AudioDiag.log("owner-lock", "background check: ${voice.name.lowercase()} ($why)")
         return voice to why
     }

@@ -16,7 +16,8 @@ package ir.dastyar.agent
  * امنیت تغییری نمی‌کند: نوبت هنوز از OwnerGate می‌گذرد.
  */
 object BackgroundClose {
-    enum class Voice { OWNER_LIKE, OTHER, UNKNOWN }
+    /** UNSURE (۲.۳۲.۱۹ §101): بین مرز رد و پذیرش — فقط [BackgroundRecheck.voice] آن را می‌دهد */
+    enum class Voice { OWNER_LIKE, OTHER, UNKNOWN, UNSURE }
     enum class D { CLOSE, KEEP_LISTENING }
     /** کمترین طول پنجره‌ی سنجیده (ms) تا امتیاز «دیگری» معتبر باشد */
     const val MIN_WINDOW_MS = 2000L

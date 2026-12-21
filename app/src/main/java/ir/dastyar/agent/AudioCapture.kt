@@ -190,6 +190,8 @@ object AudioCapture {
         // ۲.۳۲.۱۷ §90: سطح «شاید پس‌زمینه» فقط با سنجش صدای همان پنجره ضبط را می‌بندد
         val bgResult = java.util.concurrent.atomic.AtomicReference<Pair<BackgroundClose.Voice, String>?>(null)
         var bgProbing = false; var bgProbeAt = 0L; var bgCleared = false; var bgLevelWhy = ""; var bgWhy = ""
+        // ۲.۳۲.۱۹ §101 (BackgroundRecheck): سنجش «نامطمئن» (بین مرز رد و پذیرش) دوباره روی پنجره‌ی ۳ ثانیه‌ای تازه
+        var bgChecks = 0; var bgNextAt = 0L
         val buf = ShortArray(frame)
         // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود؛
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
@@ -310,7 +312,8 @@ object AudioCapture {
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
                     if (pausedThr == 0.0 && playbackEnd != null && playbackEnd.feed(rms, loudNow, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
-                    if (pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && !bgProbing && bg.feed(rms, gate.noise)) {
+                    val bgLevel = pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && bg.feed(rms, gate.noise)
+                    if (bgLevel && !bgProbing && elapsed >= bgNextAt) {
                         bgLevelWhy = bg.why()
                         val probe = backgroundProbe
                         if (probe == null) {
@@ -329,11 +332,18 @@ object AudioCapture {
                             bgProbing = false
                             val v = r?.first ?: BackgroundClose.Voice.UNKNOWN
                             bgWhy = "${v.name.lowercase()} (${r?.second ?: "voice check not ready in ${BackgroundClose.PROBE_TIMEOUT_MS}ms"})"
-                            if (BackgroundClose.decide(true, v) == BackgroundClose.D.CLOSE) {
-                                background = true; endReason = "background audio ($bgLevelWhy; voice: $bgWhy)"; break
+                            bgChecks++
+                            when (BackgroundRecheck.next(v, bgChecks)) {
+                                BackgroundRecheck.D.CLOSE -> { background = true; endReason = "background audio ($bgLevelWhy; voice: $bgWhy)"; break }
+                                BackgroundRecheck.D.CHECK_AGAIN -> {
+                                    bgNextAt = bgProbeAt + BackgroundAudio.WINDOW_MS
+                                    AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check is unsure: $bgWhy → keep listening, check again on the next ${BackgroundAudio.WINDOW_MS}ms window (check $bgChecks of ${BackgroundRecheck.MAX_CHECKS}, §101)")
+                                }
+                                BackgroundRecheck.D.STOP_CHECKING -> {
+                                    bgCleared = true
+                                    AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check says $bgWhy → keep listening, not checked again in this capture (§90/§101)")
+                                }
                             }
-                            bgCleared = true
-                            AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check says $bgWhy → keep listening, not checked again in this capture (§90)")
                         }
                     }
                     if (eos != null) { if (eos.feed(loudNow, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }

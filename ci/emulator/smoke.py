@@ -1282,6 +1282,13 @@ def emulator_dropped_clip(t):
     return bool(v is not None and c and t.get("hal_late_inserts", 0) >= 50 and v < 0.5 * c)
 
 
+def emulator_mic_silent(t):
+    """the emulator, not the app, delivered nothing: no capture ended, the app logged «no microphone source delivered audio» (every source
+    exact digital zeros for 1 s) while the injectAudio stream was open and had sent ≥ 100 packets (2 s). A phone mic is never exact zeros.
+    Evidence-based, used only to repeat a turn ONCE; the repeat is judged normally and both attempts are reported."""
+    return bool(not t.get("capture_end_seen") and t.get("all_sources_zero", 0) >= 1 and t.get("mic_packets", 0) >= 100)
+
+
 def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False, after_end=None):
     """starts a voice session with the mic button, plays one clip, checks how the capture ended and that Velora was not silent"""
     rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
@@ -1291,6 +1298,7 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     speech_end_dev = d0 / 1000 + end_s
     h = wait_diag(pos, r"\[turn\] capture end:", timeout)
     m = AUD["mic"]
+    sent = m.sent if m is not None else 0
     if m is not None:  # diagnostic only (run 50834188818: every capture after the first heard 30 s of loud non-speech)
         log(f"mic stream: alive={m.alive} packets={m.sent} pacer resets={m.resets} queued={m.q.qsize()} playing={m.cur is not None} err={m.err}")
     mic_close()  # never let a stream outlive its capture (the app opens a follow-up AudioRecord after the reply)
@@ -1303,6 +1311,10 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     with open(f"{OUT}/audio/{args.api}_{name}.diag.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
     stop_session()
+    # 2.32.19: evidence for emulator_mic_silent() (run 50896822417 API 34 eos: stream open 45 s, 2274 packets, the app got exact zeros
+    # from all three sources three times — a phone mic is never digital zero)
+    LAST_TURN.clear()
+    LAST_TURN.update({"mic_packets": sent, "all_sources_zero": len(all_of(lines, r"no microphone source delivered audio")), "capture_end_seen": bool(h)})
     assert h, f"{name}: no «capture end» line"
     reason = re.search(r"capture end: ([^,(]+)", h[1]).group(1).strip()
     out = {"capture_end": reason, "line": h[1][:200]}
@@ -1334,7 +1346,8 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
             out["stt_check"] = "SKIPPED (no GEMINI_API_KEY)"
         else:
             # the text is on «[stt] path=… text=«…»» (the first [stt] line is often «hedge after …», which never carries it — run 50834188818)
-            tx = first(lines, r"\[stt\] path=.*text=«")
+            # 2.32.19 §102: a second opinion that replaced the text logs «[stt] final text=«…»»; that is the turn's text
+            tx = first(lines, r"\[stt\] final text=«") or first(lines, r"\[stt\] path=.*text=«")
             out["transcript"] = tx[1][:200] if tx else None
             pre = f" (speech onset {out['onset_before_clip_ms']} ms BEFORE the clip started: the mic delivered something else)" if out.get("onset_before_clip_ms") else ""
             assert tx and re.search(stt_expect, tx[1]), f"{name}: transcript does not match /{stt_expect}/{pre}: {tx[1] if tx else 'no «[stt] path=… text=» line'}"
@@ -1386,11 +1399,10 @@ def phase_audio():
         try:
             r = audio_turn("eos_cmd", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
         except AssertionError as e:
-            if not emulator_dropped_clip(LAST_TURN):
+            if not (emulator_dropped_clip(LAST_TURN) or emulator_mic_silent(LAST_TURN)):
                 raise
             first_try = dict(LAST_TURN)
-            log(f"eos: emulator dropped the clip (HAL silence inserts {first_try['hal_late_inserts']}, voiced {first_try['voiced_ms']} of "
-                f"{first_try['clip_speech_ms']} ms) → one repeat: {e}")
+            log(f"eos: emulator lost the clip ({json.dumps(first_try, ensure_ascii=False)[:300]}) → one repeat: {e}")
             r = audio_turn("eos_cmd_repeat", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
             r["first_attempt_emulator_drop"] = first_try
         res["eos"] = r
@@ -1480,7 +1492,7 @@ def phase_audio():
         stop_session()
         assert hit, "wake name «ولورا» (synthetic voice) not detected"
         r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160]}
-        stt = first(lines, r"\[stt\] path=.*text=«|second-stage")
+        stt = first(lines, r"\[stt\] final text=«") or first(lines, r"\[stt\] path=.*text=«|second-stage")
         r["stt"] = stt[1][:200] if stt else None
         if KEY:
             assert stt and "ساعت" in stt[1], f"wake+command transcript: {stt[1] if stt else 'none'}"

@@ -833,7 +833,7 @@ class AgentService : AccessibilityService() {
                             if (local != null && SttScript.strayLatin(g).isNotEmpty())
                                 alt = (if (local.isCompleted) local.await() else withTimeoutOrNull(800) { local.await() })?.first?.trim().orEmpty()
                             local?.cancel()
-                            return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt)
+                            return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt, if (liveS?.finalAfterEnd() == true) liveNow else "")
                         }
                         // ابری شکست خورد: متن زنده (تا نهایی شدن صبر) و روی گوشی، فقط با §100
                         var liveAlt: CloudWins.Alt? = null
@@ -863,6 +863,25 @@ class AgentService : AccessibilityService() {
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     if (queuedText == null) StageTiming.app.sttDone()?.let { speaker.log(it) }
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
+                    // ۲.۳۲.۱۹ §102 (SttSecondOpinion): رونویسی ابری با هیچ متن مستقلِ همین صدا (Vosk بعد از اسم، متن زنده‌ی نهایی، روی گوشی) جور نیست
+                    // ⇒ نظر دوم با مدل دیگر؛ دو مدل هم‌نظر ⇒ همان؛ نظر دوم با متن مستقل جور ⇒ نظر دوم؛ سه متن مختلف ⇒ «مطمئن نشدم؛ دوباره بگو» (هیچ اجرا)
+                    if (sttError == null && queuedText == null && rawText.isNotBlank() && stt.path.startsWith("gemini:")) {
+                        val voskAfterName = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank())
+                            WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase).orEmpty() else ""
+                        val others = listOf(voskAfterName, stt.live, stt.alt).filter { it.isNotBlank() }
+                        if (SttSecondOpinion.needed(rawText, others, prefs.wakePhrase)) {
+                            val t2 = System.currentTimeMillis()
+                            val second = try { gemini.transcribeSecond(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null, stt.path) }
+                                catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val (sd, swhy) = SttSecondOpinion.choose(rawText, second, others, prefs.wakePhrase)
+                            AudioDiag.log("stt", "second opinion (§102): first «${TurnText.clip(rawText)}» vs other «${TurnText.clip(others.joinToString(" | "))}» → second «${TurnText.clip(second ?: "")}» in ${System.currentTimeMillis() - t2}ms → ${sd.name.lowercase()} ($swhy)")
+                            when (sd) {
+                                SttSecondOpinion.D.KEEP_FIRST -> {}
+                                SttSecondOpinion.D.USE_SECOND -> { rawText = second!!.trim(); AudioDiag.log("stt", "final text=«$rawText» (§102 second opinion)") }
+                                SttSecondOpinion.D.ASK_AGAIN -> { rawText = ""; sttError = Exception(SttSecondOpinion.ERROR) }
+                            }
+                        }
+                    }
                     // ۲.۳۲.۱: نوبت بیدارباشی که فقط اسم است (یا رونویسی خالی): برای بردار صدا خیلی کوتاه است؛ قفل آن را نمی‌سنجد (لحظه‌ی اسم
                     // پیش از بوق سنجیده شد و نوبت دستورِ بعدی با «اسم + دستور» کامل سنجیده می‌شود). تا ۲.۳۲.۰ «too short to verify» → بستن بی‌صدا.
                     // ۲.۳۲.۶: «سارا سارا» / «سارا جان» هم فقط اسم است (stripWake فقط اولین اسم را برمی‌داشت)
@@ -2653,4 +2672,4 @@ class AgentService : AccessibilityService() {
 }
 
 /** نتیجه‌ی رونویسی یک نوبت: متن، مسیر (برای گزارش صدا) و خطا */
-private class SttOutcome(val text: String, val path: String, val error: Exception?, val alt: String = "")
+private class SttOutcome(val text: String, val path: String, val error: Exception?, val alt: String = "", val live: String = "")
