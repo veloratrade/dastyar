@@ -7,6 +7,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -153,16 +154,17 @@ class ClickTargetsTest {
     }
 
     /** ریشه‌ی «دکمه‌ها کار نمی‌کنند»: وقتی اُرب بیرون است، لمس روی دکمه به خود دکمه می‌رسد؛ ۲.۳۲.۱۲ §30: پرده فقط اُرب را برمی‌گرداند (گفت‌وگو بسته نمی‌شود). */
-    @Test fun orbOut_tapOnControlEndsSessionAndStillReachesControl() {
+    /** ۲.۳۲.۱۴ §46 (ScreenTap): وقتی اُرب وسط است لمس پرده فقط اُرب را به سربرگ می‌برد و به دکمه‌ی زیرش نمی‌رسد (diag 105–110) */
+    @Test fun orbOut_tapOnControlOnlyDocksOrb() {
         val a = activity(); val cb = Rec(); val m = main(a, cb)
         m.orb.setProgressForTest(1f)
         cb.calls.clear(); tapView(m.root, m.settingsBtn)
-        assertEquals(listOf("scrimGesture", "settings"), cb.calls)
+        assertEquals(listOf("scrimGesture"), cb.calls)
         cb.calls.clear(); tapView(m.root, m.chatBtn)
-        assertEquals(listOf("scrimGesture", "chat"), cb.calls)
+        assertEquals(listOf("scrimGesture"), cb.calls)
         val call = findByDesc(m.root) { it == HomeWidgets.Shortcut.CALL.fa }!!
         cb.calls.clear(); tapView(m.root, call)
-        assertEquals(listOf("scrimGesture", "shortcut:CALL"), cb.calls)
+        assertEquals(listOf("scrimGesture"), cb.calls)
         // روی خود اُرب: فقط یک لمس اُرب (مدت/اندازه به OrbTouch)
         val f = m.fit!!
         val cx = f.w / 2f; val cy = f.top + (f.inputTop - f.top) * VeloraSpec.ORB_LISTEN_CY_FRAC
@@ -195,7 +197,8 @@ class ClickTargetsTest {
         val r = c.root
         fun one(exp: String, block: () -> Unit) { cb.calls.clear(); block(); assertEquals(listOf(exp), cb.calls) }
         one("menu") { tapView(r, findByDesc(r) { it == "منو" }!!) }
-        one("settings") { tapView(r, findByDesc(r) { it == "تنظیمات" }!!) }
+        // ۲.۳۲.۱۴ (صاحب پروژه): سربرگ گفت‌وگو چرخ‌دنده ندارد؛ تنظیمات از منوی ≡
+        assertNull(findByDesc(r) { it == "تنظیمات" })
         one("home") { tapView(r, findByDesc(r) { it == "برگشت به خانه" }!!) }
         one("mic") { tapView(r, c.mic) }
         cb.calls.clear(); tapView(r, c.mic, holdMs = 800); assertTrue(cb.calls.toString(), cb.calls.contains("micLong"))

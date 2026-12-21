@@ -472,12 +472,15 @@ object BankLabels {
         "دارنده کارت مقصد", "صاحب کارت مقصد", "دارنده کارت", "صاحب کارت", "مالک کارت", "صاحب حساب", "دارنده حساب", "نام گیرنده", "گیرنده وجه", "گیرنده",
         "متعلق به", "انتقال به", "به نام")
 
+    private val nameLead = Regex("^(?:به\\s+نام|بنام|نام)(?=[\\s:：]|$)(?:\\s+و\\s+نام\\s+خانوادگی)?\\s*[:：]?\\s*")
+
     /** «نام صاحب کارت: علی رضایی» یا «متعلق به علی رضایی» ⇒ «علی رضایی»؛ برچسب تنها ⇒ "" (اسم در برچسب بعدی)؛ وگرنه null */
     fun after(label: String): String? {
         val t = normFa(label).trimEnd('.', ' ')
         for (p in PREFIXES) {
             if (t == p || t == "$p:" || t == "$p :") return ""
-            if (t.startsWith("$p ") || t.startsWith("$p:")) return t.removePrefix(p).trim().trimStart(':', '：').trim()
+            // «انتقال به نام زهرا محمدی»: «نام»/«به نام» پس از برچسب جزو برچسب است، نه اسم (Policy23213Test.holderNameTable)
+            if (t.startsWith("$p ") || t.startsWith("$p:")) return nameLead.replace(t.removePrefix(p).trim().trimStart(':', '：').trim(), "").trim()
         }
         return null
     }
