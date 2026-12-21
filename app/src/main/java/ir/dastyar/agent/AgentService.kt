@@ -632,7 +632,7 @@ class AgentService : AccessibilityService() {
                     if (heard.background && pre == null && queuedText == null) {
                         backgroundTimes++
                         if (BackgroundLine.decide(backgroundTimes) == BackgroundLine.D.SAY_AND_LISTEN) {
-                            speaker.log("capture: background audio kept the mic open (${heard.pcm.size / 32}ms, voiced=${heard.voicedMs}ms) → «${BackgroundLine.SHOWN}» and listening again (§83)")
+                            speaker.log("capture: background audio kept the mic open (${heard.pcm.size / 32}ms, voiced=${heard.voicedMs}ms; voice ${heard.backgroundWhy.ifBlank { "—" }}) → «${BackgroundLine.SHOWN}» and listening again (§83/§90)")
                             sayFallback(BackgroundLine.SHOWN, BackgroundLine.SPOKEN, TurnFallback.Drop.NOISE)
                             greetListen = true
                             turns++; lastActive = System.currentTimeMillis(); continue
@@ -821,6 +821,12 @@ class AgentService : AccessibilityService() {
                                     cloud.cancel()
                                     AudioDiag.log("stt", "live transcript final ${System.currentTimeMillis() - tStt}ms after transcription started → used; cloud transcription cancelled (§95) text=«${TurnText.clip(lt)}»")
                                     return@coroutineScope SttOutcome(lt, "live", null)
+                                }
+                            } else if (cloud.await().isFailure) {
+                                // رونویسی ابری شکست خورد: متن زنده‌ی نهایی و امن (اگر برسد) جای «نشنیدم»
+                                liveWait.await()?.let { lt ->
+                                    AudioDiag.log("stt", "cloud transcription failed → final live transcript used (§95) text=«${TurnText.clip(lt)}»")
+                                    return@coroutineScope SttOutcome(lt, "live (cloud failed)", null)
                                 }
                             } else liveWait.cancel()
                         }
