@@ -172,8 +172,7 @@ class VeloraMainScreen(val ctx: Context, val look: VeloraLook.Look = VeloraLook.
     init {
         val (x, y, w, h) = VeloraSpec.WORDMARK_PX.map { it / VeloraSpec.S }
         content.add(ArtView(ctx, art(R.drawable.vl_wordmark)), "header", x, y, x + w, y + h)
-        val t = txt("title_fa")
-        content.add(inkText("title_fa").apply { text = "ولورا"; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }, "header", textRect(t))
+        // ۲.۳۲.۱۴: متن «ولورا» بالای صفحه برداشته شد (صاحب پروژه، ۱۱:۳۵)
         // دکمه‌ی دسترس‌پذیر روی جای نشان (خود نشان را لایه‌ی اُرب می‌کشد)
         val ew = VeloraSpec.EMBLEM_W; val eh = ew * emblemBmp.height / emblemBmp.width
         content.add(View(ctx).also { clickable(it, "ولورا؛ برای گفت‌وگوی صوتی بزنید", { cb.emblem() }, scale = false) }, "header",

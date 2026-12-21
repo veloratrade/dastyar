@@ -47,7 +47,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         private set
 
     /** دستیار سؤالی پرسیده (ask_user) و منتظر جواب است؟ */
-    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || localMissingValid() || songOfferValid() || schedPendingValid() || taskPendingValid()
+    val hasPendingQuestion: Boolean get() = (pending != null && pendingCall != null && System.currentTimeMillis() - pendingAt < PENDING_MS) || localPickValid() || localMissingValid() || songOfferValid() || schedPendingValid() || taskPendingValid() ||
+        (bodyAsk?.let { System.currentTimeMillis() - it.third < 120_000L } == true)
 
     /** ۲.۲۵.۱: «کدوم یوسف؟» محلی (بی‌مدل): جواب نوبت بعد همین‌جا انتخاب می‌شود */
     private data class LocalPick(val call: CallIntent.Call, val rows: List<ContactChoice.Row>, val request: String, val at: Long)
@@ -86,7 +87,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val quickHandoff = setOf("send_message", "camera")
 
     /** گفت‌وگوی تازه: سؤال نیمه‌کاره‌ی قبلی فراموش شود تا دستور جدید با کار قدیمی قاطی نشود. */
-    fun clearPending() { pending = null; pendingCall = null; localPick = null; localMissing = null; pendingLight = false; songOffer = null; schedPending = null; taskPending = null }
+    fun clearPending() { bodyAsk = null; pending = null; pendingCall = null; localPick = null; localMissing = null; pendingLight = false; songOffer = null; schedPending = null; taskPending = null }
 
     companion object {
         /** جواب سؤال ولورا تا ۱۰ دقیقه (و در گفت‌وگوی صوتی بعدی) هنوز جواب همان سؤال است */
@@ -122,8 +123,10 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val memOn = prefs.memoryEnabled && !service.security.current.guest
         if (memOn) mem.beginTurn(request)
         try {
+            // ۲.۳۲.۱۴ §48 (MessageBody): جواب «به X چی بنویسم؟» (محلی یا ask_user مدل) همان متن پیام است ⇒ درخواست کامل، کار تازه
+            val bound = bindBody(request)
             // ۲.۳۲.۱۰ §15 (MessageSlots): گیرنده/متن پیام پیش از باز کردن اپ پرسیده می‌شود
-            val req = slotGate(request, memOn) ?: return
+            val req = if (bound != null) bound else slotGate(request, memOn) ?: return
             runInner(req, fromApp, hint, memOn)
             if (memOn) afterTurn(req)
         } finally {
@@ -204,7 +207,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             val now = System.currentTimeMillis()
             "\n" + PastReference.note(PastReference.find(request, mem.history.turns.toList(), mem.facts.items.filter { it.kind != FactKind.OUTDATED }.map { it.text }, mem.sessionSummary, now), now)
         } catch (_: Exception) { "" } else ""
-        val corefNote = (coref?.let { "\n(${it.hint})" } ?: "") + pastNote
+        // ۲.۳۲.۱۴ §56: اشاره به گذشته ⇒ گفت‌وگوهای بسته‌شده (بایگانی «گفت‌وگوی جدید») هم خوانده می‌شود (حداکثر ChatArchive.NOTE_CHARS)
+        val archiveNote = if (memOn && !continuing && PastReference.detect(request)) try {
+            ChatArchive.note(ChatArchive.search(request, DastyarApp.app.chat.archived())).let { if (it.isBlank()) "" else "\n$it" }
+        } catch (_: Exception) { "" } else ""
+        val corefNote = (coref?.let { "\n(${it.hint})" } ?: "") + pastNote + archiveNote
         val contents: JSONArray = if (continuing) pendingSnap!! else JSONArray().also { c ->
             recent.forEach { (u, a) ->
                 c.put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", u))))
@@ -484,6 +491,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         }
         // ۲.۲۵.۱: تایمر/آلارم/«یه آهنگ بذار» بی‌مدل
         if (!continuing && pick == null) localFast(request)?.let { (call, done) ->
+            // ۲.۳۲.۱۴ §61: رونویسی دوم موازی پیش از اقدام
+            if (plainMismatch(request, memOn)) return
             service.speaker.log("route: local ${call.name} (fast intent, no model call)")
             AudioDiag.log("turn", "route local ${call.name} (fast intent) text=«${TurnText.clip(request)}»")
             val r = try { service.actions.execute(call, quickState()) } catch (e: CancellationException) { throw e } catch (e: Exception) { "خطا: ${e.message}" }
@@ -705,6 +714,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 else if (light) gemini.generate(system, trimmed(contents, head), Tools.declarations, model, ThinkingPolicy.Want.MINIMAL)
                 else gemini.generate(system, trimmed(contents, head), Tools.declarations, model, ThinkingPolicy.taskWant(prefs.thinking))
             } catch (e: GeminiException) {
+                // ۲.۳۲.۱۴ §49: هیچ مدلی جواب نداد (5xx/بی‌پاسخی) ⇒ یک جمله‌ی کوتاه و صادق
+                if (e.message == ModelRace.DOWN_SHOWN) {
+                    narrator.finalStarted(); memEnd(memOn, ModelRace.DOWN_SHOWN, success = false)
+                    service.onReply(ModelRace.DOWN_SHOWN, ModelRace.DOWN_SHOWN, success = false); return
+                }
                 if (!e.quotaToday) throw e
                 // همه‌ی مدل‌های زنجیره امروز تمام شده‌اند: یک جمله‌ی کوتاه
                 narrator.finalStarted()
@@ -840,6 +854,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                     val phrase = WaitSpeech.narration(WorkNarrator.phraseFor(call.name, call.args))
                     if (!service.duplexMuted && narrator.shouldSay(phrase, System.currentTimeMillis(), singleStep)) service.speaker.speak(phrase!!)
                 }
+                // ۲.۳۲.۱۴ §61: اولین اقدام واقعی این کار ⇒ رونویسی دوم موازی (اگر رفته) پیش از آن
+                if (call.name !in setOf("say", "finish", "ask_user", "escalate", "wait") && plainMismatch(request, memOn)) return
                 // ۲.۳۲.۹ §8 (ActionAgreement): اقدام باید از متن نهایی همین نوبت درآمدنی باشد؛ وگرنه هیچ اجرایی و یک سؤال
                 val agree = ActionAgreement.decide(request, service.lastQuestion(), call.name, call.args,
                     task = listOfNotNull(if (continuing) pendingQuestionSnap else null, if (continuing) pendingRequestSnap else null, agreementTask).joinToString(" ").ifBlank { null })
@@ -987,6 +1003,32 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private class SlotPending(val slots: MessageSlots.Slots, val ask: MessageSlots.Ask, val at: Long)
     @Volatile private var slotPending: SlotPending? = null
 
+    /** §61: رونویسی دوم موازی با متن اجرا ناهم‌خوان ⇒ یک سؤال و true (هیچ اقدامی) */
+    private suspend fun plainMismatch(request: String, memOn: Boolean): Boolean {
+        if (service.turnPlainLater == null) return false
+        val q = service.plainCheck(request) ?: return false
+        narrator.finalStarted(); memEnd(memOn, q.second, success = false)
+        service.askAgreement(q.second, q.second, q.first)
+        return true
+    }
+
+    /** §48: سؤال متن پیامِ باز (محلی [bodyAsk] یا ask_user مدل) + درخواست پیامِ بی‌متن ⇒ درخواست کامل؛ وگرنه null */
+    @Volatile private var bodyAsk: Triple<String, String, Long>? = null
+    private fun bindBody(answer: String): String? {
+        val now = System.currentTimeMillis()
+        val local = bodyAsk?.takeIf { now - it.third < 120_000L }
+        bodyAsk = null
+        val modelQ = pendingCall?.takeIf { it.name == "ask_user" && now - pendingAt < PENDING_MS }?.args?.optString("question")?.takeIf { it.isNotBlank() }
+        val q = local?.first ?: modelQ ?: return null
+        val task = local?.second ?: taskRequest
+        val cancel = CancelRule.decide(answer, pendingQuestion = true) == CancelRule.Kind.CANCEL
+        val other = MessageBody.parse(answer) != null || CallIntent.parse(answer) != null || ActionSafety.isAction(answer)
+        val full = MessageBody.bind(q, task, answer, cancel, other) ?: return null
+        AudioDiag.log("turn", "message body bound (§48): «${TurnText.clip(answer)}» → «${TurnText.clip(full)}» (${if (local != null) "local" else "model"} question)")
+        if (local == null) clearPending()
+        return full
+    }
+
     /** null = سؤال پرسیده شد (یا لغو شد) و این نوبت تمام است؛ وگرنه درخواست (کامل‌شده) */
     private fun slotGate(request: String, memOn: Boolean): String? {
         val now = System.currentTimeMillis()
@@ -1003,9 +1045,22 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
     private val SLOT_ASKED = "\u0000asked"
 
+    /** §48: «به سمانه پیام بده» (بی اسم پیام‌رسان، بی متن) ⇒ همین‌جا «به سمانه چی بنویسم؟»، بی مدل و پیش از باز کردن اپ */
+    private fun askBodyIfMissing(request: String, memOn: Boolean): String? {
+        val r = MessageBody.parse(request) ?: return null
+        if (r.body != null) return null
+        val timed = try { ir.dastyar.agent.schedule.TaskIntentFa.analyze(request, java.time.LocalDateTime.now())?.let { it.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None } ?: false } catch (_: Exception) { false }
+        if (timed) return null
+        val (q, sp) = MessageBody.question(r.recipient)
+        bodyAsk = Triple(q, request, System.currentTimeMillis())
+        service.speaker.log("route: local message body question (no text yet, app not opened)")
+        schedReply(memOn, q, sp, asked = true)
+        return SLOT_ASKED
+    }
+
     /** پیام ناقص ⇒ یک سؤال و [SLOT_ASKED]؛ کامل یا غیرپیام ⇒ null */
     private fun askSlotIfMissing(request: String, memOn: Boolean): String? {
-        val sl = MessageSlots.parse(request) ?: return null
+        val sl = MessageSlots.parse(request) ?: return askBodyIfMissing(request, memOn)
         val timed = try { ir.dastyar.agent.schedule.TaskIntentFa.analyze(request, java.time.LocalDateTime.now())?.let { it.result !is ir.dastyar.agent.schedule.TimeExprFa.Result.None } ?: false } catch (_: Exception) { false }
         if (timed) return null
         val miss = MessageSlots.missing(sl)
@@ -1024,6 +1079,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private suspend fun unbackedClaim(text: String, turnStart: Long, memOn: Boolean): Boolean {
         val kind = ClaimGuard.unbacked(text, service.actions.calls.hasDialed, service.actions.sched.lastCreatedAt >= turnStart) ?: return false
         val req = service.actions.calls.request.ifBlank { service.currentRequest }
+        // ۲.۳۲.۱۴ §45 (ClaimScope): نگهبان فقط وقتی خود نوبت همان کار را خواسته (diag 66–79: سؤال توانایی ⇒ «زمان‌بندی نشد»)
+        val turnReq = listOf(taskRequest, service.currentRequest).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+        if (!ClaimScope.applies(if (kind == ClaimGuard.Kind.SCHEDULE) ClaimScope.Kind.SCHEDULE else ClaimScope.Kind.CALL, turnReq)) {
+            AudioDiag.log("schedule", "model mentioned ${kind.name.lowercase()} but the turn did not ask for it → reply kept (§45)")
+            return false
+        }
         val a = try { ir.dastyar.agent.schedule.ScheduleIntent.analyze(req, java.time.LocalDateTime.now()) } catch (_: Exception) { null }
         AudioDiag.log("schedule", "model claimed ${kind.name.lowercase()} without a tool result → ${if (a?.parsed != null) "local schedule" else if (a?.immediate != null) "local call" else "honest failure"} (${a?.logLine() ?: "no parse"})")
         a?.parsed?.let { p -> val (done, _) = runSchedule(p.call, p.found, p.result, 0, req, memOn, a.sim); if (done) return true }

@@ -330,11 +330,12 @@ object Expressive {
      * [tone] عمداً نادیده گرفته می‌شود: لحن را مدل از معنی جمله و دستورالعمل سیستمِ یک‌باره انتخاب می‌کند.
      */
     val LIVE = object : ToneRenderer {
-        override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.KEEP)
+        // ۲.۳۲.۱۴ §50 (SpokenText): Live هم بی اِعراب و بی نشانه‌ی مکث/گیومه (صاحب پروژه: «نشانه‌هایی که براش گذاشتی رو می‌خونه»)
+        override fun render(text: String, tone: Tone): String = SpokenText.normalize(Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.STRIP))
     }
 
     /** صدای گوشی: فقط متن (بی توضیح صحنه، بی اِعراب که موتورهای گوشی جدا یا غلط می‌خوانند)؛ لحن فقط با [Tone.pitch]/[Tone.rate]. */
-    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.STRIP) }
+    val PLAIN = object : ToneRenderer { override fun render(text: String, tone: Tone): String = SpokenText.normalize(Diacritics.forEngine(SafeSpeechText.forSpeech(text), Diacritics.Mode.STRIP)) }
 
     /** بخش لحنِ دستورالعمل سیستم Live (یک بار در setup؛ همان صدا برای همه‌ی جمله‌ها). هیچ یادداشت لحنی در نوبت‌ها فرستاده نمی‌شود. */
     const val LIVE_RULE = "حالت گفتن را خودت از معنی همان متن انتخاب کن: معمولاً گرم، خودمونی و طبیعی؛ برای خبر خوب کمی شادتر، " +

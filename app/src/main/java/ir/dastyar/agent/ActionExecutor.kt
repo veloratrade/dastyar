@@ -366,7 +366,8 @@ class ActionExecutor(private val service: AgentService) {
                 else -> "اَنجامِش بِدَم؟"
             }) to null
         }
-        val ok = service.overlay.askConfirmation(text, spoken, effRisk, desc.ifBlank { effRisk.fa }, detail, failSpoken = fail)
+        val ok = service.overlay.askConfirmation(text, spoken, effRisk, desc.ifBlank { effRisk.fa }, detail, failSpoken = fail,
+            onScreen = if (ask == ConfirmPolicy.Ask.NAME_CHECK && transferName != null) CardTransfer.question(transferName).first else null)
         if (ok) {
             if (nameCheck) transferConfirmed = true
             scope.markAnswered(effRisk); ConfirmScope.leftoverUses(effRisk).let { if (it > 0) scope.approve(key, uses = it) }

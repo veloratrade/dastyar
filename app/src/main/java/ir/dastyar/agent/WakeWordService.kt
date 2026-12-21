@@ -297,6 +297,9 @@ class WakeWordService : Service() {
                 val cap = java.io.ByteArrayOutputStream()
                 var wc: WakeCapture? = null
                 var frame = 0
+                // ۲.۳۲.۱۴ §52 (WakeEarly): نتیجه‌ی ناتمام پایدار که با اسم تمام می‌شود ⇒ فقط گرم کردن اتصال‌ها (بی بازخورد)
+                var earlyStable = 0
+                var earlyWarmed = false
                 var music = false
                 var silentFrames = 0
                 var utterFrames = 0
@@ -413,6 +416,19 @@ class WakeWordService : Service() {
                             val p = WakeMatcher.parsePartial(r.partialResult)
                             if (p.isNotBlank()) { json = org.json.JSONObject().put("text", p).toString(); hit = wakeIn(json) }
                         }
+                        else if (!music && !earlyWarmed && frame % 2 == 0) {
+                            val p = try { WakeMatcher.parsePartial(r.partialResult) } catch (_: Throwable) { "" }
+                            val last = p.trim().split(' ').lastOrNull().orEmpty()
+                            val endsName = last.isNotBlank() && WakeMatcher.containsJoined(last, WakeMatcher.spotTargets(prefs.wakePhrase))
+                            earlyStable = if (endsName) earlyStable + 1 else 0
+                            if (WakeEarly.prewarm(endsName, earlyStable, music, earlyWarmed)) {
+                                earlyWarmed = true
+                                AudioDiag.log("wake", "stable partial ends with the name → connections prewarmed only (no beep/orb; the final result still decides) (§52)")
+                                try { DastyarApp.app.speaker.prewarm() } catch (_: Throwable) {}
+                                try { GeminiClient.prewarm(DastyarApp.app.prefs) } catch (_: Throwable) {}
+                            }
+                        }
+                        if (final) { earlyStable = 0; earlyWarmed = false }
                         if (hit) {
                             capturing = true
                             hitInProgress = true

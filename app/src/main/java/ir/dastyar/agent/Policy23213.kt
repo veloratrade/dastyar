@@ -83,6 +83,11 @@ object CardTransfer {
                 if (looksLikeName(next)) return next.trimEnd('.')
                 continue
             }
+            // ۲.۳۲.۱۴ §60 (BankLabels): برچسب‌های اپ‌های بانکی رایج («نام صاحب کارت»، «متعلق به»، «انتقال به»…)
+            BankLabels.after(l)?.let { inline ->
+                if (inline.isNotEmpty()) { if (looksLikeName(inline)) return inline.trimEnd('.') }
+                else ls.getOrNull(i + 1)?.let { if (looksLikeName(it)) return it.trimEnd('.') }
+            }
             toNameRe.find(l)?.groupValues?.get(1)?.trim()?.let { if (looksLikeName(it)) return it.trimEnd('.') }
         }
         return null

@@ -347,6 +347,16 @@ class Prefs(context: Context) {
         get() = sp.getString("chat_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("chat_json", v).apply()
 
+    /** ۲.۳۲.۱۴ §56: گفت‌وگوهای بسته‌شده با «گفت‌وگوی جدید» (بایگانی محدود، ChatArchive) */
+    var chatArchiveJson: String
+        get() = sp.getString("chat_archive_json", "[]") ?: "[]"
+        set(v) = sp.edit().putString("chat_archive_json", v).apply()
+
+    /** ۲.۳۲.۱۴ §58: متن کوتاه‌شده‌ی هر نوبت در «گزارش کوتاه» (پیش‌فرض خاموش؛ حریم خصوصی) */
+    var logTurnText: Boolean
+        get() = sp.getBoolean("log_turn_text", false)
+        set(v) = sp.edit().putBoolean("log_turn_text", v).apply()
+
     /** حافظه‌ی ولورا روشن است؟ (تنظیمات › حافظه ولورا) */
     var memoryEnabled: Boolean
         get() = sp.getBoolean("memory_enabled", true)

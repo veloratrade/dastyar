@@ -1,0 +1,135 @@
+{
+ "drawable-nodpi/velora_orb_cres_champagne.webp": {
+  "cx": 514.0714285714286,
+  "cy": 498.0,
+  "d": 672.0,
+  "top": 163.5,
+  "cy2": 499.5
+ },
+ "drawable-nodpi/velora_orb_cres_iridescent.webp": {
+  "cx": 512.2384615384616,
+  "cy": 500.0,
+  "d": 672.0,
+  "top": 163.0,
+  "cy2": 499.0
+ },
+ "drawable-nodpi/velora_orb_cres_liquidgold.webp": {
+  "cx": 516.1640625,
+  "cy": 503.0,
+  "d": 676.0,
+  "top": 164.0,
+  "cy2": 502.0
+ },
+ "drawable-nodpi/velora_orb_cres_ribbon.webp": {
+  "cx": 510.6885245901639,
+  "cy": 504.0,
+  "d": 675.0,
+  "top": 165.0,
+  "cy2": 502.5
+ },
+ "drawable-nodpi/velora_orb_cres_thin.webp": {
+  "cx": 517.4285714285714,
+  "cy": 526.4761904761905,
+  "d": 711.0,
+  "top": 164.0,
+  "cy2": 519.5
+ },
+ "drawable-nodpi/velora_orb_cres_violetgold.webp": {
+  "cx": 516.5461538461539,
+  "cy": 500.18461538461537,
+  "d": 751.0,
+  "top": 114.0,
+  "cy2": 489.5
+ },
+ "drawable-nodpi/velora_orb_crescent_glass.webp": {
+  "cx": 511.60526315789474,
+  "cy": 511.0,
+  "d": 849.0,
+  "top": 85.0,
+  "cy2": 509.5
+ },
+ "drawable-nodpi/velora_orb_crystal.webp": {
+  "cx": 511.9266666666667,
+  "cy": 504.0,
+  "d": 842.0,
+  "top": 82.0,
+  "cy2": 503.0
+ },
+ "drawable-nodpi/velora_orb_frosted.webp": {
+  "cx": 511.6267605633803,
+  "cy": 512.0,
+  "d": 801.0,
+  "top": 113.0,
+  "cy2": 513.5
+ },
+ "drawable-nodpi/velora_orb_nightsky.webp": {
+  "cx": 508.25,
+  "cy": 542.8846153846154,
+  "d": 779.0,
+  "top": 133.0,
+  "cy2": 522.5
+ },
+ "drawable-nodpi/velora_orb_rosegold.webp": {
+  "cx": 510.64285714285717,
+  "cy": 437.0,
+  "d": 788.0,
+  "top": 99.0,
+  "cy2": 493.0
+ },
+ "drawable-nodpi/velora_orb_silk_aqua.webp": {
+  "cx": 513.9431818181819,
+  "cy": 495.0,
+  "d": 794.0,
+  "top": 116.0,
+  "cy2": 513.0
+ },
+ "drawable-nodpi/velora_orb_silk_black.webp": {
+  "cx": 516.7894736842105,
+  "cy": 440.0,
+  "d": 771.0,
+  "top": 118.0,
+  "cy2": 503.5
+ },
+ "drawable-nodpi/velora_orb_silk_champagne.webp": {
+  "cx": 514.7567567567568,
+  "cy": 518.0,
+  "d": 792.0,
+  "top": 118.0,
+  "cy2": 514.0
+ },
+ "drawable-nodpi/velora_orb_silk_pearl.webp": {
+  "cx": 513.0125,
+  "cy": 519.0,
+  "d": 792.0,
+  "top": 118.5,
+  "cy2": 514.5
+ },
+ "drawable-nodpi/velora_orb_silk_rosegold.webp": {
+  "cx": 516.2763157894736,
+  "cy": 517.0,
+  "d": 792.0,
+  "top": 118.0,
+  "cy2": 514.0
+ },
+ "drawable-nodpi/velora_orb_silk_violet.webp": {
+  "cx": 513.0243902439024,
+  "cy": 498.0,
+  "d": 795.0,
+  "top": 115.0,
+  "cy2": 512.5
+ },
+ "drawable-nodpi/velora_orb_smoke.webp": {
+  "cx": 511.13513513513516,
+  "cy": 513.0,
+  "d": 808.0,
+  "top": 109.0,
+  "cy2": 513.0
+ },
+ "drawable-nodpi/velora_orb_violet.webp": {
+  "cx": 512.9779411764706,
+  "cy": 451.0,
+  "d": 689.0,
+  "top": 93.0,
+  "cy2": 437.5
+ }
+}

@@ -340,22 +340,16 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             if (state == "listening") homeOrb.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             else if (was == "listening") homeOrb.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         }
-        val (label, color) = when {
-            state == "listening" -> "دارم گوش می‌دم…" to UiKit.SUCCESS
-            state == "thinking" || (running && state != "speaking" && state != "error") -> WaitText.THINKING to UiKit.PRIMARY2  // ۲.۳۲.۱۱ §25
-            state == "speaking" -> "دارم صحبت می‌کنم…" to UiKit.PRIMARY2
-            state == "error" -> "مشکلی پیش اومد" to UiKit.DANGER
-            else -> "آماده‌ام" to UiKit.SUCCESS
-        }
-        main.setStatus(label, if (color == UiKit.SUCCESS) VeloraSpec.TEXT.getValue("status").color else if (color == UiKit.PRIMARY2) main.accentColor else UiKit.c(color))
-        // اُرب: گفت‌وگوی صوتی در جریان است ← نشان به وسط؛ تمام شد ← برمی‌گردد به سربرگ
-        // ۲.۲۹.۳: بیرون فقط وقتی نوبتی در جریان است؛ نوبت تمام شد و فقط منتظر حرف بعدی است ← برگشت به سربرگ (OrbPresence)
-        if (state == "idle" || state == "error") { awaitingFollowUp = false; orbDocked = false }
-        val out = OrbPresence.out(state, awaitingFollowUp) && !orbDocked
+        val shownState = if (running && state != "speaking" && state != "error" && state != "listening") "thinking" else state
+        val color = when (shownState) { "listening", "idle" -> UiKit.SUCCESS; "error" -> UiKit.DANGER; else -> UiKit.PRIMARY2 }
+        // ۲.۳۲.۱۴ §54 (OrbPlace): جای اُرب فقط از حرف صاحب گوشی (صدا زدن/شروع حرف ⇒ وسط؛ پایان حرف ⇒ سربرگ)
+        if (state == "idle" || state == "error") { awaitingFollowUp = false; orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.IDLE) }
+        val out = orbPlace == OrbPlace.P.CENTER
+        // ۲.۳۲.۱۴ §55 (StatusText): متن وضعیت هر حالت فقط یک جا (اُرب وسط ⇒ زیر اُرب؛ اُرب در سربرگ ⇒ خط وضعیت)
+        // (سربرگ همان متن را دارد ولی هم‌زمان با بیرون آمدن اُرب محو می‌شود ⇒ هر لحظه یک متن؛ StatusText.view)
+        main.setStatus(StatusText.label(shownState), if (color == UiKit.SUCCESS) VeloraSpec.TEXT.getValue("status").color else if (color == UiKit.PRIMARY2) main.accentColor else UiKit.c(color))
         main.orb.mode = when (state) { "speaking" -> VeloraOrbLayer.Mode.SPEAKING; "thinking" -> VeloraOrbLayer.Mode.THINKING; else -> VeloraOrbLayer.Mode.LISTENING }
-        main.orb.status = when (state) {
-            "listening" -> "گوش می‌دم…"; "thinking" -> WaitText.THINKING; "speaking" -> "دارم صحبت می‌کنم…"; "error" -> "مشکلی پیش اومد"; else -> label
-        }
+        main.orb.status = StatusText.label(shownState)
         main.orb.statusColor = if (state == "listening" || state == "idle") VeloraSpec.TEXT.getValue("status").color else if (state == "error") UiKit.c(UiKit.DANGER) else main.accentColor
         main.orb.dotColor = if (state == "listening" || state == "idle") VeloraSpec.DOT_COLOR else main.orb.statusColor
         main.orb.show(out)
@@ -395,11 +389,8 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             else -> ""
         })
         // اُرب: متنی که شنیده شد (این نسخه صدا را بعد از پایان جمله به متن تبدیل می‌کند)، وگرنه وضعیت لحظه‌ای سرویس
-        main.orb.partial = when {
-            liveHeard.isNotBlank() -> liveHeard
-            liveStatusText.isNotBlank() && liveStatusText != main.orb.status -> liveStatusText
-            else -> ""
-        }
+        // ۲.۳۲.۱۴ §55: خط دوم زیر اُرب فقط حرف کاربر یا سؤال ولورا، هرگز متن وضعیت دوم («گوش می‌دم…» + «دارم گوش می‌دم…»)
+        main.orb.partial = StatusText.second(liveHeard, liveStatusText).takeIf { it != main.orb.status }.orEmpty()
     }
 
     /** متن لحظه‌ای وضعیت از سرویس («دارم گوش می‌دم…»، «بفرمایید…») */
@@ -592,9 +583,16 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
      * می‌پرسد («به کی زنگ بزنم؟»)؛ جواب با الگوی همان میان‌بر درخواست کامل می‌شود (ShortcutAsk).
      */
     private fun shortcut(s: HomeWidgets.Shortcut) {
+        // ۲.۳۲.۱۴ §46 (ScreenTap): وسط کار در جریان یا حرف ولورا، دکمه‌ی میان‌بر گفت‌وگو را نمی‌بندد؛ فقط اُرب به سربرگ می‌رود
+        val svc0 = AgentService.instance
+        if (ScreenTap.shortcut(svc0?.sessionActive == true, running, app.speaker.isSpeaking) == ScreenTap.D.DOCK) {
+            AudioDiag.log("session", "shortcut ${s.name} tapped while a task runs / Velora speaks → orb docked, conversation kept (§46)")
+            orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.TAP_DOCK); setStatus(voiceState, haptics = false)
+            return
+        }
         val ask = ShortcutAsk.of(s)
         val svc = readyForVoice() ?: return
-        liveHeard = ""; awaitingFollowUp = false; orbDocked = false
+        liveHeard = ""; awaitingFollowUp = false; orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.WAKE)
         liveStatusText = ask.question
         setStatus("listening")
         renderTranscript()
@@ -729,7 +727,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     private fun startVoice() {
         val svc = readyForVoice() ?: return
-        liveHeard = ""; awaitingFollowUp = false; orbDocked = false
+        liveHeard = ""; awaitingFollowUp = false; orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.WAKE)
         setStatus("listening")
         renderTranscript()
         if (!svc.sessionActive && !svc.startVoiceSession()) {
@@ -740,7 +738,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
 
     /** تپ روی گوی (OrbTap): حرف می‌زند ← قطع؛ فکر می‌کند و کاری در جریان است ← توقف کار؛ گفت‌وگو باز ← پایان؛ بیکار ← شروع. */
     /** ۲.۳۲.۱۲ §30: کاربر اُرب را با لمس کوتاه به جای نشان فرستاد؛ گفت‌وگو/کار ادامه دارد (تا پایان گفت‌وگو یا شروع تازه) */
-    private var orbDocked = false
+    private var orbPlace = OrbPlace.P.DOCK
 
     private fun orbTouched(downMs: Long, pointers: Int, touchMajorDp: Float, size: Float, inOrb: Boolean) {
         val svc = AgentService.instance
@@ -750,7 +748,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         when (d) {
             OrbTouch.D.IGNORE -> {}
             OrbTouch.D.DOCK -> {
-                orbDocked = true; setStatus(voiceState, haptics = false)
+                orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.TAP_DOCK); setStatus(voiceState, haptics = false)
                 // ۲.۳۲.۱۳ §40: اولین لمس کوتاه ⇒ یک بار برای همیشه «لمس طولانی یعنی توقف.» (بین دو نوبت گفته می‌شود، نه وسط حرف)
                 if (OrbHint.decide(app.prefs.orbHintSaid, d)) svc?.requestOrbHint()
             }
@@ -758,7 +756,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
                 if (!inOrb) return
                 homeOrb.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 if (app.speaker.isSpeaking) app.speaker.stop()
-                orbDocked = false
+                orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.IDLE)
                 if (running) stopTask("orb long-press") else { svc?.endVoiceSession(userStopped = true); setStatus("idle"); renderTranscript() }
             }
             OrbTouch.D.START -> if (inOrb) startVoice()
@@ -768,7 +766,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun orbTapped() {
         // ۲.۳۲.۱۲ §30: نشان سربرگ وسط گفت‌وگو/کار (اُرب جمع‌شده) ⇒ اُرب برمی‌گردد پایین؛ هرگز توقف با لمس کوتاه
         val svcA = AgentService.instance
-        if (orbDocked && (svcA?.sessionActive == true || running)) { orbDocked = false; setStatus(voiceState, haptics = false); return }
+        if (orbPlace == OrbPlace.P.DOCK && (svcA?.sessionActive == true || running)) { orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.TAP_EMBLEM); setStatus(voiceState, haptics = false); return }
         val svc = AgentService.instance
         when (OrbTap.decide(app.speaker.isSpeaking, svc?.sessionActive == true, voiceState, running)) {
             OrbTap.Action.STOP_SPEAKING -> app.speaker.stop()
@@ -794,8 +792,9 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private fun confirmNewChat() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("گفت‌وگوی جدید")
-            .setMessage("تاریخچه‌ی گفت‌وگو پاک شود؟ ولورا هم این گفت‌وگو را فراموش می‌کند؛ چیزهایی که در «حافظه ولورا» ذخیره شده (تنظیمات) می‌مانند.")
-            .setPositiveButton("پاک کن") { _, _ -> app.chat.clear(); app.memory.clearConversation(); board.clearFinished(); renderHome() }
+            .setMessage("گفت‌وگوی تازه شروع شود؟ این گفت‌وگو بایگانی می‌شود؛ ولورا حافظه و گفت‌وگوهای قبلی را فراموش نمی‌کند.")
+            // ۲.۳۲.۱۴ §56: رشته‌ی تازه؛ حافظه و تاریخچه می‌مانند (قبلاً chat.clear + memory.clearConversation همه را پاک می‌کرد)
+            .setPositiveButton("شروع کن") { _, _ -> app.chat.newThread(); app.memory.startThread(); board.clearFinished(); renderHome() }
             .setNegativeButton("نه", null)
             .show()
     }
@@ -863,7 +862,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     override fun onPartialTranscript(text: String) { runOnUiThread { if (voiceState == "listening" && text.isNotBlank()) { liveHeard = text; renderTranscript() } } }
 
     /** ۲.۲۹.۳: بیدارباش داخل اپ ← نشان سربرگ همین لحظه اُرب می‌شود (گوی شناور نشان داده نمی‌شود) */
-    override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; orbDocked = false; setStatus("listening"); renderTranscript() } }
+    override fun onWake() { runOnUiThread { liveHeard = ""; awaitingFollowUp = false; orbPlace = OrbPlace.next(orbPlace, OrbPlace.E.WAKE); setStatus("listening"); renderTranscript() } }
 
     override fun onLevel(level: Float) { runOnUiThread { main.wave.push(level); main.orb.level = level; edgeGlow.set(voiceState, level) } }
 
@@ -874,6 +873,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             if (state == "listening") liveHeard = ""
             liveStatusText = if ((text.trim().endsWith("…") || (state == "listening" && text.trim().endsWith("؟"))) && state != "speaking") text.trim() else if (state == "idle") "" else liveStatusText
             awaitingFollowUp = OrbPresence.awaiting(awaitingFollowUp, voiceState, state, text, fresh = false)
+            orbPlace = OrbPlace.next(orbPlace, OrbPlace.event(voiceState, state, text, OrbPresence.SPEECH_ONSET_TEXT))
             setStatus(state)
             renderTranscript()
         }

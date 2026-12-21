@@ -1031,6 +1031,8 @@ class AgentService : AccessibilityService() {
                         // ۲.۳۲.۱۲ §34: رونویسی زنده‌ی نهاییِ همین صدا برای اسم مخاطب (لاگ ۲.۳۲.۱۱ خط ۱۰۹: «به سمانه» در برابر «بسام همونه»)
                         turnAlternates = listOfNotNull(liveT?.takeIf { it.second }?.first?.takeIf { it.isNotBlank() && TurnIntent.norm(it) != TurnIntent.norm(text) })
                         AudioDiag.log("turn", "transcript shown=«${TurnText.clip(liveT?.first ?: "—")}»${if (liveT != null && !liveT.second) " (not final)" else ""} stt=«${TurnText.clip(text)}» → ${fd.pick.name.lowercase()} (${fd.why})")
+                        // ۲.۳۲.۱۴ §58 (TurnLog): متن کوتاه‌شده‌ی نوبت در گزارش کوتاه، فقط با کلید تنظیمات
+                        TurnLog.line(prefs.logTurnText, "user", text)?.let { speaker.log(it) }
                         if (fd.pick != FinalTranscript.Pick.STT && sttConfirmPending == null) {
                             speaker.log("turn: shown text and transcript disagree (${fd.why}) → nothing executed, asked once")
                             DastyarApp.app.chat.add("user", fd.text)
@@ -1069,6 +1071,12 @@ class AgentService : AccessibilityService() {
                     // وگرنه همان جمله با یادداشت سؤال به مدل (نیت میان‌بر فقط اشاره است، هرگز اجبار)
                     var shortcutHint = ""
                     shortcutAsk?.let { a -> shortcutAsk = null
+                        // ۲.۳۲.۱۴ §47 (ShortcutAnswer): دستور کامل از نوع دیگر جواب سؤال کهنه‌ی میان‌بر نیست (diag 192)
+                        val sk = try { ShortcutAnswer.Kind.valueOf(a.shortcut.name) } catch (_: Exception) { null }
+                        if (sk != null && ShortcutAnswer.decide(sk, text) == ShortcutAnswer.D.NEW_REQUEST) {
+                            AudioDiag.log("turn", "shortcut ${a.shortcut} question dropped: «${TurnText.clip(text)}» is a new ${ShortcutAnswer.kindOf(text)} command (§47)")
+                            return@let
+                        }
                         val r = ShortcutAsk.request(a, text)
                         if (r.isNotBlank() && r != text) { AudioDiag.log("turn", "shortcut ${a.shortcut} answer → «$r»"); text = r }
                         else if (r.isNotBlank()) { shortcutHint = ShortcutAsk.hint(a); AudioDiag.log("turn", "shortcut ${a.shortcut} answer kept as said «${TurnText.clip(text)}» (model decides)") } }
@@ -1107,14 +1115,17 @@ class AgentService : AccessibilityService() {
                         val action = ActionSafety.isAction(text)
                         // ۲.۳۲.۱۳ §42 (CallVerify): دستور تماس روی صدای تمیز پیش از رونویسی دوم راه می‌افتد؛ قانون تماس (AgentRunner) هم‌زمان با یافتن مخاطب منتظرش می‌ماند
                         val commCmd = CallIntent.parse(text) != null
-                        val verify = ActionSafety.decide(action, contaminated, unsure) == ActionSafety.Gate.VERIFY
-                        if (verify && CallVerify.mode(commCmd, contaminated) == CallVerify.Mode.PARALLEL) {
+                        // ۲.۳۲.۱۴ §61 (ShortVerify، پیشنهاد تأییدشده): هر دستور کوتاه روی صدای تمیز ⇒ رونویسی دوم موازی، پیش از اولین اقدام سنجیده می‌شود
+                        val svMode = ShortVerify.mode(action || commCmd, contaminated, unsure, WakeMatcher.tokens(text).size)
+                        val verify = svMode == ShortVerify.Mode.BLOCKING || (ActionSafety.decide(action, contaminated, unsure) == ActionSafety.Gate.VERIFY && svMode != ShortVerify.Mode.PARALLEL)
+                        if (svMode == ShortVerify.Mode.PARALLEL) {
                             val pcmNow = heard.pcm
                             turnPlainLater = scope.async(Dispatchers.IO) {
                                 try { withTimeoutOrNull(5000) { gemini.transcribe(AudioCapture.wavForStt(pcmNow), null) }?.let { NameOnly.stripAll(it, prefs.wakePhrase) } }
                                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             }
-                            AudioDiag.log("stt", "action check (phrase marked uncertain): call command «${TurnText.clip(text)}» → routed now; plain transcript in parallel (contact name + agreement, checked by the call rule)")
+                            turnPlainFor = text
+                            AudioDiag.log("stt", "action check (${if (unsure) "phrase marked uncertain" else "short command"}): ${if (commCmd) "call" else "action"} «${TurnText.clip(text)}» → routed now; plain transcript in parallel (checked before the first action, §61)")
                         } else if (verify) {
                             val plainRaw = try { withTimeoutOrNull(5000) { gemini.transcribe(AudioCapture.wavForStt(heard.pcm), null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             val plain = plainRaw?.let { NameOnly.stripAll(it, prefs.wakePhrase) }
@@ -1131,6 +1142,11 @@ class AgentService : AccessibilityService() {
                                 awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                             }
                         }
+                    }
+                    // ۲.۳۲.۱۴ §61: پخش محلی هم اقدام است ⇒ اول رونویسی دوم موازی (اگر رفته) سنجیده می‌شود
+                    if (turnPlainLater != null && (MediaCommands.parse(text) != null || MediaCommands.parseSong(text) != null)) {
+                        val q = plainCheck(text)
+                        if (q != null) { DastyarApp.app.chat.add("user", text); askAgreement(q.second, q.second, q.first); awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue }
                     }
                     if (tryLocalMedia(text)) { if (turnQueue.isEmpty) { quietEnd = true; break } else { turns++; continue } }
                     // جواب به «ادامه‌ی …؟»
@@ -1537,6 +1553,23 @@ class AgentService : AccessibilityService() {
     @Volatile private var firstVoskNbest: List<String> = emptyList()
     /** ۲.۳۲.۱۳ §42: رونویسی بی‌زمینه‌ی موازی برای دستور تماس/پیام (فقط وقتی اسم رونویسی اجرا به مخاطبی نرسید منتظرش می‌مانیم) */
     @Volatile var turnPlainLater: kotlinx.coroutines.Deferred<String?>? = null
+    /** متنی که رونویسی دوم موازی برایش رفت (§61) */
+    @Volatile var turnPlainFor: String = ""
+
+    /**
+     * ۲.۳۲.۱۴ §61: رونویسی دوم موازی (اگر رفته) را تا [ShortVerify.AWAIT_MS] می‌گیرد و با [ActionSafety.afterVerify] می‌سنجد.
+     * ناهم‌خوان ⇒ (متن اجرا با «آره»، سؤال)؛ هم‌خوان یا نرسید ⇒ null (اجرا). یک بار مصرف می‌شود.
+     */
+    suspend fun plainCheck(text: String): Pair<String, String>? {
+        val j = turnPlainLater ?: return null
+        turnPlainLater = null
+        val plain = try { withTimeoutOrNull(ShortVerify.AWAIT_MS) { j.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+        if (plain.isNullOrBlank()) { AudioDiag.log("stt", "parallel plain transcript did not arrive → run «${TurnText.clip(text)}» (§61)"); return null }
+        turnAlternates = (turnAlternates + plain).distinct()
+        val after = if (ShortVerify.agree(text, plain)) ActionSafety.After.Run(text) else ActionSafety.afterVerify(text, plain)
+        AudioDiag.log("stt", "parallel plain «${TurnText.clip(plain)}» vs «${TurnText.clip(text)}» → ${if (after is ActionSafety.After.Confirm) "ask «${after.question}»" else "run"} (§61)")
+        return (after as? ActionSafety.After.Confirm)?.let { it.text to it.question }
+    }
 
     fun askAgreement(question: String, spoken: String, canonical: String) {
         replyCount.incrementAndGet()
@@ -2381,6 +2414,7 @@ class AgentService : AccessibilityService() {
         val shownDir = SafeSpeechText.clean(SafeSpeechText.forDisplay(raw1)) ?: StageDirections.Result(raw1, emptyList(), false)
         val speechDir = speech1?.let { SafeSpeechText.clean(it) ?: StageDirections.Result(it, emptyList(), false) }
         val text = shownDir.text
+        TurnLog.line(prefs.logTurnText, "velora", text)?.let { speaker.log(it) }
         if (shownDir.found.isNotEmpty() || speechDir?.found?.isNotEmpty() == true)
             AudioDiag.log("voice", "stage direction in model reply removed (text ${shownDir.found.size}, speech ${speechDir?.found?.size ?: 0})")
         val dirLaugh = shownDir.laughed || speechDir?.laughed == true

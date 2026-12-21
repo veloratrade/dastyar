@@ -145,6 +145,7 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "ai.shot" -> prefs.sendScreenshot = b
             "ai.narrate" -> prefs.narrateWork = b
             "ai.natural" -> { prefs.naturalTalk = b; AudioDiag.log("settings", "naturalTalk=$b") }
+            "info.turns" -> { prefs.logTurnText = b; AudioDiag.log("settings", "logTurnText=$b") }
             "voice.speak" -> prefs.speakReplies = b
             "voice.dia" -> prefs.diacritics = b
             "voice.wake" -> toggleWake(b)
@@ -481,6 +482,7 @@ object SettingsEnvReader {
         return SettingsEnv(
             hasKey = p.apiKey.isNotBlank(), model = p.model, quickModel = p.quickModel, thinking = p.thinking,
             proxy = if (p.baseUrl == Prefs.DEFAULT_BASE_URL) "" else p.baseUrl,
+            turnLog = p.logTurnText,
             backgroundTasks = p.backgroundTasks, screenshot = p.sendScreenshot, narrate = p.narrateWork, maxSteps = p.maxSteps, natural = p.naturalTalk,
             orbId = p.orbStyle, speak = p.speakReplies, femaleVoice = Prefs.isFemale(p.ttsVoice), diacritics = p.diacritics,
             wakeOn = p.wakeEnabled, wakePhrase = p.wakePhrase, wakeScreenOff = p.wakeScreenOff, wakeSens = p.wakeSensitivity, wakeVerify = p.wakeVerify,

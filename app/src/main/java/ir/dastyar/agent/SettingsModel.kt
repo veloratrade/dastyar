@@ -90,7 +90,8 @@ object SettingsCatalog {
             i("info.diag", "عیب‌یابی صدا", "میکروفون فعال، سطح صدا و رخدادها"),
             i("info.copy", "کپی گزارش صدا", "برای فرستادن به پشتیبانی"),
             i("info.crash", "گزارش خطا", "فقط بعد از یک خطا دیده می‌شود"),
-        ), listOf(Group("", listOf("info.version", "info.diag", "info.copy", "info.crash")))),
+            i("info.turns", "متن نوبت‌ها در گزارش", "کوتاه‌شده، فقط برای عیب‌یابی"),
+        ), listOf(Group("", listOf("info.version", "info.diag", "info.copy", "info.crash", "info.turns")))),
     )
 
     val HOME_GROUPS = listOf("دستیار" to listOf("ai", "voice", "look"), "دسترسی و ارتباط" to listOf("perm", "call", "bell"), "امنیت و پشتیبانی" to listOf("lock", "info"))
@@ -132,6 +133,8 @@ data class SettingsEnv(
     val voiceprint: Boolean, val speakerVerify: Boolean, val antiReplay: Boolean, val lockStrict: Boolean,
     val memory: Boolean, val memItems: Int,
     val versionName: String, val versionCode: Int, val crash: Boolean,
+    /** ۲.۳۲.۱۴ §58 */
+    val turnLog: Boolean = false,
 ) {
     companion object {
         /** داده‌ی نمونه‌ی پیش‌نمایش تأییدشده (settings_preview.py → CTRL) برای رندر CI و مقایسه‌ی پیکسلی */
@@ -214,6 +217,7 @@ object SettingsState {
         "info.version" -> Ctrl.Plain("vc${e.versionCode}")
         "info.diag" -> Ctrl.Value("")
         "info.copy" -> Ctrl.Btn("کپی")
+        "info.turns" -> Ctrl.Sw(e.turnLog)
         "info.crash" -> if (e.crash) Ctrl.Btn("کپی") else Ctrl.Value("خطایی نیست", dim = true)
         else -> Ctrl.Value("")
     }

@@ -22,8 +22,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "103").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.32.13"
+        versionCode = (System.getenv("VERSION_CODE") ?: "104").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.32.14"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
     }
 

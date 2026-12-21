@@ -233,7 +233,7 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
     }
 
     /**
-     * ۲.۲۹.۳: لمس بیرون دایره بلعیده نمی‌شود و به دکمه‌ی زیر پرده می‌رسد. ۲.۳۲.۱۲ §30: لمس بیرون دایره دیگر گفت‌وگو را نمی‌بندد
+     * ۲.۲۹.۳: لمس بیرون دایره بلعیده نمی‌شد و به دکمه‌ی زیر پرده می‌رسید (۲.۳۲.۱۴ §46: دیگر نمی‌رسد). ۲.۳۲.۱۲ §30: لمس بیرون دایره دیگر گفت‌وگو را نمی‌بندد
      * (لاگ ۲.۳۲.۱۱: پنج بار «endVoiceSession … scrimTap» با لمس ناخواسته)؛ فقط اُرب را به جای نشان برمی‌گرداند (کار ادامه دارد).
      */
     override fun onTouchEvent(ev: MotionEvent): Boolean {
@@ -249,7 +249,8 @@ class VeloraOrbLayer(ctx: Context, private val fit: () -> VeloraSpec.Fit?, var e
                 if (!downIn) {
                     // پرده: لمس کوتاه = برگشت اُرب (بی توقف)؛ کف دست نادیده
                     onScrimGesture?.invoke(maxPointers, maxMajorDp, maxSize)
-                    return false
+                    // ۲.۳۲.۱۴ §46 (ScreenTap): وقتی اُرب وسط است، لمس پرده به دکمه‌ی زیرش نمی‌رسد (diag 105–106: میان‌بر «زنگ» زیر پرده گفت‌وگو را بست)
+                    return ScreenTap.backdrop(sessionOrTask = true, orbOut = true, palmOrMulti = false) != ScreenTap.D.PASS
                 }
                 removeCallbacks(longPress); postDelayed(longPress, OrbTouch.LONG_MS)
             }

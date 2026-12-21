@@ -76,7 +76,8 @@ object VeloraSpec {
     // ───────── layout.json → main
     class R(val x0: Float, val y0: Float, val x1: Float, val y1: Float)
     val RECTS = mapOf(
-        "vl_btn_settings" to R(24f, 26f, 134f, 136f), "vl_btn_chat" to R(141f, 26f, 251f, 136f),
+        // ۲.۳۲.۱۴ (صاحب پروژه، ۱۱:۳۵): یک ردیف هم‌تراز با نشان (مرکز y = EMBLEM_CY = 96): چپِ صفحه تنظیمات، راستِ صفحه گفت‌وگوها (سمت مطلق، نه start/end)
+        "vl_btn_settings" to R(24f, 41f, 134f, 151f), "vl_btn_chat" to R(753f, 41f, 863f, 151f),
         "vl_rule_l" to R(80f, 534f, 228f, 560f), "vl_rule_r" to R(655f, 534f, 850f, 560f),
         "vl_card_weather" to R(14f, 604f, 443f, 894f), "vl_card_clock" to R(443f, 604f, 873f, 894f),
         "vl_card_music" to R(14f, 898f, 443f, 1192f), "vl_card_alarm" to R(443f, 898f, 873f, 1192f),
@@ -103,8 +104,6 @@ object VeloraSpec {
         "artist" to T(false, 28.21f, rgb(236, 235, 235), Anchor.LEFT, 182f, 1087f, 225f),
         "alarm" to T(true, 43.4f, rgb(251, 251, 251), Anchor.RIGHT, 756f, 1056f, 260f),
         "hint" to T(true, 37.26f, rgb(128, 128, 128), Anchor.RIGHT, 799f, 1536f, 360f),
-        // fit.json → header.title: «ولورا» بالا-راست، بدون لوگو
-        "title_fa" to T(true, 46f, rgb(243, 202, 93), Anchor.RIGHT, 855f, 82f, glow = 3f)
     )
     const val DOT_CX = 500f; const val DOT_CY = 288f; const val DOT_R = 11f
     val DOT_COLOR = rgb(54, 207, 77)

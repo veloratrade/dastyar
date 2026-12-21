@@ -234,6 +234,7 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
         val chunks = Channel<ByteArray>(Channel.UNLIMITED)
         var setupError: String? = null
         var sawTurnComplete = false
+        var sawGenerationComplete = false
         val done = kotlinx.coroutines.CompletableDeferred<Unit>()
         val firstAudio = kotlinx.coroutines.CompletableDeferred<Unit>()
         val lastChunkAt = java.util.concurrent.atomic.AtomicLong(0)
@@ -258,8 +259,12 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
                         if (d.optString("mimeType").startsWith("audio")) { chunks.trySend(android.util.Base64.decode(d.getString("data"), android.util.Base64.DEFAULT)); lastChunkAt.set(System.currentTimeMillis()); firstAudio.complete(Unit) }
                     }
                     sc.optJSONObject("outputTranscription")?.optString("text")?.let { if (it.isNotEmpty()) synchronized(heard) { heard.append(it) } }
-                    if (sc.optBoolean("turnComplete")) sawTurnComplete = true
-                    if (sc.optBoolean("turnComplete") || sc.optBoolean("generationComplete")) done.complete(Unit)
+                    if (sc.optBoolean("turnComplete")) { sawTurnComplete = true; done.complete(Unit) }
+                    // ۲.۳۲.۱۴ §51 (LiveEnd): generationComplete پیش از turnComplete می‌رسد و رونوشت خروجی بینشان؛ تا TURN_GRACE_MS صبر (diag 302–306)
+                    if (sc.optBoolean("generationComplete") && !sawGenerationComplete) {
+                        sawGenerationComplete = true
+                        Thread { try { Thread.sleep(LiveEnd.TURN_GRACE_MS) } catch (_: InterruptedException) {}; done.complete(Unit) }.apply { isDaemon = true; name = "live-gen-grace" }.start()
+                    }
                 }
             }
         }
@@ -355,13 +360,14 @@ class LiveTts(private val prefs: Prefs, private val log: (String) -> Unit) {
             // همیشه یک اتصال گرمِ آماده برای جمله‌ی بعدِ همین گفت‌وگو
             if (inSession && played > 0 && spare == null) try { prewarm() } catch (_: Exception) {}
         }
-        lastComplete = played > 0 && setupError == null && sawTurnComplete
+        lastComplete = LiveEnd.complete(played, setupError != null, sawTurnComplete, sawGenerationComplete)
         log("live $model voice=${voice()} → $played bytes in ${System.currentTimeMillis() - t0}ms ${setupError ?: ""}")
         // ۲.۳۰.۱: صدای Live قابل ویرایش نیست؛ اگر رونوشتِ صدای خروجی توضیح صحنه/لحن داشت، در «عیب‌یابی صدا» دیده شود
         val said = synchronized(heard) { heard.toString() }
         // ۲.۳۲.۹ §9: کلمه‌به‌کلمه؟ (شخص فعل/ضمیر، کلمه‌های جاافتاده یا اضافه، پرکننده). ناهم‌خوان ⇒ ثبت، دستورالعمل سخت‌گیرانه از اتصال بعد،
         // و صدا ذخیره نمی‌شود (Speaker)
-        lastVerbatim = if (played > 0) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said) else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, "no audio")
+        lastVerbatim = if (played > 0 && LiveEnd.transcriptFinal(sawTurnComplete)) VerbatimCheck.check(SafeSpeechText.forSpeech(text), said)
+            else VerbatimCheck.Check(VerbatimCheck.Result.UNKNOWN, if (played > 0) "transcript not final (no turnComplete)" else "no audio")
         if (lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
             val line = "⚠ Live did not read verbatim (${lastVerbatim.why}): expected «${text.take(50)}» heard «${said.take(50)}»"
             log(line); AudioDiag.log("voice", line)
@@ -456,8 +462,8 @@ object AckAudio {
     /** ۲.۲۵.۳: پخش محلی تکه‌به‌تکه (۱۰۰ میلی‌ثانیه) تا مرجع پژواک و سطح پخش هم‌زمان با صدا جلو بروند */
     const val CHUNK_BYTES = 4800
 
-    /** ۲.۳۲.۹: «ack9_» — صدای قدیمیِ «یه لحظه، دارم فکر می‌کنم…» با نام قبلی دیگر خوانده نمی‌شود */
-    fun fileName(voice: String): String = "ack9_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
+    /** ۲.۳۲.۹: «ack9_» — صدای قدیمیِ «یه لحظه، دارم فکر می‌کنم…» با نام قبلی دیگر خوانده نمی‌شود. ۲.۳۲.۱۴ §50: «ack14_» — صدای ساخته‌شده از متن اِعراب‌دار کنار رفت */
+    fun fileName(voice: String): String = "ack14_" + voice.filter { it.isLetterOrDigit() }.ifBlank { "default" } + ".pcm"
 
     /** نتیجه‌ی ضبط‌شده قابل نگه‌داشتن است؟ (کامل، نه بریده؛ اندازه‌ی معقول) */
     fun keep(bytes: Int, capped: Boolean): Boolean = !capped && bytes in MIN_BYTES..MAX_BYTES

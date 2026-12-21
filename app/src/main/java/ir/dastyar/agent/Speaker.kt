@@ -286,8 +286,10 @@ class Speaker(context: Context, private val prefs: Prefs) {
         try { ackFile().writeBytes(pcm); log("ack: cached ${pcm.size / 48}ms for instant playback") } catch (_: Exception) {}
     }
 
-    private fun saveCached(f: java.io.File, pcm: ByteArray) {
-        if (!AckAudio.keep(pcm.size, pcm.size >= AckAudio.MAX_BYTES)) return
+    private fun saveCached(f: java.io.File, pcm0: ByteArray) {
+        if (!AckAudio.keep(pcm0.size, pcm0.size >= AckAudio.MAX_BYTES)) return
+        // ۲.۳۲.۱۴ §52 (PcmTrim): سکوت ابتدا/انتهای صدای Live ذخیره نمی‌شود (diag 30–31: «جانم؟» ۲٫۳ ثانیه)
+        val pcm = PcmTrim.trim(pcm0)
         try { f.parentFile?.mkdirs(); f.writeBytes(pcm); log("quick: cached ${pcm.size / 48}ms (${f.name})") } catch (_: Exception) {}
     }
 
@@ -298,7 +300,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
      */
     private fun quickFile(spoken: String): java.io.File =
         // ۲.۳۲.۹: «v9_» — صداهای ذخیره‌شده‌ی پیش از بررسی کلمه‌به‌کلمه (مثلاً «صدامو نشناختم») دیگر پخش نمی‌شوند؛ از نو و سنجیده ساخته می‌شوند
-        java.io.File(java.io.File(appContext.filesDir, "quick"), "v9_" + AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
+        java.io.File(java.io.File(appContext.filesDir, "quick"), "v14_" + AckAudio.fileName(profile().ttsVoice).removeSuffix(".pcm") + "_" +
             Integer.toHexString(QuickKey.of(spoken, try { spokenForm(clean(SafeSpeechText.forSpeech(spoken))) } catch (_: Throwable) { spoken })) + ".pcm")
 
     /**
@@ -310,7 +312,8 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val live = try { currentEngine() == "live" } catch (_: Exception) { false }
         // ۲.۳۲.۴: جمله‌ای که پاک‌کننده‌ی گفتار عوضش می‌کند از صدای ذخیره‌شده پخش نمی‌شود (صدای قدیمی ممکن است نشانه را خوانده باشد)
         val dirty = try { SpeechGuard.residue(spoken).isNotEmpty() } catch (_: Throwable) { false }
-        val pcm = if (live && !dirty && f.exists()) try { f.readBytes() } catch (_: Exception) { null } else null
+        // ۲.۳۲.۱۴ §52: فایل‌های ذخیره‌شده‌ی قبلی هم بی سکوت ابتدا/انتها پخش می‌شوند
+        val pcm = if (live && !dirty && f.exists()) try { PcmTrim.trim(f.readBytes()) } catch (_: Exception) { null } else null
         if (pcm == null || pcm.size < AckAudio.MIN_BYTES / 2) { speakImpl(spoken, onDone, force = true, cacheFile = if (live) f else null); return }
         val prev = job
         halt()
@@ -380,10 +383,16 @@ class Speaker(context: Context, private val prefs: Prefs) {
                         break
                     }
                     if (!ok) break
-                    // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود
-                    if (!live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
-                    // ۲.۳۲.۹ §9: فقط صدای کلمه‌به‌کلمه (رونوشت خروجی Live)؛ یک بار دوباره با دستورالعمل سخت‌گیرانه، وگرنه ذخیره نمی‌شود
+                    // ۲.۳۲.۴: صدای نصفه (اتصال وسطش قطع شد) ذخیره نمی‌شود. ۲.۳۲.۱۴ §51: یک بار دوباره (diag 306)، وگرنه همان جمله زنده با Live گفته می‌شود
                     var pcm = cap.toByteArray()
+                    if (!live.lastComplete) {
+                        log("quick: «${line.take(30)}» incomplete audio → once more")
+                        val capR = java.io.ByteArrayOutputStream()
+                        val okR = try { live.speak(text, capture = capR, silent = true) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { false }
+                        if (!okR || !live.lastComplete) { log("quick: «${line.take(30)}» not cached (incomplete audio)"); continue }
+                        pcm = capR.toByteArray()
+                    }
+                    // ۲.۳۲.۹ §9: فقط صدای کلمه‌به‌کلمه (رونوشت خروجی Live)؛ یک بار دوباره با دستورالعمل سخت‌گیرانه، وگرنه ذخیره نمی‌شود
                     if (live.lastVerbatim.result == VerbatimCheck.Result.DEVIATED) {
                         log("quick: «${line.take(30)}» read differently (${live.lastVerbatim.why}) → once more, strict")
                         live.forceStrict()
@@ -542,7 +551,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
         val id = "d-${System.currentTimeMillis()}"
         sysUtterance = id
         // ۲.۳۲.۴: آخرین لایه پیش از صدای گوشی (متن از Expressive.PLAIN آمده؛ این‌جا دوباره، تا هیچ مسیری بی‌پاک‌سازی نماند)
-        tts.speak(SafeSpeechText.forSpeech(text), TextToSpeech.QUEUE_FLUSH, null, id)
+        tts.speak(SpokenText.normalize(SafeSpeechText.forSpeech(text)), TextToSpeech.QUEUE_FLUSH, null, id)
         // صبر تا تمام شود (با سقف؛ موتور کندِ گوشی گاهی دیر شروع می‌کند)
         val t0 = System.currentTimeMillis()
         kotlinx.coroutines.delay(300)

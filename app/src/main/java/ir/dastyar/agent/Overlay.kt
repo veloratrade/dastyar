@@ -229,6 +229,13 @@ class Overlay(private val service: AgentService) {
 
     fun setLevel(level: Float) = service.runOnMain { stageOrNull()?.setLevel(level) }
 
+    /** ۲.۳۲.۱۴ §59: متن سؤال (با اسم) روی کارت گوی؛ فقط نمایش، بی دکمه — جواب فقط با صدا (§29) */
+    fun showQuestion(text: String) = ui {
+        orbMode = OrbView.Mode.LISTENING; showCard()
+        title.text = text; status.text = ""
+        hint.visibility = View.GONE
+    }
+
     fun showRunning(request: String) = ui {
         orbMode = OrbView.Mode.THINKING; showCard()
         title.text = quoted(request); status.text = WaitText.THINKING  // ۲.۳۲.۱۱ §25
@@ -280,7 +287,7 @@ class Overlay(private val service: AgentService) {
      * @param ownerOnly ۲.۳۲: فقط جواب صوتی صاحب گوشی پذیرفته است (کار حساسِ مهمان)
      */
     suspend fun askConfirmation(text: String, spoken: String? = null, risk: SafetyGuard.Risk = SafetyGuard.Risk.NONE, desc: String = "", detail: String = "", ownerOnly: Boolean = false,
-                                failSpoken: Pair<String, String>? = null): Boolean {
+                                failSpoken: Pair<String, String>? = null, onScreen: String? = null): Boolean {
         val d = CompletableDeferred<Boolean>()
         confirmDeferred = d
         val fa = service.prefs.language.startsWith("fa")
@@ -288,6 +295,8 @@ class Overlay(private val service: AgentService) {
         AudioDiag.log("confirm", "voice-only question (risk=${risk.name.lowercase()}): «${question.take(80)}»")
         // متن سؤال فقط برای دیدن (بی دکمه)
         service.notifyStep(text.lineSequence().drop(1).joinToString(" ").ifBlank { text }.take(160))
+        // ۲.۳۲.۱۴ §59 (پیشنهاد تأییدشده، استثنای UI): اسم دارنده‌ی کارت هم‌زمان با سؤال روی صفحه (فقط دیدن، بی دکمه)
+        if (onScreen != null) showQuestion(onScreen)
         DastyarApp.app.speaker.speak(question)
         val voiceJob = service.listenYesNo(question, ownerOnly) { ans ->
             if (d.isCompleted) return@listenYesNo
