@@ -618,3 +618,50 @@ While the visible chat was opened from history (until «گفت‌وگوی جدی
 ≤ 100 chats × 200 messages (the current chat has the same cap); a chat's date = its last message (reopening and leaving without a message keeps its
 place); date label: today → time, yesterday (day difference on the local calendar, safe across the new year), this Persian year → «۱۰ آذر», older → «۱۰ آذر ۱۴۰۴».
 
+
+# 2.32.17 (vc107) — §90–§97
+
+Source: owner's phone log of 2.32.16 (2026-12-21 14:44–14:47 Tehran) — `docs/specs/evidence/device-2.32.16-log.txt` ("line N"; short app log, no transcripts)
+and owner request 14:50 (settings version text overlaps). Pure decisions in `Policy23217.kt` (`Policy23217Test`), settings footer `SettingsFooterTest`.
+Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.16-fixes.md`; task list `docs/HANDOFF-2.32.17.md`.
+
+## 90. Background audio closes a capture only after a voice check says «not the owner» — `BackgroundClose` (line 33, 45)
+§83's level test (≥ 80 % loud, p90/p10 < 3 in 3 s) now only *suggests* background. The capture keeps recording while a CAM++ check of the whole 3 s window
+(`SherpaSpeaker.embedWhole`, no SpeechSpan frame picking — music has no "speech frames") runs on its own thread (≤ 1.5 s). Score < reject (and window ≥ 2 s)
+⇒ close (§83 line, no STT/voice check/REPEAT); score ≥ reject ⇒ keep listening and do not check again in this capture; no result (lock off, Vosk engine,
+model missing, timeout) ⇒ keep listening (never close on a guess). Security unchanged: the turn still goes through `OwnerGate`.
+
+## 91. A capture that overlapped Velora's own speech is scored only after it — `TtsOverlap`, `ClipAudit.forTurn(ownSpeechUntilMs)` (line 14–20)
+During a duplex capture, the intervals in which `speaker.isSpeaking` was true are sampled (20 ms); the part of the clip up to the end of the last one
+(+ `ClipAudit.MARGIN_MS`) is excluded from the voice check. Too little left (< 80 clean frames) ⇒ contaminated (never "other voice"; `ConfirmGate` ⇒ ASK_AGAIN).
+Not `ownPlaybackOnly` (that whole-clip exception is only for Velora's own music).
+
+## 92. An ignored answer never ends the conversation silently — `AnswerIgnored` (line 20–21)
+A yes/no answer that `ConfirmGate` did not accept (IGNORE, or a second ASK_AGAIN): first time ⇒ the question stays open and Velora listens again
+(window ends with §81 «چیزی نشنیدم.» / «منتظر جوابتم.»); second time ⇒ «صدات رو مطمئن نشناختم؛ انجامش ندادم.» and close. Nothing runs either way.
+
+## 93. Persian play requests — `TurnIntent` (play vocabulary) (line 16)
+Play verbs with prefix only (ب/می + ذار/زار/خون + person/object suffix: بذارین، میذاری، بزارش، بخونه) so «خونه»/«ذاری» alone are not verbs; «می ذاری» (space
+instead of ZWNJ) is joined; پلی‌کن/پخش‌کن without a space; گوش بدم / بشنوم / اجرا + a media noun. Media nouns add مداحی، نوحه، روضه، سرود، تلاوت، قرآن،
+آلبوم، پلی‌لیست with suffixes (ها، های، رو، و، ی…; «ترکی» is not «ترک»). Negation (§4 CancelRule, `negImp`) is unchanged and still runs first.
+
+## 94. The quick model is hedged early on a different model — `QuickHedge` (line 10–15)
+Quick path: primary model, then — if no answer by p75(primary) + 200 ms clamped to 1.2–2.0 s, or at once if the primary fails early — the next model of
+the quick chain that is not cooling, in parallel; first good answer wins, the other is cancelled; then the rest of the chain in order. No other model ⇒
+the old same-model hedge (separate client). Step cap `ModelRace.STEP_CAP_MS`.
+
+## 95. The live transcript is the turn's text when it is final and safe — `LiveFirst` (line 18, 43, 59, 67)
+For non-wake turns (no on-device STT running), cloud STT and the live transcript's final result race. A final live text wins and cancels the cloud call
+unless: wake-name check turn, contaminated audio (barge-in, own playback, other app, media follow-up), Latin letters, or a command that needs exact
+names/numbers (call, message, messengers, card/payment, delete, install, lock/password, any digit). A name-only live text is used (nothing runs). If the
+cloud call fails first, a final safe live text is used instead of «نشنیدم». §7 `FinalTranscript` still runs on the chosen text.
+
+## 96. One capture profile for every turn — `CaptureProfile`, `StreamGain` (line 30 vs 3/41/57/65/77)
+Turn captures on VOICE_RECOGNITION/MIC: platform AEC on, NS off, AGC off (same as the wake loop); §76 `NsChoice` is no longer used. VOICE_COMMUNICATION keeps
+its own processing. Loudness: `SoftAgc` before STT (unchanged) and `StreamGain` (−20 dBFS target, ≤ +18 dB, slow attack/release, soft limiter) only on the
+copy fed to the live transcriber. The audio used for the voice check is never changed.
+
+## 97. The settings footer (version line) never overlaps content — `FooterPlace` (owner 14:50)
+Settings home, section pages and the ≡ drawer draw the footer at its fixed bottom spot unless the content reaches it; then the footer goes after the content
+(gap 22 dp to its centre, drawer 30 dp + hairline) and the page scrolls. Search results reserve a line for «و N مورد دیگر». Pages that fit (the approved
+411×914 renders) keep the same spot.
