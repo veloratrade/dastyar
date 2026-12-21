@@ -12,6 +12,8 @@ the upstream repository linked below; read it there before redistributing outsid
 | m3-expressive.md | https://github.com/dinoy-raj/material-3-expressive-skill | MIT |
 | frontend-design.md | https://github.com/anthropics/skills | "Complete terms in LICENSE.txt" (upstream) |
 | canvas-design.md | https://github.com/anthropics/skills | "Complete terms in LICENSE.txt" (upstream) |
-| logo-design.md | https://github.com/kaankiziltug/logo-design-skill | not stated in the file — see upstream (its SVG library and scripts were not imported) |
+| logo-design.md | https://github.com/kaankiziltug/logo-design-skill | MIT (see logo-design/LICENSE) |
+| logo-design/ (full skill: SKILL.md, scripts/, references/, templates/, assets/library/ SVG logo library) | https://github.com/kaankiziltug/logo-design-skill (skills/logo-design/, imported 2026-12-21) | MIT — LICENSE kept; library logos are trademarks of their owners, study only (see logo-design/TRADEMARKS.md) |
 
-These are guidance texts only; no third-party code or assets from them ship in the app.
+These are guidance texts and design tools only; no third-party code or assets from them ship in the app.
+The logo-design/ scripts are dependency-free Python 3; rendering needs `pip install cairosvg` (or rsvg-convert).
