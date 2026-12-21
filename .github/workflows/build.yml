@@ -66,6 +66,7 @@ jobs:
 
       - name: Signer check (apksigner)
         run: |
+          set -o pipefail
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
           "$BT/apksigner" verify --verbose --print-certs "Velora-$VER.apk" | tee apksigner.txt
           "$BT/aapt2" dump badging "Velora-$VER.apk" | head -1 | tee -a apksigner.txt
@@ -79,6 +80,7 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS || 'dastyar' }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
+          set -o pipefail  # a failing apk_same.py must fail the step even behind «| tee»
           # official sherpa-onnx 2.0.4 static-onnxruntime AAR: its arm64 library and classes.jar are byte-identical to app/libs/sherpa-onnx-static-2.0.4-arm64.aar
           curl -sSL -o "$RUNNER_TEMP/sherpa.aar" https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
           echo "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087  $RUNNER_TEMP/sherpa.aar" | sha256sum -c -

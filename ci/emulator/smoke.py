@@ -619,10 +619,11 @@ def ensure_mic(fresh=True):
     raise AssertionError(f"emulator mic stream could not be opened: {err}")
 
 
-def play(name, block=True):
-    """plays a clip into the emulator mic on a NEW stream (opened now, while the app is capturing);
+def play(name, block=True, fresh=True):
+    """plays a clip into the emulator mic on a NEW stream (opened now, while the app is capturing) — or, fresh=False, on the stream
+    already open for the same AudioRecord (the wake listener keeps one AudioRecord for its whole life);
     returns the device epoch ms at which its first packet went out"""
-    m = ensure_mic(fresh=True)
+    m = ensure_mic(fresh=fresh)
     st = {}
     ev = m.play(clip_path(name), block=False, on_start=lambda: st.setdefault("host", time.time()))
     if block:
@@ -1255,6 +1256,32 @@ def phase_ui():
 # ───────────────────────────── audio
 
 
+LAST_TURN = {}
+
+
+def _ts(line):
+    m = re.match(r"^\s*(\d+\.\d+)\s", line)
+    return float(m.group(1)) if m else None
+
+
+def clip_speech_ms(name):
+    """ms of the clip above the speech level (20 ms frames, rms > 300)"""
+    p = f"{OUT}/audio/_{name}.wav"
+    if not os.path.exists(p):
+        speech_end_s(name)
+    w = wave.open(p)
+    n = w.getnframes()
+    smp = struct.unpack(f"<{n}h", w.readframes(n))
+    return 20 * sum(1 for i in range(0, n - 320, 320) if (sum(v * v for v in smp[i:i + 320:4]) / 80) ** 0.5 > 300)
+
+
+def emulator_dropped_clip(t):
+    """the emulator, not the app, lost the clip: the HAL padded the capture with silence many times AND the app heard < half of the clip's
+    speech. Evidence-based, used only to repeat a turn ONCE; the repeat is judged normally and both attempts are reported."""
+    v, c = t.get("voiced_ms"), t.get("clip_speech_ms")
+    return bool(v is not None and c and t.get("hal_late_inserts", 0) >= 50 and v < 0.5 * c)
+
+
 def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False, after_end=None):
     """starts a voice session with the mic button, plays one clip, checks how the capture ended and that Velora was not silent"""
     rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
@@ -1279,6 +1306,14 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     assert h, f"{name}: no «capture end» line"
     reason = re.search(r"capture end: ([^,(]+)", h[1]).group(1).strip()
     out = {"capture_end": reason, "line": h[1][:200]}
+    # 2.32.18: how often the guest audio HAL padded the mic with silence during this capture (run 50882550865 API 34 eos: 116 lines and
+    # voiced=260ms of a clip with 720ms of speech, vs 8–13 lines in the captures that heard it whole)
+    raw = logcat_since(pos)
+    out["hal_late_inserts"] = sum(1 for l in raw.splitlines() if "pcm_readi was late delivering frames" in l and _ts(l) and t_cap - 0.1 <= _ts(l) <= h[0])
+    vm = re.search(r"voiced=(\d+)ms", h[1])
+    out["voiced_ms"] = int(vm.group(1)) if vm else None
+    out["clip_speech_ms"] = clip_speech_ms(clip)
+    LAST_TURN.clear(); LAST_TURN.update(out)
     on = first(lines, r"\[turn\] speech onset")
     if on:
         # «speech» heard before the clip's first packet went out = the mic delivered something else (run 50848120630 signature)
@@ -1334,7 +1369,7 @@ def phase_audio():
                 # emulator 37.3.10 and harness had 0 — the guest sound device delivered nothing, so no app audio path can be judged here.
                 AUD["hal_broken"] = hal
                 raise Skip(f"untestable on this emulator image: the guest audio HAL failed {hal['read']}× pcm_readi and {hal['write']}× pcm_writei "
-                           f"with «I/O error» during this capture (0 on API 30/34); the app got digital silence from every source: {hal['first']}")
+                           f"with «I/O error» during this capture (API 30/34: 0 in runs 50871764923, 50882550865); the app got digital silence from every source: {hal['first']}")
         assert h, "no capture end — the emulator mic did not deliver the clip"
         m = re.search(r"voiced=(\d+)ms", h[1])
         assert m and int(m.group(1)) > 300, f"capture heard no speech (gRPC injectAudio → app mic not working?): {h[1][:200]}"
@@ -1348,7 +1383,16 @@ def phase_audio():
         return
 
     def eos():
-        r = audio_turn("eos_cmd", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
+        try:
+            r = audio_turn("eos_cmd", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
+        except AssertionError as e:
+            if not emulator_dropped_clip(LAST_TURN):
+                raise
+            first_try = dict(LAST_TURN)
+            log(f"eos: emulator dropped the clip (HAL silence inserts {first_try['hal_late_inserts']}, voiced {first_try['voiced_ms']} of "
+                f"{first_try['clip_speech_ms']} ms) → one repeat: {e}")
+            r = audio_turn("eos_cmd_repeat", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
+            r["first_attempt_emulator_drop"] = first_try
         res["eos"] = r
         assert r["end_of_speech_ms"] < 2500, f"end of speech → capture end {r['end_of_speech_ms']}ms (> 2500)"
         assert r["never_silent"], "Velora stayed silent after the turn (§92)"
@@ -1387,11 +1431,23 @@ def phase_audio():
         # diag() only sees VeloraDiag lines, so a native crash is looked for in the raw logcat (run 50848120630 waited 300 s for it)
         h, nat = None, []
         end = time.time() + 240
+        seen_active = 0
         while time.time() < end and not h and not nat:
             raw = logcat_since(pos)
-            h = first(diag(raw), r"\[wake\] listening")
+            dl = diag(raw)
+            h = first(dl, r"\[wake\] listening")
             nat = [x for x in crashes(raw) if "Fatal signal" in x]
-            time.sleep(1.0)
+            # run 50882550865 API 30 (x86_64 APK, Vosk loaded natively): the wake loop opens a source and drops it after 1 s of digital
+            # zeros («VOICE_RECOGNITION delivered only silence for 1s (peak rms 0.0) → next source», forever) — with no injection stream the
+            # emulator mic is exact zeros, a phone mic never is. Open the room-noise stream each time the loop opens a source.
+            act = all_of(dl, r"\[wake\] active mic:")
+            if not h and len(act) > seen_active:
+                seen_active = len(act)
+                try:
+                    ensure_mic(fresh=True)
+                except AssertionError as e:
+                    log("wake: noise-bed stream not opened:", e)
+            time.sleep(0.05 if not h else 0)
         if nat and not h:
             c = nat[0]
             if translator_crash(c):
@@ -1404,9 +1460,15 @@ def phase_audio():
         go_home()
         sh("input keyevent 3")  # launcher: wake works from outside the app too
         time.sleep(3)
+        # if the listener reopened its AudioRecord meanwhile (screen change), give the new one its own stream (one stream per AudioRecord)
+        dl = diag(logcat_since(pos))
+        if len(all_of(dl, r"\[wake\] active mic:")) > seen_active:
+            p2 = logcat_pos()
+            ensure_mic(fresh=True)
+            wait_diag(p2, r"\[wake\] listening", 5)
         rec = Recorder(f"{OUT}/audio/{args.api}_wake")
         pos = logcat_pos()
-        d0 = play("wake_cmd_owner")
+        d0 = play("wake_cmd_owner", fresh=False)  # same AudioRecord as the listener: keep its stream
         hit = wait_diag(pos, r"\[wake\] HIT", 10)
         cap = wait_diag(pos, r"\[turn\] capture end:|\[wake\] command capture done", 25)
         time.sleep(10)
@@ -1414,6 +1476,7 @@ def phase_audio():
         lines = diag_between(pos)
         with open(f"{OUT}/audio/{args.api}_wake.diag.txt", "w", encoding="utf-8") as f:
             f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+        mic_close()
         stop_session()
         assert hit, "wake name «ولورا» (synthetic voice) not detected"
         r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160]}
@@ -1499,13 +1562,21 @@ def phase_audio():
         done = 0
         for i in range(14):
             nodes = dump()
-            b = find(nodes, "شروع ضبط", "pre") or find(nodes, "ضبط", "in")
+            # run 50882550865 API 30: «ضبط» "in" matched the status line «صدایی شنیده نشد؛ دوباره «ضبط» را بزنید…», so the harness tapped
+            # text and played clips with no recording open. Only the buttons start with «ضبط» / «شروع ضبط».
+            b = find(nodes, "شروع ضبط", "pre") or find(nodes, "ضبط", "pre")
             if not b:
                 break
+            downloading = any("دانلود مدل" in (n["text"] or "") for n in nodes)
             pos = logcat_pos()
-            tap(b, 0.3)
-            wait_diag(pos, r"enroll capture|دانلود|CAM", 3)
-            time.sleep(1.2)
+            tap(b, 0.0)
+            if downloading or not os.path.exists(f"{OUT}/.cam_ready"):
+                # first sample: the CAM++ model (28 MB) downloads before the AudioRecord opens
+                h = wait_diag(pos, r"CAM\+\+ speaker model downloaded|CAM\+\+ download failed|دانلود", 90)
+                open(f"{OUT}/.cam_ready", "w").close()
+            # run 50882550865 API 30 sample #2: the harness waited 3 s for «enroll capture» (logged only when a capture ENDS) + 1.2 s, so the
+            # clip started ≈ 4 s into a 5 s window → «state=NO_SPEECH voiced=0ms». The AudioRecord opens right after the tap.
+            time.sleep(0.6)
             play(f"enroll{(done % 8) + 1}_owner")
             h = wait_diag(pos, r"enroll sample #\d+: |too short|inconsistent|profile|enrolled", 60)
             mic_close()  # one stream per recording (see mic_close)
