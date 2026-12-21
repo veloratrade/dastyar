@@ -665,3 +665,15 @@ copy fed to the live transcriber. The audio used for the voice check is never ch
 Settings home, section pages and the ≡ drawer draw the footer at its fixed bottom spot unless the content reaches it; then the footer goes after the content
 (gap 22 dp to its centre, drawer 30 dp + hairline) and the page scrolls. Search results reserve a line for «و N مورد دیگر». Pages that fit (the approved
 411×914 renders) keep the same spot.
+
+## 98. The personalization page is rebuilt only outside touch/measure/layout — `PersonalizePage.requestRebuild` (run 50823868427 / 50834188818)
+Every rebuild after construction (slider/tile/accent `update`, width change in `onMeasure`, inset change) goes through `requestRebuild`: one rebuild on
+the next main-looper tick, several requests = one rebuild. Cause: the «تیرگی شیشه‌ی حباب‌ها» slider called `rebuild()` (→ `removeAllViews`) from inside
+its own touch dispatch; the next measure pass hit a null child → `NullPointerException` in `FrameLayout.onMeasure` (emulator API 30 and 34, both runs).
+Looks identical (same views, same numbers). Test: `PersonalizeRebuildTest` (real DOWN/UP on the slider at 3 positions + a tile, then measure/layout).
+
+## 99. A turn cut off by the service going away is never silent — `ServiceLoss` (run 50834188818 API 30)
+`AgentService` hosts every turn; when it is destroyed (accessibility unbound by the system, the user, or a test's UiAutomation) its scope is cancelled.
+Before: no reply, no error, no log (150 s of nothing after «fallback: starting …»). Now: if a turn is running and has not replied/asked yet ⇒ one honest
+chat line «کار نیمه‌کاره ماند، چون «کنترل صفحه» قطع شد. دوباره بفرست.» (logged as `[turn] reply … (success=false)`; not spoken — the speaker is going away).
+Otherwise nothing. Test: `Policy23218Test`.

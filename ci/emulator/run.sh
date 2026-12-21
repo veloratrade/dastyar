@@ -13,3 +13,13 @@ adb shell getprop ro.build.version.release
 python3 -c "import sys; sys.path.insert(0,'ci/emulator'); import emu_audio as e; a,m,f=e.endpoint(); print('emulator gRPC', a, 'token' if m else 'no token', f)" || true
 python3 ci/emulator/smoke.py --api "$API" --apk "$APK" --old-apk "$OLD" --adbkeyboard tools/ADBKeyboard.apk \
   --out "$OUT" --clips ci/emulator/clips --expect-version "$VER"
+RC=$?
+# 2.32.18: an emulator that dies leaves no guest log (run 50834188818 API 34) → keep the host side: OOM killer, emulator crash reports
+{
+  echo "smoke exit code: $RC"; free -m; echo
+  echo "--- kernel (OOM / killed processes)"; sudo dmesg -T 2>/dev/null | grep -i -E "oom|killed process|qemu|emulator" | tail -40
+  echo "--- emulator processes"; ps -eo pid,rss,etime,args | grep -E "qemu|emulator" | grep -v grep | cut -c1-200
+  echo "--- emulator crash reports"; ls -la /tmp/android-runner/ 2>/dev/null; ls -la /tmp/android-*/emu-crash* 2>/dev/null
+} > "$OUT/host-diag.txt" 2>&1
+cp -r /tmp/android-runner/emu-crash* "$OUT/" 2>/dev/null || true
+exit $RC

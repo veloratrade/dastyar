@@ -155,8 +155,22 @@ class AgentService : AccessibilityService() {
     }
     override fun onInterrupt() {}
 
+    /** ۲.۳۲.۱۸ §99: شمار جواب‌ها در شروع نوبت جاری (‎-1 = نوبتی نیست)؛ فقط برای [ServiceLoss] در [onDestroy] */
+    @Volatile private var turnRepliesBefore = -1
+
     override fun onDestroy() {
         instance = null
+        // ۲.۳۲.۱۸ §99 (ServiceLoss): نوبتی که هنوز جوابی نداده با رفتن سرویس بی‌صدا گم نمی‌شود
+        try {
+            val active = job?.isActive == true
+            val replied = turnRepliesBefore >= 0 && replyCount.get() > turnRepliesBefore
+            if (ServiceLoss.decide(active, replied) == ServiceLoss.D.HONEST_LINE) {
+                AudioDiag.log("turn", "service destroyed mid-turn (no reply yet) → honest line (§99)")
+                AudioDiag.log("turn", "reply «${TurnText.clip(ServiceLoss.TEXT)}» (success=false)")
+                DastyarApp.app.chat.add("assistant", ServiceLoss.TEXT)
+                listeners.toList().forEach { it.onReply(ServiceLoss.TEXT); it.onTaskResult(ServiceLoss.TEXT, false) }
+            }
+        } catch (_: Throwable) {}
         CallMonitor.removeListener(callListener)
         CallMonitor.onTrackedEnded = null
         VeloraUi.listeners.remove(foregroundListener)
@@ -211,6 +225,7 @@ class AgentService : AccessibilityService() {
         speaker.beginSession()
         try {
             val repliesBefore = replyCount.get()
+            turnRepliesBefore = repliesBefore
             runner.run(request, fromApp, taskHint)
             // ۲.۳۲.۱۰ §15 (TaskEnd): هیچ کاری بی‌صدا تمام نمی‌شود — نه جواب، نه سؤال، و کاربر هم قطع نکرد ⇒ یک خط صادقانه
             if (TaskGen.isCurrent(myGen, taskGen.get()) && replyCount.get() == repliesBefore) {

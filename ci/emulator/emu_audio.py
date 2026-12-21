@@ -141,6 +141,7 @@ class Mic:
         self.rnd = random.Random(7)
         self.sigma = noise_sigma
         self.sent = 0
+        self.resets = 0           # times the pacer fell > 200 ms behind (diagnostic only)
         self.err = None
         self.call = None
         self.alive = False
@@ -155,6 +156,7 @@ class Mic:
                 time.sleep(d)
             elif d < -0.2:
                 t_next = time.monotonic()  # fell behind (loaded runner): do not burst
+                self.resets += 1
             if self.cur is None:
                 try:
                     self.cur = self.q.get_nowait()

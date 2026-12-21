@@ -133,6 +133,9 @@ def crashes(text):
             bad.append("\n".join(lines[i:i + 12]))
         if "VeloraDiag" in l and "[crash]" in l:
             bad.append(l)
+        # native crash of the app process (run 50834188818 API 30: SIGILL in «vosk-load» under libndk_translation, the ARM→x86 translator)
+        if "Fatal signal" in l and "r.dastyar.agent" in l:
+            bad.append("\n".join([l] + [x for x in lines[i + 1:i + 40] if "DEBUG" in x and ("backtrace" in x or "#0" in x or ">>>" in x)][:8]))
     return bad
 
 # ───────────────────────────── results
@@ -215,10 +218,26 @@ def dump(tries=4):
                 nodes.append({"text": n.get("text", ""), "desc": n.get("content-desc", ""), "rid": n.get("resource-id", ""),
                               "cls": n.get("class", ""), "pkg": n.get("package", ""), "click": n.get("clickable") == "true",
                               "long": n.get("long-clickable") == "true", "b": (x1, y1, x2, y2)})
+            if _system_anr(nodes):
+                continue
             return nodes
         time.sleep(0.8)
     log("uiautomator dump failed:", o[:200])
     return []
+
+
+def _system_anr(nodes):
+    """«Pixel Launcher isn't responding» (run 50834188818, API 35) covers the screen on a loaded runner: press «Wait».
+    Never for Velora itself — that is a real ANR and `crashes()` fails the step from logcat."""
+    t = [label(n) for n in nodes if "isn't responding" in label(n) or "پاسخ نمی‌دهد" in label(n)]
+    if not t or any(x in " ".join(t) for x in ("ولورا", "Velora", "دستیار", PKG)):
+        return False
+    w = next((n for n in nodes if label(n) in ("Wait", "صبر کنید", "منتظر بمانید")), None)
+    if not w:
+        return False
+    log("system dialog:", t[0][:80], "→ Wait")
+    tap(w, 1.0)
+    return True
 
 
 def label(n):
@@ -261,6 +280,19 @@ def tap_text(s, how="eq", wait=1.0, nodes=None, pkg=PKG):
     assert n is not None, f"«{s}» not on screen (seen: {visible_labels(nodes)[:25]})"
     tap(n, wait)
     return n
+
+
+def mem(where):
+    """host + guest memory into the log (emulator deaths without any guest log line, run 50834188818 API 34)"""
+    try:
+        host = subprocess.run(["free", "-m"], capture_output=True, text=True, timeout=10).stdout.splitlines()
+        hl = " ".join(host[1].split()[1:4]) if len(host) > 1 else "?"
+        g = sh("cat /proc/meminfo | head -3", timeout=15, quiet=True) or ""
+        gl = " ".join(x.split(":")[1].strip() for x in g.splitlines()[:3] if ":" in x)
+        a = sh(f"dumpsys meminfo {PKG} | grep -m1 'TOTAL'", timeout=20, quiet=True) or ""
+        log(f"memory [{where}]: host total/used/free MB {hl} | guest MemTotal/Free/Available {gl} | app {' '.join(a.split()[:4])}")
+    except Exception as e:
+        log(f"memory [{where}]: {e}")
 
 
 def visible_labels(nodes):
@@ -469,11 +501,15 @@ def footer_check(nodes, where, ignore=frozenset()):
             (label(n).startswith("ولورا ") or re.search(r"مورد$|نمونه‌اند$", label(n) or ""))]
     assert foot, f"{where}: version footer node not found (labels: {visible_labels(nodes)[-12:]})"
     f = foot[-1]
+    # the footer is centred in its container (page or ≡ drawer): a row whose centre lies right of 2× the footer centre is outside
+    # that container — run 50834188818 API 30/34: the chat composer beside the open drawer (bottom 2253/2316) was counted as a drawer row
+    span = (f["b"][0] + f["b"][2])
     rows = [n for n in nodes if n["pkg"] == PKG and n["click"] and n is not f and (n["b"][3] - n["b"][1]) < h * 0.4 and n["b"][3] <= h
-            and label(n) not in ignore]
+            and label(n) not in ignore and (n["b"][0] + n["b"][2]) / 2 <= span]
     rb = max((n["b"][3] for n in rows), default=0)
     fy1, fy2 = f["b"][1], f["b"][3]
-    assert fy1 >= rb - 2, f"{where}: footer top {fy1} overlaps the cards (last row bottom {rb})"
+    over = [f"«{label(n)[:30]}» {n['b']}" for n in rows if n["b"][3] > fy1 + 2]
+    assert fy1 >= rb - 2, f"{where}: footer top {fy1} overlaps the cards (last row bottom {rb}; rows below the footer top: {over[:4]})"
     assert 0 <= fy1 and fy2 <= h, f"{where}: footer {fy1}..{fy2} outside the screen 0..{h}"
     return f"footer «{label(f)}» y={fy1}..{fy2}, last row bottom {rb}, gap {fy1 - rb}px"
 
@@ -772,20 +808,28 @@ def send_chat(text, want_reply):
     tap(ed[-1], 0.6)
     clear_text()
     type_text(text)
-    before = len([n for n in nodes if n["pkg"] == PKG and n["desc"] == "کپی متن"])
-    tap_text("ارسال", wait=1.5)
     probe = text[:14]
+    send = find(dump(), "ارسال")
+    assert send, "«ارسال» not on screen"
+    pos = logcat_pos()
+    tap(send, 0.3)
+    rep = None
+    if want_reply:
+        # no uiautomator dumps while Velora works: every dump registers a UiAutomation, which unbinds accessibility services
+        # (logcat: «[a11y] state=ENABLED_NOT_RUNNING» → «service connected» after each dump) and Velora's task runner is one.
+        # Run 50834188818 API 34: the reply never came while the test polled the screen every 2 s.
+        rep = wait_diag(pos, r"\[turn\] reply «", 90)
     ok = wait_for(lambda ns: any(probe in (n["text"] or "") and not n["cls"].endswith("EditText") for n in ns), 12)
     shot("chat_sent")
     assert ok, f"sent message «{probe}…» not shown in the chat (top {top_activity()})"
     if not want_reply:
         return "user message stored and listed"
-    # only Velora's bubbles carry «کپی متن»; count them (the list keeps the newest at the bottom, so older rows may scroll away: >= is not enough)
-    rep = wait_for(lambda ns: len([n for n in ns if n["pkg"] == PKG and n["desc"] == "کپی متن"]) > before or
-                   (before > 0 and any(n["pkg"] == PKG and n["desc"] == "کپی متن" and n["b"][1] > ok_y(ns, probe) for n in ns)), 90, 2.0)
+    assert rep, f"no «[turn] reply» from Velora within 90 s after «{probe}…» (real key set)"
+    assert "success=true" in rep[1], f"Velora answered with a failure: {rep[1][:200]}"
+    nodes = wait_for(lambda ns: ns if any(n["pkg"] == PKG and n["desc"] == "کپی متن" and n["b"][1] > ok_y(ns, probe) for n in ns) else None, 15)
     shot("chat_reply")
-    assert rep, f"no reply bubble from Velora within 90 s after «{probe}…» (real key set)"
-    return "user message stored; assistant reply shown"
+    assert nodes, f"Velora replied ({rep[1][:120]}) but no reply bubble below the message"
+    return "user message stored; assistant reply shown: " + rep[1][:120]
 
 
 def ok_y(nodes, probe):
@@ -1014,6 +1058,27 @@ def phase_ui():
         return f"{len(did)} controls tapped, reset to default ({'; '.join(did)[:400]})"
     check("personalization controls respond", personalize)
 
+    def orb_gallery_quick(n, title):
+        """«همه‌ی گوی‌ها» opens the orb gallery (a page inside SettingsActivity, so the activity does not change).
+        Run 50834188818: the old loop took it for an in-place toggle and tapped «گوی ولورا» on the gallery to «restore» it; API 34's emulator
+        died silently ~50 s later, API 30 stayed on the gallery and the next row («جواب صوتی») was «not found». Now: open, check, shot,
+        memory, back at once — no tile is tapped (owner's look unchanged)."""
+        mem("before orb gallery")
+        pos = logcat_pos()
+        before = set(visible_labels(dump()))
+        tap(n, 1.2)
+        nodes = dump()
+        shot("settings_orb_gallery")
+        c = crashes(logcat_since(pos))
+        assert not c, f"orb gallery crashed:\n{c[0]}"
+        changed = len(set(visible_labels(nodes)) - before)
+        mem("orb gallery open")
+        back(1.0)
+        open_settings_home(); open_section(title)
+        mem("after orb gallery")
+        assert changed >= 3, f"«همه‌ی گوی‌ها» did not open a page ({changed} new labels)"
+        return f"gallery opened ({changed} new labels), closed"
+
     def settings_all():
         report, missing = [], []
         for sid, title, items in catalog():
@@ -1031,6 +1096,9 @@ def phase_ui():
                     continue
                 before_act = top_activity()
                 pos = logcat_pos()
+                if iid == "voice.orb":
+                    report.append("voice.orb:" + orb_gallery_quick(n, title))
+                    continue
                 tap(n, 1.4)
                 after = dump()
                 act = top_activity()
@@ -1101,6 +1169,9 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     d0 = play(clip)
     speech_end_dev = d0 / 1000 + end_s
     h = wait_diag(pos, r"\[turn\] capture end:", timeout)
+    m = AUD["mic"]
+    if m is not None:  # diagnostic only (run 50834188818: every capture after the first heard 30 s of loud non-speech)
+        log(f"mic stream: alive={m.alive} packets={m.sent} pacer resets={m.resets} queued={m.q.qsize()} playing={m.cur is not None} err={m.err}")
     time.sleep(9)  # reply / line
     rec.stop()
     lines = diag_between(pos)
@@ -1125,7 +1196,10 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
         if not KEY:
             out["stt_check"] = "SKIPPED (no GEMINI_API_KEY)"
         else:
-            assert stt and re.search(stt_expect, stt[1]), f"{name}: transcript does not match /{stt_expect}/: {stt[1] if stt else 'no [stt] line'}"
+            # the text is on «[stt] path=… text=«…»» (the first [stt] line is often «hedge after …», which never carries it — run 50834188818)
+            tx = first(lines, r"\[stt\] path=.*text=«")
+            out["transcript"] = tx[1][:200] if tx else None
+            assert tx and re.search(stt_expect, tx[1]), f"{name}: transcript does not match /{stt_expect}/: {tx[1] if tx else 'no «[stt] path=… text=» line'}"
             out["stt_check"] = "ok"
     spans = rec.loud_spans()
     dev, host = dev_ms()
@@ -1192,8 +1266,12 @@ def phase_audio():
         pos = logcat_pos()
         if "روشن" not in label(n):
             tap(n, 1.5)
-        h = wait_diag(pos, r"\[wake\] listening", 300)
-        assert h, "wake listener did not start (Vosk model download?)"
+        h = wait_diag(pos, r"\[wake\] listening|Fatal signal.*r\.dastyar\.agent", 300)
+        if h and "Fatal signal" in h[1]:
+            c = crashes(logcat_since(pos))
+            raise AssertionError("wake listener crashed the app natively (x86_64 image runs the APK's arm64 Vosk through libndk_translation; "
+                                 "real arm64 phones do not translate): " + (c[0][:600] if c else h[1][:300]))
+        assert h, "wake listener did not start within 300 s (no «[wake] listening» and no native crash)"
         go_home()
         sh("input keyevent 3")  # launcher: wake works from outside the app too
         time.sleep(3)
@@ -1210,7 +1288,7 @@ def phase_audio():
         stop_session()
         assert hit, "wake name «ولورا» (synthetic voice) not detected"
         r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160]}
-        stt = first(lines, r"\[stt\]|second-stage")
+        stt = first(lines, r"\[stt\] path=.*text=«|second-stage")
         r["stt"] = stt[1][:200] if stt else None
         if KEY:
             assert stt and "ساعت" in stt[1], f"wake+command transcript: {stt[1] if stt else 'none'}"
