@@ -106,7 +106,7 @@ object MidName {
 // ───────────────────────────────── §80 greeting timing from this turn, not from an old wake
 
 /**
- * line 18: «hit→greeting audio 12946ms» برای سلامِ وسط گفت‌وگو، از بیدارباش ۱۳:۱۱:۲۱. قانون: وقتی در همین گفت‌وگو ضبطی تمام شده،
+ * line 18 (diag 62): «hit→greeting audio 12946ms» برای سلامِ وسط گفت‌وگو، از بیدارباش ۱۳:۱۱:۲۱. قانون: برای اسمِ دوباره وسط گفت‌وگو،
  * زمان سلام از پایان همان حرف است («end-of-speech→greeting audio»)؛ فقط سلامِ خود بیدارباش از لحظه‌ی بیدارباش.
  */
 object GreetTiming {

@@ -166,8 +166,13 @@ class Policy23216Test {
     // §80
     @Test fun greetingTimingFromThisTurn() {
         assertEquals("timing: hit→greeting audio 521ms", GreetTiming.line(1000L, 0L, 1521L))                 // line 69
-        assertEquals("timing: end-of-speech→greeting audio 1200ms", GreetTiming.line(1000L, 12_000L, 13_200L)) // line 18 case
+        assertEquals("timing: end-of-speech→greeting audio 1200ms", GreetTiming.line(1000L, 12_000L, 13_200L)) // diag 62 case
         assertNull(GreetTiming.line(0L, 0L, 5L))
+        // through StageTiming: only the mid-conversation greeting uses the turn's end of speech
+        var t = 5_000L
+        val st = StageTiming { t }
+        st.hit(); t += 6000; st.captureEnded(1000); t += 3000
+        assertEquals("timing: end-of-speech→greeting audio 4000ms", st.greetingAudio(midConversation = true))
     }
 
     // §81

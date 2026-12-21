@@ -465,7 +465,7 @@ class AgentService : AccessibilityService() {
                 if (!inPhoneCall()) {
                     val t0 = System.currentTimeMillis()
                     sessionSpoke = true
-                    speaker.speakQuick(line.spoken, onStarted = { StageTiming.app.greetingAudio()?.let { speaker.log(it) } })
+                    speaker.speakQuick(line.spoken, onStarted = { StageTiming.app.greetingAudio(why == "name again mid-conversation")?.let { speaker.log(it) } })
                     awaitSpeechEnd(false)
                     speaker.log("latency: greeting done in ${System.currentTimeMillis() - t0}ms")
                     // نمایه‌ی صدای ناسازگار: یک جمله‌ی روشن برای ثبت دوباره (هر ۱۲ ساعت یک بار)
