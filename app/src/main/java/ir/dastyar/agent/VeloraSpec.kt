@@ -78,14 +78,15 @@ object VeloraSpec {
     val RECTS = mapOf(
         // ۲.۳۲.۱۴ (صاحب پروژه، ۱۱:۳۵): یک ردیف هم‌تراز با نشان (مرکز y = EMBLEM_CY = 96): چپِ صفحه تنظیمات، راستِ صفحه گفت‌وگوها (سمت مطلق، نه start/end)
         "vl_btn_settings" to R(24f, 41f, 134f, 151f), "vl_btn_chat" to R(753f, 41f, 863f, 151f),
-        "vl_rule_l" to R(80f, 534f, 228f, 560f), "vl_rule_r" to R(655f, 534f, 850f, 560f),
+        // ۲.۳۲.۱۴ (بی‌نظمی، تأیید صاحب پروژه ۱۱:۴۶): خط راست قرینه‌ی خط چپ حول زیرنویس (پهنای ۱۴۸ هر دو)؛ میان‌برها با حاشیه‌ی برابر ۵۰ از دو طرف
+        "vl_rule_l" to R(80f, 534f, 228f, 560f), "vl_rule_r" to R(652f, 534f, 800f, 560f),
         "vl_card_weather" to R(14f, 604f, 443f, 894f), "vl_card_clock" to R(443f, 604f, 873f, 894f),
         "vl_card_music" to R(14f, 898f, 443f, 1192f), "vl_card_alarm" to R(443f, 898f, 873f, 1192f),
         "vl_wx_moon" to R(50f, 680f, 172f, 795f), "vl_play_disc" to R(44f, 988f, 174f, 1118f),
-        "vl_sc_msg" to R(48f, 1222f, 200f, 1370f), "vl_sc_msg_label" to R(48f, 1370f, 200f, 1425f),
-        "vl_sc_alarm" to R(260f, 1222f, 412f, 1370f), "vl_sc_alarm_label" to R(260f, 1370f, 412f, 1425f),
-        "vl_sc_music" to R(471f, 1222f, 623f, 1370f), "vl_sc_music_label" to R(471f, 1370f, 623f, 1425f),
-        "vl_sc_call" to R(683f, 1222f, 835f, 1370f), "vl_sc_call_label" to R(683f, 1370f, 835f, 1425f)
+        "vl_sc_msg" to R(50f, 1222f, 202f, 1370f), "vl_sc_msg_label" to R(50f, 1370f, 202f, 1425f),
+        "vl_sc_alarm" to R(262f, 1222f, 414f, 1370f), "vl_sc_alarm_label" to R(262f, 1370f, 414f, 1425f),
+        "vl_sc_music" to R(473f, 1222f, 625f, 1370f), "vl_sc_music_label" to R(473f, 1370f, 625f, 1425f),
+        "vl_sc_call" to R(685f, 1222f, 837f, 1370f), "vl_sc_call_label" to R(685f, 1370f, 837f, 1425f)
     )
 
     enum class Anchor { RIGHT, LEFT, CENTER }

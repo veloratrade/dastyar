@@ -229,13 +229,6 @@ class Overlay(private val service: AgentService) {
 
     fun setLevel(level: Float) = service.runOnMain { stageOrNull()?.setLevel(level) }
 
-    /** ۲.۳۲.۱۴ §59: متن سؤال (با اسم) روی کارت گوی؛ فقط نمایش، بی دکمه — جواب فقط با صدا (§29) */
-    fun showQuestion(text: String) = ui {
-        orbMode = OrbView.Mode.LISTENING; showCard()
-        title.text = text; status.text = ""
-        hint.visibility = View.GONE
-    }
-
     fun showRunning(request: String) = ui {
         orbMode = OrbView.Mode.THINKING; showCard()
         title.text = quoted(request); status.text = WaitText.THINKING  // ۲.۳۲.۱۱ §25
@@ -268,9 +261,15 @@ class Overlay(private val service: AgentService) {
         root?.postDelayed(hideRunnable, 6000)
     }
 
+    /**
+     * ۲.۳۲.۱۴ §59: متن سؤال (مثلاً با اسم دارنده‌ی کارت) روی کارت گوی؛ فقط نمایش، بی دکمه — جواب فقط با صدا (§29).
+     * یک تعریف (پیش‌تر دو overload هم‌امضا بود و کامپایل نمی‌شد). گوی در حالت گفتن است چون بلافاصله سؤال گفته می‌شود.
+     */
     fun showQuestion(q: String) = ui {
         orbMode = OrbView.Mode.SPEAKING; showCard()
         title.text = "یک سؤال"; status.text = q
+        hint.visibility = View.GONE
+        confirmRow.visibility = View.GONE
     }
 
     fun showError(msg: String) = ui {
