@@ -138,6 +138,19 @@ def crashes(text):
             bad.append("\n".join([l] + [x for x in lines[i + 1:i + 40] if "DEBUG" in x and ("backtrace" in x or "#0" in x or ">>>" in x)][:8]))
     return bad
 
+EMU = {"abi": "", "bridge": ""}
+
+
+def translator_crash(c):
+    """True for a native crash of the app inside ARM code run by the ARM→x86 translator of an x86_64 image (the APK ships only
+    arm64/armv7 native libraries: Vosk, sherpa-onnx). Evidence: run 50848120630 + 50860978009 API 30/34 — SIGILL in «vosk-load»
+    (wake word) and SIGSEGV «null pointer dereference» right after «ro.hardware.chipname» on System.loadLibrary("sherpa-onnx-jni")
+    (voice enrolment), both with the top frame in translated code (<anonymous:…>). A real arm64 phone runs these natively.
+    A Kotlin crash (FATAL EXCEPTION) or an ANR is never classified here."""
+    if not (EMU["abi"].startswith("x86") and EMU["bridge"] not in ("", "0")):
+        return False
+    return "Fatal signal" in c and ("vosk-load" in c or "<anonymous:" in c or "ndk_translation" in c)
+
 # ───────────────────────────── results
 
 
@@ -694,10 +707,30 @@ def start_listening():
     assert n, "mic button «صحبت با ولورا» not on the main screen"
     time.sleep(3)  # every uiautomator dump unbinds accessibility services for a moment (UiAutomation); let AgentService reconnect
     pos = logcat_pos()
-    tap(n, 0.3)
-    h = wait_diag(pos, r"\[turn\] capture start", 12)
+    tap(n, 0.0)
+    h = fast_wait(pos, r"\[turn\] capture start", 12)
     assert h, "mic tap did not start a capture (no «[turn] capture start»)"
     return pos, h[0]
+
+
+def fast_wait(pos, pat, timeout):
+    """like wait_diag, polled every 50 ms with no settle delay: the mic stream must open within ≈ 300 ms of the capture, or the app
+    sees > 1 s of digital silence, marks the source dead and reopens another AudioRecord (run 50860978009 API 30 «VOICE_RECOGNITION
+    delivered only silence for 1s → trying next source»), and a stream that spans two AudioRecords feeds garbage"""
+    r = re.compile(pat)
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            with open(LOGCAT, encoding="utf-8", errors="replace") as f:
+                f.seek(pos)
+                txt = f.read()
+        except OSError:
+            txt = ""
+        for t, l in diag(txt):
+            if r.search(l):
+                return t, l
+        time.sleep(0.05)
+    return None
 
 # ═════════════════════════════ phases
 
@@ -712,6 +745,9 @@ def phase_setup():
     # run 50848120630 API 35: «Pixel Launcher isn't responding» came over the app every ~8 s and every tap missed. System crash/ANR
     # dialogs are hidden; Velora's own ANRs and crashes are still read from logcat (crashes()) and fail the step.
     sh("settings put global hide_error_dialogs 1")
+    EMU["abi"] = sh("getprop ro.product.cpu.abi", quiet=True).strip()
+    EMU["bridge"] = sh("getprop ro.dalvik.vm.native.bridge", quiet=True).strip()
+    log(f"device abi {EMU['abi']}, native bridge «{EMU['bridge']}»")
     sh("settings put system screen_off_timeout 1800000")
     if args.adbkeyboard:
         o = install(args.adbkeyboard, ("-r", "-g"))
@@ -828,6 +864,9 @@ def set_key():
 MSG1 = "این یک پیام آزمایشی است؛ فردا دوباره بهت سر می‌زنم."
 
 
+_retry = {}
+
+
 def send_chat(text, want_reply):
     go_chat()
     nodes = dump()
@@ -853,6 +892,18 @@ def send_chat(text, want_reply):
     if not want_reply:
         return "user message stored and listed"
     assert rep, f"no «[turn] reply» from Velora within 90 s after «{probe}…» (real key set)"
+    if "success=true" not in rep[1]:
+        # run 50860978009 API 35: every model answered http 503 (Gemini outage) and Velora said so honestly (§18). That is not an app
+        # failure; the models cool down 5 min, so wait that out and send once more before judging.
+        tried = all_of(diag_between(pos), r"\[app\] model: .* skipped .*\(http (\d+)")
+        outage = tried and all("http 503" in l or "http 500" in l or "http 502" in l for _, l in tried)
+        if outage and not _retry.get(text):
+            _retry[text] = True
+            log(f"Gemini outage ({len(tried)} models http 5xx) → honest failure reply; resending once after the 5-min cooldown")
+            time.sleep(320)
+            return send_chat(text, want_reply)
+        if outage:
+            raise Info(f"external Gemini outage twice (http 5xx on every model); Velora's honest failure reply was shown: {rep[1][:160]}")
     assert "success=true" in rep[1], f"Velora answered with a failure: {rep[1][:200]}"
     nodes = wait_for(lambda ns: ns if any(n["pkg"] == PKG and n["desc"] == "کپی متن" and n["b"][1] > ok_y(ns, probe) for n in ns) else None, 15)
     shot("chat_reply")
@@ -1195,9 +1246,8 @@ def phase_ui():
 def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False, after_end=None):
     """starts a voice session with the mic button, plays one clip, checks how the capture ended and that Velora was not silent"""
     rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
-    pos, t_cap = start_listening()
-    time.sleep(0.4)
     end_s, dur = speech_end_s(clip)
+    pos, t_cap = start_listening()
     d0 = play(clip)
     speech_end_dev = d0 / 1000 + end_s
     h = wait_diag(pos, r"\[turn\] capture end:", timeout)
@@ -1301,8 +1351,7 @@ def phase_audio():
     check("§83/§90 lock OFF: music keeps listening (no voice check), never silent", music(False, "music"))
 
     def wake():
-        abi = sh("getprop ro.product.cpu.abi", quiet=True).strip()
-        bridge = sh("getprop ro.dalvik.vm.native.bridge", quiet=True).strip()
+        abi, bridge = EMU["abi"], EMU["bridge"]
         open_settings_home()
         open_section("صدا و گوی")
         n = find_row("گوش دادن به کلمه‌ی بیدارباش")
@@ -1320,10 +1369,10 @@ def phase_audio():
             time.sleep(1.0)
         if nat and not h:
             c = nat[0]
-            if "SIGILL" in c and "vosk-load" in c and abi.startswith("x86") and bridge not in ("", "0"):
+            if translator_crash(c):
                 # proven twice (runs 50834188818 API 30, 50848120630 API 30+34): the APK ships only arm64/armv7 Vosk; this x86_64 image runs it
                 # through the ARM→x86 translator ({bridge}), which raises SIGILL on one of its instructions. A real arm64 phone runs it natively.
-                raise Skip(f"untestable on this emulator: arm64 Vosk under {bridge} (abi {abi}) → SIGILL in vosk-load; "
+                raise Skip(f"untestable on this emulator: arm64 Vosk under {bridge} (abi {abi}) → native crash in translated code; "
                            "wake word needs an arm64 device: " + c.splitlines()[0][:200])
             raise AssertionError("wake listener crashed the app natively: " + c[:600])
         assert h, "wake listener did not start within 240 s (no «[wake] listening» and no native crash)"
@@ -1390,6 +1439,7 @@ def phase_audio():
     def enroll():
         open_settings_home()
         open_section("حریم خصوصی و امنیت")
+        pos0 = logcat_pos()
         tap(find_row("ثبت یا آزمایش صدای من"), 2.0)
         assert "VoiceEnrollActivity" in top_activity(), f"enroll page did not open ({top_activity()})"
         done = 0
@@ -1412,10 +1462,18 @@ def phase_audio():
                 break
         shot("enrolled")
         back()
-        lines = logcat_since(0)
+        if done < 8:
+            nat = [x for x in crashes(logcat_since(pos0)) if translator_crash(x)]
+            if nat:
+                raise Skip(f"untestable on this emulator: the arm64 voiceprint engine (sherpa-onnx CAM++) crashed in translated code under "
+                           f"{EMU['bridge']} ({done} samples before it); needs an arm64 device: " + nat[0].splitlines()[0][:200])
         assert done >= 8, f"only {done} enrollment samples accepted"
         return f"{done} samples (synthetic voice «ganji»)"
-    st = check("owner voice enrolled with a SYNTHETIC voice (8 sentences)", enroll)
+    st = check("owner voice enrolled with a SYNTHETIC voice (8 sentences)", enroll, known_crash=translator_crash)
+    if st != "PASS":
+        for n in ("§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
+                  "§83/§90 lock ON: مداحی closes the capture with the background line"):
+            check(n, lambda: (_ for _ in ()).throw(Skip(f"needs an enrolled synthetic owner voice (enroll: {st})")))
     if st == "PASS":
         check("§90 lock ON: owner's level-flat continuous speech is NOT closed", cont(True))
         check("§83/§90 lock ON: music closes the capture with the background line (never silent)", music(True, "music"))
@@ -1423,8 +1481,7 @@ def phase_audio():
 
     # the wake word runs LAST in this phase: on x86_64 images the arm64 Vosk crash-loops the app (SIGILL under the ARM translator),
     # which made every later step «main screen not reachable» in run 50848120630; the upgrade phase starts with an uninstall
-    ws = check("wake word «ولورا» (synthetic voice) + command", wake,
-               known_crash=lambda c: "SIGILL" in c and "vosk-load" in c)
+    ws = check("wake word «ولورا» (synthetic voice) + command", wake, known_crash=translator_crash)
 
     def stranger():
         pos = logcat_pos()
@@ -1448,7 +1505,8 @@ def phase_audio():
         check("owner lock: a different synthetic voice is not run as the owner", stranger)
     else:
         check("owner lock: a different synthetic voice is not run as the owner",
-              lambda: (_ for _ in ()).throw(Skip(f"needs the wake word (wake: {ws}) and an enrolled synthetic owner (enroll: {st})")))
+              lambda: (_ for _ in ()).throw(Skip(f"needs the wake word (wake: {ws}) and an enrolled synthetic owner (enroll: {st})")),
+              known_crash=translator_crash)
     with open(f"{OUT}/audio_results.json", "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
 

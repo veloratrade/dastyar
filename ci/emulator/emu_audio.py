@@ -14,8 +14,12 @@ Rules learned from the emulator's behaviour (auto-mobile docs, emulator 37.x):
   * opening injectAudio while the guest has NO open AudioRecord can crash the emulator → `Mic.start()` is only called
     while the app is recording (after «[turn] capture start» / «[wake] listening»), and the stream is kept for the
     whole run (one injection per emulator process; a second concurrent one is FAILED_PRECONDITION);
-  * MODE_REAL_TIME, paced here at exactly 20 ms per packet: with MODE_UNSPECIFIED the HTTP/2 window (64 KB ≈ 2 s of audio)
-    would sit between «play» and the guest whenever the app is not reading, so clip timing would drift by seconds;
+  * MODE_UNSPECIFIED (blocking: the emulator takes packets at the rate the guest asks for frames; ≈ 300 ms internal buffer),
+    still paced here at 20 ms per packet. MODE_REAL_TIME («experimental: incoming data may overwrite existing data if the client
+    does not control timing properly», emulator_controller.proto) lost most of each clip on API 35 in run 50860978009 (guest HAL:
+    «pcm_readi was late delivering frames, inserting 16000 us of silence»; 200 of ≈ 900 ms speech heard). The old reason for
+    real-time mode (a backlog between captures) is gone: there is one stream per capture now (smoke.py mic_close / ensure_mic);
+    EMU_AUDIO_MODE=realtime brings the old mode back for comparison;
   * 20 ms packets, only the first carries the AudioFormat; ≤ 48 kHz.
 
 Messages are encoded by hand (three tiny protobuf messages), so only `grpcio` is needed (apt python3-grpcio).
@@ -48,10 +52,13 @@ def _fmt(rate=RATE, realtime=False):
     return b"\x08" + _varint(rate) + b"\x18\x01" + (b"\x20\x01" if realtime else b"")
 
 
+REALTIME = os.environ.get("EMU_AUDIO_MODE", "") == "realtime"
+
+
 def _packet(pcm, with_format):
     body = b""
     if with_format:
-        f = _fmt(realtime=True)
+        f = _fmt(realtime=REALTIME)
         body += b"\x0a" + _varint(len(f)) + f
     body += b"\x10" + _varint(int(time.time() * 1e6))
     body += b"\x1a" + _varint(len(pcm)) + pcm
@@ -200,10 +207,10 @@ class Mic:
                 self.err = f"{type(e).__name__}: {getattr(e, 'code', lambda: '')()} {getattr(e, 'details', lambda: '')()}"
             self.alive = False
         self.call.add_done_callback(watch)
-        time.sleep(0.6)
+        time.sleep(0.25)
         if self.err:
             raise RuntimeError(f"injectAudio refused: {self.err}")
-        self.log(f"emulator mic: injectAudio open on {self.addr} (token={'yes' if self.md else 'no'}), {self.sent} packets so far")
+        self.log(f"emulator mic: injectAudio open on {self.addr} (token={'yes' if self.md else 'no'}, mode={'REAL_TIME' if REALTIME else 'UNSPECIFIED'}), {self.sent} packets so far")
 
     def play(self, path, block=True, on_start=None):
         """queues a clip; returns a threading.Event set when its last packet was handed to the emulator"""
