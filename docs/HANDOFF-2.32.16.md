@@ -51,7 +51,7 @@ Status legend: **done** = code + table test pushed (CI status in the PR) · **in
 | C6 | Unit tests for normalization, matching, grouping, snippet/highlight ranges, match navigation | **done** (`ChatHistoryTest`) | |
 
 ## Review round 2 (2026-12-21 ~14:10–15:10, fresh review of PR #27 + diag)
-- CI: the three earlier failures were compile clashes (ChatHistory/Jalali redeclared, fixed in 87ca8b8) and one transient Gradle plugin-resolution error; **e81e915 green** (unit tests + signed APK + renders).
+- CI: **af24dc6 green** — run https://github.com/veloratrade/dastyar/actions/runs/50785562279 , artifact `Velora-2.32.16-apk` (vc106, signer CN=Dastyar SHA-256 6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4, verified with apksigner in CI and independently). The three earlier failures were compile clashes (ChatHistory/Jalali redeclared, fixed in 87ca8b8) and one transient Gradle plugin-resolution error; **e81e915 green** (unit tests + signed APK + renders).
 - New fixes: §87 (A9), §88 (B5b), §89 (B6 bounds/dates), search space=ZWNJ (C3), highlight after layout (C4), vocab lock (A10), log units (A11). Tests: `Policy23216Test.repeatOncePerConversation`, `reopenedChatContext`; `ChatHistoryTest.spaceZwnjNoneMatchAndMapBack`, `dateLabels`, `archiveDateIsLastActivity`.
 - Still hypothesis: A3 (score 0.34 — 3 s pre-roll with background speech in the wake clip), the 3.5 s pre-STT gap (vocabulary query), §83 thresholds (simulated, not measured on the phone).
 - Owner decisions pending: ⌕ icon in the open chat header (C4); the history list lives on its own page opened from the ≡ row, not inline in the drawer (drawer is a fixed canvas); A12 early voice check.
