@@ -600,7 +600,7 @@ The speaker check itself is unchanged (SpeechSpan, thresholds, MIN_FRAMES). Evid
 After onset, a 3 s window with ≥ 80 % of frames above floor × 1.6 and level depth p90/p10 < 3 ⇒ capture ends, no STT, no voice check, no REPEAT;
 «صدای پس‌زمینه زیاده؛ نزدیک‌تر بگو.» once per conversation and listen again; the second time the conversation closes (logged). Evidence: diag 65–97 (song lyrics).
 ## 84. STT vocabulary warmed at capture start when the 5-min cache is stale — `VocabWarm` (diag 355–361: STT started 3.5 s after capture end)
-## 85. Chat history like ChatGPT — `ChatHistory`, `ChatStore.history/openThread/renameThread/deleteThread`, `ChatHistoryActivity` (owner 13:45)
+## 85. Chat history like ChatGPT — `ChatThreads`, `ChatStore.history/openThread/renameThread/deleteThread`, `ChatHistoryActivity` (owner 13:45)
 New chat = empty thread; previous chats in the ≡ drawer row «گفت‌وگوهای قبلی» (newest first, auto title = first user line ≤ 40 chars, date);
 tap = open and continue (current chat archived first); long-press = rename / delete (one confirmation). Local, text only, ≤ 60 chats × 80 messages. Recall (ChatArchive.search) spans all.
 ## 86. Search like Telegram — `FaSearch`, `RecentSearches` (owner 13:47–13:48)

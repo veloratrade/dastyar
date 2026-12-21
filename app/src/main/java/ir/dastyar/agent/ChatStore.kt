@@ -53,13 +53,13 @@ class ChatStore(private val prefs: Prefs) {
     fun currentMeta(): Pair<Long, String> = prefs.chatCurrentMeta.let { m -> (m.substringBefore('|').toLongOrNull() ?: 0L) to m.substringAfter('|', "") }
 
     /** ۲.۳۲.۱۶ §85: فهرست گفت‌وگوهای قبلی برای کشو (تازه‌ترین اول) */
-    fun history(): List<ChatHistory.Row> = ChatHistory.list(archived())
+    fun history(): List<ChatThreads.Row> = ChatThreads.list(archived())
 
     /** ۲.۳۲.۱۶ §85: باز کردن گفت‌وگوی قبلی برای خواندن و ادامه؛ گفت‌وگوی جاری بایگانی می‌شود */
     @Synchronized
     fun openThread(id: Long): Boolean {
         val (cid, ctitle) = currentMeta()
-        val o = ChatHistory.open(archived(), currentMsgs(), cid, ctitle, id, System.currentTimeMillis()) ?: return false
+        val o = ChatThreads.open(archived(), currentMsgs(), cid, ctitle, id, System.currentTimeMillis()) ?: return false
         prefs.chatArchiveJson = encodeArchive(o.archive)
         prefs.chatCurrentMeta = "${o.currentId}|${o.currentTitle}"
         items.clear(); o.current.forEach { items.add(ChatMessage(it.role, it.text, it.time)) }
@@ -67,8 +67,8 @@ class ChatStore(private val prefs: Prefs) {
         return true
     }
 
-    @Synchronized fun renameThread(id: Long, title: String) { prefs.chatArchiveJson = encodeArchive(ChatHistory.rename(archived(), id, title)) }
-    @Synchronized fun deleteThread(id: Long) { prefs.chatArchiveJson = encodeArchive(ChatHistory.delete(archived(), id)) }
+    @Synchronized fun renameThread(id: Long, title: String) { prefs.chatArchiveJson = encodeArchive(ChatThreads.rename(archived(), id, title)) }
+    @Synchronized fun deleteThread(id: Long) { prefs.chatArchiveJson = encodeArchive(ChatThreads.delete(archived(), id)) }
 
     /** ۲.۳۲.۱۶ §86: جست‌وجو در همه‌ی گفت‌وگوها (جاری + بایگانی)؛ شناسه‌ی گفت‌وگوی جاری = [CURRENT_ID] */
     fun search(q: String): List<FaSearch.Hit> {

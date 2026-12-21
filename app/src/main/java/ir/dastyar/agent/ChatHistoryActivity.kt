@@ -139,7 +139,7 @@ class ChatHistoryActivity : AppCompatActivity() {
             val rows = store.history()
             if (rows.isEmpty()) { body.addView(text("هنوز گفت‌وگوی قبلی‌ای نیست.\nبا «گفت‌وگوی جدید» گفت‌وگوی فعلی این‌جا می‌ماند.", 14f, SUB).apply { setPadding(dp(6f), dp(24f), dp(6f), 0) }); return }
             rows.forEach { r ->
-                body.addView(card(text(r.title, 15.5f, CREAM, true), text(ChatHistory.dateLabel(r.endedAt, now) + " · " + FaDigits.toFa(r.count) + " پیام", 12.5f, SUB),
+                body.addView(card(text(r.title, 15.5f, CREAM, true), text(ChatThreads.dateLabel(r.endedAt, now) + " · " + FaDigits.toFa(r.count) + " پیام", 12.5f, SUB),
                     onClick = { open(r.id, -1, "") }, onLong = { actions(r) }))
             }
             return
@@ -162,14 +162,14 @@ class ChatHistoryActivity : AppCompatActivity() {
         val msgs = hits.filter { it.kind == FaSearch.Kind.MESSAGE }
         if (chats.isNotEmpty()) {
             body.addView(section("گفت‌وگوها"))
-            chats.forEach { h -> body.addView(card(text(highlighted(h.snippet), 15.5f, CREAM, true), text(ChatHistory.dateLabel(h.time, now), 12.5f, SUB),
+            chats.forEach { h -> body.addView(card(text(highlighted(h.snippet), 15.5f, CREAM, true), text(ChatThreads.dateLabel(h.time, now), 12.5f, SUB),
                 onClick = { store.rememberSearch(q); open(h.threadId, -1, "") })) }
         }
         if (msgs.isNotEmpty()) {
             body.addView(section("پیام‌ها"))
             msgs.forEach { h ->
                 val who = if (h.role == "user") "شما" else "ولورا"
-                body.addView(card(text("$who · ${h.title}", 13f, GOLD), text(highlighted(h.snippet), 14.5f, CREAM), text(ChatHistory.dateLabel(h.time, now), 12f, SUB),
+                body.addView(card(text("$who · ${h.title}", 13f, GOLD), text(highlighted(h.snippet), 14.5f, CREAM), text(ChatThreads.dateLabel(h.time, now), 12f, SUB),
                     onClick = { store.rememberSearch(q); open(h.threadId, h.msgIndex, q) }))
             }
         }
@@ -182,14 +182,14 @@ class ChatHistoryActivity : AppCompatActivity() {
         finish()
     }
 
-    private fun actions(r: ChatHistory.Row) {
+    private fun actions(r: ChatThreads.Row) {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle(r.title)
             .setItems(arrayOf("تغییر نام", "حذف")) { _, which -> if (which == 0) rename(r) else confirmDelete(r) }
             .show()
     }
 
-    private fun rename(r: ChatHistory.Row) {
+    private fun rename(r: ChatThreads.Row) {
         val e = EditText(this).apply { setText(r.title); setSelection(text.length); isSingleLine = true }
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("تغییر نام").setView(FrameLayout(this).apply { setPadding(dp(20f), dp(8f), dp(20f), 0); addView(e) })
@@ -197,7 +197,7 @@ class ChatHistoryActivity : AppCompatActivity() {
             .setNegativeButton("نه", null).show()
     }
 
-    private fun confirmDelete(r: ChatHistory.Row) {
+    private fun confirmDelete(r: ChatThreads.Row) {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("حذف گفت‌وگو")
             .setMessage("«${r.title}» حذف شود؟ حافظه‌ی ولورا پاک نمی‌شود.")

@@ -20,38 +20,38 @@ class ChatHistoryTest {
             R(b, "به علي زنگ بزن"),                                         // first USER line, not Velora's «بله؟»
             R(c, "یه آهنگ آروم پخش کن که خیلی طولانی و قشن…"),             // trimmed to 40 chars
             R(c.copy(title = "پیانو"), "پیانو"),                              // renamed
-            R(ChatArchive.Thread(1L, emptyList()), ChatHistory.FALLBACK_TITLE),
+            R(ChatArchive.Thread(1L, emptyList()), ChatThreads.FALLBACK_TITLE),
             R(ChatArchive.Thread(1L, listOf(m("assistant", "\n  جانم؟ \nخط دوم", 1L))), "جانم؟"),
-        ).forEach { assertEquals(it.want, ChatHistory.title(it.t)) }
+        ).forEach { assertEquals(it.want, ChatThreads.title(it.t)) }
     }
 
     @Test fun listNewestFirst() {
-        assertEquals(listOf(b.id, c.id, a.id), ChatHistory.list(listOf(a, b, c)).map { it.id })
-        assertEquals(listOf(3, 1, 2), ChatHistory.list(listOf(a, b, c)).map { it.count })
+        assertEquals(listOf(b.id, c.id, a.id), ChatThreads.list(listOf(a, b, c)).map { it.id })
+        assertEquals(listOf(3, 1, 2), ChatThreads.list(listOf(a, b, c)).map { it.count })
     }
 
     @Test fun openArchivesCurrentAndContinues() {
         val cur = listOf(m("user", "هوا چطوره؟", 9000L))
-        val o = ChatHistory.open(listOf(a, b), cur, 0L, "", a.id, 10_000L)!!
+        val o = ChatThreads.open(listOf(a, b), cur, 0L, "", a.id, 10_000L)!!
         assertEquals(a.msgs, o.current)
         assertEquals(a.id, o.currentId)
         assertEquals(2, o.archive.size)                       // b + the archived current one
         assertFalse(o.archive.any { it.id == a.id })
         assertTrue(o.archive.any { it.msgs == cur })
         // empty current is not archived
-        assertEquals(listOf(b.id), ChatHistory.open(listOf(a, b), emptyList(), 0L, "", a.id, 10_000L)!!.archive.map { it.id })
-        assertNull(ChatHistory.open(listOf(a, b), cur, 0L, "", 42L, 10_000L))
+        assertEquals(listOf(b.id), ChatThreads.open(listOf(a, b), emptyList(), 0L, "", a.id, 10_000L)!!.archive.map { it.id })
+        assertNull(ChatThreads.open(listOf(a, b), cur, 0L, "", 42L, 10_000L))
         // reopened thread keeps its id and title when archived again
         val again = ChatArchive.archive(emptyList(), o.current, 20_000L, o.currentId, "هشدار")
-        assertEquals(a.id, again.single().id); assertEquals("هشدار", ChatHistory.title(again.single()))
+        assertEquals(a.id, again.single().id); assertEquals("هشدار", ChatThreads.title(again.single()))
     }
 
     @Test fun renameAndDelete() {
-        val r = ChatHistory.rename(listOf(a, b), b.id, "  تماس   با علی ")
-        assertEquals("تماس با علی", ChatHistory.title(r.first { it.id == b.id }))
-        assertEquals(ChatHistory.title(a), ChatHistory.title(r.first { it.id == a.id }))
-        assertEquals(listOf(a.id), ChatHistory.delete(listOf(a, b), b.id).map { it.id })
-        assertEquals(2, ChatHistory.delete(listOf(a, b), 77L).size)
+        val r = ChatThreads.rename(listOf(a, b), b.id, "  تماس   با علی ")
+        assertEquals("تماس با علی", ChatThreads.title(r.first { it.id == b.id }))
+        assertEquals(ChatThreads.title(a), ChatThreads.title(r.first { it.id == a.id }))
+        assertEquals(listOf(a.id), ChatThreads.delete(listOf(a, b), b.id).map { it.id })
+        assertEquals(2, ChatThreads.delete(listOf(a, b), 77L).size)
     }
 
     @Test fun archiveIdsStayUnique() {
@@ -119,7 +119,7 @@ class ChatHistoryTest {
     }
 
     @Test fun jalaliDate() {
-        assertEquals(Triple(1405, 9, 30), Jalali.of(2026, 12, 21))
-        assertEquals(Triple(1403, 1, 1), Jalali.of(2024, 3, 20))
+        assertEquals(Triple(1405, 9, 30), JalaliLabel.of(2026, 12, 21))
+        assertEquals(Triple(1403, 1, 1), JalaliLabel.of(2024, 3, 20))
     }
 }

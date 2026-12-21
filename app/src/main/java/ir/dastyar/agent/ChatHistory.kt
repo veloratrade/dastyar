@@ -8,7 +8,7 @@ package ir.dastyar.agent
 
 // ───────────────────────────────── §85 chat history
 
-object ChatHistory {
+object ChatThreads {
     const val TITLE_CHARS = 40
     const val FALLBACK_TITLE = "گفت‌وگو"
 
@@ -56,13 +56,13 @@ object ChatHistory {
         return when {
             d == 0 -> FaDigits.toFa("%02d:%02d".format(java.util.Locale.US, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE)))
             d == 1 -> "دیروز"
-            else -> Jalali.short(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+            else -> JalaliLabel.short(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
         }
     }
 }
 
 /** تبدیل میلادی به شمسی (الگوریتم استاندارد) فقط برای برچسب تاریخ */
-object Jalali {
+object JalaliLabel {
     private val months = listOf("فروردین", "اردیبهشت", "خرداد", "تیر", "مرداد", "شهریور", "مهر", "آبان", "آذر", "دی", "بهمن", "اسفند")
     fun of(gy: Int, gm: Int, gd: Int): Triple<Int, Int, Int> {
         val gdm = intArrayOf(0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334)
@@ -150,11 +150,11 @@ object FaSearch {
         if (key(q).isEmpty()) return emptyList()
         val sorted = threads.sortedByDescending { it.endedAt }
         val chats = sorted.mapNotNull { t ->
-            val title = ChatHistory.title(t)
+            val title = ChatThreads.title(t)
             snippet(title, q, 200)?.let { Hit(Kind.CHAT, t.id, title, -1, "", t.endedAt, it) }
         }
         val msgs = sorted.flatMap { t ->
-            val title = ChatHistory.title(t)
+            val title = ChatThreads.title(t)
             t.msgs.mapIndexedNotNull { i, m -> snippet(m.text, q)?.let { Hit(Kind.MESSAGE, t.id, title, i, m.role, if (m.time > 0) m.time else t.endedAt, it) } }
         }.sortedByDescending { it.time }.take(maxMessages)
         return chats + msgs
