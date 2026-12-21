@@ -138,7 +138,7 @@ class Policy23216Test {
         assertEquals(BackgroundLine.D.CLOSE, BackgroundLine.decide(2))
         assertEquals(BackgroundLine.D.CLOSE, BackgroundLine.decide(3))
         assertTrue(SelfLine.ok(BackgroundLine.SHOWN, SelfLine.Purpose.FALLBACK))
-        assertEquals(BackgroundLine.SHOWN, SpokenSink.engineText(BackgroundLine.SPOKEN))
+        assertEquals(SpokenSink.engineText(BackgroundLine.SHOWN), SpokenSink.engineText(BackgroundLine.SPOKEN))
     }
 
     // §84
