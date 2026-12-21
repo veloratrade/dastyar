@@ -1563,6 +1563,10 @@ class AgentService : AccessibilityService() {
     suspend fun plainCheck(text: String): Pair<String, String>? {
         val j = turnPlainLater ?: return null
         turnPlainLater = null
+        // رونویسی دوم فقط برای همان جمله‌ای که برایش رفت؛ کهنه (مثلاً نوبت صوتی قبلی بی اقدام و حالا درخواست تایپی) ⇒ دور ریخته
+        if (TurnIntent.norm(turnPlainFor) != TurnIntent.norm(text)) {
+            j.cancel(); AudioDiag.log("stt", "parallel plain transcript was for another sentence → dropped (§61)"); return null
+        }
         val plain = try { withTimeoutOrNull(ShortVerify.AWAIT_MS) { j.await() } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
         if (plain.isNullOrBlank()) { AudioDiag.log("stt", "parallel plain transcript did not arrive → run «${TurnText.clip(text)}» (§61)"); return null }
         turnAlternates = (turnAlternates + plain).distinct()

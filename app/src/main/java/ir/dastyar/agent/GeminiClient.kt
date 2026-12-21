@@ -306,7 +306,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                     if (running > 0) logThinking("model step cap ${ModelRace.STEP_CAP_MS}ms reached → giving up (${running} still running)")
                     break
                 }
-                val nextAt = if (started < models.size) ModelRace.startAt(started) else ModelRace.STEP_CAP_MS
+                // مدل بعدی خنک‌شده است و مدل تازه‌ای هنوز در جریان ⇒ تا رسیدن یک جواب (یا سقف) صبر، نه چرخش ۵۰ میلی‌ثانیه‌ای
+                val blockedByFresh = started < models.size && models[started] in cooling && (0 until started).any { it !in done && models[it] !in cooling }
+                val nextAt = if (started < models.size && !blockedByFresh) ModelRace.startAt(started) else ModelRace.STEP_CAP_MS
                 val wait = (minOf(nextAt, ModelRace.STEP_CAP_MS) - elapsed).coerceAtLeast(50L)
                 val r = withTimeoutOrNull(wait) { results.receive() } ?: continue
                 done.add(r.first)

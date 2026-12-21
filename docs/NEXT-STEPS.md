@@ -1,9 +1,15 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-State: main = 2.32.11 (vc101). **2.32.12 (vc102)** = PR #23 (`fix/v2.32.12`, not merged). **2.32.13 (vc103)** = PR #24 (`fix/v2.32.13`, based on 2.32.12, not merged):
-§28 rewritten (ALWAYS_ASK removed, at most one question per action, identity-only «[X]، همینه؟» for payment/delete/install/security), §36 card-to-card spoken holder-name check,
-§37–§44 (the five approved proposals + fixes from the 2.32.12 app log). See `docs/specs/device-2.32.12-fixes.md`. NOT device-tested.
-Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§44), skills/README.md, docs/specs/device-2.32.12-fixes.md, docs/specs/evidence/.
+State: main = 2.32.11 (vc101). **2.32.12 (vc102)** = PR #23, **2.32.13 (vc103)** = PR #24, **2.32.14 (vc104)** = PR #25 (`fix/v2.32.14`, includes #24 and #23). None merged.
+2.32.14 = fixes from the first device test of 2.32.13 + owner requests: §45–§61 (`Policy23214.kt`, `Policy23214Test`), see `docs/specs/device-2.32.13-fixes.md`
+(evidence `docs/specs/evidence/device-2.32.13-full-diag.txt`, `device-2.32.13-app-log.txt`). NOT device-tested.
+Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§61), skills/README.md, docs/specs/device-2.32.13-fixes.md, docs/specs/evidence/.
+
+## Next (2.32.14)
+- Owner runs the phone test in `device-2.32.13-fixes.md` §5 and sends the FULL diag + short app log.
+- Pending owner decisions: (a) short first turn ⇒ owner-lock REPEAT for a low-tier timer (diag 128–133); (b) «ادامه بدم؟» offer after a long-press stop;
+  (c) remove the «اعراب‌گذاری کامل» toggle (dead since §50); (d) shortcut tap while Velora only listens (today: new question).
+- Known leftovers from the 2.32.14 review: see `device-2.32.13-fixes.md` §3 and the PR body.
 
 ## Owner standing rules
 - General rules with ONE decision point; table-driven tests; regexes pass icu_regex_check; no UI/layout change unless asked.

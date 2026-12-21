@@ -429,3 +429,84 @@ Certain = all object words of the request on screen; the identity question names
 - `VerbatimCheck`: a heard word that is two expected words joined («چهکاری») or the reverse is not «not read» (2.32.12 app log line 95).
 - `ConfirmGate.GIVE_UP_*` no longer says «دکمه رو بزن» (there are no buttons since §29).
 - «ادامه بدم؟» offer and the orb hint are prerendered with the greetings (`prefetchGreetings`; 2.32.11 diag line 451: 2.3 s to first audio).
+
+---
+
+# 2.32.14 (vc104) — §45–§61
+
+Source: first device test of 2.32.13 (SM-A266B, 2026-12-21 11:29–11:32) and owner requests (11:33–11:46). Pure decision functions in `Policy23214.kt`
+(table tests `Policy23214Test`, 12 tests). Evidence: `docs/specs/evidence/device-2.32.13-full-diag.txt` ("diag N"), `device-2.32.13-app-log.txt`.
+Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.13-fixes.md`.
+
+## 45. A tool's honest-failure guard applies only when the turn asked for that tool — `ClaimScope.applies`
+`ClaimGuard` («model claimed a call/schedule without a tool result») runs only when the user's own request asked for a call (CALL) or a call/time/reminder (SCHEDULE).
+A capability question («چیکار می‌تونی انجام بدی؟») keeps the model's real answer. Evidence: diag 66–79 (answer replaced by «زمان‌بندی نشد…»).
+
+## 46. A tap during a conversation never ends it — `ScreenTap.backdrop`, `ScreenTap.shortcut`
+Orb in the centre: a short tap on the backdrop only docks the orb and is consumed (never reaches the control under it). A shortcut button while a task runs or
+Velora speaks only docks the orb. Stop = long press or «قطع کن» only. Evidence: diag 105–110 (backdrop tap reached the «زنگ» shortcut → `endVoiceSession(userStopped)` + new question).
+
+## 47. A pending shortcut question never swallows a different full command — `ShortcutAnswer.decide`
+An answer that is itself a full command of another kind (message/alarm/call/music) is a new request; the stale shortcut question is dropped. Evidence: diag 192
+(«به سمانه پیام بده» became the ALARM shortcut answer).
+
+## 48. The answer to «به X چی بنویسم؟» is the message body — `MessageBody.bind`
+Message request without a body ⇒ local question «به X چی بنویسم؟» before opening any app (no model call). The next answer (or the answer to the same question asked
+by the model via `ask_user`) becomes «[تو app] به X پیام بده که <answer>» and runs as a new complete task (§28: certain contact + voice ⇒ no «بفرستم؟»).
+Cancel words or another full command ⇒ rule not applied. Evidence: diag 188–275 (body asked twice, message never sent).
+
+## 49. Model chain under 5xx: stagger, cap, honest line — `ModelRace`
+Task step only (`GeminiClient.race`): next model starts if the current one has not answered within 4 s (immediately when all earlier failed), first good answer wins,
+the rest are cancelled; whole step ≤ 15 s; a 5xx-cooling model is tried only when no fresh model is running. All failed ⇒ «الان سرور جواب نمی‌ده؛ چند دقیقه دیگه
+دوباره بگو.» (no technical error text). Evidence: diag 203–281 (three 503s, turn→first audio 32.7 s).
+
+## 50. One spoken-text form for every TTS path — `SpokenText.normalize`
+Live, phone TTS and prerendered lines: no harakat (tanvin «اً» ⇒ «ن», «ۀ» ⇒ «ه‌ی»), no quotes/brackets, «؛ … : – —» ⇒ «،». Cache names bumped (`ack14_`, `v14_`) so
+audio rendered from marked text is never replayed. Owner report 11:33 («نشانه‌ها رو می‌خونه»); diag 304 (expected text carried diacritics).
+
+## 51. A Live sentence is complete when its generation completed — `LiveEnd`
+After `generationComplete` wait ≤ 1.5 s for `turnComplete`; complete = audio + no error + (turnComplete or generationComplete). A transcript without
+`turnComplete` is UNKNOWN for the verbatim check, not DEVIATED. Prerendered line incomplete ⇒ one retry, else spoken live. Evidence: diag 302–306 (152 162 bytes =
+3.2 s, «only 50%», «not cached»). Cause = hypothesis from code.
+
+## 52. Waking fast — `PcmTrim.trim`, `WakeEarly.prewarm`
+Every cached line is trimmed of leading/trailing silence (−45 dBFS, keep 40 ms lead / 150 ms tail) before saving and before playing (old files too).
+A stable Vosk partial (2 checks) ending with the wake name only prewarms connections — no beep/orb/greeting; the final result + stage 2 still decide.
+Evidence: diag 22, 30–31 («جانم؟» 2.3 s vs another cached line 1.2 s at diag 51), 33 (hit→listening 3051 ms).
+
+## 53. Orb gallery: one circle size — `skills/tools/orb_normalize` (assets)
+All 20 orb images re-cropped so the visible circle is 0.76 of the image side and centred (measured on the 2.32.13 assets, `measure.json`, before/after sheets).
+Owner request (item 17).
+
+## 54. Orb position follows the owner's speech — `OrbPlace.next`, `OrbPlace.event`
+Wake / speech onset / tap on the header emblem ⇒ centre; end of the owner's speech (capture ended → «thinking»), short tap, idle ⇒ header. Velora speaking or
+listening keeps the current place. Owner request 11:33. «Silent» = end of capture is an interpretation (hypothesis).
+
+## 55. One place owns the status text of each state — `StatusText`
+Orb in the centre ⇒ status under the orb; docked ⇒ the header status line. The second line under the orb is only the user's heard words or Velora's question (ends
+with «؟»), never a second status. Thinking has no text (§25). Owner report 11:36 («دارم گوش می‌دم» + «گوش می‌دم»).
+
+## 56. A new chat keeps memory; earlier chats stay readable — `ChatArchive`
+«گفت‌وگوی جدید» = new visible thread. Old thread archived (≤ 20 threads × 80 messages, text only), turn history/summary/style/facts kept; only the recent turns sent
+as real messages and the coreference context start fresh (`MemoryStore.startThread`). A past-reference request («یادته…») searches the archive (note ≤ 700 chars).
+Owner request 11:37.
+
+## 57. Home and chat headers (owner UI, 11:35/11:38) — `VeloraSpec.RECTS`, `VeloraChat`
+Home: «ولورا» text removed; settings at the absolute LEFT, chat at the absolute RIGHT, both on the emblem's centre line (y 41–151, 24 px from each edge).
+Chat header: gear removed (settings and personalisation via ≡). Symmetry (owner-approved irregularity fixes, 11:46): right subtitle rule mirrors the left
+(148 px each); the four shortcuts have equal 50 px outer margins.
+
+## 58. Short app log: truncated turn text (setting, off by default) — `TurnLog.line`
+Settings › info «متن نوبت‌ها در گزارش»: each user/Velora turn ≤ 40 chars in the short log. Approved proposal (2) of 2.32.13.
+
+## 59. Card holder name on screen during the name question — `Overlay.showQuestion`, `ActionExecutor.confirm(onScreen)`
+While the §36 name question is spoken, the overlay card shows the same text (display only, no buttons; answer by voice, §29). Approved proposal (3) of 2.32.13.
+
+## 60. Card-holder labels of common Iranian bank apps — `BankLabels.after`
+One label table (generic + Mellat/Bale, Melli/BAM, Saman, Ap, 780) used by `CardTransfer.holderName`; «نام / به نام» right after a label is part of the label.
+Bank-specific labels are a hypothesis until seen on the owner's phone. Approved proposal (4).
+
+## 61. A parallel plain transcript for every short command — `ShortVerify`
+Action or call command of ≤ 6 words (or an uncertain phrase) on clean audio ⇒ the context-free second transcription runs in parallel; it is checked (≤ 4 s) before
+the first real action (local fast intent, first non-`say` tool call, local media). Mismatch (`ShortVerify.agree` false and `ActionSafety.afterVerify` = Confirm) ⇒
+one question, nothing executed. Contaminated audio ⇒ blocking as before. Approved proposal (5).

@@ -1,4 +1,20 @@
-# Velora — Handoff (2026-12-21, main = 2.32.11; PR #23 = 2.32.12 vc102; PR #24 = 2.32.13 vc103)
+# Velora — Handoff (2026-12-21, main = 2.32.11; PR #23 = 2.32.12 vc102; PR #24 = 2.32.13 vc103; PR #25 = 2.32.14 vc104)
+
+> **۲.۳۲.۱۴ (vc104، شاخه‌ی `fix/v2.32.14` بر پایه‌ی ۲.۳۲.۱۳) — merge فقط با تأیید صریح صاحب پروژه.** از اولین آزمون گوشی ۲.۳۲.۱۳ (۱۱:۲۹–۱۱:۳۲) و
+> درخواست‌های صاحب پروژه (۱۱:۳۳–۱۱:۴۶): §45 نگهبان ادعای ابزار فقط وقتی همان ابزار خواسته شده، §46 لمس پرده/میان‌بر گفت‌وگو را نمی‌بندد، §47 سؤال کهنه‌ی
+> میان‌بر دستور تازه را نمی‌بلعد، §48 جواب «به X چی بنویسم؟» = متن پیام، §49 زنجیره‌ی مدل پلکانی با سقف ۱۵ ثانیه، §50 یک متن گفتاری بی اِعراب برای همه‌ی
+> موتورها، §51 پایان جمله‌ی Live، §52 بیدارباش سریع‌تر، §53 اندازه‌ی یکسان گوی‌ها، §54 جای اُرب با حرف صاحب گوشی، §55 یک متن وضعیت، §56 گفت‌وگوی جدید
+> حافظه را پاک نمی‌کند، §57 سربرگ‌ها، §58–§61 پیشنهادهای تأییدشده. جزئیات: `docs/specs/device-2.32.13-fixes.md`. **روی گوشی آزموده نشده.**
+
+| 2.32.14 | where |
+|---|---|
+| §45–§52, §54–§56, §58, §60, §61 | `Policy23214.kt`; callers `AgentRunner` (unbackedClaim, bindBody/askBodyIfMissing, plainMismatch, archive note, DOWN_SHOWN), `AgentService` (shortcut answer, ShortVerify/plainCheck, TurnLog), `GeminiClient.race`, `LiveTts` (generationComplete grace), `Speaker` (PcmTrim, cache names), `Natural.Expressive` (SpokenText), `WakeWordService` (WakeEarly), `MainActivity` (OrbPlace, StatusText, ScreenTap, newThread), `VeloraOrbLayer.onTouchEvent`, `ChatStore.newThread/archived`, `MemoryStore.startThread`, `Prefs`/`SettingsModel` (`info.turns`), `CardTransfer.holderName` |
+| §53 | `skills/tools/orb_normalize/` (measure.py, norm.py, before/after) — orb webp assets |
+| §57 | `VeloraSpec.RECTS` + `design/mockup-slicer/layout.json`, `VeloraMain` (no «ولورا» text), `VeloraChat` (no gear) |
+| §59 | `Overlay.showQuestion`, `ActionExecutor.confirm(onScreen)` |
+| Tests | `Policy23214Test` (12 table tests); updated `ClickTargetsTest`, `CallConfirmTest`, `SettingsModelTest` |
+
+---
 
 > **۲.۳۲.۱۳ (vc103، شاخه‌ی `fix/v2.32.13` بر پایه‌ی ۲.۳۲.۱۲) — merge فقط با تأیید صریح صاحب پروژه.** تصمیم‌های صاحب پروژه: فهرست ALWAYS_ASK برداشته شد؛
 > حداکثر یک سؤال برای هر اقدام (بی زنجیره)، برای پرداخت/حذف/نصب/تنظیم امنیتی فقط «[X]، همینه؟»؛ §36 کارت به کارت: تنها سؤال = خواندن اسم دارنده‌ی کارت مقصد
@@ -9,7 +25,7 @@
 |---|---|
 | §28 rewrite | `Policy23212.kt` `ConfirmPolicy` (`decide`, `ask`, `IDENTITY_ONLY`, `remembersYes`, `identityQuestion`); `ConfirmScope.markAnswered/answered`; `ActionExecutor.confirm` |
 | §36–§44 | `Policy23213.kt`; callers `ActionExecutor.transferStep/confirm`, `Overlay.askConfirmation(failSpoken)`, `SpeakerId.sessionOwnerEvidence`, `AgentService` (confirmSessionVerified, askOnceAll, orb hint, turnVoskAlts, turnPlainLater, prewarm), `AgentRunner` (localMissing, local call names), `CommActions.askSim`, `WakeWordService` (n-best), `GeminiClient.FRESH_HTTP`, `MainActivity.orbTouched`, `Prefs.orbHintSaid` |
-| Tests | `Policy23213Test` (18 tests, full §28 grid 8 risks × 32 rows) |
+| Tests | `Policy23213Test` (20 tests, full §28 grid 8 risks × 32 rows) |
 
 ---
 
