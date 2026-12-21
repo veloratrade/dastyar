@@ -766,16 +766,24 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
 
     override fun paint(c: Canvas) {
         val P = painter
+        // ۲.۳۲.۱۷ §97: منو وقتی ردیف‌ها از صفحه بلندترند اسکرول می‌شود؛ پس‌زمینه، پرده، بدنه‌ی پنل و لبه‌ی طلایی به صفحه می‌چسبند (نه به محتوا)
+        val sy = scrollYf
+        c.save(); c.translate(0f, sy)
         backdrop?.let { c.drawBitmap(it, null, RectF(0f, 0f, W, H), Paint(Paint.FILTER_BITMAP_FLAG)) } ?: c.drawColor(Color.rgb(8, 7, 6))
         c.drawColor(Color.argb((150 * open).toInt(), 0, 0, 0))
+        c.restore()
         val PW = P.dp(336f).coerceAtMost(W - P.dp(48f))
-        hit(RectF(PW, 0f, W, H), "بستن منو") { cb.close() }
+        hit(RectF(PW, sy, W, sy + H), "بستن منو") { cb.close() }
         c.save(); c.translate(-(1 - open) * (PW + P.dp(24f)), 0f)
+        c.save(); c.translate(0f, sy)
         P.p.reset(); P.p.color = Color.argb(200, 0, 0, 0); P.p.maskFilter = BlurMaskFilter(24f, BlurMaskFilter.Blur.NORMAL); c.drawRect(0f, 0f, PW + 10, H, P.p); P.p.maskFilter = null
         P.p.reset(); P.p.isAntiAlias = true; P.p.color = Color.rgb(10, 9, 7); c.drawRoundRect(RectF(-100f, -100f, PW, H + 100), P.dp(28f), P.dp(28f), P.p)
+        c.restore()
         P.headerArt(PW.toInt(), .45f, 1.3f)?.let { c.save(); c.clipRect(0f, 0f, PW, H); c.drawBitmap(it, 0f, insetTop - P.dp(20f), null); c.restore() }
+        c.save(); c.translate(0f, sy)
         P.p.reset(); P.p.shader = LinearGradient(0f, 0f, 0f, H, SettingsInk.a(P.gold, 110), SettingsInk.a(P.gold, (110 * .25f).toInt()), Shader.TileMode.CLAMP)
         c.drawRect(PW - 2, 0f, PW, H, P.p); P.p.shader = null
+        c.restore()
         val gx0 = P.dp(16f); val gx1 = PW - P.dp(16f); val cx0 = gx0 + P.dp(16f); val cx1 = gx1 - P.dp(16f)
         var y = insetTop + P.dp(20f)
         val ecx = cx1 - P.dp(30f); val ecy = y + P.dp(30f)
