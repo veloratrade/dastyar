@@ -719,7 +719,7 @@ class AgentService : AccessibilityService() {
                             lastGateCheck = c
                             repeatAsked = false
                             // ۲.۳۲.۷ (قانون ۵): هر تصمیم قفل در لاگ کوتاه اپ هم، با امتیاز، قاب‌ها و طول صدا
-                            speaker.log("owner-lock: ${d.who} (${d.reason}) score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} frames=${c?.ev?.frames ?: 0}${c?.voicedFrames?.takeIf { it >= 0 && it != c.ev.frames }?.let { " voiced=$it" } ?: ""} " +
+                            speaker.log("owner-lock: ${d.who} (${d.reason}) score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} frames=${c?.ev?.frames ?: 0}${c?.voicedFrames?.takeIf { it >= 0 && it != c.ev.frames }?.let { " checkSpeech=${it * 10}ms" } ?: ""} " +
                                 "audio=${gatePcm.size / 32}ms voicedMs=${heard.voicedMs} clean=${if (c?.contaminated == true) "no(${c.clipWhy.ifBlank { "playback" }}${if (c.ownPlaybackOnly) ", verified over own music" else ""})" else "yes"}" +
                                 "${c?.lowBandDb?.takeIf { !it.isNaN() }?.let { " lowBand=${"%.1f".format(java.util.Locale.US, it)}dB" } ?: ""}${if (nameOk) " name=verified" else ""}${if (c?.mixed == true) " mixed" else ""} ${security.tierLine()}")
                             if (d.answer) {
@@ -2309,7 +2309,10 @@ class AgentService : AccessibilityService() {
 
     /** واژه‌نامه‌ی کوتاه (کش ۵ دقیقه): اسم‌های یادگرفته، مخاطب‌های ستاره‌دار/اول، اپ‌ها، آهنگ‌های اخیر */
     @Volatile private var vocabCache: Pair<Long, List<String>>? = null
-    private fun sttVocabulary(): List<String> {
+    private val vocabLock = Any()
+    /** ۲.۳۲.۱۶ §84: گرم‌کردن موازی (VocabWarm) و رونویسی هم‌زمان دوبار پرس‌وجو نمی‌کنند؛ دومی منتظر اولی می‌ماند و از کش می‌خواند */
+    private fun sttVocabulary(): List<String> = synchronized(vocabLock) { sttVocabulary0() }
+    private fun sttVocabulary0(): List<String> {
         val now = System.currentTimeMillis()
         vocabCache?.let { if (now - it.first < 5 * 60_000L) return it.second }
         val aliases = try { ContactAliases.decode(prefs.contactAliases).flatMap { listOf(it.label, it.key) } } catch (_: Throwable) { emptyList() }

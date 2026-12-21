@@ -598,7 +598,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)
         val offWhy = if (verdict == SpeakerVerify.Verdict.OFF) SpeakerVerify.decode(prefs.voiceprint).let { p -> SpeakerVerify.offReason(prefs.speakerVerify, !p.isEmpty, SpeakerEmbedder.engineReady(ctx, p.engine)) } else null
-        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech, $seenFrames speech frames of 10ms)" else ""
+        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech, checkSpeech=${seenFrames * 10}ms)" else ""
         AudioDiag.log("security", "turn check: ${ev.describe()}${if (offWhy != null) " ($offWhy)" else ""}$noVec lowBand=${"%.1f".format(java.util.Locale.US, ReplayGuard.lowBandDb(s))}dB " +
             "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         val gs = guest.score(vec)
