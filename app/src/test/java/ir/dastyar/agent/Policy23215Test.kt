@@ -170,4 +170,34 @@ class Policy23215Test {
         val (n1, p1) = OrbPickerSpec.peek(300); val (n2, p2) = OrbPickerSpec.peek(300)
         assertEquals(n1, n2); assertEquals(p1, p2)
     }
+
+    // §76
+    @Test fun hearing() {
+        // diag 343: noise=83 thr=217 — a soft syllable rms 160 after onset is still speech (hold), not before onset
+        assertTrue(CaptureHold.loud(160.0, 83.0, 217.0, speaking = true))
+        assertFalse(CaptureHold.loud(160.0, 83.0, 217.0, speaking = false))
+        assertFalse(CaptureHold.loud(90.0, 83.0, 217.0, speaking = true))
+        assertEquals(217.0, CaptureHold.holdThreshold(200.0, 217.0), 0.01)      // never above the onset threshold
+        // hangover: < 1 s of speech waits 1 s; longer unchanged
+        assertEquals(1000, Hangover.base(240, 700, 600))     // diag 344
+        assertEquals(1000, Hangover.base(360, 700, 600))     // diag 369
+        assertEquals(700, Hangover.base(1200, 700, 600))
+        assertEquals(600, Hangover.base(2000, 700, 600))
+        val e = EndOfSpeech()
+        repeat(12) { e.feed(true) }                          // 240 ms
+        var endAt = -1
+        for (k in 0 until 100) if (e.feed(false)) { endAt = k * 20 + 20; break }
+        assertEquals(1000, endAt)
+        // a tiny capture listens once more (turn captures only, never twice, never over own playback)
+        assertTrue(ShortCapture.extend(240, false, false))
+        assertFalse(ShortCapture.extend(240, true, false))
+        assertFalse(ShortCapture.extend(240, false, true))
+        assertFalse(ShortCapture.extend(500, false, false))
+        assertFalse(ShortCapture.extend(0, false, false))
+        // NS by room noise
+        assertFalse(NsChoice.ns(true, 51.0))                 // diag 151: quiet room
+        assertTrue(NsChoice.ns(true, 154.0))                 // diag 367
+        assertTrue(NsChoice.ns(true, 0.0))                   // unknown ⇒ as before
+        assertFalse(NsChoice.ns(false, 300.0))
+    }
 }

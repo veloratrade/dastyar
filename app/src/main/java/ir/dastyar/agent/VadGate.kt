@@ -21,7 +21,9 @@ class VadGate(
      * ۲.۲۹.۳: آستانه‌ی نسبی به کف نویز: کف مطلق ۳۲۰ (≈ −۴۰ dBFS) صدای ۱–۲ متری را در اتاق ساکت از دست می‌داد.
      * با relative، کف مطلق [RELATIVE_MIN] است و آستانه همچنان ≥ نویز × factor (≈ ۸ dB بالای کف).
      */
-    val relative: Boolean = false
+    val relative: Boolean = false,
+    /** ۲.۳۲.۱۵ §76 (CaptureHold): بعد از شروع حرف آستانه‌ی «هنوز حرف» پایین‌تر (فقط ضبط نوبت) */
+    val hold: Boolean = false
 ) {
     var noise = 0.0
         private set
@@ -67,7 +69,7 @@ class VadGate(
             if (cal.size == calFrames) floor = noise
             return rms > threshold()
         }
-        val loud = rms > threshold()
+        val loud = if (hold) CaptureHold.loud(rms, noise, threshold(), speaking) else rms > threshold()
         if (!speaking) {
             if (floor == 0.0 || noise < floor) floor = noise
             // پایین آمدن سریع (ته‌صدای دستیار/بلوتوث زود فراموش شود)، بالا رفتن آهسته و فقط با قاب‌های غیرِبلند

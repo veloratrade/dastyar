@@ -226,3 +226,47 @@ object OrbPickerSpec {
     /** اندازه‌ی کشیدن تصویر گوی تا دایره‌ی دیده‌شده‌اش [THUMB_DP] شود ([circleFrac] = OrbArt.CIRCLE_FRAC؛ نشان ولورا تمام قاب است ⇒ ۱) */
     fun artSize(thumbDp: Int, circleFrac: Float): Float = thumbDp / circleFrac.coerceIn(0.3f, 1f)
 }
+
+// ───────────────────────────────── §76 hearing: hysteresis, short-utterance hangover, one more window for a tiny capture, NS by room noise
+
+/**
+ * صاحب پروژه ۱۲:۴۴: «صدای منو تشخیص نمی‌ده؛ توی شنیدن صدا ضعیفه». شواهد: diag 343–344 (noise=83 thr=217، شروع با rms=263، ۲۴۰ms گفتار،
+ * پایان ۱۱۸۰ms، رونویسی خالی diag 351)، diag 367–376 (۳۶۰ms گفتار، رونوشت زنده «مده»، رونویسی خالی)، app-log-2 خط 98 (frames=0).
+ * علت (از کد): همان آستانه‌ی شروع (نویز × ۲٫۶ ≈ ۸ dB) برای «هنوز حرف می‌زند» هم به کار می‌رفت ⇒ هجاهای آرام بعد از شروع «سکوت» حساب
+ * می‌شدند و بعد از ۷۰۰ms ضبط بسته می‌شد. قانون‌ها (یک نقطه‌ی تصمیم هر کدام):
+ *  - [CaptureHold]: بعد از شروع حرف، آستانه‌ی «هنوز حرف» پایین‌تر (نویز × ۱٫۶ ≈ ۴ dB)، شروع همان سخت‌گیری قبلی؛
+ *  - [Hangover]: تا ۱ ثانیه گفتار، پایان فقط بعد از ۱ ثانیه سکوت (حرف کوتاهِ نیمه‌کاره بریده نشود)؛ بقیه همان ۷۰۰/۶۰۰ و یادگیری مکث؛
+ *  - [ShortCapture]: ضبطی با کمتر از ۳۰۰ms گفتار یک پنجره‌ی دیگر (۱٫۵ ثانیه) گوش می‌دهد و اگر حرفی آمد به همان چسبیده می‌شود؛
+ *  - [NsChoice]: کاهش نویز گوشی فقط وقتی کف نویز نوبت قبل بالاست (اتاق ساکت ⇒ NS خاموش تا صدای آرام سرکوب نشود؛ فرضیه، با لاگ سنجیده می‌شود).
+ * امنیت صدا دست نمی‌خورد: همان صدا با همان دروازه سنجیده می‌شود.
+ */
+object CaptureHold {
+    const val HOLD_FACTOR = 1.6
+    const val HOLD_MIN = 100.0
+    fun holdThreshold(noise: Double, onsetThreshold: Double): Double = minOf(onsetThreshold, maxOf(noise * HOLD_FACTOR, HOLD_MIN))
+    fun loud(rms: Double, noise: Double, onsetThreshold: Double, speaking: Boolean): Boolean =
+        if (speaking) rms > holdThreshold(noise, onsetThreshold) else rms > onsetThreshold
+}
+
+object Hangover {
+    const val SHORT_SPEECH_MS = 1000
+    const val SHORT_HANGOVER_MS = 1000
+    /** حداقل سکوت لازم پیش از پایان، پیش از یادگیری مکث‌ها */
+    fun base(speechMs: Int, shortMs: Int, flowingMs: Int): Int = when {
+        speechMs < SHORT_SPEECH_MS -> maxOf(SHORT_HANGOVER_MS, shortMs)
+        speechMs < 1500 -> shortMs
+        else -> flowingMs
+    }
+}
+
+object ShortCapture {
+    const val MIN_VOICED_MS = 300L
+    const val EXTRA_WAIT_MS = 1500L
+    fun extend(voicedMs: Long, alreadyExtended: Boolean, ownPlaying: Boolean): Boolean = !alreadyExtended && !ownPlaying && voicedMs in 1 until MIN_VOICED_MS
+}
+
+object NsChoice {
+    /** rms کف نویز (۱۶ بیتی) که زیرش اتاق ساکت است (≈ −۴۹ dBFS) */
+    const val QUIET_FLOOR = 120.0
+    fun ns(effects: Boolean, priorNoise: Double): Boolean = effects && (priorNoise <= 0.0 || priorNoise >= QUIET_FLOOR)
+}
