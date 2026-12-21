@@ -327,7 +327,11 @@ class VeloraChatScreen(
             sp.setSpan(android.text.style.ForegroundColorSpan(Color.rgb(20, 14, 4)), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         row.tv.text = sp
-        scroll.post { scroll.smoothScrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0)) }
+        // ۲.۳۲.۱۶: ردیف‌ها تازه ساخته شده‌اند (renderMessages)؛ جای ردیف فقط بعد از چیدمان معتبر است
+        fun go() = scroll.post { scroll.smoothScrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0)) }
+        if (row.isLaidOut && !row.isLayoutRequested) go() else row.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, l0: Int, t0: Int, r0: Int, b0: Int) { v.removeOnLayoutChangeListener(this); go() }
+        })
         return true
     }
 

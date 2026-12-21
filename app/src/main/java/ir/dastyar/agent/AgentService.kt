@@ -390,6 +390,7 @@ class AgentService : AccessibilityService() {
         sessionSpeaker = null
         sessionVerified = false
         repeatAsked = false
+        repeatsSaid = 0
         shortcutAsk = ask
         sttConfirmPending = null
         endAfterReply = false
@@ -679,7 +680,7 @@ class AgentService : AccessibilityService() {
                         val ownDirty = lastGateCheck?.let { it.contaminated && it.clipWhy.contains("own playback") } == true
                         val plan = RepeatPlan.of(ownDirty, LocalPlayer.isPlaying(), blank)
                         AudioDiag.log("owner-lock", "repeat plan: ${plan.name.lowercase()} (ownPlaybackDirty=$ownDirty playing=${LocalPlayer.isPlaying()} blank=$blank)")
-                        if (!RepeatPlan.consumesRetry(plan)) repeatAsked = false
+                        if (!RepeatPlan.consumesRetry(plan)) repeatAsked = false else repeatsSaid++
                         when (plan) {
                             RepeatPlan.Plan.PAUSE_AND_LISTEN -> {
                                 AudioDiag.log("owner-lock", "own music over the command → ${MediaFocus.hold(this@AgentService)}; listening again (re-ask not used up)")
@@ -702,7 +703,8 @@ class AgentService : AccessibilityService() {
                             // ۲.۳۲.۸: آلودگی صدا فقط از همین ضبط (ClipAudit: صدای ولورا، آهنگ خودش، اپ دیگر) — تا ۲.۳۲.۷ اینجا «unreliable» از وضعیت
                             // کل گفت‌وگو (mediaFollowUp) هم گرفته می‌شد و امتیاز VERIFIED روی صدای تمیز (پخش مکث بود) دور ریخته شد (لاگ ۱۹:۲۲:۲۸)
                             val unreliable = false
-                            val retried = repeatAsked
+                            // ۲.۳۲.۱۶ §87 (RepeatOnce): «دوباره بگو» فقط یک بار در هر گفت‌وگو (diag 74/88: REPEAT → IGNORE → دوباره REPEAT)
+                            val retried = RepeatOnce.retried(repeatAsked, repeatsSaid)
                             val nameC = wakeNameCheck?.let { security.await(it) }
                             val nameOk = nameC != null && nameC.ev.speaker == SpeakerVerify.Verdict.VERIFIED && !nameC.contaminated
                             if (wakeNameCheck != null) AudioDiag.log("owner-lock", "wake name check: ${nameC?.ev?.describe() ?: "no result"} → ${if (nameOk) "owner's name verified" else "not verified"}")
@@ -1405,6 +1407,8 @@ class AgentService : AccessibilityService() {
     @Volatile private var lastGateCheck: VoiceSecurityHub.TurnCheck? = null
     /** ۲.۳۲.۷: همین حالا «صدات رو نشناختم، دوباره بگو» گفته شد؛ نوبت بعد دوباره پرسیده نمی‌شود (OwnerGate.Input.retried) */
     @Volatile private var repeatAsked = false
+    /** ۲.۳۲.۱۶ §87: چند بار «دوباره بگو» در همین گفت‌وگو گفته شد (RepeatOnce) */
+    @Volatile private var repeatsSaid = 0
     /** ۲.۳۲.۱۱ §21: «صدات واضح نبود؛ آره یا نه؟» یک بار برای هر سؤال */
     @Volatile private var yesNoAgainAsked = false
 

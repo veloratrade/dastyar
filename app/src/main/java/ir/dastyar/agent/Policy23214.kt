@@ -373,9 +373,9 @@ object StatusText {
  * به گذشته اشاره می‌کنند (PastReference)، با سقف [NOTE_CHARS]. شواهد صدا (§32) جداست و همان‌طور پاک می‌شود.
  */
 object ChatArchive {
-    /** ۲.۳۲.۱۶ §85: تاریخچه‌ی دیدنی مثل ChatGPT (۲۰ → ۶۰ گفت‌وگو؛ هر کدام حداکثر ۸۰ پیام متنی) */
-    const val MAX_THREADS = 60
-    const val MAX_MSGS = 80
+    /** ۲.۳۲.۱۶ §85/§89: تاریخچه‌ی دیدنی مثل ChatGPT (۲۰ → ۱۰۰ گفت‌وگو؛ هر کدام حداکثر ۲۰۰ پیام متنی، همان سقف گفت‌وگوی جاری) */
+    const val MAX_THREADS = 100
+    const val MAX_MSGS = 200
     const val NOTE_CHARS = 700
 
     data class Msg(val role: String, val text: String, val time: Long)
@@ -384,7 +384,9 @@ object ChatArchive {
 
     fun archive(threads: List<Thread>, current: List<Msg>, now: Long, id: Long = 0L, title: String = ""): List<Thread> {
         if (current.isEmpty()) return threads
-        val t0 = Thread(now, current.takeLast(MAX_MSGS)).let { if (id > 0L) it.copy(id = id) else it }.copy(title = title)
+        // ۲.۳۲.۱۶ §89: تاریخ گفت‌وگو = آخرین پیامش (نه لحظه‌ی بایگانی): باز کردن و بستن بی پیام تازه ترتیب فهرست را به هم نمی‌زند
+        val end = current.maxOf { it.time }.takeIf { it in 1..now } ?: now
+        val t0 = Thread(end, current.takeLast(MAX_MSGS)).let { if (id > 0L) it.copy(id = id) else it }.copy(title = title)
         // شناسه یکتا می‌ماند (باز کردن/حذف با شناسه)
         val ids = threads.map { it.id }.toSet()
         val t = if (t0.id !in ids) t0 else t0.copy(id = if (now !in ids) now else (ids.maxOrNull() ?: now) + 1)

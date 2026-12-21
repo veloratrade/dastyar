@@ -47,16 +47,22 @@ object ChatThreads {
 
     fun delete(threads: List<ChatArchive.Thread>, id: Long): List<ChatArchive.Thread> = threads.filter { it.id != id }
 
-    /** تاریخ کوتاه فارسی برای ردیف (امروز: ساعت؛ دیروز؛ وگرنه روز/ماه شمسی) */
+    /**
+     * تاریخ کوتاه فارسی برای ردیف (امروز: ساعت؛ دیروز؛ امسال: «۳۰ آذر»؛ سال‌های قبل: «۳۰ آذر ۱۴۰۴»).
+     * ۲.۳۲.۱۶ §89: فاصله‌ی روزها با روزِ محلی (نه سال×۴۰۰+روزِ سال که سر سال «دیروز» را گم می‌کرد).
+     */
     fun dateLabel(at: Long, now: Long, zone: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
         val c = java.util.Calendar.getInstance(zone).apply { timeInMillis = at }
+        fun localDay(ms: Long) = Math.floorDiv(ms + zone.getOffset(ms), 86_400_000L)
+        val d = localDay(now) - localDay(at)
+        val y = c.get(java.util.Calendar.YEAR); val m = c.get(java.util.Calendar.MONTH) + 1; val day = c.get(java.util.Calendar.DAY_OF_MONTH)
         val n = java.util.Calendar.getInstance(zone).apply { timeInMillis = now }
-        fun dayNo(x: java.util.Calendar) = x.get(java.util.Calendar.YEAR) * 400 + x.get(java.util.Calendar.DAY_OF_YEAR)
-        val d = dayNo(n) - dayNo(c)
+        val sameJYear = JalaliLabel.of(y, m, day).first == JalaliLabel.of(n.get(java.util.Calendar.YEAR), n.get(java.util.Calendar.MONTH) + 1, n.get(java.util.Calendar.DAY_OF_MONTH)).first
         return when {
-            d == 0 -> FaDigits.toFa("%02d:%02d".format(java.util.Locale.US, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE)))
-            d == 1 -> "دیروز"
-            else -> JalaliLabel.short(c.get(java.util.Calendar.YEAR), c.get(java.util.Calendar.MONTH) + 1, c.get(java.util.Calendar.DAY_OF_MONTH))
+            d == 0L -> FaDigits.toFa("%02d:%02d".format(java.util.Locale.US, c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE)))
+            d == 1L -> "دیروز"
+            sameJYear -> JalaliLabel.short(y, m, day)
+            else -> JalaliLabel.short(y, m, day) + " " + FaDigits.toFa(JalaliLabel.of(y, m, day).first)
         }
     }
 }
@@ -97,15 +103,17 @@ object FaSearch {
         else -> ch.lowercaseChar()
     }
 
+    /**
+     * ۲.۳۲.۱۶ §86: فاصله، نیم‌فاصله و «بی‌فاصله» یکی‌اند («می زنم» = «می‌زنم» = «میزنم»)؛ پس فاصله‌ها در متن نرمال حذف می‌شوند
+     * (جست‌وجوی زیررشته‌ای؛ نگاشت هر نویسه به متن اصلی برای پررنگ کردن می‌ماند).
+     */
     fun norm(s: String): Norm {
         val sb = StringBuilder(); val map = ArrayList<Int>()
-        var lastSpace = true
         for ((i, ch) in s.withIndex()) {
             val f = fold(ch) ?: continue
-            if (f.isWhitespace()) { if (!lastSpace) { sb.append(' '); map.add(i) }; lastSpace = true; continue }
-            sb.append(f); map.add(i); lastSpace = false
+            if (f.isWhitespace()) continue
+            sb.append(f); map.add(i)
         }
-        if (sb.endsWith(" ")) { sb.setLength(sb.length - 1); map.removeAt(map.size - 1) }
         return Norm(sb.toString(), map.toIntArray())
     }
 

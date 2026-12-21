@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class ChatMessage(val role: String, val text: String, val time: Long = System.currentTimeMillis())
 
-/** تاریخچه‌ی گفت‌وگو (رمزگذاری‌شده، حداکثر ۸۰ پیام). */
+/** تاریخچه‌ی گفت‌وگو (رمزگذاری‌شده، حداکثر [ChatArchive.MAX_MSGS] پیام). */
 class ChatStore(private val prefs: Prefs) {
     private val items = mutableListOf<ChatMessage>()
     private val listeners = mutableSetOf<() -> Unit>()
@@ -28,12 +28,12 @@ class ChatStore(private val prefs: Prefs) {
         val text = if (role == "assistant") SafeSpeechText.strip(raw) else raw
         if (text.isBlank()) return
         items.add(ChatMessage(role, text.trim()))
-        while (items.size > 80) items.removeAt(0)
+        while (items.size > ChatArchive.MAX_MSGS) items.removeAt(0)  // ۲.۳۲.۱۶ §89: همان سقف بایگانی
         save()
         listeners.toList().forEach { it() }
     }
 
-    fun clear() { items.clear(); save(); listeners.toList().forEach { it() } }
+    fun clear() { items.clear(); prefs.chatCurrentMeta = ""; save(); listeners.toList().forEach { it() } }
 
     /**
      * ۲.۳۲.۱۴ §56: «گفت‌وگوی جدید» = رشته‌ی دیدنی تازه؛ پیام‌های همین رشته بایگانی می‌شوند (ChatArchive، محدود) و ولورا بعداً می‌تواند
@@ -54,6 +54,9 @@ class ChatStore(private val prefs: Prefs) {
 
     /** ۲.۳۲.۱۶ §85: فهرست گفت‌وگوهای قبلی برای کشو (تازه‌ترین اول) */
     fun history(): List<ChatThreads.Row> = ChatThreads.list(archived())
+
+    /** ۲.۳۲.۱۶ §88: گفت‌وگوی جاری از تاریخچه باز شده (نه «گفت‌وگوی جدید») ⇒ زمینه‌ی مدل از خود همین گفت‌وگو، بی مرز سنی */
+    fun reopened(): Boolean = currentMeta().first > 0L
 
     /** ۲.۳۲.۱۶ §85: باز کردن گفت‌وگوی قبلی برای خواندن و ادامه؛ گفت‌وگوی جاری بایگانی می‌شود */
     @Synchronized

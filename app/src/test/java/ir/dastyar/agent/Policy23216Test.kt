@@ -196,4 +196,35 @@ class Policy23216Test {
         assertEquals("beep + orb, after the owner voice check", FeedbackLabel.of(false, false, true))
         assertEquals("beep + orb", FeedbackLabel.of(false, false, false))
     }
+
+    // §87
+    @Test fun repeatOncePerConversation() {
+        data class R(val askedLast: Boolean, val said: Int, val retried: Boolean)
+        listOf(
+            R(false, 0, false),   // first unsure turn → «دوباره بگو»
+            R(true, 1, true),     // right after it → ignore
+            R(false, 1, true),    // diag 88: after an IGNORE the next unsure turn was asked again → now ignored
+            R(false, 2, true),
+        ).forEach { assertEquals(it.toString(), it.retried, RepeatOnce.retried(it.askedLast, it.said)) }
+        assertEquals(1, RepeatOnce.MAX_PER_SESSION)
+    }
+
+    // §88
+    @Test fun reopenedChatContext() {
+        data class R(val continuing: Boolean, val memOn: Boolean, val reopened: Boolean, val src: ReopenedContext.Src)
+        listOf(
+            R(true, true, true, ReopenedContext.Src.NONE),
+            R(false, true, true, ReopenedContext.Src.CHAT_ANY_AGE),
+            R(false, false, true, ReopenedContext.Src.CHAT_ANY_AGE),
+            R(false, true, false, ReopenedContext.Src.MEMORY),
+            R(false, false, false, ReopenedContext.Src.CHAT_RECENT),
+        ).forEach { assertEquals(it.toString(), it.src, ReopenedContext.source(it.continuing, it.memOn, it.reopened)) }
+        // a reopened chat from yesterday still gives its last pairs (no 20-minute limit)
+        val day = 86_400_000L; val now = 10 * day
+        val msgs = listOf(ChatMessage("user", "قیمت دلار چنده؟", now - day), ChatMessage("assistant", "حدود ...", now - day + 1000), ChatMessage("user", "و یورو؟", now))
+        val any = ReopenedContext.pick(false, true, true, { emptyList() }, { anyAge -> ChatHistory.pairs(msgs, now, "و یورو؟", maxAgeMs = if (anyAge) Long.MAX_VALUE else ChatHistory.MAX_AGE_MS) })
+        assertEquals(listOf("قیمت دلار چنده؟" to "حدود ..."), any)
+        val recent = ReopenedContext.pick(false, false, false, { emptyList() }, { anyAge -> ChatHistory.pairs(msgs, now, "و یورو؟", maxAgeMs = if (anyAge) Long.MAX_VALUE else ChatHistory.MAX_AGE_MS) })
+        assertTrue(recent.isEmpty())
+    }
 }

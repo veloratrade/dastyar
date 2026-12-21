@@ -66,6 +66,7 @@ class ChatHistoryTest {
         listOf(
             R("علي", "علی"), R("كتاب", "کتاب"), R("می\u200cزنم", "میزنم"), R("سَلام", "سلام"), R("ـسلامـ", "سلام"),
             R("۱۲۳", "123"), R("١٢٣", "123"), R("ساعت  ۸", "ساعت 8"), R("آهنگ", "اهنگ"), R("ABC", "abc"),
+            R("می زنم", "میزنم"), R("می\u200cزنم", "می زنم"), R("نیم\u200cفاصله", "نیم فاصله"),   // space = ZWNJ = none (§86)
         ).forEach { assertEquals(it.toString(), FaSearch.key(it.b), FaSearch.key(it.a)) }
     }
 
@@ -121,5 +122,37 @@ class ChatHistoryTest {
     @Test fun jalaliDate() {
         assertEquals(Triple(1405, 9, 30), JalaliLabel.of(2026, 12, 21))
         assertEquals(Triple(1403, 1, 1), JalaliLabel.of(2024, 3, 20))
+    }
+
+    @Test fun spaceZwnjNoneMatchAndMapBack() {
+        val t = "فردا می‌زنم بهش"
+        listOf("می زنم", "میزنم", "می\u200cزنم").forEach { q ->
+            val r = FaSearch.ranges(t, q).single()
+            assertEquals(q, "می‌زنم", t.substring(r.first, r.last + 1))
+        }
+    }
+
+    // §89
+    @Test fun dateLabels() {
+        val z = java.util.TimeZone.getTimeZone("Asia/Tehran")
+        fun at(y: Int, mo: Int, d: Int, h: Int = 12) = java.util.Calendar.getInstance(z).apply { clear(); set(y, mo - 1, d, h, 5) }.timeInMillis
+        data class R(val at: Long, val now: Long, val want: String)
+        listOf(
+            R(at(2026, 12, 21, 9), at(2026, 12, 21, 23), "۰۹:۰۵"),
+            R(at(2026, 12, 20, 23), at(2026, 12, 21, 0), "دیروز"),
+            R(at(2026, 12, 31, 22), at(2027, 1, 1, 1), "دیروز"),                 // across the Gregorian new year
+            R(at(2026, 12, 1), at(2026, 12, 21), "۱۰ آذر"),
+            R(at(2025, 12, 1), at(2026, 12, 21), "۱۰ آذر ۱۴۰۴"),                 // another Persian year shows the year
+        ).forEach { assertEquals(it.toString(), it.want, ChatThreads.dateLabel(it.at, it.now, z)) }
+    }
+
+    @Test fun archiveDateIsLastActivity() {
+        val cur = listOf(m("user", "سلام", 500L), m("assistant", "جانم؟", 700L))
+        assertEquals(700L, ChatArchive.archive(emptyList(), cur, 10_000L).single().endedAt)
+        // reopening and leaving without a new message keeps the thread's place in the list
+        val o = ChatThreads.open(listOf(a, b, c), emptyList(), 0L, "", a.id, 99_000L)!!
+        val back = ChatArchive.archive(o.archive, o.current, 99_000L, o.currentId, o.currentTitle)
+        assertEquals(listOf(b.id, c.id, a.id), ChatThreads.list(back).map { it.id })
+        assertEquals(200, ChatArchive.MAX_MSGS); assertEquals(100, ChatArchive.MAX_THREADS)
     }
 }

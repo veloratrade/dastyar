@@ -149,3 +149,41 @@ object FeedbackLabel {
         else -> "beep + orb"
     }
 }
+
+// ───────────────────────────────── §87 one «say it again» per conversation
+
+/**
+ * diag 59–96: «دوباره بگو» (۱۳:۱۱:۲۴، نوبت بیدارباش) → اسم → سلام → IGNORE (retried، ۱۳:۱۱:۴۵) → باز REPEAT و «دوباره بگو» (۱۳:۱۱:۵۶).
+ * علت در کد: پرچم repeatAsked بعد از هر تصمیم دروازه پاک می‌شد، پس بعد از یک IGNORE نوبت بعدی دوباره «اولین بار» حساب می‌شد و حلقه
+ * «دوباره بگو → نادیده → دوباره بگو» ساخته می‌شد. قانون: در هر گفت‌وگو حداکثر [MAX_PER_SESSION] بار «دوباره بگو» (همان جمله‌ی SAY_REPEAT)؛
+ * بعد از آن نوبت نامطمئن مثل «بار دوم» نادیده می‌ماند (GreetFlow تا سقف خودش گوش می‌دهد و بعد می‌بندد). امنیت همان است: هیچ نوبت نامطمئنی اجرا نمی‌شود.
+ */
+object RepeatOnce {
+    const val MAX_PER_SESSION = 1
+    fun retried(askedLastTurn: Boolean, saidThisSession: Int): Boolean = askedLastTurn || saidThisSession >= MAX_PER_SESSION
+}
+
+// ───────────────────────────────── §88 a chat reopened from history continues with its own context
+
+/**
+ * درخواست صاحب پروژه (B، ۱۳:۴۵): باز کردن چت قبلی و «ادامه» مثل ChatGPT. تا این‌جا مدل فقط نوبت‌های حافظه از شروع رشته (startThread
+ * هنگام باز کردن) یا، با حافظه‌ی خاموش، پیام‌های ۲۰ دقیقه‌ی اخیر را می‌دید؛ پس ادامه‌ی یک چت دیروزی بی زمینه بود. قانون: وقتی گفت‌وگوی
+ * جاری از تاریخچه باز شده، چند جفت آخر همان گفت‌وگو (بی مرز سنی) زمینه‌ی مدل است؛ «گفت‌وگوی جدید» این حالت را تمام می‌کند. حافظه‌ی
+ * بلندمدت ولورا (واقعیت‌ها، بایگانی همه‌ی چت‌ها) مثل قبل برای همه‌ی گفت‌وگوها مشترک است.
+ */
+object ReopenedContext {
+    enum class Src { NONE, MEMORY, CHAT_RECENT, CHAT_ANY_AGE }
+    fun source(continuing: Boolean, memOn: Boolean, reopened: Boolean): Src = when {
+        continuing -> Src.NONE
+        reopened -> Src.CHAT_ANY_AGE
+        memOn -> Src.MEMORY
+        else -> Src.CHAT_RECENT
+    }
+    fun pick(continuing: Boolean, memOn: Boolean, reopened: Boolean, memRecent: () -> List<Pair<String, String>>,
+             chatRecent: (anyAge: Boolean) -> List<Pair<String, String>>): List<Pair<String, String>> = when (source(continuing, memOn, reopened)) {
+        Src.NONE -> emptyList()
+        Src.MEMORY -> memRecent()
+        Src.CHAT_RECENT -> chatRecent(false)
+        Src.CHAT_ANY_AGE -> chatRecent(true)
+    }
+}
