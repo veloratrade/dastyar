@@ -6,6 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
+> **قانون ثابت صاحب پروژه (۲۰۲۶-۱۲-۲۱): هیچ APK ولورایی به صاحب پروژه داده نمی‌شود مگر آزمون‌های شبیه‌ساز (دکمه‌ها/UI، ارتقا با حفظ داده، صدا) روی همان commit سبز شده باشد — §7.**
 > **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود؛ قانون‌ها در `docs/specs/policy-rules.md`.** ۲.۳۲.۱۷: رفع‌های لاگ گوشی ۲.۳۲.۱۶ — بستن ضبط «پس‌زمینه» فقط با سنجش صدا (§90)، سنجش فقط بعد از صدای خود ولورا (§91)، جواب نادیده هرگز بی‌صدا نیست (§92)، فعل‌ها/اسم‌های پخش فارسی (§93)، درخواست دوم مسیر سریع زود و به مدل دیگر (§94)، متن زنده‌ی نهایی پیش از رونویسی ابری (§95)، یک نمایه‌ی ضبط (§96)، پانویس نسخه‌ی تنظیمات هرگز روی کارت‌ها نیست (§97) (`docs/HANDOFF-2.32.17.md`). ۲.۳۲.۱۱: رفع‌های لاگ‌های گوشی ۲.۳۲.۱۰ — نتیجه‌ی صادق ابزار (§18)، جواب سیم (§19)، تماس/پیام مستقیم با مخاطب قطعی و صدای کافی یا یک سؤال ترکیبی (§20)، «آره» با قانون تأیید (§21)، «نه،» ساعت نیست + اسم آوایی (§22)، فرمان از جمله‌ی آخر (§23)، آرام کردن آهنگ بی نوسان (§24)، بی متن «فکر می‌کنم» (§25)، بیدارباش ضعیف بی‌صدا تا تأیید ابری اسم (§26)، هویت = اسم بیدارباش تنظیم‌شده‌ی هر کاربر، بی هیچ اسم ثابت (§27) (`docs/specs/device-2.32.10-fixes.md`). ۲.۳۲.۱۰: رفع‌های لاگ‌های گوشی ۲.۳۲.۹ — گوش دادن روی آهنگ خود ولورا و بیدارباش ضعیف که به سنجش ابری می‌رسد (§12)، سیم تماس با یک قانون (§13)، قفل صفحه (§14)، کار بی‌صدا تمام نمی‌شود و گیرنده/متن پیام اول (§15)، کار حساس با مرز بالاتر و یک «یه بار دیگه بگو» با شواهد ترکیبی فقط برای CAM++ (§16)، یادگیری امن صدا (§17) (`docs/specs/device-2.32.9-fixes.md`). ۲.۳۲.۹: رفع‌های لاگ‌های گوشی ۲.۳۲.۸ — متن روی صفحه = متن اجرا (§7)، اقدام باید از متن درآمدنی باشد (§8)، هر جمله دوم‌شخص و کلمه‌به‌کلمه با بررسی رونوشت صدای Live (§9)، هرگز «دارم فکر می‌کنم» (§10)، جواب «آره»ی تأیید در کار صاحب گوشی (§11) (`docs/specs/device-2.32.8-fixes.md`). ۲.۳۲.۸: رفع‌های لاگ گوشی ۲.۳۲.۷ — قطع کاذب با صدای خود ولورا (پنجره‌ی پهن تا قفل تأخیر، توقف واقعی TTS، قانون پژواک اول)، آلودگی صدا فقط از همین ضبط، اسم بیدارباش جدا سنجیده، سلام ≤ ۲ کلمه، قانون ۵ جواب گفتاری کوتاه (`docs/specs/device-2.32.7-fixes.md`). ۲.۳۲.۷: چهار قانون کلی با یک نقطه‌ی تصمیم (دروازه‌ی صدای واحد `OwnerGate`، `SelfLine` برای جمله‌های خود ولورا، `ActionSafety`، `CancelRule` برای نفی/لغو) + ۶ باگ ممیزی (`docs/specs/device-2.32.6-fixes.md`). **قانون صاحب پروژه: قانون کلی و یک نقطه‌ی تصمیم، نه وصله‌ی موردی برای هر جمله.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
@@ -302,6 +303,49 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - Pixel diff exists (`compare_render.py`, MAE); a next step is running it inside CI and posting the heat-maps on the PR.
 - Test sizes: 1080×2400@420 dpi, 1080×2160@480 dpi, 1080×1920@480 dpi (360×640 dp) with 3-button nav.
 
+
+## 7. Emulator smoke job (2.32.18) — how to run and read it
+
+**Owner rule (2026-12-21, standing): a Velora APK is never handed to the owner unless the emulator tests (UI/buttons, upgrade keeps data,
+audio) passed on that exact commit.** CI enforces it: `build` only uploads `untested-apk` (1 day, input of the emulator job); the
+deliverable artifact `Velora-<ver>-apk` (APK + `apksigner.txt` + `emulator-passed.txt`) and the main-branch release are made by the
+`release` job, which `needs: [build, emulator]`, and it deletes `untested-apk` afterwards. Never download/hand over `untested-apk`, never
+build an APK elsewhere for the owner, and never re-add an upload/publish step to `build`.
+
+- **Where:** `.github/workflows/build.yml` job `emulator` (matrix API 30, 34, 35; `ubuntu-latest` **x86_64** with KVM via the udev rule;
+  `reactivecircus/android-emulator-runner@v2`, `x86_64` `google_apis`, pixel_6). Never an arm64 runner (x86_64 images need KVM on x86;
+  a sibling repo failed exactly there) — the job's first step fails if `uname -m` is not x86_64. Previews are not in the matrix.
+  API 29 is not used: the APK ships only arm64-v8a/armeabi-v7a native libs and x86_64 images translate ARM only from API 30.
+- **What it installs:** the signed release APK of this commit (same key; the job checks the cert SHA-256 `6d593603…2cb4`) and, for the
+  upgrade test, the latest public GitHub release (`gh release view`), whose signer must match.
+- **Driver:** `ci/emulator/run.sh` → `ci/emulator/smoke.py` (adb + `uiautomator dump`, ADBKeyBoard for Persian typing, no test APK).
+  Phases: `clean` (install, onboarding, relaunch) · `nokey` (every main button + send without a key: no crash, settings opens) ·
+  `ui` (key via Settings, chat send, bubbles, every ≡ item, «گفت‌وگوی جدید», history rename/delete/search «می زنم» vs «می‌زنم»,
+  × / → / back, find bar, personalization controls, every settings row (dialogs/pages closed with back, toggles tapped twice),
+  every settings page + home + drawer scrolled to the end with the footer-below-cards bounds check, settings search, تست اتصال) ·
+  `audio` (below) · `upgrade` (latest release → key, city «تبریز», accent «زمردی», a chat → `adb install -r` → all kept).
+  Run locally against any x86_64 emulator: `python3 ci/emulator/smoke.py --api 34 --apk X.apk --old-apk OLD.apk
+  --adbkeyboard ADBKeyboard.apk --out out --clips ci/emulator/clips [--phases clean,ui]` (PulseAudio sinks as in the workflow for audio).
+- **Audio:** PulseAudio on the runner: null sink `vmic` (its monitor is the default source = the emulator mic after
+  `adb emu avd hostmicon`) and `vspk` (default sink = what Velora plays; recorded with `parec` to prove she was not silent). A quiet noise bed
+  plays under everything. Clips: `ci/emulator/clips/*.flac`, made by `ci/emulator/gen_clips.py` with **piper TTS voices** (owner =
+  synthetic «ganji», stranger = synthetic «amir», مداحی-like and music are synthesized) — **never a real person's voice; owner-lock tests
+  only with synthetic voices.** Checks: mic alive, end-of-speech → capture end (< 2.5 s), STT text, wake «ولورا» + command,
+  §90 level-flat continuous speech not closed (lock off and on), music/مداحی (lock off: keeps listening — pending owner decision 2;
+  lock on: closes with the background line), §91 speaker→mic loopback (no self-stop, never «other voice»), §92 never silent,
+  synthetic enrollment (8 sentences) and a synthetic stranger. STT/model checks need the repo secret `GEMINI_API_KEY`; without it they
+  are SKIP, not FAIL (a placeholder key is typed so chat storage still works). The key is typed via ADBKeyBoard without echo and scrubbed
+  from every artifact file.
+- **App hook:** `AudioDiag.log` mirrors to logcat tag `VeloraDiag` only when `adb shell setprop log.tag.VeloraDiag DEBUG` (`DiagLogcat`;
+  off on every phone). The settings/drawer version footer is an accessibility text node (`SettingsCanvasView.footerLabel`) so uiautomator
+  can measure it (`Emulator23218Test`).
+- **Reading results:** the job summary has one table per API; artifact `emulator-api<N>` holds `results.json` (PASS/FAIL/SKIP/INFO/WARN
+  per check), `summary.md`, `shots/NNN_<phase>_<step>.png` (FAIL_* on every failure), `logcat.txt` (`-v threadtime -v epoch`),
+  `audio/<api>_<scenario>.diag.txt` (VeloraDiag lines of that scenario), `audio_results.json` (latencies: `end_of_speech_ms`,
+  `stt_after_capture_ms`, `velora_audio_after_capture_s`, wake `hit_after_clip_start_ms`). A crash/ANR (`FATAL EXCEPTION` of
+  `ir.dastyar.agent`, `ANR in`, `[crash] recovered`) inside any step fails that step with the stack in `detail`.
+- **Untestable in an emulator:** the real phone mic/AEC hardware and room acoustics, the owner's real voice (deliberately), Bluetooth/
+  wired headsets, phone calls/SIMs, lock-screen behaviour on the owner's ROM, Gemini Live voice quality/latency on the owner's network.
 
 ## Next work
 **Start with `docs/HANDOFF-NEXT.md`** (user decisions of 2026-12-20, approved settings design v2, next-version spec, task order).

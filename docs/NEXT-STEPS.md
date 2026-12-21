@@ -25,6 +25,7 @@ Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§61), skill
 - Known leftovers from the 2.32.14 review: see `device-2.32.13-fixes.md` §3 and the PR body.
 
 ## Owner standing rules
+- **(2026-12-21) No APK to the owner unless the emulator tests (UI/buttons, upgrade keeps data, audio) passed on that exact commit.** CI: the `Velora-<ver>-apk` artifact and the release come only from the `release` job (`needs: [build, emulator]`); `untested-apk` is emulator input only. How to run/read: `skills/README.md` §7.
 - General rules with ONE decision point; table-driven tests; regexes pass icu_regex_check; no UI/layout change unless asked.
 - Self-driven audit: review→fix passes until a pass finds nothing new, then deliver APK. Don't make the owner report bugs one by one.
 - Honest reports: proven (with log lines) vs hypothesis; list what is untested on device.
