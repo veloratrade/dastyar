@@ -149,7 +149,9 @@ class Info(Exception):
     pass
 
 
-def check(name, fn, required=True):
+def check(name, fn, required=True, known_crash=None):
+    """known_crash(text) → True for a crash that the step itself classified (e.g. SKIP for an emulator-only limitation);
+    every other crash/ANR in the step still turns it into FAIL"""
     pos = logcat_pos()
     t = time.time()
     status, detail = "PASS", ""
@@ -164,6 +166,8 @@ def check(name, fn, required=True):
     except Exception as e:
         status, detail = ("FAIL" if required else "WARN"), f"{type(e).__name__}: {e}\n{traceback.format_exc()[-600:]}"
     c = crashes(logcat_since(pos))
+    if c and known_crash and status == "SKIP":
+        c = [x for x in c if not known_crash(x)]
     if c:
         status = "FAIL"
         detail = (detail + "\nCRASH/ANR in this step:\n" + "\n---\n".join(c))[:4000]
@@ -494,7 +498,7 @@ def set_edit_dialog(row_title, value, secret=False):
     tap_text("ذخیره", nodes=dump(), wait=1.2)
 
 
-def footer_check(nodes, where, ignore=frozenset()):
+def footer_check(nodes, where, ignore=frozenset(), ignore_b=frozenset()):
     """footer node (ولورا x.y.z… / N مورد) below every row and inside the screen"""
     w, h = screen_size()
     foot = [n for n in nodes if n["pkg"] == PKG and not n["click"] and (n["text"] or n["desc"]) and
@@ -505,7 +509,7 @@ def footer_check(nodes, where, ignore=frozenset()):
     # that container — run 50834188818 API 30/34: the chat composer beside the open drawer (bottom 2253/2316) was counted as a drawer row
     span = (f["b"][0] + f["b"][2])
     rows = [n for n in nodes if n["pkg"] == PKG and n["click"] and n is not f and (n["b"][3] - n["b"][1]) < h * 0.4 and n["b"][3] <= h
-            and label(n) not in ignore and (n["b"][0] + n["b"][2]) / 2 <= span]
+            and label(n) not in ignore and n["b"] not in ignore_b and (n["b"][0] + n["b"][2]) / 2 <= span]
     rb = max((n["b"][3] for n in rows), default=0)
     fy1, fy2 = f["b"][1], f["b"][3]
     over = [f"«{label(n)[:30]}» {n['b']}" for n in rows if n["b"][3] > fy1 + 2]
@@ -514,7 +518,7 @@ def footer_check(nodes, where, ignore=frozenset()):
     return f"footer «{label(f)}» y={fy1}..{fy2}, last row bottom {rb}, gap {fy1 - rb}px"
 
 
-def scroll_to_end_and_check_footer(where, max_swipes=8, ignore=frozenset()):
+def scroll_to_end_and_check_footer(where, max_swipes=8, ignore=frozenset(), ignore_b=frozenset()):
     last = None
     for _ in range(max_swipes):
         nodes = dump()
@@ -525,7 +529,7 @@ def scroll_to_end_and_check_footer(where, max_swipes=8, ignore=frozenset()):
         swipe_up(0.5)
     nodes = dump()
     shot(where)
-    return footer_check(nodes, where, ignore)
+    return footer_check(nodes, where, ignore, ignore_b)
 
 # ───────────────────────────── settings catalog (titles from the source, so the test follows the app)
 
@@ -566,23 +570,45 @@ def speech_end_s(name):
     return last / 16000, n / 16000
 
 
-def ensure_mic():
-    """opens the one injectAudio stream — only while the app holds an AudioRecord (the emulator can crash otherwise)"""
+def mic_close():
+    """ends the current injectAudio stream (run 50848120630: a stream kept open across captures fed every later AudioRecord
+    loud non-speech — onset at 100 ms, rms 4–15k before any clip, 30 s «max», empty transcript — on API 30 and 34; the only
+    capture that heard the clip correctly was the first, whose stream was opened while that AudioRecord was already open)"""
     m = AUD["mic"]
-    if m is not None and m.alive:
+    AUD["mic"] = None
+    if m is not None:
+        log(f"mic stream closed: packets={m.sent} pacer resets={m.resets} err={m.err}")
+        m.stop()
+        time.sleep(0.5)
+
+
+def ensure_mic(fresh=True):
+    """opens an injectAudio stream — only while the app holds an AudioRecord (the emulator can crash otherwise).
+    fresh=True (default): one stream per capture — the previous stream is closed first (see mic_close)."""
+    m = AUD["mic"]
+    if m is not None and m.alive and not fresh:
         return m
-    if m is not None and not m.alive:
-        raise AssertionError(f"emulator mic stream ended: {m.err}")
+    mic_close()
     import emu_audio
-    m = emu_audio.Mic(log=log)
-    m.start()
-    AUD["mic"] = m
-    return m
+    err = None
+    for i in range(4):
+        try:
+            m = emu_audio.Mic(log=log)
+            if AUD.get("loop"):
+                m.loop = AUD["spk"]
+            m.start()
+            AUD["mic"] = m
+            return m
+        except Exception as e:  # FAILED_PRECONDITION while the emulator still releases the previous stream
+            err = e
+            time.sleep(0.8)
+    raise AssertionError(f"emulator mic stream could not be opened: {err}")
 
 
 def play(name, block=True):
-    """plays a clip into the emulator mic; returns the device epoch ms at which its first packet went out"""
-    m = ensure_mic()
+    """plays a clip into the emulator mic on a NEW stream (opened now, while the app is capturing);
+    returns the device epoch ms at which its first packet went out"""
+    m = ensure_mic(fresh=True)
     st = {}
     ev = m.play(clip_path(name), block=False, on_start=lambda: st.setdefault("host", time.time()))
     if block:
@@ -671,7 +697,6 @@ def start_listening():
     tap(n, 0.3)
     h = wait_diag(pos, r"\[turn\] capture start", 12)
     assert h, "mic tap did not start a capture (no «[turn] capture start»)"
-    ensure_mic()
     return pos, h[0]
 
 # ═════════════════════════════ phases
@@ -684,6 +709,9 @@ def phase_setup():
     sh("settings put global animator_duration_scale 0")
     sh("svc power stayon true"); sh("input keyevent 82"); sh("wm dismiss-keyguard")
     sh("setprop log.tag.VeloraDiag DEBUG")
+    # run 50848120630 API 35: «Pixel Launcher isn't responding» came over the app every ~8 s and every tap missed. System crash/ANR
+    # dialogs are hidden; Velora's own ANRs and crashes are still read from logcat (crashes()) and fail the step.
+    sh("settings put global hide_error_dialogs 1")
     sh("settings put system screen_off_timeout 1800000")
     if args.adbkeyboard:
         o = install(args.adbkeyboard, ("-r", "-g"))
@@ -913,9 +941,13 @@ def phase_ui():
 
     def drawer_footer():
         go_chat()
-        under = frozenset(visible_labels(dump()))  # the chat stays in the tree under the drawer (composer, mic…): not drawer rows
+        nodes0 = dump()
+        under = frozenset(visible_labels(nodes0))  # the chat stays in the tree under the drawer (composer, mic…): not drawer rows
+        # unlabelled chat containers too, by their bounds (run 50848120630 API 30/34: the composer box «» (29,2024,1052,2253) under the
+        # drawer was counted as a drawer row; the screenshot shows the footer below the last card)
+        under_b = frozenset(n["b"] for n in nodes0 if n["pkg"] == PKG and not label(n))
         tap_text("منو", wait=1.0)
-        r = scroll_to_end_and_check_footer("drawer_end", ignore=under - {"منو"})
+        r = scroll_to_end_and_check_footer("drawer_end", ignore=under - {"منو"}, ignore_b=under_b)
         back()
         return r
     check("≡ drawer scrolled to the end: version footer visible, not over the rows", drawer_footer)
@@ -1160,7 +1192,7 @@ def phase_ui():
 # ───────────────────────────── audio
 
 
-def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False):
+def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False, after_end=None):
     """starts a voice session with the mic button, plays one clip, checks how the capture ended and that Velora was not silent"""
     rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
     pos, t_cap = start_listening()
@@ -1172,8 +1204,12 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     m = AUD["mic"]
     if m is not None:  # diagnostic only (run 50834188818: every capture after the first heard 30 s of loud non-speech)
         log(f"mic stream: alive={m.alive} packets={m.sent} pacer resets={m.resets} queued={m.q.qsize()} playing={m.cur is not None} err={m.err}")
+    mic_close()  # never let a stream outlive its capture (the app opens a follow-up AudioRecord after the reply)
+    if after_end and h:
+        after_end(pos, h[0])
     time.sleep(9)  # reply / line
     rec.stop()
+    mic_close()
     lines = diag_between(pos)
     with open(f"{OUT}/audio/{args.api}_{name}.diag.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
@@ -1181,6 +1217,10 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     assert h, f"{name}: no «capture end» line"
     reason = re.search(r"capture end: ([^,(]+)", h[1]).group(1).strip()
     out = {"capture_end": reason, "line": h[1][:200]}
+    on = first(lines, r"\[turn\] speech onset")
+    if on:
+        # «speech» heard before the clip's first packet went out = the mic delivered something else (run 50848120630 signature)
+        out["onset_before_clip_ms"] = int((d0 / 1000 - on[0]) * 1000) if on[0] < d0 / 1000 - 0.15 else 0
     if expect_close == "background":
         assert reason.startswith("background audio"), f"{name}: expected the capture to close as background audio, got «{reason}» (diag: {h[1][:200]})"
     elif expect_close == "not-background":
@@ -1199,7 +1239,8 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
             # the text is on «[stt] path=… text=«…»» (the first [stt] line is often «hedge after …», which never carries it — run 50834188818)
             tx = first(lines, r"\[stt\] path=.*text=«")
             out["transcript"] = tx[1][:200] if tx else None
-            assert tx and re.search(stt_expect, tx[1]), f"{name}: transcript does not match /{stt_expect}/: {tx[1] if tx else 'no «[stt] path=… text=» line'}"
+            pre = f" (speech onset {out['onset_before_clip_ms']} ms BEFORE the clip started: the mic delivered something else)" if out.get("onset_before_clip_ms") else ""
+            assert tx and re.search(stt_expect, tx[1]), f"{name}: transcript does not match /{stt_expect}/{pre}: {tx[1] if tx else 'no «[stt] path=… text=» line'}"
             out["stt_check"] = "ok"
     spans = rec.loud_spans()
     dev, host = dev_ms()
@@ -1220,6 +1261,7 @@ def phase_audio():
         pos, _ = start_listening()
         play("cmd_clock_owner")
         h = wait_diag(pos, r"\[turn\] capture end:", 25)
+        mic_close()
         stop_session()
         assert h, "no capture end — the emulator mic did not deliver the clip"
         m = re.search(r"voiced=(\d+)ms", h[1])
@@ -1259,6 +1301,8 @@ def phase_audio():
     check("§83/§90 lock OFF: music keeps listening (no voice check), never silent", music(False, "music"))
 
     def wake():
+        abi = sh("getprop ro.product.cpu.abi", quiet=True).strip()
+        bridge = sh("getprop ro.dalvik.vm.native.bridge", quiet=True).strip()
         open_settings_home()
         open_section("صدا و گوی")
         n = find_row("گوش دادن به کلمه‌ی بیدارباش")
@@ -1266,12 +1310,23 @@ def phase_audio():
         pos = logcat_pos()
         if "روشن" not in label(n):
             tap(n, 1.5)
-        h = wait_diag(pos, r"\[wake\] listening|Fatal signal.*r\.dastyar\.agent", 300)
-        if h and "Fatal signal" in h[1]:
-            c = crashes(logcat_since(pos))
-            raise AssertionError("wake listener crashed the app natively (x86_64 image runs the APK's arm64 Vosk through libndk_translation; "
-                                 "real arm64 phones do not translate): " + (c[0][:600] if c else h[1][:300]))
-        assert h, "wake listener did not start within 300 s (no «[wake] listening» and no native crash)"
+        # diag() only sees VeloraDiag lines, so a native crash is looked for in the raw logcat (run 50848120630 waited 300 s for it)
+        h, nat = None, []
+        end = time.time() + 240
+        while time.time() < end and not h and not nat:
+            raw = logcat_since(pos)
+            h = first(diag(raw), r"\[wake\] listening")
+            nat = [x for x in crashes(raw) if "Fatal signal" in x]
+            time.sleep(1.0)
+        if nat and not h:
+            c = nat[0]
+            if "SIGILL" in c and "vosk-load" in c and abi.startswith("x86") and bridge not in ("", "0"):
+                # proven twice (runs 50834188818 API 30, 50848120630 API 30+34): the APK ships only arm64/armv7 Vosk; this x86_64 image runs it
+                # through the ARM→x86 translator ({bridge}), which raises SIGILL on one of its instructions. A real arm64 phone runs it natively.
+                raise Skip(f"untestable on this emulator: arm64 Vosk under {bridge} (abi {abi}) → SIGILL in vosk-load; "
+                           "wake word needs an arm64 device: " + c.splitlines()[0][:200])
+            raise AssertionError("wake listener crashed the app natively: " + c[:600])
+        assert h, "wake listener did not start within 240 s (no «[wake] listening» and no native crash)"
         go_home()
         sh("input keyevent 3")  # launcher: wake works from outside the app too
         time.sleep(3)
@@ -1297,27 +1352,39 @@ def phase_audio():
         assert spans or all_of(lines, r"greeting|reply"), "no audible answer after the wake command"
         res["wake"] = r
         return json.dumps(r, ensure_ascii=False)
-    check("wake word «ولورا» (synthetic voice) + command", wake)
 
     def echo():
         # Velora's own speaker output looped back into her mic (like a phone speaker): she must not stop herself
-        mic, spk = ensure_mic(), AUD["spk"]
+        spk = AUD["spk"]
         assert spk is not None, "no speaker tap (streamAudio) for the loopback"
-        spk.loop_on, mic.loop = True, spk
+        spk.loop_on, AUD["loop"] = True, True  # the per-capture stream (ensure_mic) mixes the loopback in
         try:
-            r = audio_turn("echo_cmd", "cmd_clock_owner", "not-background", timeout=30)
+            def reopen(pos, t_end):
+                # Velora's reply opens a new AudioRecord (duplex mic / follow-up capture): a fresh stream carrying only the
+                # speaker→mic loopback is opened on it, so her own voice really reaches her mic while she speaks
+                h2 = wait_diag(pos, r"\[duplex\] mic open|\[turn\] capture start", 8, after=t_end)
+                if h2:
+                    AUD["loop_used"] = True
+                    ensure_mic(fresh=True)
+                    log("loopback stream opened on:", h2[1][:80])
+                else:
+                    log("no duplex/follow-up capture within 8 s after the turn: loopback not exercised")
+            r = audio_turn("echo_cmd", "cmd_clock_owner", "not-background", timeout=30, after_end=reopen)
             lines = open(f"{OUT}/audio/{args.api}_echo_cmd.diag.txt", encoding="utf-8").read()
             self_stop = re.findall(r"voice stopped at|barge-in.*STOP|stopped by the user", lines)
             other = re.findall(r"other voice", lines)
+            r["loopback_exercised"] = bool(AUD.pop("loop_used", False))
             r["self_stops"] = len(self_stop)
             r["§91_lines"] = len(re.findall(r"§91", lines))
             res["echo"] = r
             assert not self_stop, f"Velora's own voice (loopback) stopped her: {self_stop[:3]}"
             assert not other, f"a capture with Velora's own voice was scored as another speaker: {other[:2]}"
             assert r["never_silent"], "silent turn"
+            if not r["loopback_exercised"]:
+                raise Info("no duplex/follow-up capture opened while Velora spoke: own-voice loopback not exercised — " + json.dumps(r, ensure_ascii=False))
             return json.dumps(r, ensure_ascii=False)
         finally:
-            mic.loop, spk.loop_on = None, False
+            AUD["loop"], spk.loop_on = False, False
     check("§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", echo)
 
     def enroll():
@@ -1337,6 +1404,7 @@ def phase_audio():
             time.sleep(1.2)
             play(f"enroll{(done % 8) + 1}_owner")
             h = wait_diag(pos, r"enroll sample #\d+: |too short|inconsistent|profile|enrolled", 60)
+            mic_close()  # one stream per recording (see mic_close)
             if h and re.search(r"enroll sample #\d+: ", h[1]):
                 done += 1
             time.sleep(1.5)
@@ -1353,24 +1421,34 @@ def phase_audio():
         check("§83/§90 lock ON: music closes the capture with the background line (never silent)", music(True, "music"))
         check("§83/§90 lock ON: مداحی closes the capture with the background line", music(True, "madahi"))
 
-        def stranger():
-            pos = logcat_pos()
-            sh("input keyevent 3")
-            time.sleep(2)
-            play("wake_cmd_other")
-            time.sleep(14)
-            lines = diag_between(pos)
-            with open(f"{OUT}/audio/{args.api}_stranger.diag.txt", "w", encoding="utf-8") as f:
-                f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
-            stop_session()
-            ran = all_of(lines, r"\[app\] owner-lock: OWNER")
-            ign = all_of(lines, r"ignored by owner-lock|owner-lock: (GUEST|OTHER|STRANGER)|turn ignored")
-            res["stranger"] = {"owner_decisions": len(ran), "ignored": len(ign), "first": (ign or ran or [(0, "")])[0][1][:160]}
-            if not all_of(lines, r"\[wake\] HIT"):
-                raise Info("stranger clip did not wake (nothing to gate)")
-            assert not ran, f"a synthetic stranger was accepted as the owner: {ran[0][1][:200]}"
-            return json.dumps(res["stranger"], ensure_ascii=False)
+    # the wake word runs LAST in this phase: on x86_64 images the arm64 Vosk crash-loops the app (SIGILL under the ARM translator),
+    # which made every later step «main screen not reachable» in run 50848120630; the upgrade phase starts with an uninstall
+    ws = check("wake word «ولورا» (synthetic voice) + command", wake,
+               known_crash=lambda c: "SIGILL" in c and "vosk-load" in c)
+
+    def stranger():
+        pos = logcat_pos()
+        sh("input keyevent 3")
+        time.sleep(2)
+        play("wake_cmd_other")
+        time.sleep(14)
+        lines = diag_between(pos)
+        with open(f"{OUT}/audio/{args.api}_stranger.diag.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+        stop_session()
+        ran = all_of(lines, r"\[app\] owner-lock: OWNER")
+        ign = all_of(lines, r"ignored by owner-lock|owner-lock: (GUEST|OTHER|STRANGER)|turn ignored")
+        res["stranger"] = {"owner_decisions": len(ran), "ignored": len(ign), "first": (ign or ran or [(0, "")])[0][1][:160]}
+        if not all_of(lines, r"\[wake\] HIT"):
+            raise Info("stranger clip did not wake (nothing to gate)")
+        assert not ran, f"a synthetic stranger was accepted as the owner: {ran[0][1][:200]}"
+        return json.dumps(res["stranger"], ensure_ascii=False)
+
+    if st == "PASS" and ws == "PASS":
         check("owner lock: a different synthetic voice is not run as the owner", stranger)
+    else:
+        check("owner lock: a different synthetic voice is not run as the owner",
+              lambda: (_ for _ in ()).throw(Skip(f"needs the wake word (wake: {ws}) and an enrolled synthetic owner (enroll: {st})")))
     with open(f"{OUT}/audio_results.json", "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
 
