@@ -10,8 +10,8 @@ signature of the app under test is never touched). Phases (each check is PASS / 
   ui       API key, chat (type + send), bubble buttons, ≡ drawer items, «گفت‌وگوی جدید», «گفت‌وگوهای قبلی»
            (rename, delete, search «می زنم» vs «می‌زنم», search open/close with back and ×, find bar), personalization
            controls, every settings row, settings + drawer scrolled to the end (version footer below the cards)
-  audio    synthetic Persian clips (ci/emulator/clips, piper TTS; never a real person's voice) into the emulator mic via a
-           PulseAudio null sink: wake word, end-of-speech timing, §83/§90 continuous speech vs music/مداحی (lock off and on
+  audio    synthetic Persian clips (ci/emulator/clips, piper TTS; never a real person's voice) into the emulator mic via the
+           emulator gRPC audio forwarder (emu_audio.py): wake word, end-of-speech timing, §83/§90 continuous speech vs music/مداحی (lock off and on
            with a synthetic enrolled voice), synthetic stranger, own-TTS echo (§91) with a speaker→mic loopback, never
            silent (§92), latencies. STT assertions need GEMINI_API_KEY (skipped, not failed, without it).
   upgrade  previous public release (same key) → data (chat, city, accent, key) → `adb install -r` new APK → data kept
@@ -284,6 +284,12 @@ def back(wait=0.9):
     time.sleep(wait)
 
 
+def ime_shown():
+    """soft keyboard window visible? (the first back key only hides it — standard Android, same on a phone)"""
+    o = sh("dumpsys input_method | grep -E 'mInputShown|mIsInputViewShown|isInputViewShown'", quiet=True)
+    return "mInputShown=true" in o or "InputViewShown=true" in o
+
+
 def top_activity():
     o = sh("dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:'", quiet=True)
     m = re.search(r"\{[^}]*\s([\w.]+/[\w.$]+)", o)
@@ -456,14 +462,15 @@ def set_edit_dialog(row_title, value, secret=False):
     tap_text("ذخیره", nodes=dump(), wait=1.2)
 
 
-def footer_check(nodes, where):
+def footer_check(nodes, where, ignore=frozenset()):
     """footer node (ولورا x.y.z… / N مورد) below every row and inside the screen"""
     w, h = screen_size()
     foot = [n for n in nodes if n["pkg"] == PKG and not n["click"] and (n["text"] or n["desc"]) and
             (label(n).startswith("ولورا ") or re.search(r"مورد$|نمونه‌اند$", label(n) or ""))]
     assert foot, f"{where}: version footer node not found (labels: {visible_labels(nodes)[-12:]})"
     f = foot[-1]
-    rows = [n for n in nodes if n["pkg"] == PKG and n["click"] and n is not f and (n["b"][3] - n["b"][1]) < h * 0.4 and n["b"][3] <= h]
+    rows = [n for n in nodes if n["pkg"] == PKG and n["click"] and n is not f and (n["b"][3] - n["b"][1]) < h * 0.4 and n["b"][3] <= h
+            and label(n) not in ignore]
     rb = max((n["b"][3] for n in rows), default=0)
     fy1, fy2 = f["b"][1], f["b"][3]
     assert fy1 >= rb - 2, f"{where}: footer top {fy1} overlaps the cards (last row bottom {rb})"
@@ -471,7 +478,7 @@ def footer_check(nodes, where):
     return f"footer «{label(f)}» y={fy1}..{fy2}, last row bottom {rb}, gap {fy1 - rb}px"
 
 
-def scroll_to_end_and_check_footer(where, max_swipes=8):
+def scroll_to_end_and_check_footer(where, max_swipes=8, ignore=frozenset()):
     last = None
     for _ in range(max_swipes):
         nodes = dump()
@@ -482,7 +489,7 @@ def scroll_to_end_and_check_footer(where, max_swipes=8):
         swipe_up(0.5)
     nodes = dump()
     shot(where)
-    return footer_check(nodes, where)
+    return footer_check(nodes, where, ignore)
 
 # ───────────────────────────── settings catalog (titles from the source, so the test follows the app)
 
@@ -495,12 +502,10 @@ def catalog():
         secs.append((m.group(1), m.group(2), items))
     return secs
 
-# ───────────────────────────── audio (PulseAudio: vmic = what the emulator hears, vspk = what it plays)
+# ───────────────────────────── audio (emulator gRPC audio forwarder: ci/emulator/emu_audio.py — mic = injectAudio, speaker = streamAudio)
 
-
-def pa(*a):
-    r = subprocess.run(["pactl", *a], capture_output=True, text=True)
-    return r.stdout + r.stderr
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+AUD = {"mic": None, "spk": None, "off_ms": 0.0}
 
 
 def clip_path(name):
@@ -525,68 +530,62 @@ def speech_end_s(name):
     return last / 16000, n / 16000
 
 
+def ensure_mic():
+    """opens the one injectAudio stream — only while the app holds an AudioRecord (the emulator can crash otherwise)"""
+    m = AUD["mic"]
+    if m is not None and m.alive:
+        return m
+    if m is not None and not m.alive:
+        raise AssertionError(f"emulator mic stream ended: {m.err}")
+    import emu_audio
+    m = emu_audio.Mic(log=log)
+    m.start()
+    AUD["mic"] = m
+    return m
+
+
 def play(name, block=True):
-    """plays a clip into the virtual mic; returns the device epoch ms at playback start"""
-    d, _ = dev_ms()
-    cmd = ["paplay", "--device=vmic", clip_path(name)]
+    """plays a clip into the emulator mic; returns the device epoch ms at which its first packet went out"""
+    m = ensure_mic()
+    st = {}
+    ev = m.play(clip_path(name), block=False, on_start=lambda: st.setdefault("host", time.time()))
     if block:
-        subprocess.run(cmd, timeout=120)
+        _, dur = speech_end_s(name)
+        ev.wait(dur + 15)
     else:
-        subprocess.Popen(cmd)
-    return d
+        t_end = time.time() + 3
+        while "host" not in st and time.time() < t_end:
+            time.sleep(0.02)
+    h = st.get("host", time.time())
+    return h * 1000 + AUD["off_ms"]
 
 
 class Recorder:
-    """records what Velora plays (vspk.monitor) to tell whether she was silent"""
+    """what Velora played (emulator streamAudio) from now on, to tell whether she was silent"""
     def __init__(self, path):
         self.path = path
         self.start_host = time.time()
-        self.p = subprocess.Popen(["parec", "-d", "vspk.monitor", "--rate=16000", "--channels=1", "--format=s16le", "--raw"], stdout=open(path + ".raw", "wb"))
 
     def stop(self):
-        self.p.terminate()
         time.sleep(0.3)
 
     def loud_spans(self, thr=400):
-        try:
-            raw = open(self.path + ".raw", "rb").read()
-        except OSError:
-            return []
-        n = len(raw) // 2
-        s = struct.unpack(f"<{n}h", raw[:n * 2])
-        fr = 1600
-        spans, cur = [], None
-        for i in range(0, n - fr, fr):
-            e = (sum(v * v for v in s[i:i + fr:8]) / (fr / 8)) ** 0.5
-            t = self.start_host + i / 16000
-            if e > thr:
-                cur = [t, t + 0.1] if cur is None else [cur[0], t + 0.1]
-            elif cur:
-                spans.append(cur)
-                cur = None
-        if cur:
-            spans.append(cur)
-        return spans
+        spk = AUD["spk"]
+        return spk.loudness_spans(self.start_host, thr) if spk else []
 
 
 def audio_setup():
-    """emulator mic = host PulseAudio default source (vmic.monitor) once host-mic passthrough is on"""
+    """speaker tap (streamAudio) + host/device clock offset; the mic stream opens at the first capture (ensure_mic)"""
     o = adb("emu", "avd", "hostmicon")
     log("hostmicon:", o.strip()[:100])
-    # a quiet room-noise bed so the VAD has a real floor (digital zero is not a room)
-    p = f"{OUT}/audio/noise_bed.wav"
-    rnd = random.Random(7)
-    with wave.open(p, "wb") as w:
-        w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000)
-        w.writeframes(b"".join(struct.pack("<h", int(rnd.gauss(0, 30))) for _ in range(16000 * 30)))
-
-    def bed():
-        while not _stop_bed[0]:
-            subprocess.run(["paplay", "--device=vmic", p])
-    threading.Thread(target=bed, daemon=True).start()
-
-
-_stop_bed = [False]
+    d, h = dev_ms()
+    AUD["off_ms"] = (d - h) if d else 0.0
+    import emu_audio
+    try:
+        AUD["spk"] = emu_audio.Speaker(log=log).start()
+        log("emulator speaker tap: streamAudio on", AUD["spk"].addr)
+    except Exception as e:
+        log("streamAudio unavailable:", e)
 
 
 def diag_between(pos):
@@ -629,10 +628,14 @@ def stop_session():
 def start_listening():
     """mic button on the main screen → voice session (same path as a user tap)"""
     assert go_home(), "main screen not reachable"
+    n = find(dump(), "صحبت با ولورا")
+    assert n, "mic button «صحبت با ولورا» not on the main screen"
+    time.sleep(3)  # every uiautomator dump unbinds accessibility services for a moment (UiAutomation); let AgentService reconnect
     pos = logcat_pos()
-    tap_text("صحبت با ولورا", wait=0.3)
+    tap(n, 0.3)
     h = wait_diag(pos, r"\[turn\] capture start", 12)
     assert h, "mic tap did not start a capture (no «[turn] capture start»)"
+    ensure_mic()
     return pos, h[0]
 
 # ═════════════════════════════ phases
@@ -769,7 +772,7 @@ def send_chat(text, want_reply):
     tap(ed[-1], 0.6)
     clear_text()
     type_text(text)
-    before = len([n for n in nodes if n["pkg"] == PKG and n["text"]])
+    before = len([n for n in nodes if n["pkg"] == PKG and n["desc"] == "کپی متن"])
     tap_text("ارسال", wait=1.5)
     probe = text[:14]
     ok = wait_for(lambda ns: any(probe in (n["text"] or "") and not n["cls"].endswith("EditText") for n in ns), 12)
@@ -777,10 +780,18 @@ def send_chat(text, want_reply):
     assert ok, f"sent message «{probe}…» not shown in the chat (top {top_activity()})"
     if not want_reply:
         return "user message stored and listed"
-    rep = wait_for(lambda ns: len([n for n in ns if n["pkg"] == PKG and n["text"] and not n["cls"].endswith("EditText")]) > before + 1 and
-                   not any("در حال کار" in (n["text"] or "") for n in ns), 60, 2.0)
+    # only Velora's bubbles carry «کپی متن»; count them (the list keeps the newest at the bottom, so older rows may scroll away: >= is not enough)
+    rep = wait_for(lambda ns: len([n for n in ns if n["pkg"] == PKG and n["desc"] == "کپی متن"]) > before or
+                   (before > 0 and any(n["pkg"] == PKG and n["desc"] == "کپی متن" and n["b"][1] > ok_y(ns, probe) for n in ns)), 90, 2.0)
     shot("chat_reply")
-    return "user message stored; assistant reply " + ("shown" if rep else "NOT seen within 60 s")
+    assert rep, f"no reply bubble from Velora within 90 s after «{probe}…» (real key set)"
+    return "user message stored; assistant reply shown"
+
+
+def ok_y(nodes, probe):
+    """top y of the user's bubble with this text (a reply bubble below it is the answer)"""
+    ys = [n["b"][1] for n in nodes if probe in (n["text"] or "") and not n["cls"].endswith("EditText")]
+    return max(ys) if ys else 10 ** 6
 
 
 def drawer_labels():
@@ -799,7 +810,7 @@ def phase_ui():
 
     def bubble_buttons():
         go_chat()
-        nodes = dump()
+        nodes = wait_for(lambda ns: ns if find(ns, "کپی متن") else None, 30) or dump()
         done = []
         for l in ("کپی متن", "خواندن با صدا"):
             n = find(nodes, l)
@@ -858,8 +869,9 @@ def phase_ui():
 
     def drawer_footer():
         go_chat()
+        under = frozenset(visible_labels(dump()))  # the chat stays in the tree under the drawer (composer, mic…): not drawer rows
         tap_text("منو", wait=1.0)
-        r = scroll_to_end_and_check_footer("drawer_end")
+        r = scroll_to_end_and_check_footer("drawer_end", ignore=under - {"منو"})
         back()
         return r
     check("≡ drawer scrolled to the end: version footer visible, not over the rows", drawer_footer)
@@ -920,6 +932,8 @@ def phase_ui():
         tap_text("بستن جست‌وجو", wait=0.8)
         assert find(dump(), "گفت‌وگوهای قبلی"), "→ did not close the search bar"
         tap_text("جست‌وجو در گفت‌وگوها", wait=0.8)
+        if ime_shown():
+            back()  # first back hides the keyboard (Android), the next one is the app's
         back()
         nodes = dump()
         assert find(nodes, "گفت‌وگوهای قبلی") and "ChatHistoryActivity" in top_activity(), "back key should close the search, not the page"
@@ -970,27 +984,38 @@ def phase_ui():
         shot("personalize")
         ctr = [n for n in nodes if n["pkg"] == PKG and n["click"] and label(n) and label(n) != "بازگشت"]
         assert len(ctr) >= 10, f"only {len(ctr)} personalization controls"
-        did = 0
+        did, missing = [], []
         for c in ctr:
             l = label(c)
-            cur = find(dump(), l.split(" (")[0], "pre") or c
-            tap(cur, 1.0)
-            if "PersonalizeActivity" not in top_activity():
-                back()
-                if "PersonalizeActivity" not in top_activity():
-                    back()
-            did += 1
+            key = re.sub(r"\s*[۰-۹0-9]+\s*[٪%]?$", "", l.split(" (")[0])  # a slider's label carries its value
+            cur = find(dump(), key, "pre")
+            if not cur:  # never tap stale coordinates (a page change would send the tap to another app)
+                missing.append(l)
+                continue
+            tap(cur, 1.2)
+            act = top_activity()
+            if "PersonalizeActivity" not in act:
+                # «عکس من» opens the system photo picker: it must open, and back must return to the page
+                did.append(f"{key} → {act.split('/')[-1] or act}")
+                back(1.5)
+                ok = wait_for(lambda ns: "PersonalizeActivity" in top_activity() and find(ns, "بازگشت"), 8)
+                assert ok, f"after «{key}» opened {act}, back did not return to personalization (top {top_activity()})"
+            else:
+                did.append(key)
         shot("personalize_after")
-        # back to defaults: reset if offered
+        assert not missing, f"controls gone after other taps: {missing}"
+        # back to defaults (the next phases and the owner's look must not inherit the test's accent)
         r = find(dump(), "بازگشت به پیش‌فرض", "pre")
-        if r:
-            tap(r, 1.0)
-        tap_text("بازگشت", wait=1.2)
-        return f"{did} controls tapped ({', '.join(label(c) for c in ctr)[:400]})"
+        assert r, "«بازگشت به پیش‌فرض» missing"
+        tap(r, 5.0)  # «برگردان» undo is offered for 4 s; wait it out
+        nodes = dump()
+        assert find(nodes, "رنگ اصلی: طلایی (انتخاب‌شده)", "pre"), "reset did not restore the gold accent"
+        tap_text("بازگشت", nodes=nodes, wait=1.2)
+        return f"{len(did)} controls tapped, reset to default ({'; '.join(did)[:400]})"
     check("personalization controls respond", personalize)
 
     def settings_all():
-        report = []
+        report, missing = [], []
         for sid, title, items in catalog():
             open_settings_home()
             open_section(title)
@@ -998,10 +1023,12 @@ def phase_ui():
             for iid, it in items:
                 if iid in ("voice.wake", "ai.test"):
                     continue
-                n = find_row(it)
+                # the «گوی ولورا» row is a strip of orb tiles; its page opens from «همه‌ی گوی‌ها» (VeloraSettings.orbBlock)
+                n = find_row("همه‌ی گوی‌ها" if iid == "voice.orb" else it)
                 if not n:
-                    report.append(f"{iid}: row not found")
-                    raise AssertionError(f"{sid}: row «{it}» not found")
+                    missing.append(f"{sid}/{iid} «{it}»")
+                    open_settings_home(); open_section(title)
+                    continue
                 before_act = top_activity()
                 pos = logcat_pos()
                 tap(n, 1.4)
@@ -1029,6 +1056,7 @@ def phase_ui():
             report.append(f"[{sid} end] " + scroll_to_end_and_check_footer(f"settings_{sid}_end"))
         open_settings_home()
         report.append("[home end] " + scroll_to_end_and_check_footer("settings_home_end"))
+        assert not missing, "rows not found: " + ", ".join(missing) + " | " + "; ".join(report)[:1500]
         return "; ".join(report)
     check("every settings row responds; every page scrolled to the end has its footer below the cards", settings_all)
 
@@ -1121,11 +1149,11 @@ def phase_audio():
         stop_session()
         assert h, "no capture end — the emulator mic did not deliver the clip"
         m = re.search(r"voiced=(\d+)ms", h[1])
-        assert m and int(m.group(1)) > 300, f"capture heard no speech (PulseAudio → emulator mic not working?): {h[1][:200]}"
+        assert m and int(m.group(1)) > 300, f"capture heard no speech (gRPC injectAudio → app mic not working?): {h[1][:200]}"
         return h[1][:200]
-    if check("virtual mic delivers the clip into the app (PulseAudio → emulator)", mic_alive) != "PASS":
+    if check("emulator mic (gRPC injectAudio) delivers the clip into the app", mic_alive) != "PASS":
         for n in ("wake", "eos", "§90 speech", "music", "مداحی", "§91 echo", "§92", "owner lock"):
-            check(f"audio: {n}", lambda: (_ for _ in ()).throw(AssertionError("virtual mic not working")))
+            check(f"audio: {n}", lambda: (_ for _ in ()).throw(AssertionError("emulator mic (gRPC injectAudio) not working — see the first audio check")))
         return
 
     def eos():
@@ -1195,7 +1223,9 @@ def phase_audio():
 
     def echo():
         # Velora's own speaker output looped back into her mic (like a phone speaker): she must not stop herself
-        mod = pa("load-module", "module-loopback", "source=vspk.monitor", "sink=vmic", "latency_msec=80").strip()
+        mic, spk = ensure_mic(), AUD["spk"]
+        assert spk is not None, "no speaker tap (streamAudio) for the loopback"
+        spk.loop_on, mic.loop = True, spk
         try:
             r = audio_turn("echo_cmd", "cmd_clock_owner", "not-background", timeout=30)
             lines = open(f"{OUT}/audio/{args.api}_echo_cmd.diag.txt", encoding="utf-8").read()
@@ -1209,8 +1239,7 @@ def phase_audio():
             assert r["never_silent"], "silent turn"
             return json.dumps(r, ensure_ascii=False)
         finally:
-            if mod.isdigit():
-                pa("unload-module", mod)
+            mic.loop, spk.loop_on = None, False
     check("§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", echo)
 
     def enroll():
@@ -1266,7 +1295,6 @@ def phase_audio():
         check("owner lock: a different synthetic voice is not run as the owner", stranger)
     with open(f"{OUT}/audio_results.json", "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
-    _stop_bed[0] = True
 
 # ───────────────────────────── upgrade
 
@@ -1372,7 +1400,11 @@ def main():
                     RESULTS.append({"api": args.api, "phase": p, "check": "phase aborted", "status": "FAIL", "detail": scrub(traceback.format_exc()[-1500:]), "sec": 0})
                     save_results()
     finally:
-        _stop_bed[0] = True
+        for k in ("mic", "spk"):
+            try:
+                AUD[k] and AUD[k].stop()
+            except Exception:
+                pass
         if _lc["p"]:
             time.sleep(1)
             _lc["p"].terminate()

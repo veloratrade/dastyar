@@ -123,25 +123,23 @@ jobs:
           echo "new: $a"; echo "old: $b"
           [ "${a##*: }" = "6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4" ] || { echo "::error::new APK is not signed with the Dastyar key"; exit 1; }
           [ "${a##*: }" = "${b##*: }" ] || { echo "::error::previous release has a different signer — install -r would fail"; exit 1; }
-      - name: Test tools (PulseAudio virtual mic, sox, ADBKeyBoard)
+      - name: Test tools (sox, gRPC client for the emulator audio forwarder, ADBKeyBoard)
         run: |
+          # 2.32.18: the emulator mic/speaker are driven through the emulator's own gRPC audio forwarder (ci/emulator/emu_audio.py).
+          # PulseAudio was dropped: runs 50817615628 / 50823868427 showed «Could not init `pa' audio driver» on every API and the app
+          # recorded digital silence from every source.
           sudo apt-get update -qq
-          sudo apt-get install -y -qq pulseaudio pulseaudio-utils sox libsox-fmt-all >/dev/null
-          pulseaudio --check || pulseaudio --start --exit-idle-time=-1 --disallow-exit
-          sleep 1
-          # vmic: what the emulator hears (default source = its monitor); vspk: what the emulator plays (recorded to prove it was not silent)
-          pactl load-module module-null-sink sink_name=vmic sink_properties=device.description=vmic
-          pactl load-module module-null-sink sink_name=vspk sink_properties=device.description=vspk
-          pactl set-default-source vmic.monitor
-          pactl set-default-sink vspk
-          pactl info | grep -E 'Default (Sink|Source)'
+          sudo apt-get install -y -qq sox libsox-fmt-all python3-grpcio >/dev/null
+          python3 -c "import grpc; print('grpcio', grpc.__version__)"
           mkdir -p tools
           curl -sSL -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
           ls -l tools
       - name: Emulator tests (UI, upgrade, audio)
         uses: reactivecircus/android-emulator-runner@v2
         env:
-          QEMU_AUDIO_DRV: pa
+          # no host audio stack: the mic is fed and the speaker read over gRPC (timer-based audio in QEMU)
+          QEMU_AUDIO_DRV: none
+          EMU_GRPC_PORT: "8554"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         with:
           api-level: ${{ matrix.api }}
@@ -151,7 +149,9 @@ jobs:
           ram-size: 4096M
           disk-size: 6000M
           emulator-boot-timeout: 900
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none
+          # -grpc 8554 -grpc-use-token: audio forwarder (token read from the emulator's pid_*.ini); -allow-host-audio: the emulator
+          # otherwise mutes microphone input
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none -allow-host-audio -grpc 8554 -grpc-use-token
           disable-animations: true
           script: bash ci/emulator/run.sh ${{ matrix.api }}
       - name: Upload screenshots + logcat (every run)
