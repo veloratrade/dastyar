@@ -239,6 +239,12 @@
             android:label="شخصی‌سازی" />
 
         <activity
+            android:name=".ChatHistoryActivity"
+            android:exported="false"
+            android:label="گفت‌وگوهای قبلی"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
             android:name=".SettingsActivity"
             android:exported="false"
             android:label="@string/settings"

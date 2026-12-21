@@ -351,6 +351,16 @@ class Prefs(context: Context) {
         get() = sp.getString("chat_archive_json", "[]") ?: "[]"
         set(v) = sp.edit().putString("chat_archive_json", v).apply()
 
+    /** ۲.۳۲.۱۶ §85: شناسه و نام دلخواه گفت‌وگوی جاری ("id|title") */
+    var chatCurrentMeta: String
+        get() = sp.getString("chat_current_meta", "") ?: ""
+        set(v) = sp.edit().putString("chat_current_meta", v).apply()
+
+    /** ۲.۳۲.۱۶ §86: جست‌وجوهای اخیر گفت‌وگوها (محلی، حداکثر ۱۰) */
+    var chatRecentSearches: String
+        get() = sp.getString("chat_recent_searches", "[]") ?: "[]"
+        set(v) = sp.edit().putString("chat_recent_searches", v).apply()
+
     /** ۲.۳۲.۱۴ §58: متن کوتاه‌شده‌ی هر نوبت در «گزارش کوتاه» (پیش‌فرض خاموش؛ حریم خصوصی) */
     var logTurnText: Boolean
         get() = sp.getBoolean("log_turn_text", false)

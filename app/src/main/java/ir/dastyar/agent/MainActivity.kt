@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
  * اُرب = نشان سربرگ که هنگام گفت‌وگوی صوتی به وسط می‌آید؛ شخصی‌سازی (VeloraLook) روی هر دو صفحه.
  */
 class MainActivity : AppCompatActivity(), AgentService.Listener {
+    companion object { private const val REQ_HISTORY = 7316 }
 
     private val app get() = DastyarApp.app
     private val prefs get() = app.prefs
@@ -252,6 +253,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     }
 
     override fun onPause() {
+        findBar?.dismiss()
         super.onPause()
         // ۲.۲۹.۳: کاربر بیرون رفت ← از این لحظه گوی شناور (دست‌به‌دست اگر گفت‌وگو باز است)
         VeloraUi.setForeground(false)
@@ -288,6 +290,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
             override fun home() = closeDrawer { showPage(0) }
             override fun personalize() = closeDrawer { openPersonalize() }
             override fun memory() = closeDrawer { SettingsDialogs.memory(this@MainActivity) }
+            override fun history() = closeDrawer { @Suppress("DEPRECATION") startActivityForResult(Intent(this@MainActivity, ChatHistoryActivity::class.java), REQ_HISTORY) }
             override fun scheduled() = closeDrawer { startActivity(Intent(this@MainActivity, ir.dastyar.agent.schedule.ui.ScheduledTasksActivity::class.java)) }
             override fun actionLog() = closeDrawer { SettingsDialogs.actionLog(this@MainActivity) }
             override fun settings() = closeDrawer { openSettings() }
@@ -788,6 +791,49 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
         orbArtId = id
         val d = (resources.displayMetrics.widthPixels * VeloraSpec.ORB_LISTEN_D_FRAC_W).toInt()
         main.setOrbArt(OrbArt.centreOrb(this, d, id))
+    }
+
+    // ───────────── ۲.۳۲.۱۶ §85–§86: گفت‌وگوی بازشده از تاریخچه (و رفتن به پیام پیداشده)
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        @Suppress("DEPRECATION") super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != REQ_HISTORY || resultCode != RESULT_OK || data == null) return
+        if (data.getLongExtra(ChatHistoryActivity.EXTRA_ID, 0L) != ChatStore.CURRENT_ID) { app.memory.startThread(); board.clearFinished() }
+        renderHome(); renderMessages(); showPage(1)
+        val idx = data.getIntExtra(ChatHistoryActivity.EXTRA_MSG, -1)
+        val q = data.getStringExtra(ChatHistoryActivity.EXTRA_QUERY).orEmpty()
+        if (::chat.isInitialized && q.isNotBlank()) chat.root.post { findInChat(q, idx) }
+    }
+
+    private var findBar: android.widget.PopupWindow? = null
+
+    /** ۲.۳۲.۱۶ §86: نوار جست‌وجوی داخل گفت‌وگو (↑ ↓ و «۳ از ۱۲»؛ × می‌بندد) */
+    private fun findInChat(q: String, startIndex: Int) {
+        findBar?.dismiss()
+        val hits = FaSearch.inChat(q, app.chat.messages.map { it.text })
+        if (hits.isEmpty()) return
+        var pos = hits.indexOf(startIndex).takeIf { it >= 0 } ?: (hits.size - 1)
+        val d = resources.displayMetrics.density
+        val gold = android.graphics.Color.rgb(243, 202, 93)
+        val counter = android.widget.TextView(this).apply { setTextColor(android.graphics.Color.rgb(240, 230, 210)); textSize = 14f; typeface = VeloraType.medium(this@MainActivity); setPadding((12 * d).toInt(), 0, (12 * d).toInt(), 0) }
+        fun show() { counter.text = FaSearch.counter(pos, hits.size); chat.highlightMessage(hits[pos], q) }
+        fun btn(t: String, desc: String, go: () -> Unit) = android.widget.TextView(this).apply {
+            text = t; setTextColor(gold); textSize = 20f; contentDescription = desc; setPadding((14 * d).toInt(), (6 * d).toInt(), (14 * d).toInt(), (6 * d).toInt()); setOnClickListener { go() }
+        }
+        val bar = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.HORIZONTAL; gravity = android.view.Gravity.CENTER_VERTICAL; layoutDirection = View.LAYOUT_DIRECTION_RTL
+            background = android.graphics.drawable.GradientDrawable().apply { setColor(android.graphics.Color.rgb(22, 20, 16)); cornerRadius = 18 * d; setStroke((1 * d).toInt(), android.graphics.Color.argb(120, 243, 202, 93)) }
+            addView(android.widget.TextView(this@MainActivity).apply { text = q; setTextColor(gold); textSize = 14f; maxWidth = (140 * d).toInt(); isSingleLine = true; setPadding((14 * d).toInt(), 0, 0, 0) })
+            addView(counter)
+            addView(btn("↑", "نتیجه‌ی قبلی") { pos = FaSearch.step(pos, hits.size, up = true); show() })
+            addView(btn("↓", "نتیجه‌ی بعدی") { pos = FaSearch.step(pos, hits.size, up = false); show() })
+            addView(btn("×", "بستن جست‌وجو") { findBar?.dismiss() })
+        }
+        val pw = android.widget.PopupWindow(bar, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT, false)
+        pw.setOnDismissListener { if (::chat.isInitialized) chat.clearHighlights(); findBar = null }
+        findBar = pw
+        pw.showAtLocation(chat.root, android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL, 0, (96 * d).toInt())
+        show()
     }
 
     private fun confirmNewChat() {
