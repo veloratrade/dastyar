@@ -426,6 +426,8 @@ class AgentService : AccessibilityService() {
             var namePcmForGate: ByteArray? = null
             // ۲.۳۲.۴: سلامِ زمینه‌ای که سؤال بله/نه بود («دوباره «…» بذارم؟»): جواب نوبت بعد با یادداشت به مدل می‌رسد
             var greetQ: String? = null
+            // ۲.۳۲.۱۶ §83: چند بار در این گفت‌وگو ضبط با صدای پس‌زمینه بسته شد
+            var backgroundTimes = 0
             suspend fun greet(why: String) {
                 val now = System.currentTimeMillis()
                 greetQ = null
@@ -434,7 +436,9 @@ class AgentService : AccessibilityService() {
                 // ۲.۳۲.۲: فقط جمله‌هایی که صدایشان ذخیره است (پخش محلی فوری)؛ اگر هیچ‌کدام هنوز نیست: بی سلام گفتاری (بوق زده شد)،
                 // همین حالا گوش می‌دهد و صدای سلام‌ها در پس‌زمینه ساخته می‌شود. تا ۲.۳۲.۱ سلام اول هر جمله با Live (۲–۲٫۸ ثانیه).
                 // ۲.۳۲.۸: فقط سلام‌هایی که از قانون SelfLine می‌گذرند (≤ ۲ کلمه) انتخاب می‌شوند
-                val cachedIds = WakeGreeting.ALL.filter { SelfLine.ok(it.shown, SelfLine.Purpose.GREETING) && speaker.quickCached(it.spoken) }.map { it.id }.toSet()
+                // ۲.۳۲.۱۶ §79 (MidName): اسمِ دوباره وسط گفت‌وگو ⇒ فقط «جانم؟»/«بله؟» (هرگز «سلام…»)
+                val cachedIds = MidName.allowed(why == "name again mid-conversation",
+                    WakeGreeting.ALL.filter { SelfLine.ok(it.shown, SelfLine.Purpose.GREETING) && speaker.quickCached(it.spoken) }.map { it.id }.toSet())
                 val line0 = ctxLine?.let { WakeGreeting.Line(-100 - it.kind.ordinal, it.shown, it.spoken) }
                     ?: WakeGreeting.pick(lastGreetId, lastGreetAt, now, (Math.random() * 1000).toInt(), cachedIds)
                 // ۲.۳۲.۷: تنها نقطه‌ی تصمیم برای جمله‌های خود ولورا (SelfLine): ناسالم ⇒ «جانم؟»
@@ -561,6 +565,8 @@ class AgentService : AccessibilityService() {
                         )
                     } catch (e: CancellationException) { throw e } catch (_: Exception) { null }) else try {
                         liveTranscriptBegin()
+                        // ۲.۳۲.۱۶ §84 (VocabWarm): واژه‌نامه‌ی رونویسی موازی با گوش دادن آماده شود (diag 355–361: ۳٫۵ ثانیه پیش از رونویسی)
+                        if (VocabWarm.needed(vocabCache?.first ?: 0L, System.currentTimeMillis())) scope.launch(Dispatchers.IO) { try { sttVocabulary() } catch (_: Throwable) {} }
                         StageTiming.app.listening()?.let { speaker.log(it) }
                         try { AudioCapture.record(
                             // پنجره‌ی هر نوبت کوتاه است تا صدای تلویزیون یا آدم‌های دیگر دستور حساب نشود؛
@@ -595,13 +601,19 @@ class AgentService : AccessibilityService() {
                     val afterGreeting = greetListen
                     greetListen = false
                     if (heard != null && pre == null && queuedText == null) { StageTiming.app.captureEnded(heard.endSilenceMs); StageTiming.app.speech(heard.pcm.size / 32L) }
-                    if (heard == null && afterGreeting) speaker.log("session: nothing said ${WakeGreeting.LISTEN_MS / 1000}s after the greeting → closing gently")
+                    if (heard == null && afterGreeting) speaker.log("session: nothing heard within ${WakeGreeting.LISTEN_MS / 1000}s after the greeting/repeat request")
                     if (heard == null && mediaFollowUp) {
                         // کسی حرفی نزد: موزیک با صدای کامل ادامه دارد؛ گفت‌وگو بی‌صدا بسته و بیدارباش روی پخش آماده است
                         speaker.log("session: no follow-up over media; closing quietly (wake word armed under playback)")
                         quietEnd = true; break
                     }
                     if (heard == null) {
+                        // ۲.۳۲.۱۶ §81 (NothingHeard): پنجره‌ای که خود ولورا باز کرد (سلام/«دوباره بگو») و چیزی نشنید ⇒ یک جمله‌ی کوتاه و صادق، نه بستن بی‌صدا
+                        if (NothingHeard.decide(afterGreeting, false, inPhoneCall(), micFailed, pendingQ) == NothingHeard.D.SAY) {
+                            speaker.log("session: nothing heard → «${NothingHeard.SHOWN}» and close (§81)")
+                            sayFallback(NothingHeard.SHOWN, NothingHeard.SPOKEN, TurnFallback.Drop.NOISE)
+                            break
+                        }
                         if (inPhoneCall()) { quietEnd = true; break }
                         if (micFailed) break
                         // سؤال بی‌جواب مانده: یک بار دیگر یادآوری کن، بعد بی‌آن‌که سؤال فراموش شود ببند
@@ -612,6 +624,18 @@ class AgentService : AccessibilityService() {
                     }
                     reprompts = 0
                     micRetries = 0
+                    // ۲.۳۲.۱۶ §83 (BackgroundAudio): صدای پیوسته‌ی پس‌زمینه (آهنگ/تلویزیون) — نه رونویسی، نه سنجش صدا، نه حلقه‌ی «دوباره بگو»
+                    if (heard.background && pre == null && queuedText == null) {
+                        backgroundTimes++
+                        if (BackgroundLine.decide(backgroundTimes) == BackgroundLine.D.SAY_AND_LISTEN) {
+                            speaker.log("capture: background audio kept the mic open (${heard.pcm.size / 32}ms, voiced=${heard.voicedMs}ms) → «${BackgroundLine.SHOWN}» and listening again (§83)")
+                            sayFallback(BackgroundLine.SHOWN, BackgroundLine.SPOKEN, TurnFallback.Drop.NOISE)
+                            greetListen = true
+                            turns++; lastActive = System.currentTimeMillis(); continue
+                        }
+                        speaker.log("capture: background audio again (${heard.pcm.size / 32}ms) → closing; the background line was already said (§83)")
+                        break
+                    }
                     // ۲.۲۷ (#10 #12): بررسی امنیتی نوبت (صدای صاحب گوشی، پخش دوباره) هم‌زمان با رونویسی؛ «فقط اسم» بررسی نمی‌شود
                     // (کوتاه است؛ نوبت دستورِ بعدش بررسی می‌شود)
                     val wakeTurn = turns == 0 && fromWake && firstPcm != null && heard.pcm === firstPcm
@@ -693,8 +717,8 @@ class AgentService : AccessibilityService() {
                             lastGateCheck = c
                             repeatAsked = false
                             // ۲.۳۲.۷ (قانون ۵): هر تصمیم قفل در لاگ کوتاه اپ هم، با امتیاز، قاب‌ها و طول صدا
-                            speaker.log("owner-lock: ${d.who} (${d.reason}) score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} frames=${c?.ev?.frames ?: 0} " +
-                                "audio=${gatePcm.size / 32}ms clean=${if (c?.contaminated == true) "no(${c.clipWhy.ifBlank { "playback" }}${if (c.ownPlaybackOnly) ", verified over own music" else ""})" else "yes"}" +
+                            speaker.log("owner-lock: ${d.who} (${d.reason}) score=${c?.ev?.score?.takeIf { !it.isNaN() }?.let { "%.2f".format(java.util.Locale.US, it) } ?: "—"} frames=${c?.ev?.frames ?: 0}${c?.voicedFrames?.takeIf { it >= 0 && it != c.ev.frames }?.let { " voiced=$it" } ?: ""} " +
+                                "audio=${gatePcm.size / 32}ms voicedMs=${heard.voicedMs} clean=${if (c?.contaminated == true) "no(${c.clipWhy.ifBlank { "playback" }}${if (c.ownPlaybackOnly) ", verified over own music" else ""})" else "yes"}" +
                                 "${c?.lowBandDb?.takeIf { !it.isNaN() }?.let { " lowBand=${"%.1f".format(java.util.Locale.US, it)}dB" } ?: ""}${if (nameOk) " name=verified" else ""}${if (c?.mixed == true) " mixed" else ""} ${security.tierLine()}")
                             if (d.answer) {
                                 sessionSpeaker = if (d.guest) OwnerGate.Who.GUEST else OwnerGate.Who.OWNER
@@ -1342,6 +1366,9 @@ class AgentService : AccessibilityService() {
                     if (SessionTrace.silentEnd(fromWake, turns, greeted, sessionSpoke, quietEnd))
                         AudioDiag.log("session", "ended without any reply: stage=$stage turns=$turns cancelled=$cancelled quiet=$quietEnd (${SessionTrace.lastEndCall})")
                     else AudioDiag.log("session", "ended: stage=$stage turns=$turns cancelled=$cancelled quiet=$quietEnd")
+                    // ۲.۳۲.۱۶ §81: پایان با لغو یا بی هیچ جواب در لاگ کوتاه اپ هم (لاگ ۲.۳۲.۱۵ line 74–75: پایان بی هیچ خطی)
+                    if (cancelled || SessionTrace.silentEnd(fromWake, turns, greeted, sessionSpoke, quietEnd))
+                        speaker.log("session: ended (stage=$stage, turns=$turns, cancelled=$cancelled, quiet=$quietEnd, ${SessionTrace.lastEndCall})")
                 } catch (_: Throwable) {}
                 finishSession()
                 // ۲.۳۲.۲: صدای سلام‌ها برای دفعه‌ی بعد (بی‌صدا، فقط وقتی کاری در جریان نیست)

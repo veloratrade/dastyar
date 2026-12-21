@@ -282,7 +282,9 @@ class VoiceSecurityHub(private val ctx: Context) {
                     /** ۲.۳۲.۸: انرژی باند پایین نسبت به کل (dB) برای لاگ کوتاه (صدای دیگر / فاصله) */
                     val lowBandDb: Double = Double.NaN,
                     /** ۲.۳۲.۱۰ §17: نسبت گفتار به کف (dB) از قاب‌های ۲۰ میلی‌ثانیه‌ای همین صدا */
-                    val snrDb: Double = Double.NaN)
+                    val snrDb: Double = Double.NaN,
+                    /** ۲.۳۲.۱۶ §78: قاب‌های گفتاری که سنجش دید (۱۰ms)، حتی وقتی بردار ساخته نشد (‎-1 = سنجیده نشد) — فقط لاگ */
+                    val voicedFrames: Int = -1)
 
     // ───── ۲.۳۲ قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای (OwnerLock.kt)
     /** اجازه‌ی مهمان؛ بردار صدای مهمان فقط در حافظه‌ی همین اجرا */
@@ -555,9 +557,11 @@ class VoiceSecurityHub(private val ctx: Context) {
         }
         var verdict = SpeakerVerify.Verdict.OFF; var score = Double.NaN; var frames = 0; var vec: FloatArray? = null
         var ms = 0L
+        var seenFrames = -1
         if (speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
             val e = if (clean.size >= 1600) SpeakerEmbedder.embedFor(ctx, clean, p.engine) else SpeakerEmbedder.Emb(null, 0, SpeakerEmbedder.engineReady(ctx, p.engine), 0)
+            seenFrames = e.frames
             ms = e.ms
             verdict = when {
                 !e.available -> SpeakerVerify.Verdict.UNAVAILABLE
@@ -594,14 +598,14 @@ class VoiceSecurityHub(private val ctx: Context) {
         }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)
         val offWhy = if (verdict == SpeakerVerify.Verdict.OFF) SpeakerVerify.decode(prefs.voiceprint).let { p -> SpeakerVerify.offReason(prefs.speakerVerify, !p.isEmpty, SpeakerEmbedder.engineReady(ctx, p.engine)) } else null
-        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech)" else ""
+        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech, $seenFrames speech frames of 10ms)" else ""
         AudioDiag.log("security", "turn check: ${ev.describe()}${if (offWhy != null) " ($offWhy)" else ""}$noVec lowBand=${"%.1f".format(java.util.Locale.US, ReplayGuard.lowBandDb(s))}dB " +
             "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         val gs = guest.score(vec)
         if (!gs.isNaN()) AudioDiag.log("owner-lock", "guest score ${f2(gs)} (guest left ${guest.remainingMs() / 1000}s)")
         val dirty = dirty0
         if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms)"}${if (dirty) " → contaminated (never 'other voice')" else ""}${if (ownOnly) "; whole clip verified over own playback" else ""}")
-        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s), snrDb = ClipSnr.db(s))
+        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s), snrDb = ClipSnr.db(s), voicedFrames = seenFrames)
     }
 
     /** نتیجه‌ی بررسی (حداکثر [timeoutMs]؛ دیر شد = نامطمئن، نه رد) */
@@ -626,7 +630,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
         if (ev === c.ev) return c
         AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
-        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb, c.snrDb)
+        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb, c.snrDb, c.voicedFrames)
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */
