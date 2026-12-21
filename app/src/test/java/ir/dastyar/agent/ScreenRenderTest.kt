@@ -249,6 +249,8 @@ class ScreenRenderTest {
     @Config(sdk = [34], qualifiers = "w360dp-h640dp-night-xxhdpi", application = android.app.Application::class)
     @Test fun settingsSmallScreens() {
         assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        // هنرِ رمزگشایی‌شده با چگالی دیگر (xxhdpi) در حافظه‌ی مشترک VeloraLook نماند تا رندرهای تأییدشده‌ی ۴۲۰dpi دست نخورند
+        VeloraLook.clearMemory()
         val a = activity()
         val env = sample.copy(versionName = "2.32.17", versionCode = 107)
         shootAt(a, SettingsHomeView(a, env, noop, footerText = "ولورا ۲.۳۲.۱۷، نسخه‌ی شخصی"), "settings_main_small.png", end = false)
@@ -257,6 +259,7 @@ class ScreenRenderTest {
             override fun newChat() {}; override fun home() {}; override fun personalize() {}; override fun memory() {}
             override fun scheduled() {}; override fun actionLog() {}; override fun settings() {}; override fun about() {}; override fun close() {}
         }), "drawer_menu_small_end.png", end = true)
+        VeloraLook.clearMemory()
     }
 
     // ───── ۲.۳۲.۱۵ §75: «گوی ولورا» پیش و پس از طراحی تازه (پیش = بازسازی دقیق buildOrbPicker ۲.۳۲.۱۴ در AlertDialog)
