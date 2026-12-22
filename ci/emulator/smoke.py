@@ -201,6 +201,13 @@ class WakeTextMismatch(TextMismatch):
 # (API 30, Intel HDA: 0 such lines in every run). A text-sensitive check is judged only on API 30 when its own capture had at least
 # DAMAGE_MIN_INSERTS inserts (≥ 160 ms of inserted silence); the count and the first HAL line are the evidence in the SKIP detail.
 DAMAGE_MIN_INSERTS = 10
+
+
+def level_end(reason):
+    """2.32.24: the capture ends the app decides from the input's level: energy end-of-speech («silence») and §109 «owner finished» (its
+    «gone» windows need the level ≥ 3 dB under the owner's). Inserted HAL silence lowers that level (run 51189718999 API 34 speech_flat_lock1:
+    500 inserts in 18 s, the owner-only tail windows fell −12 → −17 dBFS and §109 ended it 0.5 s early; the same check PASSed on API 30)."""
+    return reason == "silence" or reason.startswith("owner finished")
 LATE_RE = "pcm_readi was late delivering frames"
 # 2.32.21 (owner): API 35 only — kernel 6.6 ALSA wait_for_avail times out after max(100 ms, 1.1 × buffer) (commit 3ed2b549b39f) and the
 # HAL read fails with EIO; an audio check that FAILS while the HAL logged EIO in that step is SKIPped with that evidence (no app verdict).
@@ -224,13 +231,13 @@ def check(name, fn, required=True, known_crash=None):
     except AssertionError as e:
         status, detail = ("FAIL" if required else "WARN"), str(e) or "assertion failed"
         n_ins = LAST_TURN.get("hal_late_inserts", 0)
-        if isinstance(e, SilenceEndMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS and LAST_TURN.get("capture_end") == "silence":
+        if isinstance(e, SilenceEndMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS and level_end(LAST_TURN.get("capture_end", "")):
             # 2.32.21 (judgement, owner to confirm): the HAL inserted ≥ 160 ms of silence INSIDE this capture and the capture then ended by
             # «silence» — the inserted silence is the end-of-speech the app saw (run 51021020729 API 34 lock ON: 36–78 inserts, «silence»).
             # Owner decision A (2.32.21): approved, provided the same check is green on API 30 (enforced by api30_gate.py in the release job).
             status, needs_api30 = "SKIP", True
             detail = (f"end-of-speech judged only on API 30: the HAL inserted silence {n_ins}× (16 ms each, «{LATE_RE}») inside this capture "
-                      f"and it ended by «silence» — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
+                      f"and it ended by «{LAST_TURN.get('capture_end', '')}» (a level-decided end) — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
         elif isinstance(e, WakeTextMismatch) and args.api != "30":
             # Owner decision B (2.32.21): the A/B (stt_ab.py) did not implicate the name prompt; the CLEAN synthetic clip is misheard by the
             # cloud STT with and without it (evidence in the message) ⇒ wake text fidelity is judged only on API 30 (api30_gate.py).
@@ -1468,7 +1475,7 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
         eos = h[0] - speech_end_dev
         out["end_of_speech_ms"] = int(eos * 1000)
         if eos <= -0.3:
-            raise (SilenceEndMismatch if reason == "silence" else AssertionError)(f"{name}: capture ended {-eos:.1f}s BEFORE the speech ended")
+            raise (SilenceEndMismatch if level_end(reason) else AssertionError)(f"{name}: capture ended {-eos:.1f}s BEFORE the speech ended")
     stt = first(lines, r"\[stt\]")
     if stt:
         out["stt"] = stt[1][:200]

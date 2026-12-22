@@ -20,7 +20,14 @@ turns (`turns=6`), so the model wrote the room's sentence (conf 0.44/0.36; attem
 (other voices present), the STT context drops previous turns (`ActionSafety.contextFor`, one decision point). Same priming can happen on a phone
 (TV or people repeating what was said). The second rerun rule was respected: same error twice ⇒ stopped, then this root-cause change.
 
-## 4. Open
+## 4. Run 51189718999 (047564c)
+API 30 ✅ — §109 PASS with §113 («turns 6→0», STT got the owner text). API 35 ✅ (SKIP). API 34 ❌ §90 lock ON speech_flat_lock1: owner-only
+continuous speech ended by §109 «owner finished» 0.5 s early — 500 HAL inserts inside that 18 s capture lowered the tail windows −12 → −17 dBFS;
+earlier runs ended the same damaged capture by «silence» and rule A SKIPped it. Harness (judgement under the owner's «freedom» of 2026-12-23):
+rule A now also covers a §109 «owner finished» end (`level_end` in smoke.py) — still only with ≥ 10 inserts in the capture and only if the same
+check PASSes on API 30 (api30_gate.py). screens ❌ = Robolectric MavenArtifactFetcher download (infra), not the app.
+
+## 5. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
