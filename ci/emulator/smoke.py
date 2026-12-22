@@ -163,6 +163,23 @@ class Info(Exception):
     pass
 
 
+class TextMismatch(AssertionError):
+    """a transcript did not match the clip's words (text-sensitive check)"""
+    pass
+
+
+# 2.32.21 (owner): on API ≥ 33 the guest audio HAL pads the mic with silence when the emulator is late («pcm_readi was late delivering
+# frames, inserting 16000 us of silence», android.hardware.audio@7.1-impl.ranchu) — the injected clip is CHANGED before the app sees it
+# (API 30, Intel HDA: 0 such lines in every run). A text-sensitive check is judged only on API 30 when its own capture had at least
+# DAMAGE_MIN_INSERTS inserts (≥ 160 ms of inserted silence); the count and the first HAL line are the evidence in the SKIP detail.
+DAMAGE_MIN_INSERTS = 10
+LATE_RE = "pcm_readi was late delivering frames"
+# 2.32.21 (owner): API 35 only — kernel 6.6 ALSA wait_for_avail times out after max(100 ms, 1.1 × buffer) (commit 3ed2b549b39f) and the
+# HAL read fails with EIO; an audio check that FAILS while the HAL logged EIO in that step is SKIPped with that evidence (no app verdict).
+KERNEL_EIO_WHY = ("kernel 6.6 ALSA timeout max(100 ms, 1.1×buffer), commit 3ed2b549b39f «ALSA: pcm: fix wait_time calculations»; "
+                  "API 34 kernel 6.1 waits 10 s")
+
+
 def check(name, fn, required=True, known_crash=None):
     """known_crash(text) → True for a crash that the step itself classified (e.g. SKIP for an emulator-only limitation);
     every other crash/ANR in the step still turns it into FAIL"""
@@ -177,9 +194,21 @@ def check(name, fn, required=True, known_crash=None):
         status, detail = "INFO", str(e)
     except AssertionError as e:
         status, detail = ("FAIL" if required else "WARN"), str(e) or "assertion failed"
+        n_ins = LAST_TURN.get("hal_late_inserts", 0)
+        if isinstance(e, TextMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS:
+            status = "SKIP"
+            detail = (f"text judged only on API 30: the emulator changed this capture's input — HAL inserted silence {n_ins}× (16 ms each, "
+                      f"«{LATE_RE}»; API 30: 0) — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
     except Exception as e:
         status, detail = ("FAIL" if required else "WARN"), f"{type(e).__name__}: {e}\n{traceback.format_exc()[-600:]}"
-    c = crashes(logcat_since(pos))
+    raw_step = logcat_since(pos)
+    if status == "FAIL" and PHASE[0] == "audio" and int(args.api) >= 35:
+        hal = hal_io_errors(raw_step)
+        if hal["read"] + hal["write"] > 0 and not crashes(raw_step):
+            status = "SKIP"
+            detail = (f"API 35 audio not judged: the guest audio HAL failed {hal['read']}× pcm_readi / {hal['write']}× pcm_writei with EIO in "
+                      f"this step ({KERNEL_EIO_WHY}): {hal['first']} — app result was: {detail}")
+    c = crashes(raw_step)
     if c and known_crash and status == "SKIP":
         c = [x for x in c if not known_crash(x)]
     if c:
@@ -1342,11 +1371,13 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     # 2.32.18: how often the guest audio HAL padded the mic with silence during this capture (run 50882550865 API 34 eos: 116 lines and
     # voiced=260ms of a clip with 720ms of speech, vs 8–13 lines in the captures that heard it whole)
     raw = logcat_since(pos)
-    out["hal_late_inserts"] = sum(1 for l in raw.splitlines() if "pcm_readi was late delivering frames" in l and _ts(l) and t_cap - 0.1 <= _ts(l) <= h[0])
+    late = [l for l in raw.splitlines() if LATE_RE in l and _ts(l) and t_cap - 0.1 <= _ts(l) <= h[0]]
+    out["hal_late_inserts"] = len(late)
     vm = re.search(r"voiced=(\d+)ms", h[1])
     out["voiced_ms"] = int(vm.group(1)) if vm else None
     out["clip_speech_ms"] = clip_speech_ms(clip)
     LAST_TURN.clear(); LAST_TURN.update(out)
+    LAST_TURN["late_first"] = late[0].strip()[:200] if late else ""
     on = first(lines, r"\[turn\] speech onset")
     if on:
         # «speech» heard before the clip's first packet went out = the mic delivered something else (run 50848120630 signature)
@@ -1371,7 +1402,8 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
             tx = first(lines, r"\[stt\] final text=«") or first(lines, r"\[stt\] path=.*text=«")
             out["transcript"] = tx[1][:200] if tx else None
             pre = f" (speech onset {out['onset_before_clip_ms']} ms BEFORE the clip started: the mic delivered something else)" if out.get("onset_before_clip_ms") else ""
-            assert tx and re.search(stt_expect, tx[1]), f"{name}: transcript does not match /{stt_expect}/{pre}: {tx[1] if tx else 'no «[stt] path=… text=» line'}"
+            if not (tx and re.search(stt_expect, tx[1])):
+                raise TextMismatch(f"{name}: transcript does not match /{stt_expect}/{pre}: {tx[1] if tx else 'no «[stt] path=… text=» line'}")
             out["stt_check"] = "ok"
     spans = rec.loud_spans()
     dev, host = dev_ms()
@@ -1383,9 +1415,42 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     return out
 
 
+def stt_dump_pull(clip):
+    """2.32.21: pulls the wake turn's cloud-STT WAV the app saved (SttDump, emulator kernel + debug.velora.sttdump=1 only) and compares
+    it with the injected clip (stt_dump_check.py): proves or refutes the WakeLead pre-roll truncation hypothesis."""
+    d = f"/data/data/{PKG}/files/stt-dump"
+    names = [x.strip() for x in sh(f"su 0 ls {d}", quiet=True).split() if x.strip().endswith((".wav", ".txt"))]
+    if not names:
+        return {"verdict": [f"no dump saved (su ls: {sh(f'su 0 ls {d}', quiet=True).strip()[:120]})"]}
+    os.makedirs(f"{OUT}/audio/stt-dump", exist_ok=True)
+    for n in names:
+        r = subprocess.run(["adb", "exec-out", "su", "0", "cat", f"{d}/{n}"], capture_output=True, timeout=60)
+        open(f"{OUT}/audio/stt-dump/{n}", "wb").write(r.stdout)
+    sh(f"su 0 rm -f {d}/*", quiet=True)
+    base = sorted(n[:-len("_raw.wav")] for n in names if n.endswith("_raw.wav"))[-1]
+    src = f"{OUT}/audio/_{clip}.wav"
+    if not os.path.exists(src):
+        speech_end_s(clip)
+    try:
+        o = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stt_dump_check.py"), src,
+                            f"{OUT}/audio/stt-dump/{base}_raw.wav", f"{OUT}/audio/stt-dump/{base}_stt.wav"], capture_output=True, text=True, timeout=120)
+        open(f"{OUT}/audio/stt-dump/{base}.check.json", "w", encoding="utf-8").write(o.stdout or o.stderr)
+        j = json.loads(o.stdout)
+        v = {"file": base, "raw": {k: j["raw"][k] for k in ("dump_ms", "dump_starts_at_clip_s", "pre_roll_margin_before_name_ms", "verdict")},
+             "stt": {k: j["stt"][k] for k in ("dump_ms", "dump_starts_at_clip_s", "pre_roll_margin_before_name_ms", "verdict")}}
+        v["verdict"] = ["raw: " + "; ".join(j["raw"]["verdict"]), "stt: " + "; ".join(j["stt"]["verdict"])]
+        log("stt dump:", json.dumps(v, ensure_ascii=False)[:600])
+        return v
+    except Exception as e:
+        return {"verdict": [f"dump check failed: {e}"], "file": base}
+
+
 def phase_audio():
     PHASE[0] = "audio"
     audio_setup()
+    # 2.32.21 (owner): the app saves the wake turn's cloud-STT WAV only on an emulator kernel AND with this debug property (SttDump)
+    sh("setprop debug.velora.sttdump 1")
+    log("debug.velora.sttdump =", sh("getprop debug.velora.sttdump", quiet=True).strip())
     res = {}
 
     def mic_alive():
@@ -1511,12 +1576,20 @@ def phase_audio():
             f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
         mic_close()
         stop_session()
+        raw_w = logcat_since(pos)
+        t_end = cap[0] if cap else time.time() + AUD["off_ms"] / 1000
+        late = [l for l in raw_w.splitlines() if LATE_RE in l and _ts(l) and d0 / 1000 - 0.1 <= _ts(l) <= t_end]
+        LAST_TURN.clear()
+        LAST_TURN.update({"hal_late_inserts": len(late), "late_first": late[0].strip()[:200] if late else ""})
         assert hit, "wake name «ولورا» (synthetic voice) not detected"
-        r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160]}
+        r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160], "hal_late_inserts": len(late)}
+        r["stt_dump"] = stt_dump_pull("wake_cmd_owner")
         stt = first(lines, r"\[stt\] final text=«") or first(lines, r"\[stt\] path=.*text=«|second-stage")
         r["stt"] = stt[1][:200] if stt else None
-        if KEY:
-            assert stt and "ساعت" in stt[1], f"wake+command transcript: {stt[1] if stt else 'none'}"
+        res["wake"] = r
+        if KEY and not (stt and "ساعت" in stt[1]):
+            raise TextMismatch(f"wake+command transcript: {stt[1] if stt else 'none'} — WAV sent to the cloud: "
+                               f"{'; '.join(r['stt_dump'].get('verdict', [])) if isinstance(r.get('stt_dump'), dict) else r.get('stt_dump')}")
         spans = rec.loud_spans()
         r["velora_audio_spans"] = len(spans)
         assert spans or all_of(lines, r"greeting|reply"), "no audible answer after the wake command"
@@ -1747,7 +1820,15 @@ def phase_upgrade():
 def summary():
     rows = [f"| {r['phase']} | {r['check']} | {r['status']} | {r['detail'][:180].replace('|', '/').replace(chr(10), ' ')} |" for r in RESULTS]
     cnt = {s: sum(1 for r in RESULTS if r["status"] == s) for s in ("PASS", "FAIL", "WARN", "SKIP", "INFO")}
+    try:
+        lc = open(LOGCAT, encoding="utf-8", errors="replace").read()
+        late_n = lc.count(LATE_RE)
+        eio = hal_io_errors(lc)
+    except OSError:
+        late_n, eio = None, {"read": None, "write": None}
     md = [f"## Emulator smoke — API {args.api} — " + ", ".join(f"{k} {v}" for k, v in cnt.items() if v),
+          "", f"emulator cores={os.environ.get('EMU_CORES', '?')} · HAL «late delivering» lines (whole job): {late_n} · "
+          f"HAL EIO read/write: {eio['read']}/{eio['write']}",
           "", "| phase | check | result | detail |", "|---|---|---|---|", *rows, ""]
     s = scrub("\n".join(md))
     open(f"{OUT}/summary.md", "w", encoding="utf-8").write(s)

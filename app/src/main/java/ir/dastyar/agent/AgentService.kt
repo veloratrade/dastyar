@@ -815,6 +815,14 @@ class AgentService : AccessibilityService() {
                         val wake = if (fromWake && turns == 0) prefs.wakePhrase else null
                         // ۲.۲۹.۳: رونویسی با زمینه (نوبت‌های اخیر، سؤال باز، واژه‌نامه) جز نوبت تأیید بیدارباش (که خودِ اسم را می‌خواهد)
                         sttCtx = null
+                        // ۲.۳۲.۲۱ (owner, emulator CI only): the exact WAV of the wake turn's cloud STT is saved (SttDump.allowed: emulator kernel AND
+                        // debug.velora.sttdump=1) to prove or refute the WakeLead pre-roll truncation hypothesis. Never on a phone.
+                        if (wakeTurn && queuedText == null) {
+                            val rawW = heard.pcm
+                            try { SttDump.save(this@AgentService, "wake", rawW, AudioCapture.wavForStt(rawW, log = false),
+                                "wake turn: verifyWake=$verifyWake vosk=«$firstVosk» wake=«${prefs.wakePhrase}» pcm=${rawW.size / 32}ms\n" +
+                                "the same WAV goes to the §102 second opinion and the script re-ask of this turn\n") } catch (_: Throwable) {}
+                        }
                         val cloud = async { try { Result.success(if (verifyWake) gemini.transcribe(AudioCapture.wavForStt(heard.pcm), wake)
                             else sttInContext(heard.pcm, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
                         val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
@@ -833,7 +841,11 @@ class AgentService : AccessibilityService() {
                             if (local != null && SttScript.strayLatin(g).isNotEmpty())
                                 alt = (if (local.isCompleted) local.await() else withTimeoutOrNull(800) { local.await() })?.first?.trim().orEmpty()
                             local?.cancel()
-                            return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt, if (liveS?.finalAfterEnd() == true) liveNow else "")
+                            // ۲.۳۲.۲۱ §105 (LiveEvidence): متن زنده‌ی بلند (≥ ۶ کلمه بعد از اسم) حتی نانهایی شاهد مستقل §102 است (اجرای 51005222657 API 34)
+                            val liveFinal = liveS?.finalAfterEnd() == true
+                            val liveEv = LiveEvidence.forSecondOpinion(liveNow, liveFinal, prefs.wakePhrase)
+                            if (LiveEvidence.countedNonFinal(liveNow, liveFinal, prefs.wakePhrase)) AudioDiag.log("stt", "live text not final but long (${LiveEvidence.words(liveNow, prefs.wakePhrase)} words) → independent evidence for §102 (§105)")
+                            return@coroutineScope SttOutcome(g, gemini.lastSttPath.ifBlank { "gemini" }, null, alt, liveEv)
                         }
                         // ابری شکست خورد: متن زنده (تا نهایی شدن صبر) و روی گوشی، فقط با §100
                         var liveAlt: CloudWins.Alt? = null

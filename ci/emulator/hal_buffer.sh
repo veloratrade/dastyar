@@ -3,9 +3,10 @@
 #   hal_buffer.sh <out> <multiplier>
 # Root cause of API 35's «pcm_readi/pcm_writei failed … I/O error» (every ≈ 100 ms, until the HAL stream goes to standby), proven from
 # sources, not from the app:
-#   * the API 35 image (AOSP device/generic/goldfish android15 product/generic.mk) sets ro.hardware.audio.tinyalsa.period_size_multiplier=2
-#     — half of API 34's 4 (android14 vendor.mk) — so the HAL's ALSA buffer (talsa.cpp pcmOpen: multiplier × frameCount) is half as long,
-#     and since Android 15 the HAL also sets stop_threshold = buffer (an underrun stops the stream);
+#   * 2.32.21 CORRECTION: the 2.32.20 claim «API 35's buffer is half of API 34's (multiplier 2 vs 4)» was FALSE. Both run with 2:
+#     API 34 getprop shows period_size_multiplier=[2] (guest-audio.txt, run 51005222657), the API 35 image does not set the property
+#     at all (hal-buffer.txt «before: …=» empty) and the HAL uses its default. The HAL's ALSA buffer is multiplier × frameCount
+#     (talsa.cpp pcmOpen); since Android 15 the HAL also sets stop_threshold = buffer (an underrun stops the stream);
 #   * the API 35 kernel is 6.6 (goldfish android15 board/kernel/x86_64.mk TARGET_KERNEL_USE ?= 6.6) whose ALSA core times a blocked
 #     read/write out after max(100 ms, 1.1 × buffer) (commit 3ed2b549b39f «ALSA: pcm: fix wait_time calculations», Linux 6.4) and returns
 #     EIO; API 34's 6.1 kernel waited 10 s, so the same late periods were only «late» there (HAL «inserting 16000 us of silence»);

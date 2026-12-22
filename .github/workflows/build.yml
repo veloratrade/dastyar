@@ -122,13 +122,18 @@ jobs:
         # 2.32.20: all three use the timer-only «none» host backend (the PulseAudio attempt of 2.32.19 failed twice: «Could not init `pa'
         # audio driver» in runs 50817615628/50823868427 and again in 50911991676 — dropped). API 35 boots with -writable-system so
         # ci/emulator/hal_buffer.sh can set the audio HAL's ALSA buffer (root cause of its EIO, see that script).
+        # 2.32.21 (owner task 3): API 34 runs with 3 emulator cores on the 4-vCPU runner (one left for the emulator's host threads: audio
+        # forwarder, gRPC, swiftshader) to measure the HAL «late delivering» count against 4 cores (run 51005222657: 2438 lines).
         include:
           - api: 30
             emu_extra: ""
+            cores: 4
           - api: 34
             emu_extra: ""
+            cores: 3
           - api: 35
             emu_extra: "-writable-system"
+            cores: 4
     steps:
       - uses: actions/checkout@v4
       - name: Runner must be x86_64 (never arm64)
@@ -165,7 +170,7 @@ jobs:
           # PulseAudio was dropped: runs 50817615628 / 50823868427 showed «Could not init `pa' audio driver» on every API and the app
           # recorded digital silence from every source.
           sudo apt-get update -qq
-          sudo apt-get install -y -qq sox libsox-fmt-all python3-grpcio >/dev/null
+          sudo apt-get install -y -qq sox libsox-fmt-all python3-grpcio python3-numpy >/dev/null
           python3 -c "import grpc; print('grpcio', grpc.__version__)"
           mkdir -p tools
           curl -sSL -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
@@ -177,13 +182,14 @@ jobs:
           QEMU_AUDIO_DRV: none
           EMU_GRPC_PORT: "8554"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          EMU_CORES: ${{ matrix.cores }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_6
           # run 50848120630: 2 cores (default) starved the emulator (system ANRs on API 35, «pcm_readi was late» on the mic)
-          cores: 4
+          cores: ${{ matrix.cores }}
           ram-size: 4096M
           disk-size: 6000M
           emulator-boot-timeout: 900

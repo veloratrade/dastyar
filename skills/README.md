@@ -322,8 +322,9 @@ Job `Emulator smoke (API 30/34/35)` in `.github/workflows/build.yml`, script `ci
 ### Pitfalls learned in 2.32.20 (emulator root causes)
 - **Read the emulator's own source before changing the harness.** `external/qemu` (`audio/audio_forwarder.c`, `hw/audio/virtio-snd.c`) explained
   both the API 34 deaths and the zeros; «fwd: Warning! Unexpected active device!» in the job log is the tell (stderr, flushed at exit).
-- **Compare image build props, not just API levels.** API 35 halved the HAL buffer (`period_size_multiplier` 2 vs 4) on a kernel whose ALSA
-  timeout dropped from 10 s to 100 ms: same stalls, EIO instead of «late».
+- **Compare image build props, not just API levels — and read them, don't infer them.** 2.32.20 claimed API 35 halved the HAL buffer
+  (`period_size_multiplier` 2 vs 4); FALSE (2.32.21): API 34 getprop shows 2 and API 35 does not set it. The real difference is the kernel:
+  6.6's ALSA timeout is max(100 ms, 1.1×buffer) vs 10 s on 6.1 — same stalls, EIO instead of «late».
 - **Order of rules is a rule.** Adding §102 in front of the 2.25.1 script rule silently disabled it (§103).
 
 ### Pitfalls learned in 2.32.18 (emulator)
