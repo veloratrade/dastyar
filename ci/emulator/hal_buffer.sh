@@ -40,5 +40,9 @@ root() { adb root >/dev/null 2>&1; adb wait-for-device; for i in $(seq 1 30); do
   adb shell settings put global animator_duration_scale 0.0; adb shell svc power stayon true; adb shell input keyevent 82
 } >> "$F" 2>&1
 cat "$F"
-[ "$(adb shell getprop $P | tr -d '\r')" = "$MUL" ] || { echo "::warning::HAL buffer multiplier not applied (see hal-buffer.txt)"; }
+# 2.32.22: read the property only once adbd answers again after «adb unroot» (run 51065926601 API 35: hal-buffer.txt «after: …=8 (wanted 8)»
+# but this check read an empty value from the restarting adbd and warned «not applied» — a false warning)
+V=""; for i in $(seq 1 20); do V=$(adb shell getprop $P 2>/dev/null | tr -d '\r'); [ -n "$V" ] && break; sleep 1; done
+echo "final check: $P=${V:-<empty>}" | tee -a "$F"
+[ "$V" = "$MUL" ] || { echo "::warning::HAL buffer multiplier not applied (see hal-buffer.txt)"; }
 exit 0

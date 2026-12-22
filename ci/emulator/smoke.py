@@ -1392,9 +1392,13 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     rec = Recorder(f"{OUT}/audio/{args.api}_{name}")
     end_s, dur = speech_end_s(clip)
     pos, t_cap = start_listening()
-    d0 = play(clip)
+    # 2.32.22: the clip is NOT played to its end when the app closes its capture earlier: the stream is closed/disarmed at «capture end».
+    # Root cause (runs 51033414792 + 51065926601 API 34): play() blocked until the whole 18.6 s مداحی clip was injected although the lock-ON
+    # capture had closed after 3.4 s; on virtio-snd (one persistent stream) the emulator kept the un-read remainder queued and delivered it to
+    # the NEXT AudioRecord — the wake listener ~50 s later heard «یا حسین یا حسین» and the wake clip arrived 17 s late.
+    d0 = play(clip, block=False)
     speech_end_dev = d0 / 1000 + end_s
-    h = wait_diag(pos, r"\[turn\] capture end:", timeout)
+    h = wait_diag(pos, r"\[turn\] capture end:", timeout + dur)
     m = AUD["mic"]
     sent = m.sent if m is not None else 0
     if m is not None:  # diagnostic only (run 50834188818: every capture after the first heard 30 s of loud non-speech)
@@ -1641,6 +1645,18 @@ def phase_audio():
             p2 = logcat_pos()
             ensure_mic(fresh=True)
             wait_diag(p2, r"\[wake\] listening", 5)
+        # 2.32.22 drain barrier: play the clip only once the listener's input is quiet (its latest Vosk final is «no result»). Runs 51033414792
+        # and 51065926601 API 34: the listener's first finals were «یا حسین یا حسین» / «یاس یاس میشه» — the مداحی clip of the lock-ON check
+        # that ended ~50 s earlier, while the harness injected only the noise bed (packet counts) ⇒ audio injected into a capture that closed
+        # early stays queued in the emulator (virtio-snd) and reaches the NEXT AudioRecord; the wake clip queued behind it and its HIT came
+        # 13.5 s late (> the 10 s HIT window) although the app heard «ولورا ساعت چنده؟» right.
+        t_d = time.time()
+        while time.time() - t_d < 45:
+            fin = all_of(diag(logcat_since(pos)), r"\[wake\] final:")
+            if fin and "no result" in fin[-1][1]:
+                break
+            time.sleep(0.7)
+        log(f"wake: input drained in {time.time() - t_d:.1f}s (latest listener final: {fin[-1][1][:120] if fin else 'none'})")
         rec = Recorder(f"{OUT}/audio/{args.api}_wake")
         pos = logcat_pos()
         d0 = play("wake_cmd_owner", fresh=False)  # same AudioRecord as the listener: keep its stream

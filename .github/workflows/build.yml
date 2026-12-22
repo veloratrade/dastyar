@@ -20,9 +20,9 @@ jobs:
     outputs:
       ver: ${{ steps.ver.outputs.ver }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -97,7 +97,7 @@ jobs:
       # ۲.۳۲.۱۸ (قانون صاحب پروژه): APK آزموده‌نشده هرگز تحویل نمی‌شود. این artifact فقط ورودی کار «Emulator smoke» است (۱ روز، بعد از
       # تحویل پاک می‌شود)؛ APK قابل‌تحویل «Velora-<ver>-apk» را فقط کار release بعد از سبز شدن همه‌ی شبیه‌سازها می‌سازد.
       - name: Upload untested APK (emulator input only — never hand this to the owner)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: untested-apk
           path: |
@@ -113,7 +113,7 @@ jobs:
   wake_fixture:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Tools (sox)
         run: |
           sudo apt-get update -qq
@@ -137,7 +137,7 @@ jobs:
           esac
       - name: Upload the wake fixture (every run)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: wake-fixture
           path: wake-fixture/
@@ -175,7 +175,7 @@ jobs:
             emu_extra: "-writable-system"
             cores: 4
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Runner must be x86_64 (never arm64)
         run: |
           uname -m
@@ -186,12 +186,12 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
           ls -l /dev/kvm
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: untested-apk
           path: apk
       - name: Wake fixture (pre-checked clip + verdict)
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v7
         continue-on-error: true
         with:
           name: wake-fixture
@@ -246,7 +246,7 @@ jobs:
           script: bash ci/emulator/run.sh ${{ matrix.api }}
       - name: Upload screenshots + logcat (every run)
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: emulator-api${{ matrix.api }}
           path: emu-out/
@@ -259,16 +259,16 @@ jobs:
     needs: [build, wake_fixture, emulator]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: untested-apk
           path: .
       # 2.32.21 owner decisions A/B: a check SKIPped on API 34/35 «judged only on API 30» needs the same check PASS on API 30 (api30_gate.py)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           path: src
           sparse-checkout: ci/emulator
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           pattern: emulator-api*
           path: gate
@@ -281,7 +281,7 @@ jobs:
           echo "emulator smoke passed on ${GITHUB_SHA} (run ${GITHUB_RUN_ID}, APIs 30/34/35)" | tee emulator-passed.txt
           cat apksigner.txt
       - name: Upload APK artifact (tested)
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Velora-${{ needs.build.outputs.ver }}-apk
           path: |
@@ -311,8 +311,8 @@ jobs:
   screens:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
@@ -327,13 +327,13 @@ jobs:
           done
       - name: Upload test report on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: screens-test-report
           path: app/build/reports/tests/
           retention-days: 7
       - name: Upload screen renders
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: Velora-screens
           path: |
