@@ -1,6 +1,13 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-**Latest: 2.32.22 (vc112) on PR #48 — start with `docs/HANDOFF-2.32.22.md`** (wake fixture rebuilt + cloud-STT pre-check, stt_ab on API 30 only,
+**Latest: 2.32.24 (vc114) on PR #48 — start with `docs/HANDOFF-2.32.24.md`** (2.32.23 §109–§112 from the phone test, §109 «gone» = not OWNER
+and ≤ −3 dB; 2.32.24 §113: no previous turns in the STT prompt when other voices are in the capture).
+
+## Next (2.32.24)
+- CI: API 30/34/35 green on one commit → apksigner check of the CI APK (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
+- API 30 §109 text: look for «§113» in the diag; if it still fails, owner decision on the check (see HANDOFF-2.32.24 §4).
+
+Before: **2.32.22 (vc112) on PR #48 — start with `docs/HANDOFF-2.32.22.md`** (wake fixture rebuilt + cloud-STT pre-check, stt_ab on API 30 only,
 §106/§107 diagnostic logs, §108 dead-source expiry). Earlier: **2.32.21 (vc111) — `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
 2.32.21 correction: API 34 and 35 both run HAL multiplier 2; the «half buffer» claim was false.)
 

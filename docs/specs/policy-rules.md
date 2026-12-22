@@ -807,6 +807,12 @@ music max 0.19; مداحی max 0.21. 1.0 s windows overlap (owner 0.49 vs other 
 owner spoke = 2 ⇒ 3 windows (equal level: 7 — not separable by any voice model; energy rules still apply). CI clip `cmd_bg_other_owner`: the 3rd
 ABSENT window ends 2.1 s after the owner's last word, the cut keeps the whole command (+0.6 s). Hypothesis (needs the phone): the owner's real
 1.5 s windows reach accept — if they only reach UNSURE the track never activates and the capture behaves as 2.32.22 (each window is logged).
+Level (2.32.23, 58b9d46): a window counts as «owner gone» (`OwnerTrack.gone`) when it is not OWNER AND its level (p75 of 20 ms frame RMS)
+≤ `LEVEL_FRAC` 0.71 (−3 dB) × the owner's level (median of the OWNER windows); OWNER_ENDED needs the last 3 windows gone; the kept part ends at the
+last window that is not gone. Why: a mixed window can score «absent» while the owner speaks (run 51118257801 API 34); −6 dB (f09db69) held the
+capture 7.2 s on API 30 (run 51133203104: other voice alone −27…−29 dBFS vs owner −23, and UNSURE windows reset the count). −3 dB is the
+smallest drop from the mixture to the rest alone for any other voice not louder than the owner. Run 51147826301 API 30: end PASS (6220 ms, kept
+0–4500) — the text failure there is §113.
 Tests: `Policy23223Test.ownerTrack*`; CI check «§109 lock ON: owner command with another voice talking on …» (API 30/34).
 
 ## 110. Two texts of the same audio agree when they carry the same command, whatever script the app name is in — `SttAgree.agrees`
@@ -831,3 +837,16 @@ drained by stop(). Rule: the written stream is padded with silence up to the tra
 line's own frames. Expected: «جانم؟» finished ≈ 0.9–1.1 s. Tests: `Policy23223Test.shortClipStart`.
 Not changed (evidence too thin): the STT primary model. Phone: 3.1-flash-lite unanswered at the 4.0/4.2 s hedge twice, 3.5-flash-lite answered
 in 0.84 s once; `SttLatency.order` swaps the primary after ≥ 3 samples of each with a 20 % margin, which this phone did not have yet.
+
+## 113. Other voices in the capture ⇒ the STT prompt carries no previous turns — `ActionSafety.contextFor(…, otherVoices)`
+2.32.24 (vc114). Run 51147826301 API 30, attempt 1 and 2 (58b9d46): §109 ended the capture right (kept 0–4500 ms), but the cloud STT
+(gemini-3.5-flash-lite, confidence 0.44 / 0.36) wrote the OTHER voice («روزهای سال تحویل…», «…برنامه‌سفر آخر…») and §102 asked again. The other
+voice's sentence («امروز می‌خواستم درباره برنامه سفر آخر هفته…») had been transcribed in the two speech_flat turns just before, so it was in the
+prompt's recent turns (`turns=6`): the context primed the model toward the room, not the owner. Rule, one decision point: when §109 cut the
+capture to the owner's part (`AudioCapture.Result.otherVoices`), `contextFor` returns no previous turns; the vocabulary (the owner's names and
+apps) and the pending question (Velora's own words) stay. Velora's own voice in the clip (`contaminated`) keeps its stricter rule (no turns, no
+recent songs, no pending question). Log: «[stt] other voices in the clip (§109 cut) → context without previous turns (§113 …)».
+Not proven: that STT on a −9 dB two-speaker mixture always picks the owner without the priming (the 51133203104 run got «ساعت چنده؟» from
+8.5 s of it with 3.1-flash-lite). If the CI check still fails on text with this log line present, the clip itself is the limit (owner decision:
+judge §109 on the end and «never a wrong action», or start the other voice after the owner's command).
+Tests: `Policy23224Test.contextForOtherVoices`.

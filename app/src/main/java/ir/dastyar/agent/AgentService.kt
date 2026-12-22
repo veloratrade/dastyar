@@ -826,7 +826,7 @@ class AgentService : AccessibilityService() {
                                 "the same WAV goes to the §102 second opinion and the script re-ask of this turn\n") } catch (_: Throwable) {}
                         }
                         val cloud = async { try { Result.success(if (verifyWake) gemini.transcribe(AudioCapture.wavForStt(heard.pcm), wake)
-                            else sttInContext(heard.pcm, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
+                            else sttInContext(heard.pcm, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial, otherVoices = heard.otherVoices)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
                         val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
                         // ۲.۳۲.۱۹ §100 (CloudWins، جای «لغو ابری» §95): رونویسی ابری هرگز برای متن زنده یا روی گوشی لغو نمی‌شود؛ ابری موفق ⇒ متن ابری
                         // (اگر با متن زنده فرق داشت هم ابری). فقط اگر ابری شکست خورد، متن نهایی، امن و نه کوتاه جایگزین می‌شود. درستی پیش از سرعت.
@@ -2429,13 +2429,14 @@ class AgentService : AccessibilityService() {
         return v
     }
 
-    private suspend fun sttInContext(pcm: ByteArray, wake: String?, pendingQuestion: String?, contaminated: Boolean = false): String {
+    private suspend fun sttInContext(pcm: ByteArray, wake: String?, pendingQuestion: String?, contaminated: Boolean = false, otherVoices: Boolean = false): String {
         val turns0 = try { DastyarApp.app.chat.messages.takeLast(SttContext.MAX_TURNS).map { SttContext.Turn(if (it.role == "user") "user" else "assistant", it.text) } } catch (_: Throwable) { emptyList() }
         // واژه‌نامه (مخاطب‌ها، اپ‌ها) با پرس‌وجوی ContentResolver/PackageManager: بیرون از رشته‌ی اصلی
         val vocab0 = kotlinx.coroutines.withContext(Dispatchers.IO) { sttVocabulary() }
         // ۲.۳۲.۶ (#۲): صدای آلوده (حرف روی صدای خود ولورا/آهنگش): بی آهنگ‌های اخیر و بی نوبت‌های قبلی (لاگ ۱۷:۱۹:۵۶ «آهنگ بذارم»)
         val songs = try { listOfNotNull(LocalPlayer.title.takeIf { it.isNotBlank() }) + LocalPlayer.recentTitles(15) } catch (_: Throwable) { emptyList() }
-        val (turns, vocab) = ActionSafety.contextFor(contaminated, turns0, vocab0, songs)
+        val (turns, vocab) = ActionSafety.contextFor(contaminated, turns0, vocab0, songs, otherVoices)
+        if (!contaminated && otherVoices && turns0.isNotEmpty()) AudioDiag.log("stt", "other voices in the clip (§109 cut) → context without previous turns (§113, turns ${turns0.size}→0)")
         if (contaminated) AudioDiag.log("stt", "contaminated clip → context without recent songs/turns (vocab ${vocab0.size}→${vocab.size}, turns ${turns0.size}→0)")
         val req = SttContext.Request(turns, if (contaminated) null else pendingQuestion, vocab, wake)
         lastVocab = req.vocabulary

@@ -40,6 +40,8 @@ object AudioCapture {
         @Volatile var heardMsAtBarge: Long = -1L
         /** ۲.۳۲.۲: میلی‌ثانیه‌های اولِ این صدا که پخش‌کننده‌ی ولورا هنوز صدا داشت (برای سنجش صدای صاحب گوشی کنار گذاشته می‌شود؛ ClipAudit) */
         @Volatile var ownAudioMs: Long = 0L
+        /** 2.32.24 §113: §109 cut this capture to the owner's part — other voices were in it (the kept part can still hold them under the owner) */
+        @Volatile var otherVoices: Boolean = false
         /** ۲.۳۲.۲: سکوت پایانی که ضبط برای تشخیص پایان حرف منتظر ماند (StageTiming) */
         @Volatile var endSilenceMs: Long = 0L
         /** ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط شنیدنی بود */
@@ -430,6 +432,7 @@ object AudioCapture {
         Attempt(if (!speaking || pcmOut.size < RATE / 2) null else Result(pcmOut, voicedMs, snr, erle, rawSnr).also {
             it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
             it.background = background
+            it.otherVoices = ownerKeep != null
             if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")
         }, false)
     }

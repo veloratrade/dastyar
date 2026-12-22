@@ -139,11 +139,20 @@ object ActionSafety {
         return if (WakeMatcher.tokens(t).size <= 5) "$t؟" else "درست شنیدم؟ «${t.take(60)}»"
     }
 
-    /** واژه‌نامه/نوبت‌ها برای رونویسی با زمینه: صدای آلوده بی آهنگ‌ها و بی نوبت‌های قبلی (صدای ولورا در آن است) */
-    fun contextFor(contaminated: Boolean, turns: List<SttContext.Turn>, vocab: List<String>, songs: Collection<String>): Pair<List<SttContext.Turn>, List<String>> {
-        if (!contaminated) return turns to vocab
-        val s = songs.map { it.trim().lowercase() }.toSet()
-        return emptyList<SttContext.Turn>() to vocab.filter { it.trim().lowercase() !in s }
+    /**
+     * واژه‌نامه/نوبت‌ها برای رونویسی با زمینه: صدای آلوده بی آهنگ‌ها و بی نوبت‌های قبلی (صدای ولورا در آن است).
+     * 2.32.24 §113: [otherVoices] (§109 found other speakers in this capture) ⇒ no previous turns either: a prompt holding earlier sentences
+     * makes the model write the OTHER voice when it says something close to them (run 51147826301 API 30, twice: the other voice's
+     * «برنامه سفر آخر هفته» was in the last turns, cloud 0.44/0.36 wrote it instead of the owner's «ساعت چنده؟»). Vocabulary stays (names
+     * and apps are the owner's), and so does the pending question (the caller's: Velora's own words, not the room's).
+     */
+    fun contextFor(contaminated: Boolean, turns: List<SttContext.Turn>, vocab: List<String>, songs: Collection<String>, otherVoices: Boolean = false): Pair<List<SttContext.Turn>, List<String>> {
+        if (contaminated) {
+            val s = songs.map { it.trim().lowercase() }.toSet()
+            return emptyList<SttContext.Turn>() to vocab.filter { it.trim().lowercase() !in s }
+        }
+        if (otherVoices) return emptyList<SttContext.Turn>() to vocab
+        return turns to vocab
     }
 }
 
