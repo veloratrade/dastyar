@@ -9,8 +9,12 @@ class Policy23223Test {
     private val W = WakeMatcher.DEFAULT_PHRASE  // never a literal assistant name
     private val ACC = 0.45; private val REJ = 0.33  // the phone profile's bars (diag: accept=0.45 reject=0.33)
 
+    /** owner windows at level [LOUD], the rest at [QUIET] (−9.5 dB, as the CI clip's other voice) unless [level] is given */
+    private val LOUD = 2400.0; private val QUIET = 800.0
     private fun marks(startEndMs: Long, vararg scores: Double): List<OwnerTrack.Mark> =
-        scores.mapIndexed { i, s -> OwnerTrack.Mark(startEndMs + i * OwnerTrack.HOP_MS, s, OwnerTrack.classify(s, ACC, REJ)!!) }
+        scores.mapIndexed { i, s -> OwnerTrack.Mark(startEndMs + i * OwnerTrack.HOP_MS, s, OwnerTrack.classify(s, ACC, REJ)!!, if (s >= ACC) LOUD else QUIET) }
+    private fun leveled(vararg w: Triple<Long, Double, Double>): List<OwnerTrack.Mark> =
+        w.map { (t, s, l) -> OwnerTrack.Mark(t, s, OwnerTrack.classify(s, ACC, REJ)!!, l) }
 
     /** §109: one window → OWNER / UNSURE / ABSENT */
     @Test fun ownerTrackClassify() {
@@ -51,7 +55,15 @@ class Policy23223Test {
             R("session 2: owner heard, others now, only 1 absent → keep listening (never «background»)", marks(1500, 0.50, 0.47, 0.40, 0.11), true, C),
             // synthetic evidence track.py g=0.35: owner command ends 3.91 s, windows end 1.8 … 5.3 s
             R("synthetic command + other voice −9 dB", listOf(1800 to 0.61, 2300 to 0.64, 2800 to 0.50, 3300 to 0.54, 3800 to 0.65, 4300 to 0.65, 4800 to 0.26, 5300 to 0.16, 5800 to 0.16)
-                .map { (t, s) -> OwnerTrack.Mark(t.toLong(), s, OwnerTrack.classify(s, ACC, REJ)!!) }, false, E, 0, 4300),
+                .map { (t, s) -> OwnerTrack.Mark(t.toLong(), s, OwnerTrack.classify(s, ACC, REJ)!!, if (s >= ACC) LOUD else QUIET) }, false, E, 0, 4300),
+            // run 51118257801 API 34: owner still speaking (level unchanged) while the mixed windows scored «absent» → never cut (2.32.23 first push cut at 1.5 s)
+            R("API 34 replay: absent scores but the owner's level → keep listening", leveled(Triple(1500L, 0.53, 2400.0), Triple(2000L, 0.18, 2300.0), Triple(2500L, 0.15, 2500.0), Triple(3000L, 0.10, 2350.0)), false, C),
+            R("API 34 replay, then the level falls → owner ended, cut after the last loud window", leveled(Triple(1500L, 0.53, 2400.0), Triple(2000L, 0.18, 2300.0), Triple(2500L, 0.15, 2500.0), Triple(3000L, 0.10, 2350.0), Triple(3500L, 0.12, 1100.0)), false, E, 0, 3000),
+            // run 51118257801 API 30 (PASS): 2500:0.30A 3000:0.29A 3500:0.15A 4000:0.50O 4500:0.48O 5000:0.28A 5500:0.25A 6000:0.27A
+            R("API 30 replay", leveled(Triple(2500L, 0.30, 2300.0), Triple(3000L, 0.29, 2400.0), Triple(3500L, 0.15, 2300.0), Triple(4000L, 0.50, 2400.0), Triple(4500L, 0.48, 2200.0),
+                Triple(5000L, 0.28, 1500.0), Triple(5500L, 0.25, 1000.0), Triple(6000L, 0.27, 800.0)), false, E, 0, 5000),
+            R("levels unknown → never cut on a guess", leveled(Triple(1500L, 0.55, Double.NaN), Triple(2000L, 0.10, Double.NaN), Triple(2500L, 0.10, Double.NaN), Triple(3000L, 0.10, Double.NaN)), false, C),
+            R("level only −5 dB (other voice as loud as −5 dB) → keep listening", leveled(Triple(1500L, 0.55, 2400.0), Triple(2000L, 0.10, 1400.0), Triple(2500L, 0.10, 1400.0), Triple(3000L, 0.10, 1400.0)), false, C),
             R("music, level background, never the owner", marks(1500, 0.15, 0.16, 0.14, 0.17, 0.13), true, B),
             R("مداحی with one unsure window", marks(1500, 0.21, 0.36, 0.30, 0.25, 0.20), true, B),
             R("same windows without the §83 level → keep listening", marks(1500, 0.21, 0.36, 0.30, 0.25, 0.20), false, C),
@@ -68,6 +80,24 @@ class Policy23223Test {
             assertEquals(it.name, it.want, d.d)
             if (it.want == E) { assertEquals(it.name + " (from)", it.from, d.keepFromMs); assertEquals(it.name + " (to)", it.to, d.keepToMs) }
         }
+    }
+
+    /** §109: window level (p75 of 20 ms frame RMS) and the owner-level drop */
+    @Test fun ownerTrackLevel() {
+        val tone = ShortArray(24000) { (1000 * Math.sin(it * 0.3)).toInt().toShort() }   // RMS ≈ 707
+        val half = ShortArray(24000) { if (it < 12000) 0 else (1000 * Math.sin(it * 0.3)).toInt().toShort() }
+        assertEquals("steady tone", 707.0, OwnerTrack.level(tone), 15.0)
+        assertEquals("p75 of half silence, half tone", 707.0, OwnerTrack.level(half), 15.0)
+        assertEquals("silence", 0.0, OwnerTrack.level(ShortArray(24000)), 0.0)
+        assertEquals("too short", true, OwnerTrack.level(ShortArray(100)).isNaN())
+        data class R(val name: String, val m: List<OwnerTrack.Mark>, val want: Boolean)
+        listOf(
+            R("−9.5 dB below the owner", marks(1500, 0.5, 0.2), true),
+            R("exactly half", leveled(Triple(1500L, 0.5, 2000.0), Triple(2000L, 0.2, 1000.0)), true),
+            R("just above half", leveled(Triple(1500L, 0.5, 2000.0), Triple(2000L, 0.2, 1001.0)), false),
+            R("median of the owner windows", leveled(Triple(1500L, 0.5, 4000.0), Triple(2000L, 0.6, 2000.0), Triple(2500L, 0.6, 1000.0), Triple(3000L, 0.2, 1000.0)), true),
+            R("no owner window", marks(1500, 0.2, 0.2), false),
+        ).forEach { assertEquals(it.name, it.want, OwnerTrack.levelDropped(it.m)) }
     }
 
     /** §110: agreement of two texts of the same audio */

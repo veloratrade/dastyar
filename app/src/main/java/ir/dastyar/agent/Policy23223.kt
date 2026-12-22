@@ -16,9 +16,10 @@ package ir.dastyar.agent
  *
  * Rule (lock ON, CAM++ only; lock OFF unchanged): while capturing, the last [SEG_MS] of audio is scored against the enrolled profile every
  * [HOP_MS] (whole window, as §90). A window is OWNER (≥ accept), ABSENT (< reject: the owner is not speaking in it) or UNSURE. [decide]:
- *  - the owner was heard in this capture (≥ 1 OWNER window) and the last [GONE_WINDOWS] windows are ABSENT ⇒ OWNER_ENDED: the capture ends
- *    and only the audio up to the end of the last non-ABSENT window (plus, when ABSENT windows came before the owner, from the start of the
- *    first non-ABSENT window) goes on to STT and the voice check;
+ *  - the owner was heard in this capture (≥ 1 OWNER window), the last [GONE_WINDOWS] windows are ABSENT and the newest window is quiet
+ *    against the owner's own level ([levelDropped], 2.32.23 after run 51118257801) ⇒ OWNER_ENDED: the capture ends
+ *    and only the audio up to the end of the last kept window (not ABSENT, or as loud as the owner) — and, when ≥ 3 ABSENT quiet windows came
+ *    before the owner, from the start of the first kept window — goes on to STT and the voice check;
  *  - the level says «maybe background» (§83), the owner was never heard, no window in the last [BackgroundAudio.WINDOW_MS] is OWNER and the
  *    ABSENT ones outnumber the UNSURE ones (at least 2) ⇒ BACKGROUND (the §83 line, as before);
  *  - otherwise CONTINUE (UNSURE never closes anything; an owner window is never «other»).
@@ -35,12 +36,43 @@ object OwnerTrack {
     const val GONE_WINDOWS = 3
     /** BACKGROUND needs at least this many ABSENT windows in the last 3 s */
     const val BG_MIN_ABSENT = 2
+    /**
+     * OWNER_ENDED also needs the LEVEL to say the owner stopped: the newest window's level ≤ [LEVEL_FRAC] × the owner's level (median of the
+     * OWNER windows' levels). Run 51118257801 API 34: the owner's command mixed with the other voice scored 0.18/0.15/0.10 («absent») WHILE the
+     * owner was speaking (the capture was cut at 1.5 s, STT «لوفت‌هانس رو برام...»); API 30 also scored 0.30/0.29/0.15 there. A voice score
+     * of a mixture cannot say «the owner is silent»; the owner's own loudness can. CI clip: owner windows −22.2…−22.9 dBFS (p75 of 20 ms
+     * frames), other voice alone −29…−31 dBFS ⇒ −6 dB.
+     */
+    const val LEVEL_FRAC = 0.5
 
     enum class Seg { OWNER, UNSURE, ABSENT }
     enum class D { CONTINUE, OWNER_ENDED, BACKGROUND }
 
-    /** one scored window: it ends [endMs] after the start of the captured audio */
-    data class Mark(val endMs: Long, val score: Double, val seg: Seg)
+    /** one scored window: it ends [endMs] after the start of the captured audio; [level] = p75 of its 20 ms frame RMS ([level]) */
+    data class Mark(val endMs: Long, val score: Double, val seg: Seg, val level: Double = Double.NaN)
+
+    /** p75 of the 20 ms frame RMS of a 16 kHz window */
+    fun level(pcm: ShortArray): Double {
+        val n = pcm.size / 320
+        if (n == 0) return Double.NaN
+        val r = DoubleArray(n) { f -> var e = 0.0; for (i in 0 until 320) { val v = pcm[f * 320 + i].toDouble(); e += v * v }; Math.sqrt(e / 320) }
+        r.sort()
+        return r[((n * 3) / 4).coerceAtMost(n - 1)]
+    }
+
+    /** the owner's level: median level of the OWNER windows (NaN = none known) */
+    fun ownerLevel(marks: List<Mark>): Double {
+        val own = marks.filter { it.seg == Seg.OWNER && !it.level.isNaN() }.map { it.level }.sorted()
+        return if (own.isEmpty()) Double.NaN else own[own.size / 2]
+    }
+
+    /** the newest window is quiet against the owner's own level (unknown levels ⇒ false: never cut on a guess) */
+    fun levelDropped(marks: List<Mark>): Boolean {
+        val own = ownerLevel(marks)
+        val last = marks.lastOrNull()?.level ?: Double.NaN
+        if (own.isNaN() || last.isNaN()) return false
+        return last <= LEVEL_FRAC * own
+    }
 
     /** [keepFromMs]/[keepToMs]: the part of the capture that goes on (OWNER_ENDED only) */
     data class Decision(val d: D, val keepFromMs: Long = 0L, val keepToMs: Long = -1L, val why: String = "")
@@ -63,13 +95,19 @@ object OwnerTrack {
         val heard = marks.any { it.seg == Seg.OWNER }
         var trailing = 0
         for (i in marks.indices.reversed()) { if (marks[i].seg == Seg.ABSENT) trailing++ else break }
-        if (heard && trailing >= GONE_WINDOWS) {
+        if (heard && trailing >= GONE_WINDOWS && levelDropped(marks)) {
             val lastPresent = marks[marks.size - 1 - trailing]
-            val firstPresentIdx = marks.indexOfFirst { it.seg != Seg.ABSENT }
-            // ABSENT windows before the owner started (others talking first): start from the first non-ABSENT window
-            val from = if (firstPresentIdx >= GONE_WINDOWS) (marks[firstPresentIdx].endMs - SEG_MS).coerceAtLeast(0L) else 0L
-            return Decision(D.OWNER_ENDED, from, lastPresent.endMs,
-                "owner heard (best ${f2(marks.maxOf { it.score })}), then $trailing windows without the owner (last ${f2(marks.last().score)})")
+            // a window is kept when the voice does not exclude the owner OR its level is the owner's (a mixed window can score «absent»
+            // while the owner speaks — run 51118257801): the cut never removes loud audio
+            val bar = LEVEL_FRAC * ownerLevel(marks)
+            fun keep(m: Mark) = m.seg != Seg.ABSENT || m.level.isNaN() || m.level > bar
+            val lastKept = marks.indexOfLast { keep(it) }
+            val firstKept = marks.indexOfFirst { keep(it) }
+            val to = maxOf(lastPresent.endMs, if (lastKept >= 0) marks[lastKept].endMs else 0L)
+            // ABSENT and quiet windows before the owner started (others talking first): start from the first kept window
+            val from = if (firstKept >= GONE_WINDOWS) (marks[firstKept].endMs - SEG_MS).coerceAtLeast(0L) else 0L
+            return Decision(D.OWNER_ENDED, from, to,
+                "owner heard (best ${f2(marks.maxOf { it.score })}), then $trailing windows without the owner (last ${f2(marks.last().score)}) and the level fell to ${db(marks.last().level)} (owner ${db(ownerLevel(marks))})")
         }
         if (levelBackground && !heard) {
             val lastEnd = marks.last().endMs
@@ -83,9 +121,11 @@ object OwnerTrack {
     }
 
     /** short log text of the windows (newest last) */
-    fun trail(marks: List<Mark>, n: Int = 8): String = marks.takeLast(n).joinToString(" ") { "${it.endMs}:${f2(it.score)}${it.seg.name.first()}" }
+    fun trail(marks: List<Mark>, n: Int = 10): String = marks.takeLast(n).joinToString(" ") { "${it.endMs}:${f2(it.score)}${it.seg.name.first()}/${db(it.level)}" }
 
     private fun f2(x: Double) = if (x.isNaN()) "—" else "%.2f".format(java.util.Locale.US, x)
+    /** dBFS of a 16-bit RMS */
+    private fun db(x: Double) = if (x.isNaN() || x <= 0) "—" else "%.0f".format(java.util.Locale.US, 20 * Math.log10(x / 32768.0))
 }
 
 // ───────────────────────────────── §110 two independent texts with the same command agree, whatever script the app name is in

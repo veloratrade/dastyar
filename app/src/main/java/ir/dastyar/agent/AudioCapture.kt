@@ -338,7 +338,7 @@ object AudioCapture {
                             trackBusy.set(true)
                             Thread {
                                 val sc = try { track.score(win) } catch (_: Throwable) { Double.NaN }
-                                OwnerTrack.classify(sc, track.accept, track.reject)?.let { markQueue.add(OwnerTrack.Mark(endMs, sc, it)) }
+                                OwnerTrack.classify(sc, track.accept, track.reject)?.let { markQueue.add(OwnerTrack.Mark(endMs, sc, it, OwnerTrack.level(win))) }
                                 trackBusy.set(false)
                             }.apply { name = "owner-track" }.start()
                         }
@@ -418,7 +418,7 @@ object AudioCapture {
         AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
             "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
         val endWait = if (endReason == "silence") silenceMs.coerceAtLeast(eos?.silenceMs?.toLong() ?: 0L) else 0L
-        if (track != null && ownerKeep == null && marks.isNotEmpty()) AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+        if (track != null && ownerKeep == null && !background && marks.isNotEmpty()) AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
         // §109: فقط بخش صاحب گوشی (پایان آخرین پنجره‌ای که بی صاحب گوشی نبود) به رونویسی و سنجش صدا می‌رود
         val pcmAll = out.toByteArray()
         val pcmOut = ownerKeep?.let { (a, z) ->
