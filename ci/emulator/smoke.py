@@ -1818,9 +1818,19 @@ def phase_audio():
             # run 50882550865 API 30 sample #2: the harness waited 3 s for «enroll capture» (logged only when a capture ENDS) + 1.2 s, so the
             # clip started ≈ 4 s into a 5 s window → «state=NO_SPEECH voiced=0ms». The AudioRecord opens right after the tap.
             time.sleep(0.6)
-            play(f"enroll{(done % 8) + 1}_owner")
-            h = wait_diag(pos, r"enroll sample #\d+: |too short|inconsistent|profile|enrolled", 60)
+            # 2.32.22 (run 51079657034 API 34): the stream stays armed only until the recording ENDS. Before, it stayed armed until a result
+            # line that a NO_SPEECH recording never logs (60 s timeout): 3239 packets (65 s) went into a closed recording on the persistent
+            # virtio-snd stream, the pacer then fell behind 11× (backpressure) and every later recording heard stale audio — 12 × NO_SPEECH,
+            # later turns flagged replay=DUPLICATE (0.93–0.97). Same rule as audio_turn: close at «capture end», never feed a closed capture.
+            clip = f"enroll{(done % 8) + 1}_owner"
+            play(clip, block=False)
+            ce = wait_diag(pos, r"enroll capture .*state=", speech_end_s(clip)[1] + 15)
             mic_close()  # one stream per recording (see mic_close)
+            h = None
+            if ce and "state=NO_SPEECH" not in ce[1]:
+                h = wait_diag(pos, r"enroll sample #\d+: |too short|inconsistent|profile|enrolled", 20)
+            elif ce:
+                log("enroll recording heard no speech:", ce[1][:160])
             if h and re.search(r"enroll sample #\d+: ", h[1]):
                 done += 1
             time.sleep(1.5)

@@ -57,3 +57,13 @@ Fixes (commit after 9df42c2):
 - Version: stays **2.32.22 (vc112)** — no vc112 APK was ever distributed (only 1-day untested CI artifacts); the first tested vc112 APK will be the
   one from the commit where 30/34/35 are green.
 - Not ours (left): «SDK XML version 4» (runner SDK tools), node «Buffer() is deprecated» (reactivecircus action), Java native-access (sdkmanager).
+
+### Run 51079657034 API 34 (finished after the push of 796ff51) — ❌ echo, enroll 2/8, wake
+- **Enroll (root cause, harness):** recording 1 ended NO_SPEECH (the clip started after the CAM++ download line, the 5 s window passed before it
+  arrived). The harness then kept the persistent virtio-snd stream armed until a result line that a NO_SPEECH recording never logs (60 s timeout):
+  3239 packets = 65 s fed into a closed recording; from there the pacer fell behind every recording (resets 1→11 = backpressure), 12 recordings
+  NO_SPEECH, later turns flagged `replay=DUPLICATE 0.93–0.97` (the same stale audio again) and the wake drain ended on a stale «name in guess»
+  final after 45 s. Fix: the enroll loop plays non-blocking and disarms at «enroll capture … state=» (any state), like audio_turn.
+- **§91 echo (hypothesis, not fixed):** barge-in confirmed on the loopback with `aligned=false ERLE=0.0dB` (one HAL insert in the window, so not the
+  inserts). The prior PASS (51065926601) also logged `aligned=false`; only the VAD outcome differed. Suspected: loopback lag = injection lag on the
+  persistent stream. Watched in the next run; no SKIP rule added (that would be an owner decision).
