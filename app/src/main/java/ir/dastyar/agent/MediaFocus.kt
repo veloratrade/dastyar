@@ -84,7 +84,7 @@ object MediaFocus {
         val r = hold(ctx)
         val w = FocusWait()
         var v: FocusWait.Verdict
-        var last = first
+        var last: Obs  // assigned on every pass of the do-while (2.32.22 build warning: a `= first` initializer was redundant)
         do {
             kotlinx.coroutines.delay(PreCaptureFocus.POLL_MS)
             last = observe(ctx)

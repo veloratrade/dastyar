@@ -40,3 +40,20 @@ remainder and delivered it to the NEXT AudioRecord (the wake listener). Same pat
 Other log fixes: actions moved off Node 20 (checkout@v5, setup-java@v5, upload-artifact@v6, download-artifact@v7 — every job warned
 «Node.js 20 is deprecated»); `hal_buffer.sh` waits for adbd before its final check. Kotlin warning introduced in 2.32.22 (`MediaFocus.kt:87`
 redundant initializer of `last`) left for the next version bump (cosmetic; an app change needs a new version).
+
+### Run 51079657034 (commit 9df42c2) — API 35 ✅ (audio SKIP), API 30 ❌ 2 FAIL, API 34 (see log below)
+| check | evidence | root cause |
+|---|---|---|
+| API 30 speech_flat_lock0 «no [stt] path=… text= line» | capture end 726.316; 1st STT no answer in 3250 ms → 2nd request at 730.085 (+3.77 s); harness read the log at +9 s | harness: fixed 9 s window < app deadline `SttPolicy.deadlineMs(25620)` = 15 s (introduced by the non-blocking play of 9df42c2, which removed the clip-length wait) |
+| API 30 wake «not detected» | listener «listening» 197.619; drain ended on the first «no result» final 232.923; clip ≈ 233.3; Vosk name start 48.99 s ⇒ name reached the listener at 246.6 (lag 12.3 s); HIT 249.430 (2.8 s after the name; cloud text «ولورا ساعت چنده؟», reply given) | harness delivery lag: run 51065926601 (PASS) lag 4.4 s with a 12 s-old stream, here 12.3 s with a 35.9 s-old stream (≈ 1/3 of the age both times). The app was right and fast once the name arrived. Mechanism of the lag inside the emulator/gRPC: hypothesis |
+
+Fixes (commit after 9df42c2):
+- `ci/emulator/turn_wait.py` (new, `--selftest` 22 rows, run in job wake_fixture): `reply_wait_cap_s` = 2 × deadline (read from `OnDeviceStt.kt`) + 4 s + 10 s;
+  `TURN_DONE_RE`; `wake_delivery` (delivery lag vs app time). `audio_turn` waits for the turn's end line instead of 9 s; the wake check uses the same cap.
+- Wake on API 30 (one stream per capture): fresh stream on the listener's AudioRecord after the drain; PASS rule unchanged (HIT ≤ 10 s after clip
+  start), a later HIT is waited for ≤ 30 s only to report the split.
+- App: `MediaFocus.kt:87` redundant initializer removed (`var last: Obs`); **§108 dead-source expiry** (owner-approved, see policy-rules.md).
+- Workflow: emulator `-no-metrics` (the emulator printed «WARNING - ACTION REQUIRED … will turn into a one-time blocking prompt»).
+- Version: stays **2.32.22 (vc112)** — no vc112 APK was ever distributed (only 1-day untested CI artifacts); the first tested vc112 APK will be the
+  one from the commit where 30/34/35 are green.
+- Not ours (left): «SDK XML version 4» (runner SDK tools), node «Buffer() is deprecated» (reactivecircus action), Java native-access (sdkmanager).

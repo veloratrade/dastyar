@@ -1,12 +1,14 @@
 # Velora — next steps (handoff, 2026-12-21)
 
 **Latest: 2.32.22 (vc112) on PR #48 — start with `docs/HANDOFF-2.32.22.md`** (wake fixture rebuilt + cloud-STT pre-check, stt_ab on API 30 only,
-§106/§107 diagnostic logs). Earlier: **2.32.21 (vc111) — `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
+§106/§107 diagnostic logs, §108 dead-source expiry). Earlier: **2.32.21 (vc111) — `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
 2.32.21 correction: API 34 and 35 both run HAL multiplier 2; the «half buffer» claim was false.)
 
 ## Next (2.32.22)
-- Read the §106/§107 lines of the next API 30 echo / lock-ON FAIL: which playback config tripped «other playback», and whether the dead-source
-  memory put VOICE_COMMUNICATION first. Owner decision pending: should a source demoted for 1 s of digital zeros stay demoted for the process life?
+- §108 (owner-approved 2026-12-22): dead-source marks expire after 5 min (`DeadSourceExpiry`). Check the `[mic] dead-source mark expired (§108)`
+  lines and that §107 returns to «as chosen» in later checks. Device test: after another app held the mic, Velora's normal source returns within 5 min.
+- Harness: `turn_wait.py` (reply wait capped above SttPolicy.deadlineMs, wake delivery-lag evidence); API 30 wake clip on a fresh stream.
+- Read the §106/§107 lines of the next API 30 echo / lock-ON FAIL: which playback config tripped «other playback».
 - Wake fixture: `wake_fixture` job must be green before the wake text counts. APK only when 30/34/35 green on one commit.
 
 ## Next (2.32.21, round 2 — owner decisions A/B/C)

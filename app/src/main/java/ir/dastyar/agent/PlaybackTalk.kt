@@ -64,14 +64,34 @@ object MicPolicy {
     /** جلوه‌های گوشی (NS/AGC) در حلقه‌ی بیدارباش فقط روی VOICE_COMMUNICATION */
     fun wakeEffects(src: Int): Boolean = src == VOICE_COMMUNICATION
 
-    private val dead = LinkedHashSet<Int>()
-    /** منبعی که روی این گوشی فقط صفر داد ته صف می‌رود (تا منبع سالمی پیدا شود) */
-    @Synchronized fun markDead(src: Int) { dead.add(src) }
+    /** منبع → لحظه‌ی آخرین علامت «مرده» (ساعت [clock]، میلی‌ثانیه) */
+    private val dead = LinkedHashMap<Int, Long>()
+    /** ۲.۳۲.۲۲ §108: ساعت یکنوا (بعد از بوت، با خواب) — در تست جایگزین می‌شود */
+    @Volatile var clock: () -> Long = { android.os.SystemClock.elapsedRealtime() }
+    /** ۲.۳۲.۲۲ §108: خط لاگ انقضا — پیش‌فرض AudioDiag؛ در تست جایگزین می‌شود */
+    @Volatile var expiryLog: (String) -> Unit = { m -> try { AudioDiag.log("mic", m) } catch (_: Throwable) {} }
+
+    /** منبعی که روی این گوشی فقط صفر داد ته صف می‌رود (تا منبع سالمی پیدا شود); علامت دوباره = زمانش تازه می‌شود */
+    @Synchronized fun markDead(src: Int) { dead.remove(src); dead[src] = clock() }
     @Synchronized fun markWorking(src: Int) { dead.remove(src) }
-    @Synchronized fun ordered(list: List<Int>): List<Int> = list.filter { it !in dead } + list.filter { it in dead }
+    @Synchronized fun ordered(list: List<Int>): List<Int> { val d = live(); return list.filter { it !in d } + list.filter { it in d } }
     @Synchronized fun resetMemory() = dead.clear()
-    /** ۲.۳۲.۲۲ §107: حافظه‌ی منبع مرده برای لاگ (فقط خواندن) */
-    @Synchronized fun deadList(): List<Int> = dead.toList()
+    /** ۲.۳۲.۲۲ §107: حافظه‌ی منبع مرده برای لاگ (فقط خواندن؛ علامت‌های منقضی اول برداشته می‌شوند) */
+    @Synchronized fun deadList(): List<Int> = live().toList()
+
+    /** §108: علامت‌های منقضی (DeadSourceExpiry.expired) برداشته و هر کدام یک خط لاگ می‌شوند؛ بقیه برمی‌گردند */
+    private fun live(): Set<Int> {
+        val now = clock()
+        val iter = dead.entries.iterator()
+        while (iter.hasNext()) {
+            val e = iter.next()
+            if (DeadSourceExpiry.expired(e.value, now)) {
+                iter.remove()
+                expiryLog(DeadSourceExpiry.line(name(e.key), now - e.value))
+            }
+        }
+        return dead.keys.toSet()
+    }
 
     fun name(src: Int): String = when (src) { VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"; VOICE_RECOGNITION -> "VOICE_RECOGNITION"; MIC -> "MIC"; else -> "src$src" }
 }

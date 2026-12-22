@@ -121,6 +121,8 @@ jobs:
       - name: Build the wake clip (name from WakeMatcher.DEFAULT_PHRASE + clips/manifest.json)
         run: |
           python3 ci/emulator/wake_clip.py --selftest
+          python3 ci/emulator/turn_wait.py --selftest
+          python3 ci/emulator/turn_wait.py
           mkdir -p wake-fixture
           python3 ci/emulator/wake_clip.py build wake-fixture/wake_cmd_owner.flac wake-fixture/wake_fixture.json
       - name: Cloud-STT pre-check of the clip (fails the fixture, never the app)
@@ -241,7 +243,7 @@ jobs:
           emulator-boot-timeout: 900
           # -grpc 8554 -grpc-use-token: audio forwarder (token read from the emulator's pid_*.ini); -allow-host-audio: the emulator
           # otherwise mutes microphone input
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none -allow-host-audio -grpc 8554 -grpc-use-token ${{ matrix.emu_extra }}
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -no-metrics -camera-back none -camera-front none -allow-host-audio -grpc 8554 -grpc-use-token ${{ matrix.emu_extra }}
           disable-animations: true
           script: bash ci/emulator/run.sh ${{ matrix.api }}
       - name: Upload screenshots + logcat (every run)

@@ -767,3 +767,25 @@ command render `clips/cmd_clock_owner.flac` (read right 30/30), name taken from 
 decision (`verdict`): ≥ 3 valid answers and ≥ 75 % contain the command keyword ⇒ usable; otherwise the FIXTURE job is red (FAIL = unreadable,
 UNVERIFIED = quota/5xx) and the app's wake text is SKIPped «fixture failed», never FAILed. `stt_ab.py` runs only on API 30, only after a wake-text
 miss, after the last app turn of the audio phase, paced 3 s/call.
+
+# 2.32.22 (vc112, same version — no vc112 APK has left CI) — §108 (owner decision of 2026-12-22)
+
+## 108. A dead-source mark expires after 5 minutes — `DeadSourceExpiry.expired`
+`MicPolicy.markDead(src)` (a source that delivered only digital zeros for 1 s: turn capture, wake loop, barge-in mic) now stores the time of the
+mark (`SystemClock.elapsedRealtime`); a repeated mark refreshes it, `markWorking` clears it as before. One decision point:
+`DeadSourceExpiry.expired(markedAt, now)` = `now − markedAt ≥ TTL_MS (300 000)` (or the clock went backwards). Expired marks are removed the next time
+the order is read (`MicPolicy.ordered` / `deadList`), each with one log line «[mic] dead-source mark expired (§108): <SOURCE> after Ns (ttl 300s) → back
+in its rule order, will be retried», so the source is tried again in the rule's position (§107 then logs «as chosen»).
+Why time and not a capture count: digital zeros are a transient device state (another app holding the mic with priority, a call, Android silencing
+a background capture, or on the emulator no injection stream), which ends with time, not with the number of our captures. The wake loop reopens its
+sources every few seconds after a capture error (run 51079657034 API 30: «capture error … → retry in 4s» repeatedly), so a count would re-test a truly
+dead source (1 s of silence each time) every few seconds; with time the cost is at most 1 s per 5 min. 5 min is longer than one conversation (no
+mid-conversation flip-flop) and far shorter than the process lifetime. Evidence: run 51079657034 API 30, marks made at t=176 s/178 s (captures with no
+injection stream) still reordered a turn at t=1653 s (§107 «reordered by the dead-source memory», VOICE_COMMUNICATION first with otherAudible=false).
+Tests: `DeadSourceExpiryTest` (tables: decision, order + log through `MicPolicy`, log line). No UI change.
+
+## Emulator CI timing rule (2.32.22 harness — not a behaviour rule): `ci/emulator/turn_wait.py`
+After «capture end» the harness waits for the app to finish the turn («[app] speak:» / «[turn] reply «» / «ended without any reply» / «[session] ended»)
+up to `reply_wait_cap_s` = 2 × `SttPolicy.deadlineMs(audio)` (read from the app source) + 4 s latin re-ask + 10 s reply margin — not a fixed 9 s.
+The wake clip on API 30 gets a fresh injection stream after the drain barrier; wake PASS still needs HIT ≤ 10 s after the clip start, and a later
+HIT is reported with `wake_delivery` (delivery lag vs app time). Table test: `turn_wait.py --selftest` (CI job wake_fixture).

@@ -49,6 +49,8 @@ KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 # 2.32.22: the assistant's name comes from the app's config (WakeMatcher.DEFAULT_PHRASE), never a literal in CI (owner rule)
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import wake_clip  # noqa: E402
+import turn_wait  # noqa: E402
+STT_FORMULA = turn_wait.app_formula()  # SttPolicy.deadlineMs read from the app source (raises if its form changed)
 WAKE_NAME = wake_clip.name_from_config(open(wake_clip.WAKE_KT, encoding="utf-8").read())
 FAKE_KEY = "AIzaSyCI-no-key-fake-0000000000000000"
 RESULTS = []
@@ -1406,7 +1408,19 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     mic_close()  # never let a stream outlive its capture (the app opens a follow-up AudioRecord after the reply)
     if after_end and h:
         after_end(pos, h[0])
-    time.sleep(9)  # reply / line
+    # 2.32.22: wait for the app to finish the turn («[app] speak:» / «[turn] reply «» / error) instead of a fixed 9 s. Run 51079657034 API 30
+    # speech_flat_lock0: the first STT request got no answer in 3250 ms, the second went out 3.77 s after capture end and the harness read
+    # the log at 9 s, inside the app's own deadline SttPolicy.deadlineMs(25620 ms) = 15 s. Cap = the app's worst case (turn_wait.py).
+    if h:
+        am = re.search(r"(\d+)ms audio", h[1])
+        cap_s = turn_wait.reply_wait_cap_s(int(am.group(1)) if am else 0, STT_FORMULA)
+        t_w = time.time()
+        done = wait_diag(pos, turn_wait.TURN_DONE_RE, cap_s, after=h[0])
+        log(f"{name}: turn {'finished' if done else 'NOT finished'} {time.time() - t_w:.1f}s after capture end (cap {cap_s:.0f}s)"
+            + (f": {done[1][:100]}" if done else ""))
+        time.sleep(3)  # her spoken answer reaches the speaker tap (never-silent evidence)
+    else:
+        time.sleep(9)
     rec.stop()
     mic_close()
     lines = diag_between(pos)
@@ -1657,15 +1671,24 @@ def phase_audio():
                 break
             time.sleep(0.7)
         log(f"wake: input drained in {time.time() - t_d:.1f}s (latest listener final: {fin[-1][1][:120] if fin else 'none'})")
+        # 2.32.22 (run 51079657034 API 30): the drain kept the listener's stream open 35.9 s before the clip and the name reached the listener
+        # 12.3 s after the clip start (Vosk word time + «listening»), vs 4.4 s after a 12 s-old stream in run 51065926601 — on this image the
+        # injection lag grows with the stream's age (≈ 1/3 of it in both runs). API 30 runs one stream per capture (PERSIST off), so the clip
+        # gets a NEW stream on the listener's AudioRecord (the old one and its backlog are dropped). Virtio-snd images keep their one stream.
+        if not PERSIST:
+            ensure_mic(fresh=True)
+        listen = [t for t, _ in all_of(diag(logcat_since(pos)), r"\[wake\] listening")]
         rec = Recorder(f"{OUT}/audio/{args.api}_wake")
         pos = logcat_pos()
-        d0 = play("wake_cmd_owner", fresh=False)  # same AudioRecord as the listener: keep its stream
-        hit = wait_diag(pos, r"\[wake\] HIT", 10)
+        d0 = play("wake_cmd_owner", fresh=False)  # the stream just opened (API 30) / the persistent one (virtio-snd)
+        # PASS rule unchanged: HIT ≤ 10 s after the clip start. A later HIT is still waited for (≤ 30 s) only to report where the time went.
+        hit = wait_diag(pos, r"\[wake\] HIT", 30)
         cap = wait_diag(pos, r"\[turn\] capture end:|\[wake\] command capture done", 25)
         # 2.32.22: wait for the app to finish the turn instead of a fixed 10 s. Run 51045586795 API 30: the harness ended the session 9.9 s
-        # after the cloud text while the §102 second opinion was still inside its own deadline (SttPolicy.deadlineMs(4000 ms) = 11 s)
-        # ⇒ «ended without any reply: stage=after-stt» was the harness, not the app. Cap: 11 s deadline + reply generation margin.
-        done = wait_diag(pos, r"\[turn\] reply «|\[session\] ended|ended without any reply", 30)
+        # after the cloud text while the §102 second opinion was still inside its own deadline ⇒ «ended without any reply: stage=after-stt»
+        # was the harness, not the app. Cap = the app's worst case for the captured audio (turn_wait.reply_wait_cap_s).
+        am = re.search(r"command capture done: (\d+)ms", cap[1]) if cap else None
+        done = wait_diag(pos, turn_wait.TURN_DONE_RE, turn_wait.reply_wait_cap_s(int(am.group(1)) if am else 0, STT_FORMULA))
         time.sleep(6 if done else 0)
         rec.stop()
         lines = diag_between(pos)
@@ -1678,8 +1701,14 @@ def phase_audio():
         late = [l for l in raw_w.splitlines() if LATE_RE in l and _ts(l) and d0 / 1000 - 0.1 <= _ts(l) <= t_end]
         LAST_TURN.clear()
         LAST_TURN.update({"hal_late_inserts": len(late), "late_first": late[0].strip()[:200] if late else ""})
-        assert hit, f"wake name «{WAKE_NAME}» (synthetic voice) not detected"
+        assert hit, f"wake name «{WAKE_NAME}» (synthetic voice) not detected (waited 30 s)"
         r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160], "hal_late_inserts": len(late)}
+        vs = re.search(r"vosk name start ([\d.]+)s", cap[1]) if cap else None
+        if vs and listen:
+            r["delivery"] = turn_wait.wake_delivery(d0 / 1000, wake_clip.LEAD_S, listen[-1], float(vs.group(1)), hit[0])
+        log("wake timing:", json.dumps(r.get("delivery") or {"delivery": "no «vosk name start» / «listening» line"}, ensure_ascii=False))
+        if r["hit_after_clip_start_ms"] > 10000:
+            raise AssertionError(f"wake HIT {r['hit_after_clip_start_ms']} ms after the clip start (> 10 s): {json.dumps(r.get('delivery'), ensure_ascii=False)}")
         r["stt_dump"] = stt_dump_pull("wake_cmd_owner")
         ab_args = r["stt_dump"].pop("ab_args", None) if isinstance(r.get("stt_dump"), dict) else None
         ab_out = r["stt_dump"].pop("ab_out", None) if isinstance(r.get("stt_dump"), dict) else None
