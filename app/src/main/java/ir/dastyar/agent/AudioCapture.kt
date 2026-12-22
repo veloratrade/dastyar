@@ -81,6 +81,9 @@ object AudioCapture {
      */
     @Volatile var backgroundProbe: ((ByteArray) -> Pair<BackgroundClose.Voice, String>)? = null
 
+    /** ۲.۳۲.۲۳ §109 (OwnerTrack): سنجش پنجره‌های کوتاه با صدای ثبت‌شده؛ null یا نتیجه‌ی null = قفل خاموش/CAM++ نیست ⇒ رفتار قبلی */
+    @Volatile var ownerScorer: (() -> OwnerTrack.Scorer?)? = null
+
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
 
@@ -194,6 +197,15 @@ object AudioCapture {
         var bgProbing = false; var bgProbeAt = 0L; var bgCleared = false; var bgLevelWhy = ""; var bgWhy = ""
         // ۲.۳۲.۱۹ §101 (BackgroundRecheck): سنجش «نامطمئن» (بین مرز رد و پذیرش) دوباره روی پنجره‌ی ۳ ثانیه‌ای تازه
         var bgChecks = 0; var bgNextAt = 0L
+        // ۲.۳۲.۲۳ §109 (OwnerTrack): با قفل روشن (CAM++) هر ۵۰۰ms آخرین ۱٫۵ ثانیه سنجیده می‌شود؛ صاحب گوشی شنیده شد و دیگر نیست ⇒ پایان ضبط
+        // (صداهای اطراف ضبط را باز نگه نمی‌دارند) و فقط بخش صاحب گوشی به رونویسی می‌رود. روی پخش خود ولورا خاموش (صدای آلوده، مثل §90).
+        val track = if (ownPlayingAtStart) null else try { ownerScorer?.invoke() } catch (_: Throwable) { null }
+        val marks = ArrayList<OwnerTrack.Mark>()
+        val markQueue = java.util.concurrent.ConcurrentLinkedQueue<OwnerTrack.Mark>()
+        val trackBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+        var trackAskedEnd = -1L
+        var ownerKeep: Pair<Long, Long>? = null
+        if (track != null) AudioDiag.log("turn", "owner track on (§109): ${OwnerTrack.SEG_MS}ms windows every ${OwnerTrack.HOP_MS}ms, accept=${"%.2f".format(java.util.Locale.US, track.accept)} reject=${"%.2f".format(java.util.Locale.US, track.reject)}")
         val buf = ShortArray(frame)
         // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود؛
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
@@ -314,7 +326,41 @@ object AudioCapture {
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
                     if (pausedThr == 0.0 && playbackEnd != null && playbackEnd.feed(rms, loudNow, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
-                    val bgLevel = pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && bg.feed(rms, gate.noise)
+                    if (track != null) {
+                        // §109: سطح «شاید پس‌زمینه» (§83) فقط ورودی تصمیم پنجره‌ها است؛ سنجش کل پنجره‌ی ۳ ثانیه‌ای (§90/§101) کنار می‌رود
+                        val levelBg = pausedThr == 0.0 && bg.feed(rms, gate.noise)
+                        val audioMs = out.size() / 32L
+                        if (OwnerTrack.due(audioMs, trackAskedEnd, trackBusy.get())) {
+                            trackAskedEnd = audioMs
+                            val all = out.toByteArray()
+                            val win = ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.SEG_MS * 32), all.size))
+                            val endMs = audioMs
+                            trackBusy.set(true)
+                            Thread {
+                                val sc = try { track.score(win) } catch (_: Throwable) { Double.NaN }
+                                OwnerTrack.classify(sc, track.accept, track.reject)?.let { markQueue.add(OwnerTrack.Mark(endMs, sc, it)) }
+                                trackBusy.set(false)
+                            }.apply { name = "owner-track" }.start()
+                        }
+                        var fresh = false
+                        while (true) { val m = markQueue.poll() ?: break; marks.add(m); fresh = true }
+                        if (fresh) {
+                            val td = OwnerTrack.decide(marks, levelBg)
+                            if (td.d == OwnerTrack.D.OWNER_ENDED) {
+                                ownerKeep = td.keepFromMs to td.keepToMs
+                                endReason = "owner finished (§109: ${td.why}; kept ${td.keepFromMs}–${td.keepToMs}ms)"
+                                AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+                                break
+                            }
+                            if (td.d == OwnerTrack.D.BACKGROUND) {
+                                bgWhy = "other (owner track §109: ${td.why})"
+                                background = true; endReason = "background audio (${bg.why()}; voice: $bgWhy)"
+                                AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+                                break
+                            }
+                        }
+                    }
+                    val bgLevel = track == null && pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && bg.feed(rms, gate.noise)
                     if (bgLevel && !bgProbing && elapsed >= bgNextAt) {
                         bgLevelWhy = bg.why()
                         val probe = backgroundProbe
@@ -372,7 +418,16 @@ object AudioCapture {
         AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
             "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
         val endWait = if (endReason == "silence") silenceMs.coerceAtLeast(eos?.silenceMs?.toLong() ?: 0L) else 0L
-        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr).also {
+        if (track != null && ownerKeep == null && marks.isNotEmpty()) AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+        // §109: فقط بخش صاحب گوشی (پایان آخرین پنجره‌ای که بی صاحب گوشی نبود) به رونویسی و سنجش صدا می‌رود
+        val pcmAll = out.toByteArray()
+        val pcmOut = ownerKeep?.let { (a, z) ->
+            val from = (a * 32).toInt().coerceIn(0, pcmAll.size) and 1.inv()
+            val to = (z * 32).toInt().coerceIn(from, pcmAll.size) and 1.inv()
+            pcmAll.copyOfRange(from, to)
+        } ?: pcmAll
+        if (ownerKeep != null) { voicedMs = minOf(voicedMs, pcmOut.size / 32L); AudioDiag.log("turn", "owner part only (§109): ${pcmAll.size / 32}ms → ${pcmOut.size / 32}ms to STT and the voice check") }
+        Attempt(if (!speaking || pcmOut.size < RATE / 2) null else Result(pcmOut, voicedMs, snr, erle, rawSnr).also {
             it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
             it.background = background
             if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")

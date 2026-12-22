@@ -35,7 +35,9 @@ class AgentService : AccessibilityService() {
     /** ۲.۲۷ (#10 #11 #12): صدای صاحب گوشی، سطوح قفل، ضد پخش دوباره */
     val security by lazy { VoiceSecurityHub(this).also { h -> h.onGuestEvent = { ev -> onGuestEvent(ev) }
         // ۲.۳۲.۱۷ §90 (BackgroundClose): ضبط با سطح «شاید پس‌زمینه» فقط با سنجش صدای همان پنجره بسته می‌شود
-        AudioCapture.backgroundProbe = { pcm -> h.backgroundProbe(pcm) } } }
+        AudioCapture.backgroundProbe = { pcm -> h.backgroundProbe(pcm) }
+        // ۲.۳۲.۲۳ §109 (OwnerTrack): با قفل صدای روشن (CAM++) پایان ضبط با صدای خود صاحب گوشی، نه با انرژی صداهای اطراف
+        AudioCapture.ownerScorer = { h.ownerScorer() } } }
     /** متن درخواست فعلی کاربر (برای تشخیص «موزیک خود گوشی» در برابر آنلاین) */
     @Volatile var currentRequest: String = ""
     private lateinit var runner: AgentRunner

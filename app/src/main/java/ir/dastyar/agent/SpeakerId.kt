@@ -457,6 +457,21 @@ class VoiceSecurityHub(private val ctx: Context) {
     }
 
     /**
+     * ۲.۳۲.۲۳ §109 (OwnerTrack): امتیاز صاحب گوشی برای پنجره‌های کوتاه پشت‌سرهم یک ضبط (کل پنجره، مثل §90). فقط با قفل روشن و موتور CAM++
+     * آماده؛ وگرنه null ⇒ رفتار ضبط همان قبلی (قفل خاموش دست نمی‌خورد).
+     */
+    fun ownerScorer(): OwnerTrack.Scorer? {
+        if (!lockOn()) return null
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (p.isEmpty || p.engine != SpkEngines.CAMPP || !SherpaSpeaker.libAvailable() || !SherpaSpeaker.isReady(ctx)) return null
+        val cal = SpeakerVerify.calibrate(p)
+        return OwnerTrack.Scorer(cal.accept, cal.reject) { s ->
+            val v = SherpaSpeaker.embedWhole(ctx, s).vector
+            if (v == null) Double.NaN else SpeakerVerify.score(v, p)
+        }
+    }
+
+    /**
      * لحظه‌ی شنیدن کلمه‌ی بیدارباش (پیش از بوق و گوی): true یعنی صدا آشکارا مال کس دیگری است → بی‌صدا نادیده.
      * روی رشته‌ی جدا صدا زده می‌شود (حلقه‌ی بیدارباش ادامه دارد).
      */
@@ -637,6 +652,27 @@ class VoiceSecurityHub(private val ctx: Context) {
                     mixed = halves.any { !it.isNaN() && it >= rej }
                     AudioDiag.log("owner-lock", "long rejected clip: halves ${halves.joinToString("/") { if (it.isNaN()) "—" else "%.2f".format(java.util.Locale.US, it) }} reject=${"%.2f".format(java.util.Locale.US, rej)} → ${if (mixed) "mixed (not 'clearly other')" else "consistent"}")
                 }
+            }
+            // ۲.۳۲.۲۳ §111 (MixedOwner): صدای آمیخته ⇒ پنجره‌های ۱٫۵ ثانیه‌ای جدا سنجیده می‌شوند؛ اگر صاحب گوشی نوبت را باز کرد، فقط بخش او
+            if (mixed && p.engine == SpkEngines.CAMPP) {
+                val w = MixedOwner.WINDOW_MS * 16
+                val n = minOf(clean.size / w, MixedOwner.MAX_WINDOWS)
+                val acc = SpeakerVerify.acceptThreshold(p)
+                val scores = (0 until n).map { i -> SherpaSpeaker.embedWhole(ctx, clean.copyOfRange(i * w, (i + 1) * w)).vector?.let { SpeakerVerify.score(it, p) } ?: Double.NaN }
+                val pick = MixedOwner.decide(scores, acc)
+                var outcome = "whole-clip verdict kept"
+                if (pick.use) {
+                    val part = ShortArray(pick.windows.size * w)
+                    pick.windows.forEachIndexed { k, i -> System.arraycopy(clean, i * w, part, k * w, w) }
+                    val e = SherpaSpeaker.embedWhole(ctx, part)
+                    if (e.vector != null) {
+                        val sc = SpeakerVerify.score(e.vector, p)
+                        val vd = SpeakerVerify.decide(sc, e.frames, p)
+                        outcome = "owner part ${part.size / 16}ms scored ${"%.2f".format(java.util.Locale.US, sc)} → ${vd.name.lowercase()}"
+                        if (vd == SpeakerVerify.Verdict.VERIFIED) { verdict = vd; score = sc; frames = e.frames; vec = e.vector }
+                    }
+                }
+                AudioDiag.log("owner-lock", "mixed clip (§111): windows ${scores.joinToString("/") { if (it.isNaN()) "—" else "%.2f".format(java.util.Locale.US, it) }} accept=${"%.2f".format(java.util.Locale.US, acc)} → ${pick.why}; $outcome")
             }
         }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)

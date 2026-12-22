@@ -68,5 +68,15 @@ save("speech_flat_other", np.concatenate([sil(0.6),flat(np.concatenate(sum([[tts
 save("wake_cmd_other", np.concatenate([sil(1.0),tts(OTH,"ولورا"),sil(0.25),tts(OTH,"ساعت چنده؟"),sil(3.0)]))
 enr=["ولورا، امروز هوا چطوره و چی بپوشم؟","ولورا، یه آهنگ آروم و شاد برام پخش کن","ولورا، فردا ساعت هفت صبح بیدارم کن","ولورا، به مامان زنگ بزن و بگو دیرتر میام","ولورا، یه تایمر ده دقیقه‌ای برام بذار","ولورا، آخرین پیام‌هام رو برام بخون","ولورا، چراغ‌قوه‌ی گوشی رو روشن کن","ولورا، صدای آهنگ رو یه کم کمتر کن"]
 for i,s in enumerate(enr): save(f"enroll{i+1}_owner", np.concatenate([sil(0.8),tts(OWN,s),sil(2.5)]))
+# 2.32.23 §109: the owner's command with ANOTHER voice talking in the room from the same moment (−9 dB) and going on 8 s after the owner
+# stopped (phone 2026-12-22 20:16: end-of-speech never fired while people around the owner kept talking). manifest.json records where the
+# owner's speech ends, so the harness can time the capture end against it.
+cmd_o=tts(OWN,"لطفاً ساعت رو بهم بگو، ساعت چنده؟")
+oth_run=np.concatenate(sum([[tts(OTH,p),sil(0.08)] for p in parts],[]))
+L=int(R*(0.6+len(cmd_o)/R+8.0)); mix=np.zeros(L,np.float32)
+mix[int(0.6*R):int(0.6*R)+len(cmd_o)]+=cmd_o
+o=oth_run[:L-int(0.6*R)]*0.35; mix[int(0.6*R):int(0.6*R)+len(o)]+=o
+save("cmd_bg_other_owner", np.concatenate([mix,sil(1.0)]))
+print("cmd_bg_other_owner owner_end_s", round(0.6+len(cmd_o)/R,2))
 # room noise bed (≈ −55 dBFS), played under everything so the VAD has a real floor
 save("noise_bed", np.random.RandomState(7).randn(R*60).astype(np.float32)*0.0018)

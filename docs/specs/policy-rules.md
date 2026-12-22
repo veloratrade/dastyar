@@ -789,3 +789,45 @@ After «capture end» the harness waits for the app to finish the turn («[app] 
 up to `reply_wait_cap_s` = 2 × `SttPolicy.deadlineMs(audio)` (read from the app source) + 4 s latin re-ask + 10 s reply margin — not a fixed 9 s.
 The wake clip on API 30 gets a fresh injection stream after the drain barrier; wake PASS still needs HIT ≤ 10 s after the clip start, and a later
 HIT is reported with `wake_delivery` (delivery lag vs app time). Table test: `turn_wait.py --selftest` (CI job wake_fixture).
+
+## 109. The owner's voice ends the capture, not the room's energy (owner lock ON only) — `OwnerTrack.decide`
+Phone 2.32.22 (SM-A266B, 2026-12-22 20:16–20:18, lock ON, CAM++ 8+12, accept 0.45 / reject 0.33): session 1 ran 16.3 s after the owner's command
+(energy end-of-speech never fired while people around kept talking) until the owner long-pressed stop; session 2 §90 scored the last 3 s as a whole
+(0.11) and threw the owner's turn away with the background line. Rule (only when `VoiceSecurityHub.ownerScorer()` exists: owner lock ON, enrolled,
+CAM++ library + model ready; not over Velora's own playback; lock OFF = no change at all): every `HOP_MS` 500 ms the last `SEG_MS` 1500 ms of the
+capture are scored (whole window, as §90) → OWNER (≥ accept) / ABSENT (< reject) / UNSURE. One decision point `OwnerTrack.decide(marks, level)`:
+owner heard (≥ 1 OWNER window) and the last `GONE_WINDOWS` 3 windows ABSENT ⇒ OWNER_ENDED: the capture ends («capture end: owner finished (§109 …)»)
+and only [first non-ABSENT window start if ≥ 3 ABSENT windows came first, else 0 … end of the last non-ABSENT window] goes to STT and the voice
+check («owner part only (§109)»); §83 level «maybe background» + owner never heard + no OWNER window in the last 3 s + ABSENT ≥ 2 and > UNSURE ⇒
+BACKGROUND (the §83 line as before); else CONTINUE. With the track on, the whole-window §90/§101 probe is not used (it is unchanged with the track off).
+The energy end-of-speech (`EndOfSpeech`) is unchanged and still ends a clean turn first.
+Evidence (synthetic, CAM++ = the app's model, profile from the 8 CI enrollment sentences, loo 0.83 ⇒ 0.45/0.33; scripts `/workspace/work/ev/*.py`
+of the 2.32.23 round): 1.5 s windows — owner min 0.58; owner + other at −12/−6 dB min 0.51/0.52; other voices max 0.29 (amir) / 0.38 (gyro);
+music max 0.19; مداحی max 0.21. 1.0 s windows overlap (owner 0.49 vs other 0.37) ⇒ 1.5 s. Owner + other at −3 dB: longest ABSENT run while the
+owner spoke = 2 ⇒ 3 windows (equal level: 7 — not separable by any voice model; energy rules still apply). CI clip `cmd_bg_other_owner`: the 3rd
+ABSENT window ends 2.1 s after the owner's last word, the cut keeps the whole command (+0.6 s). Hypothesis (needs the phone): the owner's real
+1.5 s windows reach accept — if they only reach UNSURE the track never activates and the capture behaves as 2.32.22 (each window is logged).
+Tests: `Policy23223Test.ownerTrack*`; CI check «§109 lock ON: owner command with another voice talking on …» (API 30/34).
+
+## 110. Two texts of the same audio agree when they carry the same command, whatever script the app name is in — `SttAgree.agrees`
+Phone 20:17:57: live «تلگراممو باز کن.», cloud «Telegram باز کن»; §102 compared letters only ⇒ «disagree» ⇒ second model «تلگرام موباز کو؟» was
+taken ⇒ §7 asked «منظورت … بود؟» and nothing ran. One decision point `SttAgree.agrees(a, b, wake)` used by every §102 comparison: (a) letters
+similar ≥ 0.8 after every known app name (`AppMatcher.KNOWN`) is written in one canonical Persian form, or (b) the same non-empty `TurnIntent`
+about the same named app (app names ≥ 4 letters also inside a word: «تلگراممو»). `SttSecondOpinion.choose` keeps the first text whenever it
+agrees with an independent text — a second opinion can never replace two agreeing texts. Tests: `Policy23223Test.sttAgree`,
+`secondOpinionTelegramReplay`; the existing §102/§103/§105 tables are unchanged.
+
+## 111. A mixed long clip is judged on the owner's part — `MixedOwner.decide`
+Phone 20:18:20: 16.9 s, whole 0.27 REJECTED, halves 0.37/0.17 «mixed». When §8's halves say «mixed» (CAM++ only), the clean part is cut into
+1.5 s windows (≤ 20) and scored; if a window reaches accept and the owner opens the turn (window 0 or 1 ≥ accept — the person who was asked is the
+one who answers; a stranger who starts while the owner talks later is not lifted), the owner windows are joined and scored again; VERIFIED only if
+that score reaches accept, otherwise the whole-clip verdict stays. Log «mixed clip (§111): windows …». Tests: `Policy23223Test.mixedOwner`.
+
+## 112. A cached line shorter than the track buffer starts at once — `ShortClipStart.padBytes`
+Phone: cached «جانم؟» «quick line local finished after 2462ms» (hit→listening ≈ 2.95 s). CI run 51033414792 API 34: «جانم؟» = 19680 frames in a
+24000-frame stream track, AudioFlinger «BUFFER TIMEOUT … remove from active list», finished 2343 ms = 0.82 s + the 1.5 s `PlaybackWait` margin;
+a 3.31 s line finished in 3368 ms. A streaming AudioTrack starts only once its buffer is full, so the short line waited for the margin and was
+drained by stop(). Rule: the written stream is padded with silence up to the track buffer (`bufferSizeInFrames`); the end is still judged on the
+line's own frames. Expected: «جانم؟» finished ≈ 0.9–1.1 s. Tests: `Policy23223Test.shortClipStart`.
+Not changed (evidence too thin): the STT primary model. Phone: 3.1-flash-lite unanswered at the 4.0/4.2 s hedge twice, 3.5-flash-lite answered
+in 0.84 s once; `SttLatency.order` swaps the primary after ≥ 3 samples of each with a 20 % margin, which this phone did not have yet.

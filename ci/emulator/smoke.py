@@ -55,6 +55,15 @@ WAKE_NAME = wake_clip.name_from_config(open(wake_clip.WAKE_KT, encoding="utf-8")
 FAKE_KEY = "AIzaSyCI-no-key-fake-0000000000000000"
 RESULTS = []
 PHASE = ["setup"]
+# 2.32.23 §109: the check name and its bound. Synthetic evidence (CAM++ on the clip, /workspace/work/ev/clipsim.py): the 3rd window without the
+# owner ends 2.1 s after the owner's last word; + scoring time on the emulator (a 3 s window took 166–226 ms in run 51096775473) + margin.
+OWNER_BG_CHECK = "§109 lock ON: owner command with another voice talking on — capture ends on the OWNER's end, STT gets the owner text"
+OWNER_BG_MAX_MS = 4500
+try:
+    OWNER_END = {k: v["owner_end_s"] for k, v in json.load(open(os.path.join(args.clips, "manifest.json"), encoding="utf-8")).items()
+                 if isinstance(v, dict) and "owner_end_s" in v}
+except Exception:
+    OWNER_END = {}
 T0 = time.time()
 
 
@@ -1451,6 +1460,9 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     if expect_close == "background":
         if not reason.startswith("background audio"):
             raise (SilenceEndMismatch if reason == "silence" else AssertionError)(f"{name}: expected the capture to close as background audio, got «{reason}» (diag: {h[1][:200]})")
+    man = OWNER_END.get(clip)
+    if man is not None:
+        out["capture_end_after_owner_ms"] = int((h[0] - (d0 / 1000 + man)) * 1000)
     elif expect_close == "not-background":
         assert not reason.startswith("background audio"), f"{name}: continuous speech was closed as background audio (§90 regression): {h[1][:200]}"
         eos = h[0] - speech_end_dev
@@ -1535,7 +1547,7 @@ def phase_audio():
                   "§90 lock OFF: level-flat continuous speech is NOT closed as background", "§83/§90 lock OFF: music keeps listening (no voice check), never silent",
                   "§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", "owner voice enrolled with a SYNTHETIC voice (8 sentences)",
                   "§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
-                  "§83/§90 lock ON: مداحی closes the capture with the background line", f"wake word «{WAKE_NAME}» (synthetic voice) + command",
+                  "§83/§90 lock ON: مداحی closes the capture with the background line", OWNER_BG_CHECK, f"wake word «{WAKE_NAME}» (synthetic voice) + command",
                   "owner lock: a different synthetic voice is not run as the owner"):
             check(n, lambda: (_ for _ in ()).throw(Skip(why)))
         return
@@ -1604,6 +1616,27 @@ def phase_audio():
                 assert not r["capture_end"].startswith("background audio"), "lock off: §90 has no voice check, the capture must not close on level alone (owner decision pending)"
             return json.dumps(r, ensure_ascii=False)
         return f
+
+    def owner_bg():
+        """2.32.23 §109 (phone 2026-12-22 20:16: people talking around the owner kept the capture open 16 s; 20:17 §90 threw the owner's turn
+        away as background): owner command + another synthetic voice from the same moment (−9 dB) going on 8 s after the owner stopped.
+        The capture must end on the OWNER's end (not the room's), keep only the owner part, and the STT must get the owner's text."""
+        man = json.load(open(os.path.join(args.clips, "manifest.json"), encoding="utf-8"))["cmd_bg_other_owner"]
+        r = audio_turn("owner_bg_lock1", "cmd_bg_other_owner", "any", timeout=45, stt_expect=r"ساعت")
+        res["owner_bg"] = r
+        lines = open(f"{OUT}/audio/{args.api}_owner_bg_lock1.diag.txt", encoding="utf-8").read()
+        r["owner_track"] = (re.findall(r"owner track windows: [^\n]*", lines) or [""])[-1][:300]
+        r["owner_part"] = (re.findall(r"owner part only \(§109\): [^\n]*", lines) or [""])[-1][:160]
+        r["owner_end_in_clip_s"] = man["owner_end_s"]
+        if r["capture_end"] == "silence":
+            # only an energy end-of-speech can end it by «silence» before the other voice stops: on API 34 that is the HAL's inserted silence
+            raise SilenceEndMismatch(f"capture ended by «silence», not by the owner's end (§109): {r['line'][:200]}")
+        assert r["capture_end"].startswith("owner finished"), f"capture did not end on the owner's end (§109): «{r['capture_end']}» — {r['line'][:200]} — {r['owner_track']}"
+        late = r.get("capture_end_after_owner_ms")
+        assert late is not None and late <= OWNER_BG_MAX_MS, f"capture ended {late} ms after the owner's last word (> {OWNER_BG_MAX_MS}; the other voice went on to the clip end)"
+        assert r["owner_part"], "no «owner part only» line: the whole capture went to STT"
+        assert r["never_silent"], "Velora stayed silent after the turn (§92)"
+        return json.dumps(r, ensure_ascii=False)
 
     check("§90 lock OFF: level-flat continuous speech is NOT closed as background", cont(False))
     check("§83/§90 lock OFF: music keeps listening (no voice check), never silent", music(False, "music"))
@@ -1848,12 +1881,13 @@ def phase_audio():
     st = check("owner voice enrolled with a SYNTHETIC voice (8 sentences)", enroll, known_crash=translator_crash)
     if st != "PASS":
         for n in ("§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
-                  "§83/§90 lock ON: مداحی closes the capture with the background line"):
+                  "§83/§90 lock ON: مداحی closes the capture with the background line", OWNER_BG_CHECK):
             check(n, lambda: (_ for _ in ()).throw(Skip(f"needs an enrolled synthetic owner voice (enroll: {st})")))
     if st == "PASS":
         check("§90 lock ON: owner's level-flat continuous speech is NOT closed", cont(True))
         check("§83/§90 lock ON: music closes the capture with the background line (never silent)", music(True, "music"))
         check("§83/§90 lock ON: مداحی closes the capture with the background line", music(True, "madahi"))
+        check(OWNER_BG_CHECK, owner_bg)
 
     # the wake word runs LAST in this phase: on x86_64 images the arm64 Vosk crash-loops the app (SIGILL under the ARM translator),
     # which made every later step «main screen not reachable» in run 50848120630; the upgrade phase starts with an uninstall

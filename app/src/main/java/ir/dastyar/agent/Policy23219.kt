@@ -138,22 +138,27 @@ object SttSecondOpinion {
         return 1.0 - prev[b.length].toDouble() / maxOf(a.length, b.length)
     }
 
-    private fun agrees(a: String, b: String) = similarity(a, b) >= SIMILAR
+    /** ۲.۳۲.۲۳ §110: one agreement test for every comparison here ([SttAgree.agrees]: app names in one script, or the same command) */
+    private fun agrees(a: String, b: String, wake: String) = SttAgree.agrees(a, b, wake)
+
+    /** independent texts long enough to compare */
+    private fun usable(others: List<String>, wake: String) = others.filter { key(it, wake).length >= MIN_LETTERS }
 
     fun needed(cloud: String, others: List<String>, wake: String): Boolean {
         val c = key(cloud, wake)
         if (c.isEmpty()) return false   // name only / empty: handled by the name-only rules
-        val o = others.map { key(it, wake) }.filter { it.length >= MIN_LETTERS }
-        return o.isNotEmpty() && o.none { agrees(c, it) }
+        val o = usable(others, wake)
+        return o.isNotEmpty() && o.none { agrees(cloud, it, wake) }
     }
 
     fun choose(first: String, second: String?, others: List<String>, wake: String): Pair<D, String> {
-        val f = key(first, wake)
+        // §110: the first text already agrees with an independent text ⇒ it stays, whatever a second model wrote
+        if (usable(others, wake).any { agrees(first, it, wake) }) return D.KEEP_FIRST to "the first text agrees with an independent text (§110)"
         val s = key(second, wake)
         if (second == null) return D.KEEP_FIRST to "no second opinion (no other model / failed)"
         if (s.isEmpty()) return D.ASK_AGAIN to "second model heard nothing; the first text is unconfirmed"
-        if (agrees(s, f)) return D.KEEP_FIRST to "second model agrees with the first"
-        if (others.map { key(it, wake) }.any { it.length >= MIN_LETTERS && agrees(s, it) }) return D.USE_SECOND to "second model agrees with the independent text"
+        if (agrees(second, first, wake)) return D.KEEP_FIRST to "second model agrees with the first"
+        if (usable(others, wake).any { agrees(second, it, wake) }) return D.USE_SECOND to "second model agrees with the independent text"
         return D.ASK_AGAIN to "three different texts"
     }
 
