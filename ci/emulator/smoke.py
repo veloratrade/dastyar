@@ -1625,7 +1625,7 @@ def phase_audio():
         r = audio_turn("owner_bg_lock1", "cmd_bg_other_owner", "any", timeout=45, stt_expect=r"ساعت")
         res["owner_bg"] = r
         lines = open(f"{OUT}/audio/{args.api}_owner_bg_lock1.diag.txt", encoding="utf-8").read()
-        r["owner_track"] = (re.findall(r"owner track windows: [^\n]*", lines) or [""])[-1][:300]
+        r["owner_track"] = (re.findall(r"owner track windows: [^\n]*", lines) or [""])[-1][:1200]
         r["owner_part"] = (re.findall(r"owner part only \(§109\): [^\n]*", lines) or [""])[-1][:160]
         r["owner_end_in_clip_s"] = man["owner_end_s"]
         if r["capture_end"] == "silence":
