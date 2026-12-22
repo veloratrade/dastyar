@@ -119,16 +119,16 @@ jobs:
       matrix:
         # پایدارها، x86_64 google_apis (ترجمه‌ی ARM دارند؛ APK فقط arm64/armv7 کتابخانه دارد). پیش‌نمایش‌ها نه.
         api: [30, 34, 35]
-        # 2.32.19: API 35's virtual sound card (virtio-snd, guest_audio.sh) fails pcm_readi/pcm_writei with EIO on the timer-only «none»
-        # backend (runs 50871764923, 50882550865, 50896822417, 50900944673; msg_timeout_ms 10 s did not help). API 35 gets a real
-        # PulseAudio null sink/source as the host audio backend; the mic/speaker are still driven over gRPC (emu_audio.py).
+        # 2.32.20: all three use the timer-only «none» host backend (the PulseAudio attempt of 2.32.19 failed twice: «Could not init `pa'
+        # audio driver» in runs 50817615628/50823868427 and again in 50911991676 — dropped). API 35 boots with -writable-system so
+        # ci/emulator/hal_buffer.sh can set the audio HAL's ALSA buffer (root cause of its EIO, see that script).
         include:
           - api: 30
-            audio: none
+            emu_extra: ""
           - api: 34
-            audio: none
+            emu_extra: ""
           - api: 35
-            audio: pa
+            emu_extra: "-writable-system"
     steps:
       - uses: actions/checkout@v4
       - name: Runner must be x86_64 (never arm64)
@@ -166,24 +166,6 @@ jobs:
           # recorded digital silence from every source.
           sudo apt-get update -qq
           sudo apt-get install -y -qq sox libsox-fmt-all python3-grpcio >/dev/null
-          if [ "${{ matrix.audio }}" = pa ]; then
-            # 2.32.19: explicit unix socket + anonymous auth, so the emulator (started later by the runner action) finds the server
-            # without XDG_RUNTIME_DIR/cookie lookup (runs 50817615628 / 50823868427: «Could not init `pa' audio driver»)
-            sudo apt-get install -y -qq pulseaudio pulseaudio-utils >/dev/null
-            pulseaudio --kill 2>/dev/null || true
-            pulseaudio -D --exit-idle-time=-1 --disallow-exit -n \
-              --load="module-native-protocol-unix socket=/tmp/pulse.sock auth-anonymous=1" \
-              --load="module-null-sink sink_name=emu_out rate=48000" \
-              --load="module-null-sink sink_name=emu_in rate=48000" \
-              --load="module-always-sink"
-            sleep 2
-            export PULSE_SERVER=unix:/tmp/pulse.sock
-            pactl set-default-sink emu_out
-            pactl set-default-source emu_in.monitor
-            pactl info | grep -E 'Server Name|Default (Sink|Source)'
-            echo "PULSE_SERVER=unix:/tmp/pulse.sock" >> "$GITHUB_ENV"
-            echo "QEMU_PA_SERVER=/tmp/pulse.sock" >> "$GITHUB_ENV"
-          fi
           python3 -c "import grpc; print('grpcio', grpc.__version__)"
           mkdir -p tools
           curl -sSL -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
@@ -192,7 +174,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         env:
           # no host audio stack: the mic is fed and the speaker read over gRPC (timer-based audio in QEMU)
-          QEMU_AUDIO_DRV: ${{ matrix.audio }}
+          QEMU_AUDIO_DRV: none
           EMU_GRPC_PORT: "8554"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
         with:
@@ -207,7 +189,7 @@ jobs:
           emulator-boot-timeout: 900
           # -grpc 8554 -grpc-use-token: audio forwarder (token read from the emulator's pid_*.ini); -allow-host-audio: the emulator
           # otherwise mutes microphone input
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none -allow-host-audio -grpc 8554 -grpc-use-token
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -no-boot-anim -camera-back none -camera-front none -allow-host-audio -grpc 8554 -grpc-use-token ${{ matrix.emu_extra }}
           disable-animations: true
           script: bash ci/emulator/run.sh ${{ matrix.api }}
       - name: Upload screenshots + logcat (every run)

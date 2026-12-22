@@ -49,7 +49,9 @@ object NameOnly {
     /** کلمه‌های واقعی (نه اسم، نه پرکننده) که Vosk بعد از آخرین اسم شنید */
     fun voskTailWords(voskText: String, phrase: String): List<String> {
         val toks = normTokens(voskText)
-        val last = toks.indexOfLast { isNameWord(it, phrase) }
+        // ۲.۳۲.۲۰ §104: Vosk اسم را گاهی دو تکه می‌نویسد («و لورا تا چنده»؛ اجرای 50911991676 API 30): همان مکان‌یابِ کلمه‌های چسبیده‌ی
+        // مرحله‌ی ۱ ([WakeMatcher.lastNameEnd])، وگرنه «بعد از اسم» خالی می‌شد و دستورِ گفته‌شده با «فقط اسم» سلام می‌گرفت
+        val last = maxOf(toks.indexOfLast { isNameWord(it, phrase) }, WakeMatcher.lastNameEnd(toks, phrase))
         if (last < 0) return emptyList()
         return toks.drop(last + 1).filter { !isNameWord(it, phrase) && it !in FILLERS }
     }

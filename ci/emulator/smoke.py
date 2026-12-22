@@ -584,11 +584,27 @@ def speech_end_s(name):
     return last / 16000, n / 16000
 
 
+# 2.32.20: on images whose sound card is virtio-snd (API 34/35; API 30 = Intel HDA) ONE injectAudio stream is kept for the whole run and
+# only armed/disarmed per capture. Root cause (emulator 37.x source, external/qemu audio/audio_forwarder.c + hw/audio/virtio-snd.c):
+# injectAudio swaps the guest's CURRENT capture voice for a forwarder voice (audio_forwarder_enable) and on close restores the voice it
+# saved (audio_forwarder_disable). virtio-snd opens/closes a host voice per guest PCM prepare/release, so a stream closed AFTER the app's
+# AudioRecord ended re-activates a voice of a released stream (its callback writes uninitialised scratch into the next capture →
+# «loud non-speech», or exact zeros; freed memory → emulator death), and a stream spanning a reopen closes the guest's live voice
+# («fwd: Warning! Unexpected active device!» — runs 50896822417/50900944673/50910691295/50911991676 API 34, 3–4× each, never on API 30;
+# run 50882550865 API 34 lost the emulator during lock ON). Opening while no capture exists dereferences a NULL voice (g_prev_sw).
+# With one stream nothing is ever disabled mid-run, and every later guest voice opens on the forwarder driver.
+PERSIST = int(args.api) >= 33
+
+
 def mic_close():
     """ends the current injectAudio stream (run 50848120630: a stream kept open across captures fed every later AudioRecord
     loud non-speech — onset at 100 ms, rms 4–15k before any clip, 30 s «max», empty transcript — on API 30 and 34; the only
     capture that heard the clip correctly was the first, whose stream was opened while that AudioRecord was already open)"""
     m = AUD["mic"]
+    if PERSIST and m is not None and m.alive:
+        m.disarm()
+        log(f"mic stream disarmed (kept open, virtio-snd): packets={m.sent} pacer resets={m.resets} arms={m.arms} err={m.err}")
+        return
     AUD["mic"] = None
     if m is not None:
         log(f"mic stream closed: packets={m.sent} pacer resets={m.resets} err={m.err}")
@@ -600,8 +616,13 @@ def ensure_mic(fresh=True):
     """opens an injectAudio stream — only while the app holds an AudioRecord (the emulator can crash otherwise).
     fresh=True (default): one stream per capture — the previous stream is closed first (see mic_close)."""
     m = AUD["mic"]
-    if m is not None and m.alive and not fresh:
+    if m is not None and m.alive and (PERSIST or not fresh):
+        m.loop = AUD["spk"] if AUD.get("loop") else None
+        m.arm()
         return m
+    if PERSIST and m is not None:
+        log(f"persistent mic stream died ({m.err}); opening a new one")
+        AUD["mic"] = None
     mic_close()
     import emu_audio
     err = None

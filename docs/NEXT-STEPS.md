@@ -1,6 +1,14 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-**Latest: 2.32.18 emulator CI — start with `docs/HANDOFF-2.32.18.md`.**
+**Latest: 2.32.20 (vc110) on PR #48 — start with `docs/HANDOFF-2.32.19.md` (2.32.19 + 2.32.20, emulator root causes B1–B5).**
+
+## Next (2.32.20)
+- App: §103 script rule before §102, §104 one name locator (wake «و لورا …»). §100–§102 from 2.32.19. NOT device-tested.
+- CI: API 35 EIO root cause = kernel 6.6 ALSA 100 ms timeout + halved HAL buffer (multiplier 2) + virtio-snd period wrap → `hal_buffer.sh`;
+  API 34 death/zeros = emulator injectAudio forwarder × virtio-snd voice reopen → one armed stream per run on API ≥ 33.
+- Deliverable APK only when API 30/34/35 green on one commit. Pending decisions unchanged: beep before the voice check; closing a capture when
+  the lock is off; live transcript right after the name.
+
 
 State: main = 2.32.11 (vc101). **2.32.15 (vc105)** = PR #26 (`fix/v2.32.15`). **2.32.12 (vc102)** = PR #23, **2.32.13 (vc103)** = PR #24, **2.32.14 (vc104)** = PR #25 (`fix/v2.32.14`, includes #24 and #23). None merged.
 2.32.14 = fixes from the first device test of 2.32.13 + owner requests: §45–§61 (`Policy23214.kt`, `Policy23214Test`), see `docs/specs/device-2.32.13-fixes.md`

@@ -152,11 +152,40 @@ class Mic:
         self.err = None
         self.call = None
         self.alive = False
+        # 2.32.20: a persistent stream (virtio-snd images, see smoke.py PERSIST) produces packets only while «armed» (the app is
+        # capturing); disarmed it sends nothing, so no stale backlog piles up in the emulator's 300 ms queue / the HTTP/2 window
+        self.armed = threading.Event()
+        self.armed.set()
+        self.arms = 0
+
+    def arm(self):
+        """start producing again (the app opened a capture): a 100 ms cushion first, then real time"""
+        if not self.armed.is_set():
+            self.arms += 1
+            self.armed.set()
+
+    def disarm(self):
+        """stop producing (the capture ended): the queued clip and the loopback are dropped, the stream stays open"""
+        self.armed.clear()
+        cur, self.cur = self.cur, None
+        if cur is not None:
+            cur[2].set()
+        self.loop = None
+        while True:
+            try:
+                self.q.get_nowait()[2].set()
+            except queue.Empty:
+                break
 
     def _gen(self):
         first = True
         t_next = time.monotonic()
         while self.alive:
+            if not self.armed.is_set():
+                self.armed.wait(0.05)
+                if self.armed.is_set():
+                    t_next = time.monotonic() - 0.1  # cushion: the emulator takes min(elapsed, queued) per tick
+                continue
             t_next += FRAME / RATE
             d = t_next - time.monotonic()
             if d > 0:
@@ -170,8 +199,9 @@ class Mic:
                 except queue.Empty:
                     pass
             frame = [int(self.rnd.gauss(0, self.sigma)) for _ in range(FRAME)]
-            if self.cur is not None:
-                s, pos, ev, cb = self.cur
+            cur = self.cur  # local copy: disarm() may clear self.cur from another thread
+            if cur is not None:
+                s, pos, ev, cb = cur
                 if pos == 0 and cb:
                     cb()
                 chunk = s[pos:pos + FRAME]
@@ -182,9 +212,10 @@ class Mic:
                     ev.set()
                     self.cur = None
                 else:
-                    self.cur[1] = pos
-            if self.loop is not None:
-                lb = self.loop.take(FRAME)
+                    cur[1] = pos
+            loop = self.loop
+            if loop is not None:
+                lb = loop.take(FRAME)
                 for i, v in enumerate(lb):
                     frame[i] += int(v * self.loop_gain)
             pcm = struct.pack(f"<{FRAME}h", *[max(-32768, min(32767, v)) for v in frame])

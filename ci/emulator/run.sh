@@ -13,21 +13,14 @@ adb shell getprop ro.product.cpu.abilist | tee "$OUT/abi.txt"
 adb shell getprop ro.build.version.release
 # the audio phase talks to the emulator's gRPC endpoint (ci/emulator/emu_audio.py); show where it is (never the token)
 python3 -c "import sys; sys.path.insert(0,'ci/emulator'); import emu_audio as e; a,m,f=e.endpoint(); print('emulator gRPC', a, 'token' if m else 'no token', f)" || true
-# 2.32.19: sound card + virtio-snd timeout before the tests, kernel sound lines after (ci/emulator/guest_audio.sh, API 35 EIO)
+# 2.32.20: API 35 only — the HAL's ALSA buffer the virtio-snd guest driver needs on this runner (root cause: ci/emulator/hal_buffer.sh)
+if [ "$API" -ge 35 ]; then bash ci/emulator/hal_buffer.sh "$OUT" 8; fi
+# sound card, kernel, HAL buffer props before the tests; hw_params of the streams that were open + kernel sound lines after
 bash ci/emulator/guest_audio.sh pre "$OUT"
-# 2.32.19: host PulseAudio (API 35 only): is the emulator a client with a playback and a record stream?
-if [ -n "${PULSE_SERVER:-}" ]; then
-  { echo "=== pre"; pactl info; echo "--- clients"; pactl list short clients; echo "--- sink-inputs (emulator speaker)"; pactl list short sink-inputs
-    echo "--- source-outputs (emulator mic)"; pactl list short source-outputs; } > "$OUT/host-pulse.txt" 2>&1
-  cat "$OUT/host-pulse.txt"
-fi
 python3 ci/emulator/smoke.py --api "$API" --apk "$APK" --old-apk "$OLD" --adbkeyboard tools/ADBKeyboard.apk \
   --native-apk "$NATIVE" --out "$OUT" --clips ci/emulator/clips --expect-version "$VER"
 RC=$?
 bash ci/emulator/guest_audio.sh post "$OUT"
-if [ -n "${PULSE_SERVER:-}" ]; then
-  { echo "=== post"; pactl list short clients; pactl list short sink-inputs; pactl list short source-outputs; } >> "$OUT/host-pulse.txt" 2>&1
-fi
 # 2.32.18: an emulator that dies leaves no guest log (run 50834188818 API 34) → keep the host side: OOM killer, emulator crash reports
 {
   echo "smoke exit code: $RC"; free -m; echo

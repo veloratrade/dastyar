@@ -309,13 +309,22 @@ Job `Emulator smoke (API 30/34/35)` in `.github/workflows/build.yml`, script `ci
 `docs/HANDOFF-2.32.18.md`. The `release` job (deliverable `Velora-<ver>-apk`) needs all three emulator jobs green on the same commit.
 - Runner must be x86_64 with KVM; images x86_64 `google_apis`, 4 cores, 4 GB. Audio: `QEMU_AUDIO_DRV=none` + gRPC forwarder (`-grpc 8554 -grpc-use-token`,
   token from the emulator's `pid_*.ini`); PulseAudio never initialised on the runner.
-- Mic = `injectAudio`, one stream per capture, opened ≤ 300 ms after «[turn] capture start» (`fast_wait`); never open it while no AudioRecord is open.
-  MODE_UNSPECIFIED (blocking) paced at 20 ms. Speaker = `streamAudio`.
+- Mic = `injectAudio`, MODE_UNSPECIFIED (blocking) paced at 20 ms; never open it while no AudioRecord is open (NULL voice in the emulator's
+  forwarder). API 30 (Intel HDA): one stream per capture, opened ≤ 300 ms after «[turn] capture start». API ≥ 33 (virtio-snd): ONE stream per run,
+  armed/disarmed per capture (2.32.20, `smoke.py PERSIST`; closing a stream after the guest released its PCM corrupts the emulator). Speaker = `streamAudio`.
+- API 35 boots with `-writable-system`; `ci/emulator/hal_buffer.sh` sets the HAL ALSA buffer multiplier to 8 and reboots (root cause of its EIO).
 - Native libraries: the delivered APK is arm64/armv7 only; on x86_64 images Vosk/sherpa crash under `libndk_translation`. CI builds a second APK
   (`VELORA_EXTRA_ABIS=x86_64`, `Velora-<ver>-emu-x86_64.apk`), proves with `apk_same.py` that it is the delivered APK + `lib/x86_64/*` only, and
   installs it with `install -r` only for enrolment / lock ON / wake / stranger. Never hand it to the owner.
 - Results: `emulator-api<N>/summary.md`; voice turns in `audio/<api>_<name>.diag.txt` (VeloraDiag mirrored to logcat with
   `setprop log.tag.VeloraDiag DEBUG`). Job logs: `GET /repos/veloratrade/dastyar/actions/jobs/<id>/logs`.
+
+### Pitfalls learned in 2.32.20 (emulator root causes)
+- **Read the emulator's own source before changing the harness.** `external/qemu` (`audio/audio_forwarder.c`, `hw/audio/virtio-snd.c`) explained
+  both the API 34 deaths and the zeros; «fwd: Warning! Unexpected active device!» in the job log is the tell (stderr, flushed at exit).
+- **Compare image build props, not just API levels.** API 35 halved the HAL buffer (`period_size_multiplier` 2 vs 4) on a kernel whose ALSA
+  timeout dropped from 10 s to 100 ms: same stalls, EIO instead of «late».
+- **Order of rules is a rule.** Adding §102 in front of the 2.25.1 script rule silently disabled it (§103).
 
 ### Pitfalls learned in 2.32.18 (emulator)
 - **A loopback is only an echo test if its delay is physical.** A 2 s speaker→mic FIFO made Velora interrupt herself on API 34 (`aligned=false

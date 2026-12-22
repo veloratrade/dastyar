@@ -863,6 +863,23 @@ class AgentService : AccessibilityService() {
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     if (queuedText == null) StageTiming.app.sttDone()?.let { speaker.log(it) }
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
+                    // ۲.۳۲.۲۰ §103 (SttScriptFirst): قانون خط (لاتینِ غیربرند در رونویسی ابری ⇒ متن فارسیِ Vosk/روی گوشی، یا یک بار دوباره) پیش از
+                    // §102 اجرا می‌شود؛ §102 متنِ اصلاح‌شده را می‌سنجد. اجرای 50910691295 API 30: «Velora, touch and go» با Vosk «ساعت چنده» → §102 اول
+                    // اجرا شد، نظر دوم «ولورا، صبح‌بخیر.» → «سه متن مختلف» → دستور گم شد؛ قانون خطِ ۲.۲۵.۱ هرگز نوبت نگرفت.
+                    // ۲.۲۵.۱: Gemini فارسی را لاتین نوشت («سارا hang bizzar»)؟ متن فارسیِ Vosk (نوبت بیدارباش) یا روی گوشی جایگزین؛ وگرنه یک بار دوباره
+                    if (sttError == null && SttScript.strayLatin(rawText).isNotEmpty()) {
+                        val alt = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank()) firstVosk else stt.alt
+                        val (fixed, why) = SttScript.choose(rawText, alt)
+                        if (why != null) {
+                            AudioDiag.log("stt", "script fix: «$rawText» → «$fixed» ($why)")
+                            rawText = fixed
+                        } else if (SttScript.needsReask(rawText)) {
+                            val again = try { withTimeoutOrNull(4000) { gemini.transcribe(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val ok = again != null && again.isNotBlank() && SttScript.strayLatin(again).isEmpty()
+                            AudioDiag.log("stt", "script fix: latin «$rawText», re-asked → ${if (ok) "«$again»" else "still latin/failed, kept"}")
+                            if (ok) rawText = again!!
+                        } else AudioDiag.log("stt", "latin words kept (${SttScript.strayLatin(rawText).joinToString(",")}; no persian alternative)")
+                    }
                     // ۲.۳۲.۱۹ §102 (SttSecondOpinion): رونویسی ابری با هیچ متن مستقلِ همین صدا (Vosk بعد از اسم، متن زنده‌ی نهایی، روی گوشی) جور نیست
                     // ⇒ نظر دوم با مدل دیگر؛ دو مدل هم‌نظر ⇒ همان؛ نظر دوم با متن مستقل جور ⇒ نظر دوم؛ سه متن مختلف ⇒ «مطمئن نشدم؛ دوباره بگو» (هیچ اجرا)
                     if (sttError == null && queuedText == null && rawText.isNotBlank() && stt.path.startsWith("gemini:")) {
@@ -1060,20 +1077,6 @@ class AgentService : AccessibilityService() {
                                 break
                             }
                         }
-                    }
-                    // ۲.۲۵.۱: Gemini فارسی را لاتین نوشت («سارا hang bizzar»)؟ متن فارسیِ Vosk (نوبت بیدارباش) یا روی گوشی جایگزین؛ وگرنه یک بار دوباره
-                    if (sttError == null && SttScript.strayLatin(rawText).isNotEmpty()) {
-                        val alt = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm && firstVosk.isNotBlank()) firstVosk else stt.alt
-                        val (fixed, why) = SttScript.choose(rawText, alt)
-                        if (why != null) {
-                            AudioDiag.log("stt", "script fix: «$rawText» → «$fixed» ($why)")
-                            rawText = fixed
-                        } else if (SttScript.needsReask(rawText)) {
-                            val again = try { withTimeoutOrNull(4000) { gemini.transcribe(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
-                            val ok = again != null && again.isNotBlank() && SttScript.strayLatin(again).isEmpty()
-                            AudioDiag.log("stt", "script fix: latin «$rawText», re-asked → ${if (ok) "«$again»" else "still latin/failed, kept"}")
-                            if (ok) rawText = again!!
-                        } else AudioDiag.log("stt", "latin words kept (${SttScript.strayLatin(rawText).joinToString(",")}; no persian alternative)")
                     }
                     // ۲.۲۵.۳: مخاطب تماس به‌صورت عدد کوتاه («سارا 85 زنگ بزن») ولی Vosk اسم را شنیده بود → متن Vosk
                     if (sttError == null) {

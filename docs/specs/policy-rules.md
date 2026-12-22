@@ -693,3 +693,26 @@ turn, audio not contaminated, no Latin letters, nothing that needs exact names/n
 (`CloudWins.MIN_WORDS`; «ساعت چنده؟» is 2 words, the wrong live text was «تا چندی»); a name-only live text is still «بله؟» (nothing runs);
 on-device text also needs `SttPolicy.acceptOnDevice`. Otherwise no text ⇒ the existing STT-error path (honest, §18). Cost: every turn waits for
 the cloud STT (≈ 1.5–5 s); accepted by the owner. §7 `FinalTranscript` and the Latin-alternative of 2.25.1 run as before.
+
+## 101–102 (2.32.19, vc109) — see `Policy23219.kt`
+§101 `BackgroundRecheck`: an unsure background voice check (between reject and accept) is measured again (up to 5×), never taken as «owner».
+§102 `SttSecondOpinion`: a cloud transcript that no independent text of the same audio agrees with (similarity < 0.8) gets a second transcription
+on another model; two agree ⇒ that text; three different texts ⇒ «مطمئن نشدم؛ دوباره بگو» (nothing runs).
+
+
+# 2.32.20 (vc110) — §103–§104
+
+Source: emulator runs 50910691295 and 50911991676, **API 30** (Intel HDA sound card, injected audio intact: `hal_late_inserts=0`), so these are
+app errors, not emulator damage. Pure logic in `Policy23220.kt` (`Policy23220Test`, tables).
+
+## 103. The script rule runs before the second opinion — `SttScriptFirst` (an order, one decision point)
+Run 50910691295 (wake): Vosk «ساعت چنده» (right), cloud «Velora, touch and go» (Persian heard as English). §102 ran first, the second model wrote
+«ولورا، صبح‌بخیر.», «three different texts» ⇒ the command was lost; the 2.25.1 script rule never got its turn. Now the cloud text first goes through
+`SttScript.choose` (stray non-brand Latin ⇒ the Persian alternative: Vosk of the wake turn / on-device; otherwise one stricter re-ask), and §102
+judges the **result**. In `AgentService` the script block moved in front of the §102 block; nothing else changed.
+
+## 104. «Words after the name» use the wake spotter's locator — `WakeMatcher.lastNameEnd`
+Run 50911991676 (wake): Vosk «و لورا تا چنده» (the name split into two tokens), cloud «Velora». Stage 1 joins 1–4 tokens and found the name;
+`NameOnly.voskTailWords` matched one token at a time ⇒ «vosk after name: «»» ⇒ GREET ⇒ the command was dropped. There is now ONE locator for
+where the name ends (`WakeMatcher.lastNameEnd`, joined tokens exactly like stage 1); `WakeMatcher.textAfterWake` and `NameOnly.voskTailWords`
+both use it (the old per-token match is kept as a floor). With the tail found, the existing 2.32.6 rule re-transcribes the whole clip once.
