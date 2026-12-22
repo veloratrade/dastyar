@@ -1,0 +1,5 @@
+{
+ "_note": "What each synthetic render says (gen_clips.py, Piper fa_IR voices). wake_clip.py checks wake_owner against the app's WakeMatcher.DEFAULT_PHRASE.",
+ "wake_owner": {"says": "ولورا", "voice": "fa_IR-ganji-medium"},
+ "cmd_clock_owner": {"says": "ساعت چنده؟", "voice": "fa_IR-ganji-medium"}
+}

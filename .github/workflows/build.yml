@@ -107,11 +107,51 @@ jobs:
             emu-apk-diff.txt
           retention-days: 1
 
+  # 2.32.22 (owner task 1): the wake clip is rebuilt from the name render + the command render the cloud STT reads 30/30, and checked with
+  # the cloud STT BEFORE any app is judged with it. Red here = the FIXTURE is unreadable (evidence in wake_fixture.json), not the app.
+  # Runs in parallel with «build», so its STT calls end before any emulator turn uses the same key.
+  wake_fixture:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tools (sox)
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq sox libsox-fmt-all >/dev/null
+      - name: Build the wake clip (name from WakeMatcher.DEFAULT_PHRASE + clips/manifest.json)
+        run: |
+          python3 ci/emulator/wake_clip.py --selftest
+          mkdir -p wake-fixture
+          python3 ci/emulator/wake_clip.py build wake-fixture/wake_cmd_owner.flac wake-fixture/wake_fixture.json
+      - name: Cloud-STT pre-check of the clip (fails the fixture, never the app)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          set +e
+          python3 ci/emulator/wake_clip.py check wake-fixture/wake_cmd_owner.flac wake-fixture/wake_fixture.json
+          rc=$?
+          case $rc in
+            0) echo "wake fixture usable" ;;
+            2) echo "::error::wake FIXTURE unreadable by the cloud STT (see wake_fixture.json) — the clip failed, not the app"; exit 1 ;;
+            *) echo "::error::wake fixture not verified (rc $rc: too few valid cloud answers — quota/5xx; see wake_fixture.json)"; exit 1 ;;
+          esac
+      - name: Upload the wake fixture (every run)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wake-fixture
+          path: wake-fixture/
+          if-no-files-found: warn
+          retention-days: 14
+
   # ۲.۳۲.۱۸: آزمون شبیه‌ساز روی همین APK امضاشده (همان کلید CN=Dastyar). فقط ubuntu-latest x86_64 با KVM — شبیه‌ساز x86_64 روی
   # رانر arm64 اجرا نمی‌شود (پروژه‌ی خواهر همین‌جا شکست خورد). راهنما: skills/README.md §7 و docs/HANDOFF-2.32.18.md.
   emulator:
     name: Emulator smoke (API ${{ matrix.api }})
-    needs: build
+    # 2.32.22: also after wake_fixture (its STT calls never overlap an app turn); runs even when the fixture is red so every other check
+    # still reports — the wake text is then SKIPped as «fixture failed», and release stays blocked by the red wake_fixture job
+    needs: [build, wake_fixture]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 80
     strategy:
@@ -150,6 +190,12 @@ jobs:
         with:
           name: untested-apk
           path: apk
+      - name: Wake fixture (pre-checked clip + verdict)
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: wake-fixture
+          path: wake-fixture
       - name: Previous public release (upgrade test) + signer check
         env:
           GH_TOKEN: ${{ github.token }}
@@ -210,7 +256,7 @@ jobs:
   # ۲.۳۲.۱۸ (قانون صاحب پروژه): APK قابل‌تحویل فقط وقتی ساخته/منتشر می‌شود که آزمون‌های شبیه‌ساز (UI، ارتقا با حفظ داده، صدا)
   # روی همین commit سبز شده باشند.
   release:
-    needs: [build, emulator]
+    needs: [build, wake_fixture, emulator]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

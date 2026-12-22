@@ -44,21 +44,39 @@ object MediaFocus {
      * پخشی جز پخش‌کننده‌ی ولورا همین حالا شنیده می‌شود؟ (اپی که فوکوس را نادیده گرفت یا فقط آرام شد)
      * ۲.۲۴: سهم خود ولورا از پیکربندی‌های پخش کم می‌شود ([OtherPlayback])؛ قبلاً وقتی ولورا حرف می‌زد کلاً false بود.
      */
-    fun otherAudible(ctx: Context): Boolean = try {
+    fun otherAudible(ctx: Context): Boolean = observe(ctx).audible
+
+    /** ۲.۳۲.۲۲ §106: همان تصمیم [otherAudible] (بی هیچ تغییر) به‌همراه ورودی‌هایش برای لاگ */
+    private class Obs(val audible: Boolean, val line: (String) -> String)
+
+    private fun observe(ctx: Context): Obs = try {
         val am = ctx.getSystemService(AudioManager::class.java)
-        val speaking = OtherPlayback.ownSpeakingNow(try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false },
-            AudioCapture.ownPlaybackEndedAt, System.currentTimeMillis())
-        val configs = am.activePlaybackConfigurations.map { OtherPlayback.Config(it.audioAttributes.usage, it.audioAttributes.contentType) }
-        OtherPlayback.detect(configs, ownPlayer = LocalPlayer.isPlaying(), ownSpeaking = speaking, musicActive = am.isMusicActive)
+        val tts = try { DastyarApp.app.speaker.isSpeaking } catch (_: Throwable) { false }
+        val ended = AudioCapture.ownPlaybackEndedAt
+        val now = System.currentTimeMillis()
+        val speaking = OtherPlayback.ownSpeakingNow(tts, ended, now)
+        val raw = am.activePlaybackConfigurations
+        val configs = raw.map { OtherPlayback.Config(it.audioAttributes.usage, it.audioAttributes.contentType) }
+        val ownPlayer = LocalPlayer.isPlaying()
+        val music = am.isMusicActive
+        val r = OtherPlayback.detect(configs, ownPlayer = ownPlayer, ownSpeaking = speaking, musicActive = music)
             .also { if (it) lastMediaSeenAt = System.currentTimeMillis() }
-    } catch (_: Throwable) { false }
+        Obs(r) { phase ->
+            val entries = raw.map { c -> PlaybackLog.Entry(c.audioAttributes.usage, c.audioAttributes.contentType, try { c.toString() } catch (_: Throwable) { null }) }
+            PlaybackLog.line(phase, entries, ownPlayer, speaking, tts, if (ended > 0) now - ended else -1L, music, r)
+        }
+    } catch (_: Throwable) { Obs(false) { phase -> "precapture playback (§106) $phase: not readable → otherAudible=false" } }
+
+    private fun logObs(tag: String, o: Obs, phase: String) { try { AudioDiag.log(tag, o.line(phase)) } catch (_: Throwable) {} }
 
     /**
      * ۲.۲۴: پیش از باز کردن میکروفون. اگر اپ دیگری پخش می‌کند و فوکوس هنوز گرفته نشده، فوکوس موقت گرفته و حداکثر
      * [PreCaptureFocus.MAX_WAIT_MS] صبر می‌شود تا مکث کند/آرام شود. خروجی: آیا بعد از صبر هنوز پخش شنیده می‌شود.
      */
     suspend fun prepareCapture(ctx: Context, tag: String): Boolean {
-        val before = otherAudible(ctx)
+        val first = observe(ctx)
+        val before = first.audible
+        logObs(tag, first, "first")
         if (PreCaptureFocus.decide(before, held) == PreCaptureFocus.Action.NONE) {
             if (before) AudioDiag.log(tag, "precapture: other playback audible, focus already held ($state)")
             return before
@@ -66,10 +84,13 @@ object MediaFocus {
         val r = hold(ctx)
         val w = FocusWait()
         var v: FocusWait.Verdict
+        var last = first
         do {
             kotlinx.coroutines.delay(PreCaptureFocus.POLL_MS)
-            v = w.feed(otherAudible(ctx))
+            last = observe(ctx)
+            v = w.feed(last.audible)
         } while (v == FocusWait.Verdict.WAIT)
+        logObs(tag, last, "after ${w.elapsedMs}ms")
         val after = v != FocusWait.Verdict.PAUSED
         AudioDiag.log(tag, "precapture: other playback detected → focus: $r → ${if (after) "still audible after ${w.elapsedMs}ms (ducked/ignored)" else "quiet after ${w.elapsedMs}ms"}")
         return after

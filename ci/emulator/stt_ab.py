@@ -12,17 +12,17 @@ import base64, json, os, sys, time, urllib.request
 
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
 MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
-REPS = 3
-RULE = (" Write Persian speech ONLY in Persian (Arabic) script — never transliterate Persian words into Latin letters "
-        "(e.g. write «آهنگ بذار», never «ahang bezar» or «hang bizzar»). Keep Latin letters only for genuine English brand or app names (YouTube, Telegram).")
+REPS = 2
+# 2.32.22 (owner task 2): paced — this key is the app's key; run only on API 30 after its last app turn (smoke.py PENDING_AB)
+PACE_S = 3.0
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wake_clip  # noqa: E402  (2.32.22: name and prompts from the app's source — no hardcoded assistant name)
+_W = open(wake_clip.WAKE_KT, encoding="utf-8").read()
+NAME = wake_clip.name_from_config(_W)
+RULE = wake_clip.prompt_rule(open(wake_clip.FAST_KT, encoding="utf-8").read())
 BASE = ("Transcribe exactly what is said, in its original language and script (usually colloquial Persian). "
         "Output only the transcript, nothing else. If there is no clear speech, output an empty string." + RULE)
-NAME = "ولورا"  # the app's default wake name, the one the synthetic clips say (gen_clips.py)
-PROMPTS = {
-    "wake": BASE + f" The assistant's name is «{NAME}» (Velora); only if the speaker clearly says that exact name, write it exactly as «{NAME}». "
-                   "Never insert it otherwise, and keep similar-sounding words or other names exactly as they were said.",
-    "plain": BASE,
-}
+PROMPTS = {"wake": wake_clip.wake_prompt(NAME, wake_clip.velora_alias(_W), RULE), "plain": BASE}
 
 
 def call(model, wav, prompt):
@@ -52,8 +52,10 @@ def main():
             for pn, p in PROMPTS.items():
                 for i in range(REPS):
                     t = call(m, wav, p)
+                    if t.startswith("ERROR 429"):
+                        time.sleep(20); t = call(m, wav, p)   # per-minute quota: one patient retry, never a burst
                     rows.append({"input": label, "model": m, "prompt": pn, "rep": i, "text": t, "ok": "ساعت" in t})
-                    time.sleep(0.3)
+                    time.sleep(PACE_S)
     summ = {}
     for r in rows:
         k = f"{r['input']} | {r['model']} | {r['prompt']}"

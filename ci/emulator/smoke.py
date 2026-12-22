@@ -35,6 +35,9 @@ ap.add_argument("--adbkeyboard", default="")
 ap.add_argument("--native-apk", default="", help="same APK + lib/x86_64 (build.yml «Emulator-only APK»), for the native-library checks only")
 ap.add_argument("--out", required=True)
 ap.add_argument("--clips", required=True)
+# 2.32.22 (owner task 1): the wake clip rebuilt from the name render + the command render the cloud reads 30/30, with its cloud-STT
+# pre-check verdict (ci/emulator/wake_clip.py, build.yml job «wake_fixture»): directory holding wake_cmd_owner.flac + wake_fixture.json
+ap.add_argument("--wake-fixture", default="")
 ap.add_argument("--phases", default="clean,nokey,ui,audio,upgrade")
 ap.add_argument("--expect-version", default="")
 args = ap.parse_args()
@@ -43,6 +46,10 @@ OUT = args.out
 os.makedirs(f"{OUT}/shots", exist_ok=True)
 os.makedirs(f"{OUT}/audio", exist_ok=True)
 KEY = os.environ.get("GEMINI_API_KEY", "").strip()
+# 2.32.22: the assistant's name comes from the app's config (WakeMatcher.DEFAULT_PHRASE), never a literal in CI (owner rule)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import wake_clip  # noqa: E402
+WAKE_NAME = wake_clip.name_from_config(open(wake_clip.WAKE_KT, encoding="utf-8").read())
 FAKE_KEY = "AIzaSyCI-no-key-fake-0000000000000000"
 RESULTS = []
 PHASE = ["setup"]
@@ -616,7 +623,24 @@ AUD = {"mic": None, "spk": None, "off_ms": 0.0}
 
 
 def clip_path(name):
+    if name == "wake_cmd_owner" and args.wake_fixture:
+        return os.path.join(args.wake_fixture, "wake_cmd_owner.flac")  # 2.32.22: the pre-checked fixture, never the old clip
     return os.path.join(args.clips, name + ".flac")
+
+
+def wake_fixture():
+    """(usable, verdict, why) of the wake fixture's cloud-STT pre-check (wake_clip.py check); the app is judged only on a usable clip"""
+    p = os.path.join(args.wake_fixture, "wake_fixture.json") if args.wake_fixture else ""
+    if not p or not os.path.exists(p) or not os.path.exists(clip_path("wake_cmd_owner")):
+        return False, "MISSING", f"no wake fixture (job wake_fixture did not deliver {p or '--wake-fixture'})"
+    c = (json.load(open(p, encoding="utf-8")).get("check") or {})
+    return c.get("verdict") == "PASS", c.get("verdict", "NOT CHECKED"), c.get("why", "")
+
+
+# 2.32.22 (owner task 2): stt_ab.py shares the GEMINI key with the app under test (run 51045586795: API 34's 36 A/B calls ran in the same
+# minutes as API 30's wake turn, whose §102 second opinion then got no answer for 10 s). It now runs only on API 30, only after a wake-text
+# miss, and only after the LAST app turn of the audio phase (end of phase_audio), paced (stt_ab.PACE_S).
+PENDING_AB = []
 
 
 def speech_end_s(name):
@@ -1468,18 +1492,8 @@ def stt_dump_pull(clip):
         v["verdict"] = ["raw: " + "; ".join(j["raw"]["verdict"]), "stt: " + "; ".join(j["stt"]["verdict"]),
                         "envelope: " + "; ".join((j.get("envelope") or {}).get("verdict", []))]
         log("stt dump:", json.dumps(v, ensure_ascii=False)[:600])
-        # 2.32.21 diagnostic: the same WAV, the clean clip and the name-less clock clip through both quick models × wake/plain prompt
-        try:
-            cmd = f"{OUT}/audio/_cmd_clock_owner.wav"
-            if not os.path.exists(cmd):
-                speech_end_s("cmd_clock_owner")
-            ab = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stt_ab.py"), f"{OUT}/audio/stt-dump/{base}.stt_ab.json",
-                                 f"dump_stt={OUT}/audio/stt-dump/{base}_stt.wav", f"clip_wake={src}", f"clip_cmd_no_name={cmd}"],
-                                capture_output=True, text=True, timeout=600)
-            v["stt_ab"] = json.loads(ab.stdout) if ab.stdout.strip().startswith("{") else (ab.stderr or ab.stdout)[-300:]
-            log("stt A/B:", scrub(json.dumps(v["stt_ab"], ensure_ascii=False))[:900])
-        except Exception as e:
-            v["stt_ab"] = f"failed: {type(e).__name__}: {e}"
+        v["ab_args"] = [f"dump_stt={OUT}/audio/stt-dump/{base}_stt.wav", f"clip_wake={src}", f"clip_cmd_no_name={OUT}/audio/_cmd_clock_owner.wav"]
+        v["ab_out"] = f"{OUT}/audio/stt-dump/{base}.stt_ab.json"
         return v
     except Exception as e:
         return {"verdict": [f"dump check failed: {e}"], "file": base}
@@ -1503,7 +1517,7 @@ def phase_audio():
                   "§90 lock OFF: level-flat continuous speech is NOT closed as background", "§83/§90 lock OFF: music keeps listening (no voice check), never silent",
                   "§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", "owner voice enrolled with a SYNTHETIC voice (8 sentences)",
                   "§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
-                  "§83/§90 lock ON: مداحی closes the capture with the background line", "wake word «ولورا» (synthetic voice) + command",
+                  "§83/§90 lock ON: مداحی closes the capture with the background line", f"wake word «{WAKE_NAME}» (synthetic voice) + command",
                   "owner lock: a different synthetic voice is not run as the owner"):
             check(n, lambda: (_ for _ in ()).throw(Skip(why)))
         return
@@ -1578,6 +1592,10 @@ def phase_audio():
 
     def wake():
         abi, bridge = EMU["abi"], EMU["bridge"]
+        fx_ok, fx_v, fx_why = wake_fixture()
+        log("wake fixture:", fx_v, fx_why)
+        if fx_v == "MISSING":
+            raise Skip(f"wake not judged: {fx_why}")
         open_settings_home()
         open_section("صدا و گوی")
         n = find_row("گوش دادن به کلمه‌ی بیدارباش")
@@ -1628,7 +1646,11 @@ def phase_audio():
         d0 = play("wake_cmd_owner", fresh=False)  # same AudioRecord as the listener: keep its stream
         hit = wait_diag(pos, r"\[wake\] HIT", 10)
         cap = wait_diag(pos, r"\[turn\] capture end:|\[wake\] command capture done", 25)
-        time.sleep(10)
+        # 2.32.22: wait for the app to finish the turn instead of a fixed 10 s. Run 51045586795 API 30: the harness ended the session 9.9 s
+        # after the cloud text while the §102 second opinion was still inside its own deadline (SttPolicy.deadlineMs(4000 ms) = 11 s)
+        # ⇒ «ended without any reply: stage=after-stt» was the harness, not the app. Cap: 11 s deadline + reply generation margin.
+        done = wait_diag(pos, r"\[turn\] reply «|\[session\] ended|ended without any reply", 30)
+        time.sleep(6 if done else 0)
         rec.stop()
         lines = diag_between(pos)
         with open(f"{OUT}/audio/{args.api}_wake.diag.txt", "w", encoding="utf-8") as f:
@@ -1640,18 +1662,24 @@ def phase_audio():
         late = [l for l in raw_w.splitlines() if LATE_RE in l and _ts(l) and d0 / 1000 - 0.1 <= _ts(l) <= t_end]
         LAST_TURN.clear()
         LAST_TURN.update({"hal_late_inserts": len(late), "late_first": late[0].strip()[:200] if late else ""})
-        assert hit, "wake name «ولورا» (synthetic voice) not detected"
+        assert hit, f"wake name «{WAKE_NAME}» (synthetic voice) not detected"
         r = {"hit_after_clip_start_ms": int((hit[0] - d0 / 1000) * 1000), "hit": hit[1][:160], "hal_late_inserts": len(late)}
         r["stt_dump"] = stt_dump_pull("wake_cmd_owner")
+        ab_args = r["stt_dump"].pop("ab_args", None) if isinstance(r.get("stt_dump"), dict) else None
+        ab_out = r["stt_dump"].pop("ab_out", None) if isinstance(r.get("stt_dump"), dict) else None
         stt = first(lines, r"\[stt\] final text=«") or first(lines, r"\[stt\] path=.*text=«|second-stage")
         r["stt"] = stt[1][:200] if stt else None
+        r["fixture"] = {"verdict": fx_v, "why": fx_why}
         res["wake"] = r
         if KEY and not (stt and "ساعت" in stt[1]):
-            ab = r["stt_dump"].get("stt_ab") if isinstance(r.get("stt_dump"), dict) else None
-            ab_clip = {k: v for k, v in ab.items() if k.startswith("clip_wake")} if isinstance(ab, dict) else ab
+            if not fx_ok:
+                raise Skip(f"wake text not judged: the wake FIXTURE failed its cloud-STT pre-check ({fx_v}: {fx_why}) — the clip, not the app "
+                           f"(job wake_fixture is red); wake HIT {r['hit_after_clip_start_ms']} ms after the clip start; app text: {stt[1] if stt else 'none'}")
+            if args.api == "30" and ab_args:
+                PENDING_AB.append((ab_out, ab_args))
             raise WakeTextMismatch(f"wake+command transcript: {stt[1] if stt else 'none'} — WAV sent to the cloud: "
                                    f"{'; '.join(r['stt_dump'].get('verdict', [])) if isinstance(r.get('stt_dump'), dict) else r.get('stt_dump')}"
-                                   f" — clean source clip through the cloud STT (stt_ab): {json.dumps(ab_clip, ensure_ascii=False)}")
+                                   f" — the same clip passed the cloud-STT pre-check ({fx_v}: {fx_why})")
         spans = rec.loud_spans()
         r["velora_audio_spans"] = len(spans)
         assert spans or all_of(lines, r"greeting|reply"), "no audible answer after the wake command"
@@ -1774,7 +1802,7 @@ def phase_audio():
 
     # the wake word runs LAST in this phase: on x86_64 images the arm64 Vosk crash-loops the app (SIGILL under the ARM translator),
     # which made every later step «main screen not reachable» in run 50848120630; the upgrade phase starts with an uninstall
-    ws = check("wake word «ولورا» (synthetic voice) + command", wake, known_crash=translator_crash)
+    ws = check(f"wake word «{WAKE_NAME}» (synthetic voice) + command", wake, known_crash=translator_crash)
 
     def stranger():
         pos = logcat_pos()
@@ -1801,6 +1829,15 @@ def phase_audio():
         check("owner lock: a different synthetic voice is not run as the owner",
               lambda: (_ for _ in ()).throw(Skip(f"needs the wake word (wake: {ws}) and an enrolled synthetic owner (enroll: {st})")),
               known_crash=translator_crash)
+    # 2.32.22 (owner task 2): the A/B diagnostic only now — after the last app turn of this phase, API 30 only
+    for ab_out, ab_args in PENDING_AB:
+        try:
+            ab = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stt_ab.py"), ab_out, *ab_args],
+                                capture_output=True, text=True, timeout=900)
+            res.setdefault("wake", {})["stt_ab"] = json.loads(ab.stdout) if ab.stdout.strip().startswith("{") else (ab.stderr or ab.stdout)[-300:]
+            log("stt A/B (after the last app turn):", scrub(json.dumps(res["wake"]["stt_ab"], ensure_ascii=False))[:900])
+        except Exception as e:
+            log("stt A/B failed:", type(e).__name__, e)
     with open(f"{OUT}/audio_results.json", "w", encoding="utf-8") as f:
         json.dump(res, f, ensure_ascii=False, indent=1)
 

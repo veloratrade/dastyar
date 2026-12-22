@@ -20,7 +20,7 @@ if [ "$API" -ge 35 ]; then bash ci/emulator/hal_buffer.sh "$OUT" 8; fi
 # sound card, kernel, HAL buffer props before the tests; hw_params of the streams that were open + kernel sound lines after
 bash ci/emulator/guest_audio.sh pre "$OUT"
 python3 ci/emulator/smoke.py --api "$API" --apk "$APK" --old-apk "$OLD" --adbkeyboard tools/ADBKeyboard.apk \
-  --native-apk "$NATIVE" --out "$OUT" --clips ci/emulator/clips --expect-version "$VER"
+  --native-apk "$NATIVE" --out "$OUT" --clips ci/emulator/clips --expect-version "$VER" --wake-fixture wake-fixture
 RC=$?
 bash ci/emulator/guest_audio.sh post "$OUT"
 # 2.32.18: an emulator that dies leaves no guest log (run 50834188818 API 34) → keep the host side: OOM killer, emulator crash reports

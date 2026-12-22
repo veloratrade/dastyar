@@ -741,3 +741,29 @@ BOTH an emulator kernel (`ro.kernel.qemu=1` or `ro.boot.qemu=1`) AND `debug.velo
   inserts is SKIPped with the counts as evidence, and counts only if the same check PASSed on API 30 in the same run (`ci/emulator/api30_gate.py`).
 - **B**: wake TEXT is judged only on API 30. Evidence (run 51033414792, `stt_ab.py`): the clean synthetic name+command clip is misheard by the
   cloud STT with the name prompt (0/12) and without it (0/8); the name prompt is not the cause, so the app is unchanged. Wake HIT is still required.
+
+# 2.32.22 (vc112) — §106–§107 (diagnostic log lines only, no behaviour change)
+
+Source: emulator runs 51033414792 / 51045586795 **API 30** (two intermittent FAILs on unchanged app code: §91 echo, §90 lock ON).
+Pure formatting in `Policy23222.kt` (`Policy23222Test`, tables). No decision point: every capture/source/focus decision is 2.32.21's.
+
+## 106. Precapture logs the playback configurations behind «otherAudible» — `PlaybackLog.line`
+At every `MediaFocus.prepareCapture` the first check (and, when focus was requested, the last check of the wait) logs one line:
+«precapture playback (§106) first|after Nms: n=K {USAGE/CONTENT <player type> <state> piid=… dev=…; …} own: player=… speaking=… (tts=…, ended …ms ago)
+musicActive=… → otherAudible=…». Player type/state/piid/device come from the public `AudioPlaybackConfiguration.toString()`. Why: run 51033414792
+«other playback detected → still audible after 700ms» capped a lock-ON capture at 12 s although the only playback in logcat was the app's own;
+which configuration tripped `OtherPlayback.detect` was not logged.
+
+## 107. Turn capture logs its source order with the inputs — `SourceOrderLog.line`
+After «capture start» one line: «order (§107): base=<rule order> dead=[<dead-source memory>] → <order used> (as chosen | reordered by the dead-source
+memory)». Why: runs 51033414792 and 51045586795 logged «otherAudible=false … sources=VOICE_COMMUNICATION/…» — not the rule's order
+(VOICE_RECOGNITION first); the only other input is `MicPolicy`'s dead-source memory, which was not logged. `MicPolicy.forTurn` = `ordered(baseForTurn(…))`
+(pure refactor, `Policy23222Test.forTurnUnchanged`).
+
+## Emulator CI fixture rule (2.32.22, owner task 1 — not a behaviour rule)
+The wake clip is built in CI (`ci/emulator/wake_clip.py`, job `wake_fixture`) from the name render `clips/wake_owner.flac` + 0.25 s + the
+command render `clips/cmd_clock_owner.flac` (read right 30/30), name taken from `WakeMatcher.DEFAULT_PHRASE` and checked against
+`clips/manifest.json`. It is sent to the cloud STT (the app's two quick models × the app's wake prompt × 2) BEFORE any app is judged; one
+decision (`verdict`): ≥ 3 valid answers and ≥ 75 % contain the command keyword ⇒ usable; otherwise the FIXTURE job is red (FAIL = unreadable,
+UNVERIFIED = quota/5xx) and the app's wake text is SKIPped «fixture failed», never FAILed. `stt_ab.py` runs only on API 30, only after a wake-text
+miss, after the last app turn of the audio phase, paced 3 s/call.

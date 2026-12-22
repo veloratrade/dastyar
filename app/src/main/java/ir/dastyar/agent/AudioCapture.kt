@@ -117,6 +117,8 @@ object AudioCapture {
         val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs, otherPausedByUs)
         AudioDiag.log("turn", "capture start ownPlaying=$ownPlaying otherAudible=$otherAudible held=${MediaFocus.state} " +
             "sources=${plan.sources.joinToString("/") { MicPolicy.name(it) }} aec=${plan.ownAec} wait=${waitForSpeechMs}ms max=${plan.maxMs}ms")
+        // ۲.۳۲.۲۲ §107 (فقط لاگ): ترتیب منبع با ورودی‌هایش — ترتیب قانون و حافظه‌ی منبع مرده
+        try { AudioDiag.log("turn", SourceOrderLog.line(MicPolicy.baseForTurn(otherAudible && !ownPlaying, otherPausedByUs), MicPolicy.deadList(), plan.sources)) } catch (_: Throwable) {}
         // OwnCapture پیش از باز کردن میکروفون: تغییر حالت صدایی که همین ضبط می‌سازد «تماس» حساب نشود
         OwnCapture.begin()
         try {

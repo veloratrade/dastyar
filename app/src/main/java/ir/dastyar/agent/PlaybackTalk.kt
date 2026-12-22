@@ -37,8 +37,11 @@ object MicPolicy {
      * (صدای تمیز و خطی برای رونویسی و برای AEC خودمان). فقط وقتی اپ دیگری هنوز شنیده می‌شود (فوکوس را نادیده گرفت یا فقط آرام شد)
      * VOICE_COMMUNICATION اول است (AEC سخت‌افزاری، اگر برای موزیک مرجع داشته باشد). بقیه پشتیبان‌اند (میکروفون مرده/باز نشد).
      */
-    fun forTurn(otherAudible: Boolean, otherPausedByUs: Boolean = false): List<Int> =
-        ordered(if (otherAudible && !otherPausedByUs) listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC) else listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION))
+    fun forTurn(otherAudible: Boolean, otherPausedByUs: Boolean = false): List<Int> = ordered(baseForTurn(otherAudible, otherPausedByUs))
+
+    /** ۲.۳۲.۲۲: ترتیب پیش از حافظه‌ی منبع مرده (فقط برای لاگ §107؛ همان شرط [forTurn]) */
+    fun baseForTurn(otherAudible: Boolean, otherPausedByUs: Boolean = false): List<Int> =
+        if (otherAudible && !otherPausedByUs) listOf(VOICE_COMMUNICATION, VOICE_RECOGNITION, MIC) else listOf(VOICE_RECOGNITION, MIC, VOICE_COMMUNICATION)
     // ۲.۲۵: وقتی همین گفت‌وگو فوکوس موقت گرفته و اپ دیگر را مکث کرده (OTHER_PAUSED)، «otherAudible» اغلب فقط پیکربندی پخشِ
     // هنوز-باز همان اپِ مکث‌شده است؛ VOICE_COMMUNICATION روی SM-A266B در این حالت تقریباً صفر داد (noise=3 peak=9، لاگ ۱۲:۱۹:۳۰).
     // پس آن‌جا هم VOICE_RECOGNITION اول است؛ [LowSignalDetector] اگر منبعی کفِ نزدیک صفر داد، زود (۵۰۰ میلی‌ثانیه) منبع بعدی را امتحان می‌کند.
@@ -67,6 +70,8 @@ object MicPolicy {
     @Synchronized fun markWorking(src: Int) { dead.remove(src) }
     @Synchronized fun ordered(list: List<Int>): List<Int> = list.filter { it !in dead } + list.filter { it in dead }
     @Synchronized fun resetMemory() = dead.clear()
+    /** ۲.۳۲.۲۲ §107: حافظه‌ی منبع مرده برای لاگ (فقط خواندن) */
+    @Synchronized fun deadList(): List<Int> = dead.toList()
 
     fun name(src: Int): String = when (src) { VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"; VOICE_RECOGNITION -> "VOICE_RECOGNITION"; MIC -> "MIC"; else -> "src$src" }
 }
