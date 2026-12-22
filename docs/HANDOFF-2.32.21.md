@@ -98,3 +98,20 @@ self-test) runs in the `release` job before the tested APK is uploaded; `results
 - API 30 §91 self-interrupt before AEC lock and §90 lock-ON 12 s cap after a false «other playback»: both intermittent on unchanged app code;
   both could matter on a phone. Next step proposed: log the playback configs (usage/contentType) at «precapture: other playback detected» and
   the capture-source ranking at capture start (diagnostic only, needs a version bump) — owner decision.
+
+### Run 51045586795 (commit 9c03d8f, 2.32.21, harness + docs only) — gate C NOT reached
+| API | result | key evidence |
+|---|---|---|
+| 30 | ❌ 1 FAIL: wake text (stranger SKIP follows) | cloud «ولورا، صبح‌بخیر.» on a complete dump; then **10 s with no app line** until the harness ended the session («ended without any reply: stage=after-stt»); §102 second-opinion never logged (51033414792: «second-stage ok» 2.2 s after). Echo and lock-ON PASS this time (the two FAILs of 51033414792 did not recur) |
+| 34 | ✅ (2 SKIP, 1 INFO) | eos SKIP (decision A: 60 inserts, ended «silence»; API 30 eos PASS ⇒ gate OK); wake HIT, text SKIP (decision B ⇒ needs API 30 wake PASS ⇒ gate would stop) |
+| 35 | ✅ | audio SKIP (kernel evidence), UI/upgrade PASS |
+
+`stt_ab.py`, four jobs (51033414792 + 51045586795, API 30 + 34), valid calls only: clean synthetic wake clip **0/39** (with name prompt 0/21,
+without 0/18); clean clock command without the name **30/30**; API 34 dump (bit-exact) 0/23; API 30 dump 5/23 (only with the name prompt).
+Proven: this synthetic name+command fixture cannot be read by the reference cloud STT, so wake TEXT cannot be judged with it on any API
+(API 30 passes only when its reshaped audio or §102 happens to rescue it). Hypothesis (unproven): API 30's stalled second opinion was quota/latency
+— API 34's `stt_ab.py` (36 calls on the same key) ran in the same minutes; the app logged nothing in those 10 s.
+
+**Owner decision needed** (not implemented): (1) the wake fixture — e.g. build it from the name + the clock-command render that is read 30/30,
+and add a fixture pre-check (the clean clip must be read right by the reference STT before it may judge the app); (2) run `stt_ab.py` on one API
+only (it shares the key's quota with the app under test).

@@ -7,6 +7,8 @@
 - A/B (`stt_ab.py`, run 51033414792): the name prompt is NOT the cause — the clean synthetic wake clip is misheard 0/12 with it and 0/8 without;
   the command alone 11/11. No app change, no §106; wake TEXT judged only on API 30 (HIT still required on 34/35).
 - End-of-speech/lock-ON on API 34: SKIP when ended «silence» with ≥ 10 HAL inserts, only if API 30 PASSed the same check (`api30_gate.py`, release job).
+- Run 51045586795 (9c03d8f): API 34 ✅ 35 ✅, API 30 ❌ only wake text — the clean synthetic wake clip is read 0/39 by the cloud STT (command alone
+  30/30) ⇒ the fixture cannot judge wake text; owner decision on the fixture (see HANDOFF-2.32.21 last section). No deliverable APK yet.
 - Open: API 30 intermittent §91 self-interrupt before AEC lock and §90 12 s cap after a false «other playback» (same app code was green). Next:
   diagnostic logging of playback configs / capture-source ranking (owner decision). APK only when 30/34/35 green on one commit.
 

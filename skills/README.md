@@ -331,6 +331,8 @@ Job `Emulator smoke (API 30/34/35)` in `.github/workflows/build.yml`, script `ci
 - API 30's HDA capture path reshapes the waveform (speech ≈ 1.29× longer, waveform correlation 0.1): compare envelopes there, not samples.
 - **A/B the reference before blaming the app.** `stt_ab.py` sent the CLEAN synthetic wake clip to the cloud STT: 0/20 right with or without the
   name prompt, the command alone 11/11 ⇒ the fixture, not the prompt or the emulator, fails the wake text. Wake text is judged on API 30 only.
+- **Validate the fixture against the reference before it judges the app.** Over four jobs the clean wake clip was read 0/39 — no API can pass
+  wake text with it. Diagnostics that call the same API key (stt_ab.py) compete with the app under test for quota: run them on one API only.
 - A SKIP «judged only on API 30» is only valid with the API 30 PASS of the same check in the same run: `api30_gate.py` enforces it in `release`.
 - Parallel tool calls run at the same time: a «sleep N; poll» repeated in one batch does not wait N× — poll one call at a time.
 
