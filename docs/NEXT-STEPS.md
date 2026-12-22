@@ -1,6 +1,17 @@
 # Velora — next steps (handoff, 2026-12-21)
 
-**Latest: 2.32.20 (vc110) on PR #48 — start with `docs/HANDOFF-2.32.19.md` (2.32.19 + 2.32.20, emulator root causes B1–B5).**
+**Latest: 2.32.21 (vc111) on PR #48 — start with `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
+2.32.21 correction: API 34 and 35 both run HAL multiplier 2; the «half buffer» claim was false.)
+
+## Next (2.32.21)
+- App: §105 `LiveEvidence` (long non-final live text = §102 evidence); `SttDump` (emulator-only wake STT WAV). NOT device-tested.
+- Proven: WakeLead pre-roll is NOT truncated (API 34 dump bit-exact, API 30 dump complete); the wake FAIL is the cloud STT mis-hearing intact
+  audio (safe: §102 asks again). `stt_ab.py` results (prompt / name / voice) decide whether an app change is needed — owner decision.
+- API 34: cores 3 halved «late» (2438 → 1230) but did not remove it; text and end-of-speech checks judged on API 30 when their capture had ≥ 10
+  inserts (end-of-speech part = judgement, owner to confirm).
+- API 35: audio SKIPped with kernel evidence (multiplier 8 → read EIO; pcm_buffer_ms 1000 + rebind → EIO 0 but zero input). Stopped.
+- Pending decisions unchanged: beep before the voice check; closing a capture when the lock is off; live transcript right after the name.
+
 
 ## Next (2.32.20)
 - App: §103 script rule before §102, §104 one name locator (wake «و لورا …»). §100–§102 from 2.32.19. NOT device-tested.

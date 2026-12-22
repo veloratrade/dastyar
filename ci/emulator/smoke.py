@@ -168,6 +168,11 @@ class TextMismatch(AssertionError):
     pass
 
 
+class SilenceEndMismatch(AssertionError):
+    """2.32.21: a capture ended by «silence» where the check expected it to go on / close as background (end-of-speech-sensitive check)"""
+    pass
+
+
 # 2.32.21 (owner): on API ≥ 33 the guest audio HAL pads the mic with silence when the emulator is late («pcm_readi was late delivering
 # frames, inserting 16000 us of silence», android.hardware.audio@7.1-impl.ranchu) — the injected clip is CHANGED before the app sees it
 # (API 30, Intel HDA: 0 such lines in every run). A text-sensitive check is judged only on API 30 when its own capture had at least
@@ -195,6 +200,12 @@ def check(name, fn, required=True, known_crash=None):
     except AssertionError as e:
         status, detail = ("FAIL" if required else "WARN"), str(e) or "assertion failed"
         n_ins = LAST_TURN.get("hal_late_inserts", 0)
+        if isinstance(e, SilenceEndMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS and LAST_TURN.get("capture_end") == "silence":
+            # 2.32.21 (judgement, owner to confirm): the HAL inserted ≥ 160 ms of silence INSIDE this capture and the capture then ended by
+            # «silence» — the inserted silence is the end-of-speech the app saw (run 51021020729 API 34 lock ON: 36–78 inserts, «silence»).
+            status = "SKIP"
+            detail = (f"end-of-speech judged only on API 30: the HAL inserted silence {n_ins}× (16 ms each, «{LATE_RE}») inside this capture "
+                      f"and it ended by «silence» — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
         if isinstance(e, TextMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS:
             status = "SKIP"
             detail = (f"text judged only on API 30: the emulator changed this capture's input — HAL inserted silence {n_ins}× (16 ms each, "
@@ -1383,12 +1394,14 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
         # «speech» heard before the clip's first packet went out = the mic delivered something else (run 50848120630 signature)
         out["onset_before_clip_ms"] = int((d0 / 1000 - on[0]) * 1000) if on[0] < d0 / 1000 - 0.15 else 0
     if expect_close == "background":
-        assert reason.startswith("background audio"), f"{name}: expected the capture to close as background audio, got «{reason}» (diag: {h[1][:200]})"
+        if not reason.startswith("background audio"):
+            raise (SilenceEndMismatch if reason == "silence" else AssertionError)(f"{name}: expected the capture to close as background audio, got «{reason}» (diag: {h[1][:200]})")
     elif expect_close == "not-background":
         assert not reason.startswith("background audio"), f"{name}: continuous speech was closed as background audio (§90 regression): {h[1][:200]}"
         eos = h[0] - speech_end_dev
         out["end_of_speech_ms"] = int(eos * 1000)
-        assert eos > -0.3, f"{name}: capture ended {-eos:.1f}s BEFORE the speech ended"
+        if eos <= -0.3:
+            raise (SilenceEndMismatch if reason == "silence" else AssertionError)(f"{name}: capture ended {-eos:.1f}s BEFORE the speech ended")
     stt = first(lines, r"\[stt\]")
     if stt:
         out["stt"] = stt[1][:200]
@@ -1438,8 +1451,22 @@ def stt_dump_pull(clip):
         j = json.loads(o.stdout)
         v = {"file": base, "raw": {k: j["raw"][k] for k in ("dump_ms", "dump_starts_at_clip_s", "pre_roll_margin_before_name_ms", "verdict")},
              "stt": {k: j["stt"][k] for k in ("dump_ms", "dump_starts_at_clip_s", "pre_roll_margin_before_name_ms", "verdict")}}
-        v["verdict"] = ["raw: " + "; ".join(j["raw"]["verdict"]), "stt: " + "; ".join(j["stt"]["verdict"])]
+        v["envelope"] = j.get("envelope")
+        v["verdict"] = ["raw: " + "; ".join(j["raw"]["verdict"]), "stt: " + "; ".join(j["stt"]["verdict"]),
+                        "envelope: " + "; ".join((j.get("envelope") or {}).get("verdict", []))]
         log("stt dump:", json.dumps(v, ensure_ascii=False)[:600])
+        # 2.32.21 diagnostic: the same WAV, the clean clip and the name-less clock clip through both quick models × wake/plain prompt
+        try:
+            cmd = f"{OUT}/audio/_cmd_clock_owner.wav"
+            if not os.path.exists(cmd):
+                speech_end_s("cmd_clock_owner")
+            ab = subprocess.run([sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "stt_ab.py"), f"{OUT}/audio/stt-dump/{base}.stt_ab.json",
+                                 f"dump_stt={OUT}/audio/stt-dump/{base}_stt.wav", f"clip_wake={src}", f"clip_cmd_no_name={cmd}"],
+                                capture_output=True, text=True, timeout=600)
+            v["stt_ab"] = json.loads(ab.stdout) if ab.stdout.strip().startswith("{") else (ab.stderr or ab.stdout)[-300:]
+            log("stt A/B:", scrub(json.dumps(v["stt_ab"], ensure_ascii=False))[:900])
+        except Exception as e:
+            v["stt_ab"] = f"failed: {type(e).__name__}: {e}"
         return v
     except Exception as e:
         return {"verdict": [f"dump check failed: {e}"], "file": base}
@@ -1451,6 +1478,22 @@ def phase_audio():
     # 2.32.21 (owner): the app saves the wake turn's cloud-STT WAV only on an emulator kernel AND with this debug property (SttDump)
     sh("setprop debug.velora.sttdump 1")
     log("debug.velora.sttdump =", sh("getprop debug.velora.sttdump", quiet=True).strip())
+    if int(args.api) >= 35:
+        # 2.32.21 (owner rule: one new approach, then SKIP with the kernel evidence and stop). Kernel 6.6 ALSA wait_for_avail times out after
+        # max(100 ms, 1.1 × buffer) (commit 3ed2b549b39f); the guest virtio_snd driver caps the buffer at pcm_buffer_ms=160 when it probes
+        # (sound/virtio/virtio_pcm.c virtsnd_pcm_build_hw), so the HAL multiplier 8 (applied, run 51005222657) left 150 pcm_readi EIO lines.
+        # The one further approach (pcm_buffer_ms 1000 + device rebind, run 51021020729) removed every EIO (0/0) but the guest then got exact
+        # digital zeros from every source while 1507 injectAudio packets were sent. API 35 audio is not judged; API 30 judges the app.
+        why = ("API 35 audio not judged (owner rule 2.32.21): " + KERNEL_EIO_WHY + "; HAL multiplier 8 → 150 pcm_readi EIO (run 51005222657); "
+               "virtio_snd pcm_buffer_ms 1000 + rebind → 0 EIO but exact digital zeros on every source (run 51021020729)")
+        for n in ("emulator mic (gRPC injectAudio) delivers the clip into the app", "end-of-speech timing + STT «ساعت چنده؟» + reply (not silent)",
+                  "§90 lock OFF: level-flat continuous speech is NOT closed as background", "§83/§90 lock OFF: music keeps listening (no voice check), never silent",
+                  "§91 own-TTS echo (speaker→mic loopback): no self-interrupt, not «other voice»", "owner voice enrolled with a SYNTHETIC voice (8 sentences)",
+                  "§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
+                  "§83/§90 lock ON: مداحی closes the capture with the background line", "wake word «ولورا» (synthetic voice) + command",
+                  "owner lock: a different synthetic voice is not run as the owner"):
+            check(n, lambda: (_ for _ in ()).throw(Skip(why)))
+        return
     res = {}
 
     def mic_alive():

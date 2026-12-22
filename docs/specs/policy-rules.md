@@ -716,3 +716,22 @@ Run 50911991676 (wake): Vosk «و لورا تا چنده» (the name split into 
 `NameOnly.voskTailWords` matched one token at a time ⇒ «vosk after name: «»» ⇒ GREET ⇒ the command was dropped. There is now ONE locator for
 where the name ends (`WakeMatcher.lastNameEnd`, joined tokens exactly like stage 1); `WakeMatcher.textAfterWake` and `NameOnly.voskTailWords`
 both use it (the old per-token match is kept as a floor). With the tail found, the existing 2.32.6 rule re-transcribes the whole clip once.
+
+
+# 2.32.21 (vc111) — §105
+
+Source: emulator run 51005222657 **API 34** (speech_flat_lock1). Pure logic in `Policy23221.kt` (`Policy23221Test`, tables).
+
+## 105. A long live transcript is §102 evidence even when it is not final — `LiveEvidence.forSecondOpinion`
+Run 51005222657 API 34: 18.7 s of continuous speech; the live transcript held the whole text («امروز می‌خواستم درباره برنامه سفر آخر هفته با تو
+صحبت کنم. باید بلیط قطار را بگی…») but was not final when the cloud text arrived; the cloud wrote only «مانیم و برمی‌گردیم.». §100 made the cloud text
+the turn's text and §102 had no independent text (2.32.19 counted the live text only when final) ⇒ no second opinion ⇒ half a sentence ran.
+Rule (one decision point): the live text is independent evidence for §102 when it is final **or** has ≥ `LONG_WORDS` (6) words after the
+assistant's name is removed (punctuation is not a word). A short non-final live text (a cut-off start) still does not count. Evidence only:
+the turn's text is still the cloud text or the §102 second opinion (§100/§102 unchanged). Log: «live text not final but long (N words) →
+independent evidence for §102 (§105)».
+
+## Emulator test hook (not a behaviour rule) — `SttDump.allowed`
+Owner-approved for the emulator CI only: the WAV the wake turn sends to the cloud STT (and the raw PCM) is saved in app-private storage when
+BOTH an emulator kernel (`ro.kernel.qemu=1` or `ro.boot.qemu=1`) AND `debug.velora.sttdump=1` (set only by `adb shell setprop` in
+`ci/emulator/smoke.py`) are present. Never on a phone; the product rule «no audio stored» is unchanged there. Table test: `Policy23221Test.sttDumpOnlyOnEmulatorWithProperty`.

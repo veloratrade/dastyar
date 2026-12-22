@@ -15,8 +15,8 @@ adb shell getprop ro.build.version.release
 python3 -c "import sys; sys.path.insert(0,'ci/emulator'); import emu_audio as e; a,m,f=e.endpoint(); print('emulator gRPC', a, 'token' if m else 'no token', f)" || true
 # 2.32.20: API 35 only — the HAL's ALSA buffer the virtio-snd guest driver needs on this runner (root cause: ci/emulator/hal_buffer.sh)
 if [ "$API" -ge 35 ]; then bash ci/emulator/hal_buffer.sh "$OUT" 8; fi
-# 2.32.21: API 35 only — the one new approach after multiplier 8 left the read EIO: raise the virtio-snd driver's buffer cap (vsnd_buffer.sh)
-if [ "$API" -ge 35 ]; then bash ci/emulator/vsnd_buffer.sh "$OUT" 1000; fi
+# 2.32.21: vsnd_buffer.sh (virtio_snd pcm_buffer_ms 1000 + rebind) was the one new approach for API 35: EIO 0 but digital-zero input
+# (run 51021020729) → not run any more; API 35 audio checks are SKIPped with the kernel evidence (smoke.py phase_audio).
 # sound card, kernel, HAL buffer props before the tests; hw_params of the streams that were open + kernel sound lines after
 bash ci/emulator/guest_audio.sh pre "$OUT"
 python3 ci/emulator/smoke.py --api "$API" --apk "$APK" --old-apk "$OLD" --adbkeyboard tools/ADBKeyboard.apk \

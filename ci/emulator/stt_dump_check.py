@@ -128,8 +128,43 @@ def analyse(src_p, raw_p):
     }
 
 
+def envelope(src_p, raw_p):
+    """2.32.21: on API 30 (Intel HDA) the waveform does not correlate (run 51021020729: global 0.105) although the speech is there, so the
+    start/end check is repeated on the 20 ms log-energy envelope: alignment, the dump's speech segments vs the clip's."""
+    src, sr = load(src_p); dst, _ = load(raw_p)
+    fr = sr // 50
+    def env(x):
+        n = len(x) // fr
+        return np.sqrt((x[: n * fr].reshape(n, fr) ** 2).mean(1))
+    es, ed = env(src), env(dst)
+    ls, ld = np.log(es + 30), np.log(ed + 30)
+    best = (-2.0, 0)
+    for k in range(-len(ld) + 20, len(ls) - 20):
+        a0, b0 = max(0, k), max(0, -k)
+        n = min(len(ls) - a0, len(ld) - b0)
+        if n < 50 or ls[a0:a0 + n].std() == 0 or ld[b0:b0 + n].std() == 0:
+            continue
+        c = float(np.corrcoef(ls[a0:a0 + n], ld[b0:b0 + n])[0, 1])
+        if c > best[0]:
+            best = (c, k)
+    c, k = best
+    start = k * 0.02  # clip time at the dump's first sample
+    segs_c, segs_d = segments(src, sr), [(a + start, b + start) for a, b in segments(dst, sr)]
+    name0 = segs_c[0][0]
+    v = []
+    if start > name0:
+        v.append(f"name cut (envelope): dump starts {start - name0:.2f}s after the name onset")
+    if start + len(dst) / sr < segs_c[-1][1]:
+        v.append("command end cut (envelope)")
+    dur_c = sum(b - a for a, b in segs_c); dur_d = sum(b - a for a, b in segs_d if b > name0 - 0.2)
+    return {"env_corr": round(c, 3), "dump_starts_at_clip_s": round(start, 2), "pre_roll_margin_before_name_ms": int((name0 - start) * 1000),
+            "clip_segments_s": [[round(a, 2), round(b, 2)] for a, b in segs_c], "dump_segments_s": [[round(a, 2), round(b, 2)] for a, b in segs_d],
+            "speech_duration_ratio": round(dur_d / dur_c, 2) if dur_c else None,
+            "verdict": v or ["name and command present (envelope): nothing cut at the start or the end"]}
+
+
 if __name__ == "__main__":
-    r = {"raw": analyse(sys.argv[1], sys.argv[2])}
+    r = {"raw": analyse(sys.argv[1], sys.argv[2]), "envelope": envelope(sys.argv[1], sys.argv[2])}
     if len(sys.argv) > 3:
         # the STT WAV is the raw PCM after SttTrim (cut) + SoftAgc (gain): same timing check
         r["stt"] = analyse(sys.argv[1], sys.argv[3])
