@@ -329,6 +329,9 @@ Job `Emulator smoke (API 30/34/35)` in `.github/workflows/build.yml`, script `ci
 - **Fewer emulator cores helped but did not fix** «late delivering» (API 34: 4 cores 2438 lines, 3 cores 1230). Judge fidelity-sensitive checks
   on API 30 (Intel HDA, 0 inserts) and record the insert count as the SKIP evidence.
 - API 30's HDA capture path reshapes the waveform (speech ≈ 1.29× longer, waveform correlation 0.1): compare envelopes there, not samples.
+- **A/B the reference before blaming the app.** `stt_ab.py` sent the CLEAN synthetic wake clip to the cloud STT: 0/20 right with or without the
+  name prompt, the command alone 11/11 ⇒ the fixture, not the prompt or the emulator, fails the wake text. Wake text is judged on API 30 only.
+- A SKIP «judged only on API 30» is only valid with the API 30 PASS of the same check in the same run: `api30_gate.py` enforces it in `release`.
 - Parallel tool calls run at the same time: a «sleep N; poll» repeated in one batch does not wait N× — poll one call at a time.
 
 ### Pitfalls learned in 2.32.20 (emulator root causes)

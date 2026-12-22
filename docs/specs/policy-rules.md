@@ -735,3 +735,9 @@ independent evidence for §102 (§105)».
 Owner-approved for the emulator CI only: the WAV the wake turn sends to the cloud STT (and the raw PCM) is saved in app-private storage when
 BOTH an emulator kernel (`ro.kernel.qemu=1` or `ro.boot.qemu=1`) AND `debug.velora.sttdump=1` (set only by `adb shell setprop` in
 `ci/emulator/smoke.py`) are present. Never on a phone; the product rule «no audio stored» is unchanged there. Table test: `Policy23221Test.sttDumpOnlyOnEmulatorWithProperty`.
+
+## Emulator CI judgement rules (owner decisions 2.32.21 A/B — not behaviour rules, no § number)
+- **A**: on API ≠ 30 an end-of-speech-sensitive check (lock ON continuous speech, eos timing) whose capture ended «silence» with ≥ 10 HAL silence
+  inserts is SKIPped with the counts as evidence, and counts only if the same check PASSed on API 30 in the same run (`ci/emulator/api30_gate.py`).
+- **B**: wake TEXT is judged only on API 30. Evidence (run 51033414792, `stt_ab.py`): the clean synthetic name+command clip is misheard by the
+  cloud STT with the name prompt (0/12) and without it (0/8); the name prompt is not the cause, so the app is unchanged. Wake HIT is still required.

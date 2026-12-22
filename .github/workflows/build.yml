@@ -217,6 +217,19 @@ jobs:
         with:
           name: untested-apk
           path: .
+      # 2.32.21 owner decisions A/B: a check SKIPped on API 34/35 «judged only on API 30» needs the same check PASS on API 30 (api30_gate.py)
+      - uses: actions/checkout@v4
+        with:
+          path: src
+          sparse-checkout: ci/emulator
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: emulator-api*
+          path: gate
+      - name: API 30 gate for checks judged only on API 30
+        run: |
+          python3 src/ci/emulator/api30_gate.py --selftest
+          python3 src/ci/emulator/api30_gate.py gate
       - name: Mark as emulator-tested
         run: |
           echo "emulator smoke passed on ${GITHUB_SHA} (run ${GITHUB_RUN_ID}, APIs 30/34/35)" | tee emulator-passed.txt

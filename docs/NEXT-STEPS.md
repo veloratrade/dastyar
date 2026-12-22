@@ -3,6 +3,13 @@
 **Latest: 2.32.21 (vc111) on PR #48 — start with `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
 2.32.21 correction: API 34 and 35 both run HAL multiplier 2; the «half buffer» claim was false.)
 
+## Next (2.32.21, round 2 — owner decisions A/B/C)
+- A/B (`stt_ab.py`, run 51033414792): the name prompt is NOT the cause — the clean synthetic wake clip is misheard 0/12 with it and 0/8 without;
+  the command alone 11/11. No app change, no §106; wake TEXT judged only on API 30 (HIT still required on 34/35).
+- End-of-speech/lock-ON on API 34: SKIP when ended «silence» with ≥ 10 HAL inserts, only if API 30 PASSed the same check (`api30_gate.py`, release job).
+- Open: API 30 intermittent §91 self-interrupt before AEC lock and §90 12 s cap after a false «other playback» (same app code was green). Next:
+  diagnostic logging of playback configs / capture-source ranking (owner decision). APK only when 30/34/35 green on one commit.
+
 ## Next (2.32.21)
 - App: §105 `LiveEvidence` (long non-final live text = §102 evidence); `SttDump` (emulator-only wake STT WAV). NOT device-tested.
 - Proven: WakeLead pre-roll is NOT truncated (API 34 dump bit-exact, API 30 dump complete); the wake FAIL is the cloud STT mis-hearing intact

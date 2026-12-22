@@ -173,6 +173,11 @@ class SilenceEndMismatch(AssertionError):
     pass
 
 
+class WakeTextMismatch(TextMismatch):
+    """2.32.21 owner decision B: the wake turn's transcript lacks the command — text fidelity of the wake turn is judged only on API 30"""
+    pass
+
+
 # 2.32.21 (owner): on API ≥ 33 the guest audio HAL pads the mic with silence when the emulator is late («pcm_readi was late delivering
 # frames, inserting 16000 us of silence», android.hardware.audio@7.1-impl.ranchu) — the injected clip is CHANGED before the app sees it
 # (API 30, Intel HDA: 0 such lines in every run). A text-sensitive check is judged only on API 30 when its own capture had at least
@@ -191,6 +196,7 @@ def check(name, fn, required=True, known_crash=None):
     pos = logcat_pos()
     t = time.time()
     status, detail = "PASS", ""
+    needs_api30 = False  # SKIP judged only on API 30: the release job (api30_gate.py) requires this same check PASS on API 30
     try:
         detail = fn() or ""
     except Skip as e:
@@ -203,11 +209,17 @@ def check(name, fn, required=True, known_crash=None):
         if isinstance(e, SilenceEndMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS and LAST_TURN.get("capture_end") == "silence":
             # 2.32.21 (judgement, owner to confirm): the HAL inserted ≥ 160 ms of silence INSIDE this capture and the capture then ended by
             # «silence» — the inserted silence is the end-of-speech the app saw (run 51021020729 API 34 lock ON: 36–78 inserts, «silence»).
-            status = "SKIP"
+            # Owner decision A (2.32.21): approved, provided the same check is green on API 30 (enforced by api30_gate.py in the release job).
+            status, needs_api30 = "SKIP", True
             detail = (f"end-of-speech judged only on API 30: the HAL inserted silence {n_ins}× (16 ms each, «{LATE_RE}») inside this capture "
                       f"and it ended by «silence» — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
-        if isinstance(e, TextMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS:
-            status = "SKIP"
+        elif isinstance(e, WakeTextMismatch) and args.api != "30":
+            # Owner decision B (2.32.21): the A/B (stt_ab.py) did not implicate the name prompt; the CLEAN synthetic clip is misheard by the
+            # cloud STT with and without it (evidence in the message) ⇒ wake text fidelity is judged only on API 30 (api30_gate.py).
+            status, needs_api30 = "SKIP", True
+            detail = f"wake text judged only on API 30 (owner decision B; wake HIT still required here): {detail}"
+        elif isinstance(e, TextMismatch) and args.api != "30" and n_ins >= DAMAGE_MIN_INSERTS:
+            status, needs_api30 = "SKIP", True
             detail = (f"text judged only on API 30: the emulator changed this capture's input — HAL inserted silence {n_ins}× (16 ms each, "
                       f"«{LATE_RE}»; API 30: 0) — {LAST_TURN.get('late_first', '')[:160]} — app result was: {detail}")
     except Exception as e:
@@ -227,7 +239,8 @@ def check(name, fn, required=True, known_crash=None):
         detail = (detail + "\nCRASH/ANR in this step:\n" + "\n---\n".join(c))[:4000]
     if status in ("FAIL", "WARN"):
         shot(f"FAIL_{len(RESULTS):03d}")
-    RESULTS.append({"api": args.api, "phase": PHASE[0], "check": name, "status": status, "detail": scrub(str(detail))[:4000], "sec": round(time.time() - t, 1)})
+    RESULTS.append({"api": args.api, "phase": PHASE[0], "check": name, "status": status, "detail": scrub(str(detail))[:4000], "sec": round(time.time() - t, 1),
+                    "needs_api30_pass": needs_api30 and status == "SKIP"})
     log(f"{status:4s} {name} — {scrub(str(detail))[:300]}")
     save_results()
     return status
@@ -1535,7 +1548,10 @@ def phase_audio():
             r = audio_turn("eos_cmd_repeat", "cmd_clock_owner", "not-background", stt_expect=r"ساعت")
             r["first_attempt_emulator_drop"] = first_try
         res["eos"] = r
-        assert r["end_of_speech_ms"] < 2500, f"end of speech → capture end {r['end_of_speech_ms']}ms (> 2500)"
+        if r["end_of_speech_ms"] >= 2500:
+            # 2.32.21 owner decision A: a late end-of-speech of a capture that ended by «silence» is end-of-speech-sensitive (check() decides)
+            raise (SilenceEndMismatch if r.get("capture_end") == "silence" else AssertionError)(
+                f"end of speech → capture end {r['end_of_speech_ms']}ms (> 2500)")
         assert r["never_silent"], "Velora stayed silent after the turn (§92)"
         return json.dumps(r, ensure_ascii=False)
     check("end-of-speech timing + STT «ساعت چنده؟» + reply (not silent)", eos)
@@ -1631,8 +1647,11 @@ def phase_audio():
         r["stt"] = stt[1][:200] if stt else None
         res["wake"] = r
         if KEY and not (stt and "ساعت" in stt[1]):
-            raise TextMismatch(f"wake+command transcript: {stt[1] if stt else 'none'} — WAV sent to the cloud: "
-                               f"{'; '.join(r['stt_dump'].get('verdict', [])) if isinstance(r.get('stt_dump'), dict) else r.get('stt_dump')}")
+            ab = r["stt_dump"].get("stt_ab") if isinstance(r.get("stt_dump"), dict) else None
+            ab_clip = {k: v for k, v in ab.items() if k.startswith("clip_wake")} if isinstance(ab, dict) else ab
+            raise WakeTextMismatch(f"wake+command transcript: {stt[1] if stt else 'none'} — WAV sent to the cloud: "
+                                   f"{'; '.join(r['stt_dump'].get('verdict', [])) if isinstance(r.get('stt_dump'), dict) else r.get('stt_dump')}"
+                                   f" — clean source clip through the cloud STT (stt_ab): {json.dumps(ab_clip, ensure_ascii=False)}")
         spans = rec.loud_spans()
         r["velora_audio_spans"] = len(spans)
         assert spans or all_of(lines, r"greeting|reply"), "no audible answer after the wake command"
@@ -1775,7 +1794,8 @@ def phase_audio():
         assert not ran, f"a synthetic stranger was accepted as the owner: {ran[0][1][:200]}"
         return json.dumps(res["stranger"], ensure_ascii=False)
 
-    if st == "PASS" and ws == "PASS":
+    # 2.32.21 decision B: a wake SKIPped only for its text still detected the name (res["wake"]["hit"]) ⇒ the owner-lock check runs
+    if st == "PASS" and (ws == "PASS" or (ws == "SKIP" and (res.get("wake") or {}).get("hit"))):
         check("owner lock: a different synthetic voice is not run as the owner", stranger)
     else:
         check("owner lock: a different synthetic voice is not run as the owner",
