@@ -67,3 +67,14 @@ Fixes (commit after 9df42c2):
 - **§91 echo (hypothesis, not fixed):** barge-in confirmed on the loopback with `aligned=false ERLE=0.0dB` (one HAL insert in the window, so not the
   inserts). The prior PASS (51065926601) also logged `aligned=false`; only the VAD outcome differed. Suspected: loopback lag = injection lag on the
   persistent stream. Watched in the next run; no SKIP rule added (that would be an owner decision).
+
+### Run 51096775473 (commit 8a34edf) — ✅ API 30, ✅ API 34, ✅ API 35 (audio SKIP, kernel evidence), fixture ✅, release job ✅ (no publish: PR branch)
+- API 30 speech_flat_lock0: turn finished 18.0 s after capture end (old 9 s window would have FAILed again) → PASS. Wake: delivery lag 0.93 s
+  (was 12.3 s), HIT 4.75 s after clip start, app 2.81 s after the name. Enroll 8/8, echo PASS, stranger INFO «did not wake».
+- API 34: wake lag 0.35 s, HIT 3.7 s; enroll 8/8; echo PASS (11 HAL inserts); eos SKIP A (129 inserts) gated by API 30 PASS.
+- §108 seen: «dead-source mark expired (§108): VOICE_RECOGNITION after 1471s … MIC … VOICE_COMMUNICATION» (API 30).
+- Tested APK (artifact Velora-2.32.22-apk, run 51096775473): versionCode 112 / 2.32.22, apksigner v2 CN=Dastyar, cert SHA-256
+  6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4; file SHA-256 0838dd6dc0f850086ec6fe570557b89529978e295a380642120211909b3b8f53,
+  61 301 671 bytes. Not merged, not tagged, not released.
+- Left: API 35 `::warning::HAL buffer multiplier not applied` again — hal-buffer.txt «after: …=8 (wanted 8)», final getprop empty for 20 s
+  after the reboot/unroot (cause unproven; API 35 audio is SKIPped anyway).
