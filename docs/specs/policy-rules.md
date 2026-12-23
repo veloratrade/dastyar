@@ -856,3 +856,9 @@ Tests: `Policy23224Test.contextForOtherVoices`.
 no-model screenshot path was missed; the turn went to the model (2 steps, HTTP 503 on gemini-4-helium and 3.5-flash-lite, model 14.4 s,
 end-of-speech → first audio 25.6 s). Rule: \p{P}/\p{S} become spaces before the word check (ZWNJ handling unchanged); the «bad» words still
 block. Tests: `Policy23225Test.screenshotPunctuation`.
+
+## 115. «دانلود» is an open intent for the action agreement — `TurnIntent.openPhrase` (§8 `ActionAgreement`)
+2.32.26 (vc116). Phone 2026-12-23 10:55: «آهنگ دانلود کن» → «کدوم آهنگ رو می‌خوای دانلود کنی؟» → «خداحافظ از عرفان طهماسبی»: the model's
+open_url was held («no matching intent in the transcript» — neither the task nor the question carried an OPEN word) and Velora asked «صفحه‌ش
+رو باز کنم؟» once more. Rule: «دانلود / دانلودش / download» read as OPEN; «دانلود نکن» stays negated (same clause rule).
+Tests: `Policy23225Test.downloadSupportsOpen`.

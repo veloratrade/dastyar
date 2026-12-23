@@ -40,7 +40,14 @@ Log: wake→listen 2.4 s · STT 5.5 s (3.5-flash-lite no answer in 3.0 s → hed
 Fixed (§114): screenshot no-model rule missed «بگیر.» (punctuation). Not changed (evidence only from one turn): the 3 s STT hedge, the Google
 503s (server side), the Live stage-direction leak (already detected and logged; needs more samples).
 
-## 7. Open
+## 7. 2.32.26 (vc116) — phone 2026-12-23 10:54–10:56 (owner: «multi-step tasks are not done»)
+- §115: download → page needed an extra «آره» (fixed).
+- NOT changed, owner decision: «type what I say here» stopped at the sensitive tap: owner scores 0.50–0.58 vs sensitive bar 0.57, so the
+  second utterance was asked; the answer had 540 ms voiced (score 0.05, combined 0.39 vs 0.65) ⇒ DENY «متوقف شد». A too-short second
+  utterance is not voice evidence; proposal: treat it as «too short to verify» and ask once for a full sentence (changes §16's single ask).
+- NOT changed, needs samples: STT hedge at 3.0–3.5 s fired in 4 of 8 turns (normal answers 1.4–2.5 s); Google HTTP 503 on helium/3.5-flash-lite.
+
+## 8. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.

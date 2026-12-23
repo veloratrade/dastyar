@@ -45,7 +45,9 @@ object TurnIntent {
     private val upW = setOf("زیاد", "زیادش", "زیادتر", "زیادترش", "بلند", "بلندش", "بلندتر", "بلندترش", "بالا", "بالاتر", "بیشتر", "بیشترش", "up")
     private val downW = setOf("کم", "کمش", "کمتر", "کمترش", "یواش", "یواشش", "یواشتر", "اروم", "ارومش", "ارومتر", "پایین", "پایینتر", "اهسته", "down")
     private val volAlone = mapOf("بلندتر" to I.VOL_UP, "بلندترش" to I.VOL_UP, "louder" to I.VOL_UP, "یواشتر" to I.VOL_DOWN, "ارومتر" to I.VOL_DOWN, "quieter" to I.VOL_DOWN)
-    private val openPhrase = Regex("(^| )(باز ?(ش|شو)? ?(کن|کنم|کنی|کنید|کنین)|سرچ|جستجو|جست و جو|گوگل|گوگلش|search|لینک|لینکش|سایت|سایتش|نشونم بده|نشون بده|نشان بده|برو به|برو تو|برام بیارش)( |$)")
+    // 2.32.25 §115: «دانلود» asks for a page too (phone 2026-12-23 10:55:43: «آهنگ دانلود کن» → «کدوم آهنگ؟» → «خداحافظ از عرفان طهماسبی»;
+    // open_url was held as «no matching intent» and asked «صفحه‌ش رو باز کنم؟» once more)
+    private val openPhrase = Regex("(^| )(دانلود|دانلودش|download|باز ?(ش|شو)? ?(کن|کنم|کنی|کنید|کنین)|سرچ|جستجو|جست و جو|گوگل|گوگلش|search|لینک|لینکش|سایت|سایتش|نشونم بده|نشون بده|نشان بده|برو به|برو تو|برام بیارش)( |$)")
 
     private fun clauses(text: String): List<String> = text.split(clauseSplit)
         .flatMap { c -> (" " + norm(c) + " ").split(conj) }

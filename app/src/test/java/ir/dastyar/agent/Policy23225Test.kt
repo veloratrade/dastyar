@@ -17,4 +17,18 @@ class Policy23225Test {
             "آهنگ بذار." to false,
         ).forEach { (t, want) -> assertEquals(t, want, ScreenshotIntent.matches(t)) }
     }
+
+    @Test fun downloadSupportsOpen() {
+        data class R(val transcript: String, val asked: String?, val task: String?, val agree: Boolean)
+        listOf(
+            R("خداحافظ از عرفان طهماسبی", "کدوم آهنگ رو می‌خوای دانلود کنی؟", "آهنگ دانلود کن", true),   // phone 2026-12-23 10:55:40
+            R("آهنگ خداحافظ رو دانلود کن", null, null, true),
+            R("دانلودش کن", null, null, true),
+            R("خداحافظ از عرفان طهماسبی", null, null, false),          // no task, no question: still asks
+            R("دانلود نکن", null, null, false),
+        ).forEach {
+            val v = ActionAgreement.decide(it.transcript, it.asked, "open_url", null, it.task)
+            assertEquals(it.transcript, it.agree, v is ActionAgreement.Verdict.Agree)
+        }
+    }
 }
