@@ -31,6 +31,11 @@ import grpc
 
 RATE = 16000
 FRAME = 320  # 20 ms
+# audio queued ahead of the guest when a stream re-arms (virtio-snd, unchanged since 2.32.20) / when a fresh stream opens (2.32.38). The
+# fresh one is larger: API 30's zero runs repeat every ≈ 62 ms, so one guest tick can ask for ≈ 62 ms + one 20 ms packet of slack. Both stay
+# below the emulator's ≈ 300 ms queue (MODE_UNSPECIFIED blocks, never overwrites).
+CUSHION_S = 0.1
+FRESH_CUSHION_S = 0.15
 SVC = "/android.emulation.control.EmulatorController/"
 
 
@@ -179,12 +184,17 @@ class Mic:
 
     def _gen(self):
         first = True
-        t_next = time.monotonic()
+        # 2.32.38: a fresh stream starts with the same cushion as a re-armed one. Root cause (emulator source audio/audio_forwarder.c
+        # fwd_run_in): each guest tick takes min(elapsed, queued) and drops the rest of the elapsed time, so a queue that runs empty is
+        # NOT caught up later — the guest records zeros instead. API 30 (one fresh stream per capture, no cushion) recorded ≈ 24 % zero
+        # runs of ≈ 15 ms (wake STT dumps of runs 51325102015 / 51343892248: 63–65 runs, 0.91–0.95 s of zeros in 3.9–4.0 s; API 34 with
+        # its re-arm cushion: 1 run) and every long clip arrived ≈ 1.35× stretched (speech_flat 17.5 s → 23.5 s voiced).
+        t_next = time.monotonic() - FRESH_CUSHION_S
         while self.alive:
             if not self.armed.is_set():
                 self.armed.wait(0.05)
                 if self.armed.is_set():
-                    t_next = time.monotonic() - 0.1  # cushion: the emulator takes min(elapsed, queued) per tick
+                    t_next = time.monotonic() - CUSHION_S  # cushion: the emulator takes min(elapsed, queued) per tick
                 continue
             t_next += FRAME / RATE
             d = t_next - time.monotonic()
@@ -215,7 +225,7 @@ class Mic:
                     cur[1] = pos
             loop = self.loop
             if loop is not None:
-                lb = loop.take(FRAME)
+                lb = loop.take(FRAME, t_next)
                 for i, v in enumerate(lb):
                     frame[i] += int(v * self.loop_gain)
             pcm = struct.pack(f"<{FRAME}h", *[max(-32768, min(32767, v)) for v in frame])
@@ -258,10 +268,16 @@ class Mic:
             self.call.cancel()
 
 
-# 2.32.18: the speaker→mic loopback keeps at most this much of Velora's output waiting (newest wins). Run 50871764923 API 34: the
-# FIFO was capped at 2 s and streamAudio is continuous, so the loopback reached the mic ≈ 2 s late — no phone has a 2 s echo path and
-# the app's echo canceller searches 0–300 ms (DelayEstimator maxLag 4800 samples) → «aligned=false ERLE=0.0dB» → self barge-in.
-LOOP_MAX_S = 0.15
+# 2.32.38: the speaker→mic loopback is a CONSTANT echo path, like a phone's. Until 2.32.37 it was a FIFO capped at 150 ms («newest wins»):
+# it was full before the mic stream opened and every streamAudio burst over the cap dropped samples, so the echo delay jumped during each
+# reply (runs 51325102015 API 30 «resyncs=3, delay=0.0ms», 51342840628 API 34 «AEC delay locked at 205.2 ms … filter shifted», both
+# loopback_max_backlog 150 ms) and Velora's own NLMS echo canceller never converged (ERLE 0.0 dB) before her barge-in VAD fired.
+# Now every speaker sample gets an absolute index from its arrival time (a gap in streamAudio = zeros, a burst = contiguous), and the
+# mic reads the sample that played LOOP_DELAY_S earlier, contiguously; only a consumer jump > LOOP_RESYNC_S (pacer reset) re-aligns it.
+LOOP_DELAY_S = 0.05
+LOOP_RESYNC_S = 0.04
+LOOP_GAP_S = 0.05   # a chunk later than this behind the previous one's end is a pause in Velora's output (filled with zeros)
+LOOP_MAX_S = 0.15  # kept for older callers (no longer a drop cap)
 
 
 class Speaker:
@@ -272,11 +288,19 @@ class Speaker:
         self.addr, self.md, _ = endpoint()
         self.ch = grpc.insecure_channel(self.addr)
         self.chunks = []     # (host_time_s_at_arrival, samples)
-        self.lb = []         # loopback FIFO
         self.lock = threading.Lock()
         self.call = None
         self.err = None
         self.loop_on = False
+        self._loop_reset()
+
+    def _loop_reset(self):
+        self.lb = []            # loopback samples; lb[0] has absolute index lb_base
+        self.lb_base = 0
+        self.lb_anchor = None   # monotonic time of absolute index 0
+        self.lb_read = None     # next absolute index the mic takes
+        self.loop_max_backlog = 0
+        self.loop_stats = {"underrun_samples": 0, "gap_zeros": 0, "resyncs": 0, "taken": 0}
 
     def start(self):
         fn = self.ch.unary_stream(SVC + "streamAudio", request_serializer=lambda b: b, response_deserializer=lambda b: b)
@@ -290,31 +314,63 @@ class Speaker:
                     if not n:
                         continue
                     s = struct.unpack(f"<{n}h", pcm[:n * 2])
+                    t_mono = time.monotonic()
                     with self.lock:
                         self.chunks.append((time.time() - n / RATE, s))
                         if self.loop_on:
-                            self.lb.extend(s)
-                            cap = int(RATE * LOOP_MAX_S)
-                            if len(self.lb) > cap:
-                                del self.lb[:len(self.lb) - cap]
+                            self._loop_put(t_mono - n / RATE, s)
             except Exception as e:
                 self.err = f"{type(e).__name__}: {getattr(e, 'details', lambda: '')()}"
         threading.Thread(target=run, daemon=True).start()
         return self
 
     def loop(self, on):
-        """starts/stops the loopback with an empty FIFO (no stale output is ever looped)"""
+        """starts/stops the loopback with an empty buffer (no stale output is ever looped)"""
         with self.lock:
-            self.lb = []
+            self._loop_reset()
             self.loop_on = on
-            self.loop_max_backlog = 0
 
-    def take(self, n):
+    def _loop_put(self, t_start, s):
+        """(lock held) places a streamAudio chunk at the absolute index of its play time: a gap becomes zeros, a burst stays contiguous"""
+        if self.lb_anchor is None:
+            self.lb_anchor = t_start
+        end = self.lb_base + len(self.lb)
+        idx = int(round((t_start - self.lb_anchor) * RATE))
+        if idx - end > LOOP_GAP_S * RATE:
+            self.lb.extend([0] * (idx - end))
+            self.loop_stats["gap_zeros"] += idx - end
+        self.lb.extend(s)
+        # keep ≤ 2 s behind the reader (or behind the end before the mic opened)
+        keep_from = (self.lb_read if self.lb_read is not None else self.lb_base + len(self.lb)) - 2 * RATE
+        if keep_from > self.lb_base:
+            del self.lb[:keep_from - self.lb_base]
+            self.lb_base = keep_from
+
+    def take(self, n, t=None):
+        """n loopback samples for the mic frame scheduled at monotonic time [t] (default now): what played LOOP_DELAY_S before it,
+        contiguous with the previous frame"""
+        if t is None:
+            t = time.monotonic()
         with self.lock:
-            self.loop_max_backlog = max(getattr(self, "loop_max_backlog", 0), len(self.lb))
-            out = self.lb[:n]
-            del self.lb[:n]
-        return out
+            if self.lb_anchor is None:
+                return []
+            want = int(round((t - LOOP_DELAY_S - self.lb_anchor) * RATE))
+            if self.lb_read is None or abs(want - self.lb_read) > LOOP_RESYNC_S * RATE:
+                if self.lb_read is not None:
+                    self.loop_stats["resyncs"] += 1
+                self.lb_read = want
+            r0 = self.lb_read
+            self.lb_read += n
+            end = self.lb_base + len(self.lb)
+            self.loop_max_backlog = max(self.loop_max_backlog, end - r0)
+            out = []
+            for i in range(r0, r0 + n):
+                j = i - self.lb_base
+                out.append(self.lb[j] if 0 <= j < len(self.lb) else 0)
+            miss = max(0, (r0 + n) - max(end, r0))
+            self.loop_stats["underrun_samples"] += min(n, miss)
+            self.loop_stats["taken"] += n
+            return out
 
     def loudness_spans(self, since_host, thr=400):
         """[(start, end)] host seconds where the output RMS (100 ms) exceeds thr"""

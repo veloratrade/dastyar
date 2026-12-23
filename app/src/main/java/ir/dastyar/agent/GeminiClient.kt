@@ -599,14 +599,15 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
      * ۲.۳۲.۱۹ §102 (SttSecondOpinion): نظر دوم روی مدلی غیر از مدلِ رونویسی اول ([firstPath] = lastSttPath، «gemini:<مدل>…»)، با پرامپت
      * سادهٔ بی‌زمینه (مستقل از رونویسی با زمینه) و فقط یک درخواست. null = مدل دیگری نیست، یا خطا/مهلت.
      */
-    suspend fun transcribeSecond(wav: ByteArray, wakeWord: String?, firstPath: String): String? = withContext(Dispatchers.IO) {
+    suspend fun transcribeSecond(wav: ByteArray, wakeWord: String?, firstPath: String, otherVoices: Boolean = false): String? = withContext(Dispatchers.IO) {
         val key = prefs.apiKey
         if (key.isBlank()) return@withContext null
         val first = firstPath.removePrefix("gemini:").substringBefore('+').trim()
         val m = SttSecondOpinion.pickModel(usable(ModelQuota.quickChain(prefs.quickModel)), first) ?: return@withContext null
         val prompt = "Transcribe exactly what is said, in its original language and script (usually colloquial Persian). " +
             "Output only the transcript, nothing else. If there is no clear speech, output an empty string." + SttScript.PROMPT_RULE +
-            (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise." else "")
+            (if (!wakeWord.isNullOrBlank()) " The assistant's name is «$wakeWord»; only if the speaker clearly says that exact name, write it exactly as «$wakeWord». Never insert it otherwise." else "") +
+            MainSpeaker.rule(otherVoices)
         val audio = android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)
         val limit = SttPolicy.deadlineMs((wav.size - 44).coerceAtLeast(0) / 32L)
         try { withTimeoutOrNull(limit) { TurnFallback.cleanTranscript(transcribeWith(key, m, audio, prompt, false, FRESH_HTTP)) } }

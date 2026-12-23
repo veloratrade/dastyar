@@ -1775,7 +1775,7 @@ def phase_audio():
         # Velora's own speaker output looped back into her mic (like a phone speaker): she must not stop herself
         spk = AUD["spk"]
         assert spk is not None, "no speaker tap (streamAudio) for the loopback"
-        spk.loop(True)  # empty FIFO, bounded lag (emu_audio.LOOP_MAX_S)
+        spk.loop(True)  # empty buffer; 2.32.38: constant echo delay (emu_audio.LOOP_DELAY_S), never a dropping FIFO
         AUD["loop"] = True  # the per-capture stream (ensure_mic) mixes the loopback in
         try:
             def reopen(pos, t_end):
@@ -1797,6 +1797,7 @@ def phase_audio():
             r["§91_lines"] = len(re.findall(r"§91", lines))
             # how late the loopback reached the mic (host FIFO) and what the app's echo canceller measured — a phone echo path is < 300 ms
             r["loopback_max_backlog_ms"] = int(getattr(spk, "loop_max_backlog", 0) * 1000 / 16000)
+            r["loopback_stats"] = dict(getattr(spk, "loop_stats", {}) or {})
             dl = re.findall(r"AEC delay locked at ([\d.]+) ms", lines)
             r["app_aec_delay_ms"] = dl[:3]
             res["echo"] = r

@@ -902,7 +902,7 @@ class AgentService : AccessibilityService() {
                         val others = listOf(voskAfterName, stt.live, stt.alt).filter { it.isNotBlank() }
                         if (SttSecondOpinion.needed(rawText, others, prefs.wakePhrase)) {
                             val t2 = System.currentTimeMillis()
-                            val second = try { gemini.transcribeSecond(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null, stt.path) }
+                            val second = try { gemini.transcribeSecond(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null, stt.path, heard.otherVoices) }
                                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             val (sd, swhy) = SttSecondOpinion.choose(rawText, second, others, prefs.wakePhrase)
                             AudioDiag.log("stt", "second opinion (§102): first «${TurnText.clip(rawText)}» vs other «${TurnText.clip(others.joinToString(" | "))}» → second «${TurnText.clip(second ?: "")}» in ${System.currentTimeMillis() - t2}ms → ${sd.name.lowercase()} ($swhy)")
@@ -2438,7 +2438,8 @@ class AgentService : AccessibilityService() {
         val (turns, vocab) = ActionSafety.contextFor(contaminated, turns0, vocab0, songs, otherVoices)
         if (!contaminated && otherVoices && turns0.isNotEmpty()) AudioDiag.log("stt", "other voices in the clip (§109 cut) → context without previous turns (§113, turns ${turns0.size}→0)")
         if (contaminated) AudioDiag.log("stt", "contaminated clip → context without recent songs/turns (vocab ${vocab0.size}→${vocab.size}, turns ${turns0.size}→0)")
-        val req = SttContext.Request(turns, if (contaminated) null else pendingQuestion, vocab, wake)
+        val req = SttContext.Request(turns, if (contaminated) null else pendingQuestion, vocab, wake, otherVoices = otherVoices)
+        if (otherVoices) AudioDiag.log("stt", "other voices in the clip (§109 cut) → STT prompt: main speaker only (§124)")
         lastVocab = req.vocabulary
         val r = (gemini as ContextTranscriber).transcribeInContext(AudioCapture.wavForStt(pcm), req)
         sttCtx = r

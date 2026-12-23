@@ -18,7 +18,9 @@ object SttContext {
         /** سؤالی که ولورا پرسیده و منتظر جوابش است (مثلاً «به کدوم علی؟») */
         val pendingQuestion: String? = null,
         val vocabulary: List<String> = emptyList(),
-        val wakeWord: String? = null
+        val wakeWord: String? = null,
+        /** 2.32.38 §124: §109 found other people talking in this capture ([AudioCapture.Result.otherVoices]) */
+        val otherVoices: Boolean = false
     )
     data class Guess(val heard: String, val guess: String, val p: Double)
     /** [structured] = جواب JSON معتبر بود (اگر نبود، متن خام به‌عنوان رونویسی با اطمینان نامعلوم) */
@@ -57,6 +59,7 @@ object SttContext {
         sb.append(" pick the most likely word from the vocabulary or context; never add, reorder or invent words that were not spoken,")
         sb.append(" and never replace a clearly heard word. If there is no clear speech, text must be an empty string.")
         if (!req.wakeWord.isNullOrBlank()) sb.append(" The assistant's name is «${req.wakeWord}»; write it only if it is clearly said.")
+        sb.append(MainSpeaker.rule(req.otherVoices))
         sb.append("\nReturn ONLY JSON: {\"text\": string, \"confidence\": number 0..1 (how sure the whole transcript is right),")
         sb.append(" \"uncertain\": [{\"heard\": what it sounded like, \"guess\": the word you chose, \"p\": 0..1}]}. ")
         sb.append("Empty uncertain list when every word was clear.")
@@ -129,3 +132,25 @@ object SttConfirm {
         return if (g != null) "منظورت «${g.guess}» بود؟" else "درست شنیدم؟ «${r.text.take(60)}»"
     }
 }
+
+// ───────────────────────────────── §124 other voices in the capture ⇒ the STT transcribes only the main speaker
+
+/**
+ * 2.32.38 §124 (docs/specs/policy-rules.md §124, table test Policy23238Test). CI §109 owner_bg_lock1 (owner command + another voice from the
+ * same moment, −9 dB): §109 cut the capture to the owner's part and §113 dropped the previous turns, but the cloud STT still wrote the OTHER
+ * voice's sentence (runs 51325102015, 51339845384, 51342840628, 51343892248 API 30: «لوت فان سورس رو به هم بریز…», «روز هم ساختم … آخر هفته»)
+ * while the live transcript of the same audio had the owner's «لطفاً ساعت رو بهم بگو. ساعت چند؟»; the §102 second opinion (plain prompt)
+ * also wrote the room. Nothing in either prompt said which of two overlapping speakers is the user. Phone 2026-12-22 20:16 is the same scene
+ * (people talking around the owner). Rule, one decision point [rule]: when §109 found other voices, both STT prompts (the context prompt and
+ * the §102 second opinion) say to transcribe only the main speaker — the closest, loudest voice talking to the assistant — and never the
+ * background voices or a mix of both. No other voices ⇒ the prompts are exactly as before. The turn's text rules (§100/§102/§110) are unchanged;
+ * the voice check is unchanged (it never reads the text).
+ */
+object MainSpeaker {
+    const val RULE = " Other people are talking in the background of this recording. Transcribe ONLY the main speaker: the closest, loudest" +
+        " voice, who is talking to the assistant. Never write the background voices' words, and never mix words of different speakers into one" +
+        " sentence. If the main speaker's words are not clear, return an empty text rather than the background speech."
+
+    fun rule(otherVoices: Boolean): String = if (otherVoices) RULE else ""
+}
+
