@@ -164,8 +164,13 @@ object ScreenshotIntent {
     private val fill = setOf("یه", "یک", "لطفا", "برام", "واسم", "از", "رو", "را", "این", "همین", "صفحه", "عکس", "تصویر", "اسکرین", "شات", "اسکرینشات", "screenshot",
         "screen", "shot", "شوت", "روی", "می", "شه", "میشه", "ببین", "خب", "دیگه", "حالا", "سریع", "بی", "زحمت", "زود")
 
+    /** 2.32.25 §114: sentence punctuation is not a word — the cloud STT ends most commands with «.»/«؟»/«!» (phone 2026-12-23 10:51:23:
+     *  «از این صفحه اسکرین‌شات بگیر.» missed this rule on «بگیر.» and went to the model: 2 steps, two HTTP 503, 14.4 s instead of at once) */
+    private val punct = Regex("[\\p{P}\\p{S}]")
+    private val spaces = Regex("\\s+")
+
     fun matches(text: String): Boolean {
-        val n = FaText.norm(WakeName.stripLead(text)).lowercase().replace("‌", " ")
+        val n = FaText.norm(WakeName.stripLead(text)).lowercase().replace("‌", " ").replace(punct, " ").replace(spaces, " ").trim()
         if (n.isBlank() || !noun.containsMatchIn(n) || bad.containsMatchIn(n)) return false
         val w = n.split(' ').filter { it.isNotBlank() }
         if (w.size > 9) return false

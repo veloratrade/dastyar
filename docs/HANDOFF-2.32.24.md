@@ -34,7 +34,13 @@ API 34 ✅ (rule A: §90 lock ON SKIP 428 inserts, §109 SKIP 86), API 35 ✅, s
 for most of the command. With §113: 1 PASS (51189718999) / 1 FAIL. Conclusion: priming is gone; the remaining limit is the clip (two speakers
 overlapping the whole command). Stopped (same check failed again) — owner decision, see §6.
 
-## 6. Open
+## 6. 2.32.25 (vc115) — phone 2026-12-23 10:51 (owner: «slow, does not understand»)
+Log: wake→listen 2.4 s · STT 5.5 s (3.5-flash-lite no answer in 3.0 s → hedge 3.1-flash-lite) · route «task (refers to the screen)» · model
+14.4 s (2 steps; HTTP 503 helium and 3.5-flash-lite) · end→first audio 25.6 s · Live spoke a stage direction («باید با لحنی خنثی و طبیعی بگم»).
+Fixed (§114): screenshot no-model rule missed «بگیر.» (punctuation). Not changed (evidence only from one turn): the 3 s STT hedge, the Google
+503s (server side), the Live stage-direction leak (already detected and logged; needs more samples).
+
+## 7. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.

@@ -850,3 +850,9 @@ Not proven: that STT on a −9 dB two-speaker mixture always picks the owner wit
 8.5 s of it with 3.1-flash-lite). If the CI check still fails on text with this log line present, the clip itself is the limit (owner decision:
 judge §109 on the end and «never a wrong action», or start the other voice after the owner's command).
 Tests: `Policy23224Test.contextForOtherVoices`.
+
+## 114. Sentence punctuation is not a word in the screenshot rule — `ScreenshotIntent.matches`
+2.32.25 (vc115). Phone 2026-12-23 10:51:23 (2.32.24): cloud STT «از این صفحه اسکرین‌شات بگیر.» — «بگیر.» was not in the verb set, so the
+no-model screenshot path was missed; the turn went to the model (2 steps, HTTP 503 on gemini-4-helium and 3.5-flash-lite, model 14.4 s,
+end-of-speech → first audio 25.6 s). Rule: \p{P}/\p{S} become spaces before the word check (ZWNJ handling unchanged); the «bad» words still
+block. Tests: `Policy23225Test.screenshotPunctuation`.

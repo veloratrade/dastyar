@@ -3,7 +3,7 @@
 **Latest: 2.32.24 (vc114) on PR #48 — start with `docs/HANDOFF-2.32.24.md`** (2.32.23 §109–§112 from the phone test, §109 «gone» = not OWNER
 and ≤ −3 dB; 2.32.24 §113: no previous turns in the STT prompt when other voices are in the capture).
 
-## Next (2.32.24)
+## Next (2.32.25, vc115: §114 screenshot rule ignores punctuation)
 - CI: API 30/34/35 green on one commit → apksigner check of the CI APK (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
 - API 30 §109 text: look for «§113» in the diag; if it still fails, owner decision on the check (see HANDOFF-2.32.24 §4).
 
