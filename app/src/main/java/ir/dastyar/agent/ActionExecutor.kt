@@ -65,7 +65,11 @@ class ActionExecutor(private val service: AgentService) {
     }
 
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long, request: String = "") { scope.newTask(id); files.taskId = id; transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
+    /** 2.32.39 §127: when the current task began (a browser download added after it is this task's) */
+    @Volatile var taskStartedMs = 0L
+        private set
+
+    fun newTask(id: Long, request: String = "") { taskStartedMs = System.currentTimeMillis(); scope.newTask(id); files.taskId = id; transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
 
     /** ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای همین کار (درخواست، کار نیمه‌کاره‌ی ادامه‌داده‌شده، جواب سؤال) — منبع قطعیت پیام */
     private val taskTexts = ArrayList<String>()
@@ -238,7 +242,7 @@ class ActionExecutor(private val service: AgentService) {
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
             "download_file" -> downloads.download(a.optString("url"), a.optString("file_name"), files.taskId, synchronized(taskTexts) { taskTexts.toList() })
-            "await_download" -> downloads.await(a.optString("file"), a.optInt("seconds", DownloadPolicy.AWAIT_DEFAULT_S), files.taskId)
+            "await_download" -> downloads.await(a.optString("file"), a.optInt("seconds", DownloadPolicy.AWAIT_DEFAULT_S), files.taskId, taskStartedMs)
             "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
                 calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls,
                     simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }

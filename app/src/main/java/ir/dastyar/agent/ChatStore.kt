@@ -3,7 +3,8 @@ package ir.dastyar.agent
 import org.json.JSONArray
 import org.json.JSONObject
 
-data class ChatMessage(val role: String, val text: String, val time: Long = System.currentTimeMillis())
+/** [shown] 2.32.39 §128: what the screen shows instead of [text] (the user's live words for an AI-corrected transcript); null = [text] */
+data class ChatMessage(val role: String, val text: String, val time: Long = System.currentTimeMillis(), val shown: String? = null)
 
 /** تاریخچه‌ی گفت‌وگو (رمزگذاری‌شده، حداکثر [ChatArchive.MAX_MSGS] پیام). */
 class ChatStore(private val prefs: Prefs) {
@@ -15,19 +16,22 @@ class ChatStore(private val prefs: Prefs) {
             val arr = JSONArray(prefs.chatJson)
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                items.add(ChatMessage(o.getString("r"), o.getString("t"), o.optLong("ts")))
+                items.add(ChatMessage(o.getString("r"), o.getString("t"), o.optLong("ts"), o.optString("s", "").ifBlank { null }))
             }
         } catch (_: Exception) {}
     }
 
     val messages: List<ChatMessage> get() = items.toList()
 
+    /** 2.32.39 §128: the messages as the screen shows them ([ChatMessage.shown] in place of the text); the model keeps reading [messages] */
+    val display: List<ChatMessage> get() = items.map { m -> m.shown?.let { m.copy(text = it) } ?: m }
+
     @Synchronized
-    fun add(role: String, raw: String) {
+    fun add(role: String, raw: String, shown: String? = null) {
         // ۲.۳۰.۱: پیام ولورا هرگز توضیح صحنه/لحن («(با خنده)»، «با لحن گرم … گفته شود») نشان نمی‌دهد، از هر مسیری که آمده باشد
         val text = if (role == "assistant") SafeSpeechText.strip(raw) else raw
         if (text.isBlank()) return
-        items.add(ChatMessage(role, text.trim()))
+        items.add(ChatMessage(role, text.trim(), shown = shown?.trim()?.takeIf { it.isNotBlank() && role == "user" }))
         while (items.size > ChatArchive.MAX_MSGS) items.removeAt(0)  // ۲.۳۲.۱۶ §89: همان سقف بایگانی
         save()
         listeners.toList().forEach { it() }
@@ -104,7 +108,7 @@ class ChatStore(private val prefs: Prefs) {
 
     private fun save() {
         val arr = JSONArray()
-        items.forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text).put("ts", it.time)) }
+        items.forEach { arr.put(JSONObject().put("r", it.role).put("t", it.text).put("ts", it.time).apply { it.shown?.let { s -> put("s", s) } }) }
         prefs.chatJson = arr.toString()
     }
 

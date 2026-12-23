@@ -88,6 +88,39 @@ class AndroidDownloadPort(private val ctx: Context) : DownloadPort {
     }
 
     override fun remove(id: Long) { try { dm.remove(id) } catch (_: Exception) {} }
+
+    override fun htmlAt(uri: String): Boolean = DownloadPolicy.htmlHead(head(uri))
+
+    /**
+     * 2.32.39 §127: MediaStore rows in the public Download folder added at or after [sinceMs] (newest first, ≤ 20). Another app's
+     * download (the browser's) is visible here through READ_MEDIA_* for media files (API 33+) / READ_EXTERNAL_STORAGE (≤ 32), or any
+     * file with all-files access; its IS_PENDING rows are not (MediaStore hides other apps' pending rows), so a file appears when complete.
+     * The URI is the Files collection's (the same as find_file's, which play_file opens).
+     */
+    @Suppress("DEPRECATION")
+    override fun recentFiles(sinceMs: Long): List<BrowserDownload.Cand> {
+        val out = ArrayList<BrowserDownload.Cand>()
+        val coll = MediaStore.Files.getContentUri("external")
+        val q = Build.VERSION.SDK_INT >= 29
+        val sel = StringBuilder("${MediaStore.MediaColumns.DATE_ADDED} >= ?")
+        val args = arrayListOf((sinceMs / 1000).toString())
+        if (q) { sel.append(" AND ${MediaStore.MediaColumns.RELATIVE_PATH} LIKE ?"); args.add("${Environment.DIRECTORY_DOWNLOADS}/%") }
+        else { sel.append(" AND ${MediaStore.MediaColumns.DATA} LIKE ?"); args.add("%/${Environment.DIRECTORY_DOWNLOADS}/%") }
+        val proj = arrayListOf(MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE,
+            MediaStore.MediaColumns.DATE_ADDED, MediaStore.MediaColumns.MIME_TYPE, MediaStore.MediaColumns.DATA)
+        if (q) proj.add(MediaStore.MediaColumns.IS_PENDING)
+        try {
+            ctx.contentResolver.query(coll, proj.toTypedArray(), sel.toString(), args.toTypedArray(), "${MediaStore.MediaColumns.DATE_ADDED} DESC")?.use { c ->
+                while (c.moveToNext() && out.size < 20) {
+                    val id = c.getLong(0); val name = c.getString(1) ?: continue
+                    val pending = q && c.getInt(6) == 1
+                    out.add(BrowserDownload.Cand(android.content.ContentUris.withAppendedId(coll, id).toString(), name, c.getString(4),
+                        if (c.isNull(2)) 0L else c.getLong(2), c.getLong(3) * 1000L, pending, c.getString(5)))
+                }
+            }
+        } catch (_: Exception) {}
+        return out
+    }
 }
 
 /** download_file / await_download for ActionExecutor: the user's refusal, the API 26–28 storage permission, then [DownloadFlow]. */
@@ -102,5 +135,8 @@ class DownloadActions(private val service: AgentService) {
         return flow.start(url, name, taskId, refused = false)
     }
 
-    suspend fun await(ref: String, seconds: Int, taskId: Long): String = flow.await(ref, seconds, taskId)
+    suspend fun await(ref: String, seconds: Int, taskId: Long, taskStartMs: Long = 0L): String = flow.await(ref, seconds, taskId, taskStartMs)
+
+    /** 2.32.39 §127: GoalGate's own look for this task's browser download before it holds a finish (bounded wait) */
+    suspend fun probe(taskStartMs: Long, taskId: Long): String = flow.browser(taskStartMs, BrowserDownload.PROBE_WAIT_MS, taskId)
 }

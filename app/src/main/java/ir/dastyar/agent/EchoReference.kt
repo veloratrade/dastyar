@@ -417,7 +417,8 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     var used = false
         private set
     /** ۲.۳۲.۱۰ §12: آرام کردن پیش‌دستانه‌ی آهنگ خود ولورا وقتی صدای کاربر روی آن بالا می‌آید (فقط مرجع آهنگ، نه TTS) */
-    private val listen: OwnPlaybackListen.Controller? = if (ref === EchoReference && (tag == "wake" || tag == "turn")) OwnPlaybackListen.Controller(countsFalse = tag == "wake") else null
+    /** 2.32.39 §126: only a conversation turn capture may duck the own player before a word is recognized (never the wake listener) */
+    private val listen: OwnPlaybackListen.Controller? = if (ref === EchoReference && OwnMusicDuckScope.allowed(tag)) OwnPlaybackListen.Controller() else null
     private var duckLogAt = 0L
 
     init {

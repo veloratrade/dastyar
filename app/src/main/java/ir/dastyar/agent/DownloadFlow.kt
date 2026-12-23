@@ -210,6 +210,10 @@ interface DownloadPort {
     fun remove(id: Long)
     /** Size of the file behind [uri], -1 when it cannot be opened. */
     fun readable(uri: String): Long
+    /** 2.32.39 §127: rows of the public Download folder added at or after [sinceMs] (any app — a browser download). */
+    fun recentFiles(sinceMs: Long): List<BrowserDownload.Cand> = emptyList()
+    /** 2.32.39 §127: the first bytes of the file behind [uri] are an HTML document. */
+    fun htmlAt(uri: String): Boolean = false
 }
 
 /** The one place that runs download_file / await_download (the decision of every outcome is [DownloadPolicy]). */
@@ -243,16 +247,55 @@ class DownloadFlow(
         return awaitRef(ref, DownloadPolicy.FIRST_WAIT_MS, taskId)
     }
 
-    /** await_download: [ref] an id from download_file (blank = the newest pending download) */
-    suspend fun await(ref: String, seconds: Int, taskId: Long): String {
+    /**
+     * await_download: [ref] an id from download_file (blank = the newest pending download). 2.32.39 §127: with no download_file to wait
+     * for, the browser's download of this task ([taskStartMs]; 0 = unknown ⇒ the old «no download» answer) is looked for and checked.
+     */
+    suspend fun await(ref: String, seconds: Int, taskId: Long, taskStartMs: Long = 0L): String {
         val r = (if (ref.isBlank()) store.latestDownload(FileRef.Verification.PENDING) else store.get(ref))
-            ?.takeIf { it.source == FileRef.Source.DOWNLOAD } ?: return DownloadPolicy.NO_DOWNLOAD_TEXT
+            ?.takeIf { it.source == FileRef.Source.DOWNLOAD }
+            ?: return browser(taskStartMs, seconds.coerceIn(1, DownloadPolicy.AWAIT_MAX_S) * 1000L, taskId)
         return when (r.verification) {
             FileRef.Verification.VERIFIED -> if (port.readable(r.uri) > 0) DownloadPolicy.okText(r, reused = true) else {
                 store.update(r.id) { it.copy(verification = FileRef.Verification.FAILED, why = "GONE") }; DownloadPolicy.failedText("GONE") }
             FileRef.Verification.PENDING -> awaitRef(r, seconds.coerceIn(1, DownloadPolicy.AWAIT_MAX_S) * 1000L, taskId)
             else -> DownloadPolicy.failedText(r.why.ifBlank { "CANCELLED" })
         }
+    }
+
+    /**
+     * 2.32.39 §127: the browser's download of this task — the decision is [BrowserDownload.decide]; the file must keep its size over one
+     * poll (still growing ⇒ keep waiting) and pass [DownloadPolicy.verify]. Never deletes the file (it is not the app's download).
+     */
+    suspend fun browser(taskStartMs: Long, timeoutMs: Long, taskId: Long): String {
+        if (taskStartMs <= 0L) return DownloadPolicy.NO_DOWNLOAD_TEXT
+        val t0 = clock()
+        var writing = false
+        while (true) {
+            val cands = try { port.recentFiles(taskStartMs - BrowserDownload.ADDED_SLACK_MS) } catch (_: Exception) { emptyList() }
+            val p = BrowserDownload.decide(cands, taskStartMs)
+            writing = p.state != BrowserDownload.State.NONE
+            val c = p.cand
+            if (c != null) {
+                val s1 = port.readable(c.uri)
+                if (s1 > 0L) {
+                    pause(DownloadPolicy.POLL_MS)
+                    if (port.readable(c.uri) == s1) return browserFinish(c, s1, taskId)
+                }
+            }
+            if (clock() - t0 >= timeoutMs) break
+            pause(DownloadPolicy.POLL_MS)
+        }
+        return if (writing) BrowserDownload.WRITING_TEXT else BrowserDownload.NONE_TEXT
+    }
+
+    private fun browserFinish(c: BrowserDownload.Cand, size: Long, taskId: Long): String {
+        val mime = DownloadPolicy.mimeFor(c.name, c.mime)
+        val check = DownloadPolicy.verify(size, mime, 0L, c.name, port.htmlAt(c.uri))
+        if (check.verification != FileRef.Verification.VERIFIED) return DownloadPolicy.failedText(check.why)
+        val ref = store.add(c.name, c.uri, mime, size, FileRef.Source.DOWNLOAD, taskId, FileRef.Verification.VERIFIED,
+            sourceUrl = "browser", path = c.path, folder = "Download", createdAt = clock())
+        return DownloadPolicy.okText(ref, reused = false)
     }
 
     private suspend fun awaitRef(ref: FileRef, timeoutMs: Long, taskId: Long): String {

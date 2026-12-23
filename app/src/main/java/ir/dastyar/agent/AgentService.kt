@@ -202,11 +202,21 @@ class AgentService : AccessibilityService() {
     @Volatile var currentFromApp = false
         private set
 
+    // ───── 2.32.39 §128: the user's line on screen = their live words when the line is this turn's (AI-corrected) transcript
+    @Volatile private var turnLive: String? = null
+    @Volatile private var turnSaid: MutableList<String> = java.util.concurrent.CopyOnWriteArrayList()
+
+    /** Adds the user's line to the chat: the model reads [line]; the screen shows [ShownText.display] when it decides so. */
+    private fun addUser(line: String) {
+        val shown = try { ShownText.display(turnLive, turnSaid, line) } catch (_: Throwable) { null }
+        DastyarApp.app.chat.add("user", line, shown)
+    }
+
     private suspend fun runTask(request: String, fromApp: Boolean, hint: String = "") {
         val myGen = taskGen.incrementAndGet()
         currentFromApp = fromApp
         WakeName.phrase = prefs.wakePhrase.ifBlank { WakeMatcher.DEFAULT_PHRASE }
-        DastyarApp.app.chat.add("user", request)
+        if (fromApp) DastyarApp.app.chat.add("user", request) else addUser(request)
         // تا آخر کار میکروفون در دسترس بماند (برای تأیید صوتی وقتی دستیار داخل اپ دیگری است)
         val holdMic = !sessionActive && !WakeWordService.isRunning
         if (holdMic) startMicHold()
@@ -1143,6 +1153,8 @@ class AgentService : AccessibilityService() {
                     turnVoskAlts = if (fromWake && turns == 0 && firstPcm != null && heard.pcm === firstPcm)
                         firstVoskNbest.mapNotNull { v -> (WakeMatcher.textAfterWake(v, prefs.wakePhrase) ?: v).trim().takeIf { it.isNotBlank() } }.distinct() else emptyList()
                     val liveT = if (queuedText == null && pre == null) liveTurnText() else null
+                    // 2.32.39 §128: this turn's live (raw) words and the transcript forms that are shown as those words
+                    turnLive = liveT?.first; turnSaid = java.util.concurrent.CopyOnWriteArrayList(listOf(text))
                     if (queuedText == null) {
                         val fd = FinalTranscript.decide(liveT?.first, liveT?.second ?: false, text, prefs.wakePhrase)
                         // ۲.۳۲.۱۲ §34: رونویسی زنده‌ی نهاییِ همین صدا برای اسم مخاطب (لاگ ۲.۳۲.۱۱ خط ۱۰۹: «به سمانه» در برابر «بسام همونه»)
@@ -1152,16 +1164,16 @@ class AgentService : AccessibilityService() {
                         TurnLog.line(prefs.logTurnText, "user", text)?.let { speaker.log(it) }
                         if (fd.pick != FinalTranscript.Pick.STT && sttConfirmPending == null) {
                             speaker.log("turn: shown text and transcript disagree (${fd.why}) → nothing executed, asked once")
-                            DastyarApp.app.chat.add("user", fd.text)
+                            addUser(fd.text)
                             if (fd.pick == FinalTranscript.Pick.ASK) { sttConfirmPending = fd.text; onReply(fd.question, fd.question.replace("منظورت", "مَنظورِت")) }
                             else onReply(FinalTranscript.REPEAT, FinalTranscript.REPEAT_SPOKEN)
                             awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                         }
-                        // همان متنی که اجرا می‌شود روی صفحه
-                        runOnMain { listeners.toList().forEach { it.onPartialTranscript(text) } }
+                        // 2.32.39 §128: the screen keeps the user's live words; the AI-corrected transcript is never shown (owner 2026-12-23)
+                        ShownText.display(liveT?.first, turnSaid, text)?.let { s -> runOnMain { listeners.toList().forEach { it.onPartialTranscript(s) } } }
                     }
                     // ۲.۳۲.۱۱ §27 (Identity): اسم خود دستیار (اسم بیدارباش) در جمله یعنی صدا زدن او — از دستور برداشته می‌شود (هرگز مخاطب/آهنگ/آدم سوم)
-                    Identity.stripName(text, prefs.wakePhrase).let { s2 -> if (s2.isNotBlank() && FaText.norm(s2) != FaText.norm(text).trim('،', ',', ' ')) { AudioDiag.log("turn", "identity: assistant name «${Identity.assistantName(prefs.wakePhrase)}» removed from the command"); text = s2 } }
+                    Identity.stripName(text, prefs.wakePhrase).let { s2 -> if (s2.isNotBlank() && FaText.norm(s2) != FaText.norm(text).trim('،', ',', ' ')) { AudioDiag.log("turn", "identity: assistant name «${Identity.assistantName(prefs.wakePhrase)}» removed from the command"); text = s2; turnSaid.add(s2) } }
                     // ۲.۳۲.۷ قانون ۴ (CancelRule): نفی/لغو پیش از هر تشخیص دستور (میان‌بر، پخش محلی، آلارم، مدل). «آهنگ نذار» در جواب
                     // «چه آهنگی پخش کنم؟» دیگر آهنگ نمی‌گذارد: هر کار/سؤال در انتظار رها و فقط «باشه.».
                     val anyPending = shortcutAsk != null || sttConfirmPending != null || offerOpen || replyQ != null || greetQ != null || runner.hasPendingQuestion
@@ -1173,7 +1185,7 @@ class AgentService : AccessibilityService() {
                             speaker.log("route: cancel rule (negation/cancel) → no action")
                             if (offerOpen) try { DastyarApp.app.memory.dropPending() } catch (_: Throwable) {}
                             shortcutAsk = null; sttConfirmPending = null; offerOpen = false; replyQ = null; greetQ = null; runner.clearPending()
-                            DastyarApp.app.chat.add("user", text)
+                            addUser(text)
                             // تأیید رونویسی («منظورت … بود؟») ← «نه» یعنی «اشتباه شنیدی»
                             if (retype) onReply("باشه، دوباره بگو.", "باشِه، دوبارِه بِگو.") else onReply(CancelRule.SAY, CancelRule.SAY)
                             awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
@@ -1195,7 +1207,7 @@ class AgentService : AccessibilityService() {
                             return@let
                         }
                         val r = ShortcutAsk.request(a, text)
-                        if (r.isNotBlank() && r != text) { AudioDiag.log("turn", "shortcut ${a.shortcut} answer → «$r»"); text = r }
+                        if (r.isNotBlank() && r != text) { AudioDiag.log("turn", "shortcut ${a.shortcut} answer → «$r»"); text = r; turnSaid.add(r) }
                         else if (r.isNotBlank()) { shortcutHint = ShortcutAsk.hint(a); AudioDiag.log("turn", "shortcut ${a.shortcut} answer kept as said «${TurnText.clip(text)}» (model decides)") } }
                     // (۲.۳۲.۸: قانون پژواک خود ولورا بالاتر، پیش از دروازه‌ی صدا)
                     if (text.isBlank()) {
@@ -1216,7 +1228,7 @@ class AgentService : AccessibilityService() {
                     val gcmd = if (queuedText == null) GuestCommand.parse(text) else null
                     if (gcmd != null) {
                         AudioDiag.log("owner-lock", "guest command $gcmd «$text» by ${lastGate?.who ?: "?"}")
-                        DastyarApp.app.chat.add("user", text)
+                        addUser(text)
                         val (shown, spoken) = guestCommandReply(gcmd, lastGate)
                         onReply(shown, spoken)
                         awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
@@ -1254,7 +1266,7 @@ class AgentService : AccessibilityService() {
                                 (if (after is ActionSafety.After.Confirm) "ask «${after.question}»" else if (commOnly) "run (call: contact decided by the contact rule from all transcripts)" else "run"))
                             if (after is ActionSafety.After.Confirm) {
                                 sttConfirmPending = after.text
-                                DastyarApp.app.chat.add("user", text)
+                                addUser(text)
                                 onReply(after.question, after.question)
                                 awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                             }
@@ -1263,7 +1275,7 @@ class AgentService : AccessibilityService() {
                     // ۲.۳۲.۱۴ §61: پخش محلی هم اقدام است ⇒ اول رونویسی دوم موازی (اگر رفته) سنجیده می‌شود
                     if (turnPlainLater != null && (MediaCommands.parse(text) != null || MediaCommands.parseSong(text) != null)) {
                         val q = plainCheck(text)
-                        if (q != null) { DastyarApp.app.chat.add("user", text); askAgreement(q.second, q.second, q.first); awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue }
+                        if (q != null) { addUser(text); askAgreement(q.second, q.second, q.first); awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue }
                     }
                     if (tryLocalMedia(text)) { if (turnQueue.isEmpty) { quietEnd = true; break } else { turns++; continue } }
                     // جواب به «ادامه‌ی …؟»
@@ -1276,7 +1288,7 @@ class AgentService : AccessibilityService() {
                             Continuity.Answer.CONTINUE -> { agreementTask = DastyarApp.app.memory.context.pending?.task; text = "ادامه بده" }
                             Continuity.Answer.DROP -> {
                                 DastyarApp.app.memory.dropPending()
-                                DastyarApp.app.chat.add("user", text)
+                                addUser(text)
                                 onReply("باشه، ولش کردم. چی کار کنم؟", "باشه، وِلِش کَردَم. چی کار کُنَم؟")
                                 awaitSpeechEnd(); turns++; continue
                             }
@@ -1306,7 +1318,7 @@ class AgentService : AccessibilityService() {
                             val q = SttConfirm.question(r)
                             AudioDiag.log("stt", "context confirm asked (confidence=${"%.2f".format(r.confidence)}, ${r.uncertain.size} uncertain): $q")
                             sttConfirmPending = text
-                            DastyarApp.app.chat.add("user", text)
+                            addUser(text)
                             onReply(q, q.replace("منظورت", "مَنظورِت"))
                             awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
                         }
@@ -1352,7 +1364,7 @@ class AgentService : AccessibilityService() {
                         }
                         VoiceText.Turn.CANCEL_PENDING -> {
                             runner.clearPending()
-                            DastyarApp.app.chat.add("user", text)
+                            addUser(text)
                             onReply("باشه، بیخیالش شدم.", "باشه، بیخیالِش شُدَم.")
                             awaitSpeechEnd()
                             turns++; continue
@@ -1863,7 +1875,7 @@ class AgentService : AccessibilityService() {
                 val dropped = if (v.cancelAll) turnQueue.clear() else 0
                 // لغو صریح: کار نیمه‌کاره برای «ادامه بدم؟» نگه داشته نمی‌شود
                 if (prefs.memoryEnabled) try { DastyarApp.app.memory.dropPending() } catch (_: Exception) {}
-                DastyarApp.app.chat.add("user", text)
+                addUser(text)
                 duplexMuted = false
                 val (t, sp) = DuplexNote.cancelAck(v.cancelAll, dropped)
                 onReply(t, sp)
@@ -1887,7 +1899,7 @@ class AgentService : AccessibilityService() {
                 duplexMuted = false
                 if (v.reply.isBlank()) turnQueue.add(QueuedTurn(text, note = DuplexNote.queued(request)))
                 else {
-                    DastyarApp.app.chat.add("user", text)
+                    addUser(text)
                     DastyarApp.app.chat.add("assistant", v.reply)
                     runOnMain { listeners.toList().forEach { it.onReply(v.reply) } }
                 }
@@ -2116,7 +2128,7 @@ class AgentService : AccessibilityService() {
         val label = if (ok) cmd.label else "نشد: ${cmd.label.substringBefore(' ')}"
         speaker.log("local media: ${cmd.action} → ${res.take(60)}")
         AudioDiag.log("action", "local media ${cmd.action} from «${TurnText.clip(text)}» → ${TurnText.clip(res, 60)}")
-        DastyarApp.app.chat.add("user", text)
+        addUser(text)
         DastyarApp.app.chat.add("assistant", label)
         if (prefs.memoryEnabled) try {
             val m = DastyarApp.app.memory
@@ -2145,7 +2157,7 @@ class AgentService : AccessibilityService() {
         if (!res.startsWith(FinishGate.VERIFIED)) { mediaStarted = false; return false }
         mediaStarted = false
         val label = "پخش «$q»"
-        DastyarApp.app.chat.add("user", text)
+        addUser(text)
         DastyarApp.app.chat.add("assistant", label)
         runOnMain {
             listeners.toList().forEach { it.onReply(label) }
@@ -2454,10 +2466,16 @@ class AgentService : AccessibilityService() {
     private fun liveTranscriptBegin() {
         liveTranscriptEnd()
         liveTurnSession = null
+        OwnerTrackFeed.reset()
         if (!prefs.naturalTalk) return
-        val s = try { liveTranscriber.open((listOf(prefs.wakePhrase) + lastVocab).filter { it.isNotBlank() }.distinct()) { t ->
-            runOnMain { if (showOverlay()) overlay.showListening(t); listeners.toList().forEach { it.onPartialTranscript(t) } }
+        // 2.32.39 §129: the subtitle (and every reader of the live text) gets only the words the §109 owner track keeps as the owner's
+        var gated: OwnerGatedSession? = null
+        val raw = try { liveTranscriber.open((listOf(prefs.wakePhrase) + lastVocab).filter { it.isNotBlank() }.distinct()) { _ ->
+            val t = gated?.shown()?.let { LiveOwnerShown.line(it) }
+            if (!t.isNullOrBlank()) runOnMain { if (showOverlay()) overlay.showListening(t); listeners.toList().forEach { it.onPartialTranscript(t) } }
         } } catch (_: Throwable) { null } ?: return
+        val s = OwnerGatedSession(raw)
+        gated = s
         liveSession = s
         val buf = java.io.ByteArrayOutputStream()
         // ۲.۳۲.۱۷ §96: بهره‌ی نرم‌افزاری آرام فقط روی کپیِ صدای متن زنده (میکروفون ضعیف؛ صدای سنجش صدا دست‌نخورده)
@@ -2478,7 +2496,9 @@ class AgentService : AccessibilityService() {
         val t0 = System.currentTimeMillis()
         // بی متن زنده (سرویس خاموش/کند) صبر نمی‌شود؛ با متن، حداکثر [waitMs] تا نتیجه‌ی نهایی برسد (معمولاً پیش از رونویسی رسیده است)
         while (s.fullText().isNotBlank() && !s.finalAfterEnd() && System.currentTimeMillis() - t0 < waitMs) delay(50)
-        return s.fullText() to s.finalAfterEnd()
+        val txt = s.fullText()
+        (s as? OwnerGatedSession)?.dropped?.takeIf { it > 0 }?.let { AudioDiag.log("turn", "live text (§129): $it word(s) of other voices/background left out (not the owner's part)") }
+        return txt to s.finalAfterEnd()
     }
 
     private fun liveTranscriptEnd() {

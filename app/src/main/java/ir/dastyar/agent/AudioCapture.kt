@@ -202,6 +202,8 @@ object AudioCapture {
         // ۲.۳۲.۲۳ §109 (OwnerTrack): با قفل روشن (CAM++) هر ۵۰۰ms آخرین ۱٫۵ ثانیه سنجیده می‌شود؛ صاحب گوشی شنیده شد و دیگر نیست ⇒ پایان ضبط
         // (صداهای اطراف ضبط را باز نگه نمی‌دارند) و فقط بخش صاحب گوشی به رونویسی می‌رود. روی پخش خود ولورا خاموش (صدای آلوده، مثل §90).
         val track = if (ownPlayingAtStart) null else try { ownerScorer?.invoke() } catch (_: Throwable) { null }
+        // 2.32.39 §129: the live subtitle shows only words the owner track has scored as the owner's part
+        OwnerTrackFeed.begin(track != null, System.currentTimeMillis())
         val marks = ArrayList<OwnerTrack.Mark>()
         val markQueue = java.util.concurrent.ConcurrentLinkedQueue<OwnerTrack.Mark>()
         val trackBusy = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -347,6 +349,7 @@ object AudioCapture {
                         var fresh = false
                         while (true) { val m = markQueue.poll() ?: break; marks.add(m); fresh = true }
                         if (fresh) {
+                            OwnerTrackFeed.publish(marks.toList())
                             val td = OwnerTrack.decide(marks, levelBg)
                             if (td.d == OwnerTrack.D.OWNER_ENDED) {
                                 ownerKeep = td.keepFromMs to td.keepToMs

@@ -1369,11 +1369,25 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** §118: تصمیم GoalGate برای یک ادعای موفقیت (پخش فقط وقتی لازم است با AudioManager سنجیده می‌شود) */
     private suspend fun goalDecision(claimed: Boolean): Pair<GoalGate.Decision, GoalGate.Evidence> {
         var ev = GoalGate.Evidence(taskTools.toList(), taskStartedAt)
+        if (claimed && GoalGate.Goal.DOWNLOAD in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.DOWNLOAD, ev)) ev = goalBrowserLook(ev)
         if (claimed && GoalGate.Goal.PLAY in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.PLAY, ev))
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
         val d = GoalGate.decide(taskGoals, ev, claimed, goalRejects)
         if (d.verdict != FinishGate.Verdict.ACCEPT) AudioDiag.log("turn", "goal gate (§118): required=${taskGoals.required.joinToString("+") { it.name }} unmet=${d.unmet.joinToString("+") { it.name }} → ${d.verdict}")
         return d to ev
+    }
+
+    /**
+     * 2.32.39 §127: before a finish is held for a missing DOWNLOAD, the app itself looks for this task's browser download (Download
+     * folder, added after the task began, complete and checked) — the honest «فایل تازه‌ای توی گوشی ندیدم» is then true. Its answer is
+     * recorded as an await_download result (GoalGate evidence only when it is «[تأییدشده]»).
+     */
+    private suspend fun goalBrowserLook(ev: GoalGate.Evidence): GoalGate.Evidence {
+        val r = try { service.actions.downloads.probe(taskStartedAt, service.actions.files.taskId) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            ?: return ev
+        AudioDiag.log("turn", "goal gate (§127): app looked for this task's browser download → ${r.take(90)}")
+        noteTaskTool("await_download", r)
+        return ev.copy(tools = taskTools.toList())
     }
 
     /** finish مدل: 0 = پذیرفته؛ 1 = نگه داشته شد و متن کم‌بود به [results] اضافه شد؛ 2 = جواب صادق داده شد (نوبت تمام) */

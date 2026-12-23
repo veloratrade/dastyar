@@ -187,6 +187,8 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
                 // ۲.۲۴: دومین 429 (غیردقیقه‌ای) امروز = سهمیه‌ی روزانه تمام شد؛ تا نیمه‌شب PT دوباره امتحان نمی‌شود
                 val hits = if (!timeout && ModelQuota.isQuotaError(code, body)) noteQuotaHit(model) else 0
                 if (ModelQuota.exhaustedAfterHits(hits)) { skipWhy[model] = "$why x$hits today, until PT midnight"; markExhausted(model, "$why x$hits today → daily quota memo") }
+                // 2.32.39 §130: the n-th 5xx of this model today rests it longer (5 → 15 → 45 min); still last in the chain, never dropped
+                else if (!timeout && code >= 500) { val n = note5xx(model); markCooldown(model, ServerBusyBackoff.cooldownMs(n), if (n > 1) "$why x$n today" else why) }
                 else markCooldown(model, ModelQuota.skipFor(code, body, timeout)!!.second, why)
             }
             null -> {}
@@ -202,6 +204,12 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         val (j, n) = ModelQuota.noteQuotaHit(kv.get(ModelQuota.K_QUOTA_HITS), model, today())
         kv.put(ModelQuota.K_QUOTA_HITS, j); n
     } catch (_: Exception) { 0 }
+
+    /** 2.32.39 §130: count of 5xx answers of [model] in this PT day (same store format as the 429 memo) */
+    @Synchronized private fun note5xx(model: String): Int = try {
+        val (j, n) = ModelQuota.noteQuotaHit(kv.get(ServerBusyBackoff.K_5XX_HITS), model, today())
+        kv.put(ServerBusyBackoff.K_5XX_HITS, j); n
+    } catch (_: Exception) { 1 }
 
     @Synchronized private fun countCall(model: String) {
         try { kv.put(ModelQuota.K_USAGE, ModelQuota.addUsage(kv.get(ModelQuota.K_USAGE), today(), model)) } catch (_: Exception) {}

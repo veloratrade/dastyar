@@ -94,8 +94,8 @@ object CapabilityRegistry {
             setOf("url", "file_name"), permissions = setOf("${P}INTERNET", "${P}WRITE_EXTERNAL_STORAGE"), risk = Risk.LOW, verify = Verify.FILE_EXISTS,
             limitations = "direct file URLs only (a page/search URL is refused or fails as NOT_A_FILE); streaming services refused; waits ≤ 45 s then IN_PROGRESS; " +
                 "WRITE_EXTERNAL_STORAGE only on API 26–28; same URL reused (24 h / same task)"),
-        Capability("await_download", "wait for a running download_file (≤ 120 s) and verify the file", setOf("file", "seconds"), verify = Verify.FILE_EXISTS,
-            limitations = "only downloads started by download_file"),
+        Capability("await_download", "wait for a running download_file (≤ 120 s) and verify the file; 2.32.39 §127: with none running, find and verify this task's browser download in Download", setOf("file", "seconds"), verify = Verify.FILE_EXISTS,
+            limitations = "a browser download is found only once complete (other apps' IS_PENDING rows are hidden) and only for media files without all-files access (API 33+)"),
         // 2.32.37 §123: one exact file by its FileRef URI (not a text query); verified by the in-app player's first real audio buffer
         Capability("play_file", "play one audio file by its FileRef id (download_file/find_file/pick_file) with the in-app player", setOf("file"),
             permissions = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_EXTERNAL_STORAGE", "${P}FOREGROUND_SERVICE_MEDIA_PLAYBACK"), verify = Verify.AUDIO_PLAYING,

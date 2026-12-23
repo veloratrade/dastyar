@@ -363,7 +363,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     /** آخرین حرف کاربر (در ۱۰ دقیقه‌ی اخیر) و جواب ولورا بعد از آن. */
     private fun renderTranscript() {
         if (!::main.isInitialized) return
-        val msgs = app.chat.messages
+        val msgs = app.chat.display
         val now = System.currentTimeMillis()
         val lastUser = msgs.indexOfLast { it.role == "user" }
         val fresh = lastUser >= 0 && now - msgs[lastUser].time < 10 * 60_000
@@ -640,7 +640,7 @@ class MainActivity : AppCompatActivity(), AgentService.Listener {
     private var renderedCount = -1
     private fun renderMessages() {
         if (!::chat.isInitialized) return
-        val msgs = app.chat.messages
+        val msgs = app.chat.display
         chat.setMessages(msgs)
         renderedCount = msgs.size
         if (AgentService.instance?.isRunning == true) chat.showLive("در حال کار…")
