@@ -156,6 +156,18 @@ class Policy23229Test {
         assertFalse(GoalGate.isQuestion("دانلود شد."))
     }
 
+    /** 2.32.30: the download recipe orders play_media only when playback was asked for (same reading as GoalGate PLAY) */
+    @Test fun downloadRulePlaysOnlyWhenAsked() {
+        val r = Tools.DOWNLOAD_RULE
+        assertFalse(r, r.contains("برای آهنگ، همان فایل را play_media کن"))
+        assertTrue(r, r.contains("فقط اگر کاربر پخش هم خواسته"))
+        assertTrue(r, r.contains("اگر فقط دانلود خواسته (یا گفته پخش نکن) پخش نکن"))
+        assertTrue(r, r.contains("find_file (days=1)"))
+        // the two example requests in the rule read as the rule says
+        assertEquals(setOf(DOWNLOAD, PLAY), GoalGate.of("دانلود کن و پخشش کن").required)
+        assertEquals(setOf(DOWNLOAD), GoalGate.of("دانلودش کن ولی پخشش نکن").required)
+    }
+
     @Test fun quickReplyHeld() {
         val dl = GoalGate.of("آهنگ رو دانلود کن")
         assertTrue(GoalGate.holdsQuickReply(dl, GoalGate.Evidence(listOf("open_url" to "$V صفحه باز شد."), start)))
