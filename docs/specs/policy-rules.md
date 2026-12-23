@@ -937,3 +937,17 @@ only to find the link. 2.32.36 (vc126): model-facing texts wrote «[تأییدش
 `PronunciationAuditTest` (run 51341343466); now «[تأییدشده] از …». Tests: `DownloadFlowTest` (success, 7 failure kinds, IS_PENDING,
 IN_PROGRESS → await, paused, duplicates, refusal, unsupported sources, names/types), `DownloadPortTest` (Robolectric ShadowDownloadManager).
 Not device-tested.
+
+## 123. A file the user asked to play is played by its own URI — `play_file` (`FilePlay.check`)
+2.32.37 (vc127). Before, the only way to play a downloaded file was play_media with a text query (MediaStore TITLE/ARTIST/NAME), which
+may match another song or nothing (a fresh download is not always indexed yet). `play_file` takes a FileRef id (§121) from
+download_file/await_download/find_file/pick_file — empty = the newest VERIFIED download («پخشش کن» in a later turn) — and hands that one
+URI to the in-app player (`LocalPlayer.play(listOf(uri))`), then waits for the first real audio buffer (`awaitStarted`). One decision
+point, `FilePlay.check`: unknown id / no download ⇒ «خطا», PENDING ⇒ «await_download first», FAILED/BLOCKED ⇒ never played, no URI ⇒
+find_file again, not audio (video/image/document; generic type judged by extension) ⇒ refused honestly. Only a started player answers
+«[تأییدشده] … پخش شد», which is GoalGate's (§118) PLAY evidence; a verified download alone is not. The user's «پخشش نکن» is
+ActionAgreement's (§8) decision — play_file is in its table as PLAY, so «دانلودش کن ولی پخشش نکن» never plays. DOWNLOAD_RULE plays the
+download with play_file + its id only when playback was asked. Tiers unchanged: guests denied (files are owner-only), a locked phone needs
+unlock (default UNLOCK tier). Tests: `Policy23237Test` (request table with «آهنگ X رو دانلود کن» / «دانلود کن و پخشش کن» /
+«دانلودش کن ولی پخشش نکن», check table, resolve after a restart, honest texts, GoalGate evidence table, wiring). Not device-tested.
+

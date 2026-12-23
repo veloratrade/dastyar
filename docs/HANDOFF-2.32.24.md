@@ -81,5 +81,8 @@ known §109 owner_bg text («لوت فان سورس رو به هم بریز…»
   `PronunciationAuditTest.everyHardCodedSpokenStringIsClean` (orphan kasra in «[تأییدشده]ِ» in `Policy23229.kt` ×2 and `Tools.kt` DOWNLOAD_RULE).
   Root cause fixed in the text (no test weakened).
 - CI run 51339845384 (a0e08cd): unit tests passed (job reached the Build step); see NEXT-STEPS for the final emulator result.
-Not device-tested. Next: §123 play a downloaded FileRef by URI (`LocalPlayer.play(uris)`) with GoalGate PLAY evidence.
+- `a77ac26` 2.32.37 vc127 §123 play_file (`FilePlay.kt`, `MusicActions.playFile`, ActionExecutor branch, GoalGate PLAY evidence,
+  ActionAgreement table, Tools + DOWNLOAD_RULE, CapabilityRegistry, `Policy23237Test`). No runInner change.
+- CI: run 51342840628 (1cc3f59 = a29825c code + docs): unit tests ✅. Run 51343892248 (a77ac26): attempt 1 failed before any test ran (Maven Central 429 on robolectric nativeruntime-dist-compat-1.0.16.jar, infra); attempt 2 unit tests ✅; emulator results in the agent report.
+Not device-tested. Next: §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), report from verified state.
 

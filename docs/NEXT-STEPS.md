@@ -1,11 +1,10 @@
 # Velora — next steps (handoff, 2026-12-23)
 
-**Latest: 2.32.36 (vc126) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§12** (execution core: §118 GoalGate,
-§119 CapabilityRegistry, §120 StepBudget; Phase 2: §121 persistent FileRef, §122 download_file/await_download). `fix/v2.32.17` is still at
+**Latest: 2.32.37 (vc127) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§12** (execution core: §118 GoalGate,
+§119 CapabilityRegistry, §120 StepBudget; Phase 2: §121 persistent FileRef, §122 download_file/await_download, §123 play_file by FileRef URI). `fix/v2.32.17` is still at
 2.32.28 (vc118).
 
-## Next (2.32.37+, vc127+)
-- §123 play a downloaded/found FileRef by its URI (`LocalPlayer.play(uris)`), verified playback = GoalGate PLAY evidence; CapabilityRegistry.
+## Next (2.32.38+, vc128+)
 - §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), final report from verified state.
 - pick_file: persistable URI permission so a picked FileRef opens after a restart.
 - CI: API 30/34/35 green on one commit → apksigner check (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
