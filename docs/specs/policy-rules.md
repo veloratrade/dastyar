@@ -982,3 +982,82 @@ green run does not prove §124 — more runs (or the phone) are needed.
   should help. REFUTED by 51375181717: zero runs unchanged (64, 0.94 s). The cushion stays (harmless); the damage is OPEN. Next suspects: API 30
   runs 4 emulator cores on the 4-vCPU runner (API 34 runs 3 and is clean), or the HDA forwarder's tick pattern.
 
+## Phone test of 2.32.38 (2026-12-23 21:03–21:05, Samsung SM-A266B, Android 17 / SDK 37) — findings behind §126–§130
+Two «کپی گزارش صدا» logs. Session: bare-name wake (hit→greeting audio 666 ms, hit→listening 2752 ms) → «برام آهنگ دانلود کن.» → model asked
+«همون آهنگ «خداحافظ» از عرفان طهماسبی رو دانلود کنم؟» (step 1 7799 ms: gemini-4-helium 503 at +2594 ms, 3.5-flash-lite 503 at +3954 ms) →
+«آهنگ یه آهنگی از منصور دانلود کن» → open_url, tap, scroll ×2, tap [31] (the browser downloaded «Mansour - Arezoomeh.mp3»), await_download
+«دانلود در جریانی پیدا نشد», GoalGate RETRY then DOWNGRADE «صفحه رو باز کردم ولی دانلود انجام نشد؛ فایل تازه‌ای توی گوشی ندیدم.» (false: the
+owner confirms the file was downloaded) → «خب همین آهنگی که دانلود کردی رو برام پخشش کن» (§109 cut + §124 main-speaker prompt; live «… پلیش کن»
+replaced on screen by the corrected «… پخشش کن») → find_file f1 «Mansour - Arezoomeh.mp3», play_file(f1) first audio 533 ms «[تأییدشده]»
+(owner confirms it played) → wake under own playback: «own music ducked −15dB … back to full» twice with nobody speaking (owner: pumping).
+During the task two background utterances («بچه کوچولو یه آهنگ» 0.08, «دیگه وقت دور دورِ سیکرته.» 0.20) were REJECTED by the owner-lock and ignored.
+
+## 126. Own-music ducking only where speech is expected — `OwnMusicDuckScope.allowed`
+2.32.39 (vc129). Phone 21:05:05.493 / 21:05:14.185: the wake listener ducked Velora's own music −15 dB for 4 s twice (excess +8.5/+7.7 dB over the
+echo baseline, ERLE 6–8 dB, media volume 15/15) with nobody speaking; third round of the same symptom (§12 2.32.10, §24 2.32.11, §117 2.32.28).
+Root cause: the near-end detector is an energy ratio (AEC output ÷ reference); the music's own residual echo (speaker non-linearity on loud
+passages) crosses +6 dB; §117 only bounded it to 2 dips per wake capture and every new wake capture starts again. A speculative duck ran on the
+one listener that listens to music for minutes with no speech expected and nothing to confirm it before the name. Rule (one decision point):
+only the conversation turn capture («turn», a few seconds where the user is expected to speak) may duck the own player before a word is
+recognized; the wake listener never does (no Controller is made for it). Unchanged: AEC on the wake mic, the wake HIT pausing the music, the
+turn capture's §12/§24 behaviour. Trade-off: the name over loud own music no longer gets a pre-emptive duck (owner question). Tests:
+`Policy23239Test.duckScope*`. Phone verification needed.
+
+## 127. A browser download is found and checked by the app — `BrowserDownload.decide`
+2.32.39 (vc129). Phone 21:04:01–21:04:13: the browser downloaded the song after tap [31]; await_download knew only DownloadManager ids from
+download_file and answered «no download»; GoalGate's DOWNLOAD evidence needed the model to call find_file, it did not, and the honest reply claimed
+«فایل تازه‌ای توی گوشی ندیدم» though the app never looked — a verification false negative. Rule (one decision point): a MediaStore row in the
+public Download folder (RELATIVE_PATH Download/…, API ≤ 28 DATA …/Download/…) with DATE_ADDED ≥ task start − 2 s, not IS_PENDING, not a browser
+temp name (.crdownload/.part/.partial/.tmp/.download/.opdownload, .pending-/.trashed-), size > 0 ⇒ FOUND (newest wins); only unfinished ones ⇒
+WRITING (IN_PROGRESS text); else NONE. The found file must keep its size over one 500 ms poll and pass the §122 check (`DownloadPolicy.verify`:
+not empty, not a web page by its first bytes); then a VERIFIED FileRef (source DOWNLOAD, sourceUrl «browser») and the §122 «[تأییدشده]» text
+with its id (play_file can use it). Never deletes the file (not the app's download). Wiring: `await_download` without a running download_file
+(`DownloadFlow.await(…, taskStartMs)`, `ActionExecutor.taskStartedMs`), and GoalGate looks itself (`AgentRunner.goalBrowserLook`, 6 s, a small
+member — not in runInner) before it holds a finish for a missing DOWNLOAD, so the honest «no new file» is now true. Limits: other apps' pending
+rows are hidden by MediaStore (a file appears when complete); without all-files access only media files of other apps are visible (API 33+).
+Tool text and DOWNLOAD_RULE mention «await_download بی شناسه». Tests: `Policy23239Test.browser*`, `awaitFindsTheBrowserDownload` (the phone
+case), `awaitHonestWhenNothingCame`, `browserPageUnderAFileNameIsNotADownload`. Phone verification needed.
+
+## 128. The screen shows the user's own words, not the AI's rewrite — `ShownText.display`
+2.32.39 (vc129). Owner 2026-12-23 (explicit exception to «no UI change» for this item): the live subtitle of what the user said is fine; text
+the AI rewrites/corrects (context transcript, rephrased command, internal context) must not be shown. Phone 21:04:33: live «… پلیش کن.» was
+replaced on screen by the corrected «خب … پخشش کن» (§7 pushed the executed text to the subtitle). Rule (one decision point): a user line that is
+this turn's transcript or a rewrite of it (assistant name removed §27, shortcut answer expanded §47) is displayed as the live (raw) words of the
+same capture; no live words ⇒ the line as is; other lines (typed, queued, assistant) untouched. Wiring: the subtitle is no longer replaced
+by the transcript; `ChatMessage.shown` (persisted «s») + `ChatStore.display` for the chat bubbles and the main transcript; the model and the
+STT context keep reading `ChatStore.messages` (unchanged). Not changed: the chat archive of older threads (still the transcript). Tests:
+`Policy23239Test.shownText*`.
+
+## 129. The live subtitle shows only the owner's speech — `LiveOwnerGate.decide`
+2.32.39 (vc129). Owner 2026-12-23: other people, TV, dogs, birds, any ambient sound must be ignored; only the owner's own speech, verified
+first, is shown and treated as the user's words. The §109 owner track already cuts the STT audio and the owner-lock decides execution, but the
+live subtitle (and the live text §7/§100/§105 read as evidence) came from the whole mic stream. Rule (one decision point, per live word placed
+at its audio position = arrival − 700 ms, judged by the §109 windows covering it with what is known now): track off (lock off / own playback,
+where §109 is off too) ⇒ SHOW as before; not scored yet ⇒ HOLD; an OWNER window ⇒ SHOW; owner not heard yet ⇒ UNSURE HOLD, ABSENT DROP; owner
+heard and all covering windows «gone» (§109: not OWNER, ≤ −3 dB under the owner) ⇒ DROP; else SHOW (the same audio §109 keeps). HOLD/DROP words
+are never displayed and never used as live evidence; at the end of the capture a late word is placed at the last window. Wiring:
+`OwnerTrackFeed` (AudioCapture publishes the windows), `OwnerGatedSession` wraps the live session (`AgentService.liveTranscriptBegin`), log
+«live text (§129): N word(s) of other voices/background left out». Execution/security unchanged. The subtitle now lags until the first
+window (≈ 1.5–2 s into the capture). Tests: `Policy23239Test.liveOwner*` (phone scene words). Phone verification needed.
+
+## 130. A model that keeps answering 5xx rests longer — `ServerBusyBackoff.cooldownMs`
+2.32.39 (vc129). Phone 21:03:14–21:03:22: ≈ 4 s of a 7.8 s step went to models that were down (helium 503 after 2.6 s, 3.5-flash-lite 503 at
++3.95 s); a 5xx rested a model a flat 5 min, so a model down for longer cost the same seconds every 5 min. Rule: the n-th 5xx of the same model
+in the same PT day rests it 5 / 15 / 45 min (n = 1 / 2 / ≥ 3; memo key `quota_5xx_hits`, same format as the 429 memo); a resting model stays at
+the end of the chain (`ModelQuota.usable`), never dropped. Timeouts and 429s unchanged. Tests: `Policy23239Test.serverBusyBackoffTable`.
+
+## Latency breakdown from the phone log (2.32.38, analysis — not a rule)
+| stage | turn 1 (wake) | turn 2 (task) | turn 3 (play) |
+|---|---|---|---|
+| wake hit → greeting audio | 666 ms (hit 05.877 → decision 06.318 → audio 06.553) | — | — |
+| greeting playback → listening | 2159 ms (hit→listening 2752) | — | — |
+| speech (incl. end wait) | 2860 ms (700 ms end wait) | 5640 ms (860) | 9620 → 8000 ms kept (§109) |
+| capture end → STT request | ≈ 250 ms (gain, voice check) | ≈ 140 ms | ≈ 190 ms |
+| STT request → text | 1437 ms (3.5-flash-lite) | 1460 ms (3.1) | 1594 ms (3.1) |
+| STT text → route decision | 1248 ms (first-turn checks; 465 ms before goals) | 744 ms | 1196 ms (447 ms waiting for a live final that never came) |
+| model steps | 1 step 7799 ms (≈ 4 s on 503 models) | 8 steps 36.5 s: model 1.9–2.5 s (one 6.2 s), screen 0.1–1.3 s (+shot), ≈ 0.9–2 s after a scroll | 3 steps 13.4 s |
+| end of speech → first audio | 12.3 s | 40.3 s | 17.3 s |
+Dominant causes: (1) failed models in the chain (§130 addresses repeats); (2) per-step screen read with screenshot ≈ 1 s plus ≈ 1–2 s settle after
+gestures; (3) greeting playback blocking listening (serial plan; changing it touches the open «beep/live text after name» decisions); (4)
+≈ 0.4–1.2 s of local work between STT and routing (live-final wait §95 400 ms, first-turn voice checks). Changed in 2.32.39: (1) §130; and the owner-lock engine diagnostic line (134 ms on the phone) is built off the wake→greeting path (commit 3433529). (2)–(4) are measured, not changed.
+

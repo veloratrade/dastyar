@@ -114,3 +114,27 @@ Owner 2026-12-23 19:12: no APK exception; get API 30, 34, 35 green on one commit
   6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (CI apksigner + a local check of the v2 signing block), APK SHA-256
   a334ee56b420d39ccd21e4008a874f63084bbcaba8bf312f48cb97b1124cabba, 61 367 227 bytes. Not device-tested; not released (no tag/release/PR).
 
+## 14. 2.32.39 (vc129) — first phone test of 2.32.38 (§126–§130)
+Owner 2026-12-23 21:03–21:05 (SM-A266B, Android 17 / SDK 37), two «کپی گزارش صدا» logs; owner verdict: (1) top priority — own music pumping;
+(2) the song WAS downloaded but the agent said it failed; (3) multi-step task and play_file worked. Later the owner asked to hide the AI-corrected
+text on screen, to keep other voices/ambient sound out of the subtitle and the user's words, and to make wake/thinking/execution faster.
+- `d542665` (code) + `3433529` (test compile fix + wake-path latency): §126 `OwnMusicDuckScope` (EchoReference: no duck controller on the wake
+  listener), §127 `BrowserDownload` (DownloadFlow.browser, AndroidDownloadPort.recentFiles/htmlAt, ActionExecutor.taskStartedMs,
+  AgentRunner.goalBrowserLook, Tools/CapabilityRegistry texts), §128 `ShownText` (ChatMessage.shown/ChatStore.display, MainActivity, AgentService
+  addUser and no subtitle replacement), §129 `LiveOwnerGate` (OwnerTrackFeed from AudioCapture, OwnerGatedSession in liveTranscriptBegin),
+  §130 `ServerBusyBackoff` (GeminiClient 5xx memo). Test `Policy23239Test`. No new regex, nothing inside runInner, no permission change.
+- Run 51399923162 (d542665): main code compiled, unit-test compile failed (enum used as a value in the new test) — fixed in 3433529.
+- Run 51400856659 (3433529): build + unit ✅ (Policy23239Test included), screens ✅, wake_fixture ✅, API 30 ✅ (all audio checks PASS incl. §109
+  «kept 0–5000ms», §91, مداحی, wake, eos), API 34 ✅ (rule A SKIP: مداحی lock ON, §109 — both PASS on API 30), API 35 ✅, release ✅ (artifact
+  Velora-2.32.39-apk). One green run.
+- APK: `Velora-2.32.39.apk` from run 51400856659 (commit 3433529f1b9a0eaf313629cd3c2384820062d0c0), ir.dastyar.agent 2.32.39 / 129, signer CN=Dastyar
+  cert SHA-256 6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (CI apksigner + local v2 block check), APK SHA-256
+  1e2bb3e9fd43bd30a13abc0e26247670c383f166185f273801fd5d538c54d7b9, 61 375 419 bytes. Not device-tested; no tag/release/PR.
+- Phone findings (2.32.38 log): §122 download — FAILED as a false negative (browser download not seen) ⇒ §127; §123 play_file — VERIFIED
+  (21:04:41.750 play_file(f1) → first audio 533 ms, «[تأییدشده]», owner confirms); §118 GoalGate — worked as designed but on wrong evidence;
+  §117 — FAILED (two −15 dB dips with nobody speaking, latch after 2 per capture) ⇒ §126; §109/§124 — VERIFIED once (cut 9620→8000 ms, main
+  speaker prompt, correct text); owner-lock during task — VERIFIED (two background utterances REJECTED 0.08/0.20, task continued); Gemini 503
+  — fallback works, ≈ 4 s lost ⇒ §130; wake — VERIFIED (hit→greeting 666 ms, hit→listening 2752 ms); §114 screenshot, live stage-direction
+  leak, AEC barge-in by the owner — NOT_EXERCISED (no screenshot request, no leak seen, no owner barge-in; ERLE −2.4…7.9 dB).
+- Not device-tested: §126–§130.
+

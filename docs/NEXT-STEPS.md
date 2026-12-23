@@ -1,11 +1,19 @@
 # Velora — next steps (handoff, 2026-12-23)
 
-**Latest: 2.32.38 (vc128) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§13** (execution core: §118 GoalGate,
-§119 CapabilityRegistry, §120 StepBudget; Phase 2: §121 persistent FileRef, §122 download_file/await_download, §123 play_file by FileRef URI;
-§124 STT main speaker when other voices are in the capture). `fix/v2.32.17` is still at 2.32.28 (vc118).
-CI run 51375181717 (f5a47dc): API 30 ✅ 34 ✅ 35 ✅ + release ✅ ⇒ tested APK Velora-2.32.38 (CN=Dastyar, cert 6d5936…2cb4). One green run only.
+**Latest: 2.32.39 (vc129) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§14** (execution core §118–§120; Phase 2
+§121–§123; §124 STT main speaker; 2.32.39 phone fixes: §126 no own-music duck on the wake listener, §127 browser download found and verified,
+§128 screen shows the user's live words not the AI rewrite, §129 live subtitle only the owner's speech, §130 5xx backoff). `fix/v2.32.17` is
+still at 2.32.28 (vc118). §125 stays reserved for chain postconditions.
+CI run 51400856659 (3433529): API 30 ✅ 34 ✅ 35 ✅ + release ✅ ⇒ tested APK Velora-2.32.39 (CN=Dastyar, cert 6d5936…2cb4). One green run only.
 
-## Next (2.32.39+, vc129+)
+## Next (2.32.40+, vc130+)
+- Phone test of 2.32.39: own music with nobody speaking (no dips), «یه آهنگ از … دانلود کن» via a site button (await_download / GoalGate find the
+  file), subtitle in a room with TV/people (only the owner's words), wake over loud own music (§126 trade-off), «کپی گزارش صدا».
+- Latency (policy-rules «Latency breakdown»): per-step screen read + screenshot ≈ 1 s and 1–2 s settle after gestures; 0.4–1.2 s between STT
+  and routing (§95 live-final wait, first-turn checks); greeting playback blocks listening (touches open owner decisions).
+- §125 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), final report from verified state.
+
+## Earlier (2.32.39 plan)
 - Phone test of 2.32.38 (§122 download, §123 play_file, §117, §114, §124 in a room with other people); ask for «کپی گزارش صدا».
 - API 30 emulator audio damage is OPEN (≈ 24 % zero runs, ≈ 1.35× stretch; cushion refuted): try 3 emulator cores on API 30 like API 34, and
   compare the wake STT dump zero runs. Until then API 30 audio checks stay intermittent.
