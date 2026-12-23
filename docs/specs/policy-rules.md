@@ -862,3 +862,11 @@ block. Tests: `Policy23225Test.screenshotPunctuation`.
 open_url was held («no matching intent in the transcript» — neither the task nor the question carried an OPEN word) and Velora asked «صفحه‌ش
 رو باز کنم؟» once more. Rule: «دانلود / دانلودش / download» read as OPEN; «دانلود نکن» stays negated (same clause rule).
 Tests: `Policy23225Test.downloadSupportsOpen`.
+
+## 116. A request is a goal, not a step — `Tools.GOAL_RULE` (both prompts) + `Tools.DOWNLOAD_RULE` (task prompt)
+2.32.27 (vc117). Owner 2026-12-23: «multi-step tasks: I say what I want once; Velora asks only what the task is if unclear, then does every
+step itself, like a person — e.g. download: open a site, scroll, find Download, download, deliver». Phone 10:55: «آهنگ دانلود کن» → name →
+open_url + finish «صفحه باز شد» (the quick prompt listed open_url as a one-step command). Rule: finish only when the result is on screen;
+opening an app/link/search is a step; ask only what only the user knows; multi-step on the quick route ⇒ escalate. Download recipe: search
+«name + دانلود» → open a result → scroll to the Download/mp3 link → tap → confirm the browser's download → wait + find_file in Download →
+play it / say where it is; «دانلود شد» only with the file seen. Not unit-testable (model behaviour); judged on the phone.

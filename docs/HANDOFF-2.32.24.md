@@ -47,7 +47,9 @@ Fixed (§114): screenshot no-model rule missed «بگیر.» (punctuation). Not 
   utterance is not voice evidence; proposal: treat it as «too short to verify» and ask once for a full sentence (changes §16's single ask).
 - NOT changed, needs samples: STT hedge at 3.0–3.5 s fired in 4 of 8 turns (normal answers 1.4–2.5 s); Google HTTP 503 on helium/3.5-flash-lite.
 
-## 8. Open
+## 8. 2.32.27 (vc117) — §116 goal rule (owner requirement, see policy-rules §116). Phone check: «آهنگ X رو دانلود کن» end-to-end.
+
+## 9. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
