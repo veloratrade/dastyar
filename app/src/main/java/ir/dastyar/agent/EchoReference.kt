@@ -417,7 +417,7 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
     var used = false
         private set
     /** ۲.۳۲.۱۰ §12: آرام کردن پیش‌دستانه‌ی آهنگ خود ولورا وقتی صدای کاربر روی آن بالا می‌آید (فقط مرجع آهنگ، نه TTS) */
-    private val listen: OwnPlaybackListen.Controller? = if (ref === EchoReference && (tag == "wake" || tag == "turn")) OwnPlaybackListen.Controller() else null
+    private val listen: OwnPlaybackListen.Controller? = if (ref === EchoReference && (tag == "wake" || tag == "turn")) OwnPlaybackListen.Controller(countsFalse = tag == "wake") else null
     private var duckLogAt = 0L
 
     init {
@@ -431,6 +431,8 @@ class OwnAecTap(rec: AudioRecord, private val tag: String, private val ref: Play
                     // ۲.۳۲.۱۱ §24: فقط تغییر حالت لاگ می‌شود، و یک خط یکسان یک بار (لاگ ۲۳:۴۸:۴۶.۶۶۲ دو خط یکسان)
                     val line = "own music ${if (g < 1.0) "ducked −15dB (near-end voice +${"%.1f".format(c.det.lastExcessDb)}dB over the echo baseline)" else "back to full (${c.lastReason.name.lowercase()})"} ERLE≈${"%.1f".format(stream.erleDb)}dB"
                     if (DuckLog.once("$tag|$line")) AudioDiag.log(tag, line)
+                } else if (c.lastReason == OwnPlaybackListen.Reason.FALSE_LATCH && DuckLog.every("$tag|latch", 60_000)) {
+                    AudioDiag.log(tag, "own music: no more proactive ducks in this capture (§117: ${c.falseDucks} ducks ran out with no wake)")
                 } else if (c.lastReason == OwnPlaybackListen.Reason.AEC_UNTRUSTED && DuckLog.every("$tag|untrusted", 5000)) {
                     AudioDiag.log(tag, "own music not ducked: near-end evidence while AEC is not cancelling (ERLE≈${"%.1f".format(stream.erleDb)}dB < ${OwnPlaybackListen.MIN_ERLE_DB}dB)")
                 }

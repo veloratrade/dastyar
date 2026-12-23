@@ -1,0 +1,81 @@
+volume media=15/15, engine=live (now live, session=false), liveModel=gemini-4-live, voice=Leda, systemVoice=null, systemFa=false, lastError=null
+calls today (PT 2026-12-21): gemini-3.1-flash-lite=20, gemini-3.5-flash-lite=52, gemini-4-helium=5 (total 77)
+14:44:06 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+14:44:09 wake: arm=SKIP (inCall=false, session=false, task=false)
+14:45:44 wake: hit (final)
+14:45:45 timing: hit→feedback 932ms (beep + orb, after the owner voice check)
+14:45:46 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+14:45:48 latency: stt 2393ms (4700ms audio) path=gemini:gemini-3.5-flash-lite
+14:45:52 route: quick (device command (11 words))
+14:45:55 quick: no answer from gemini-3.5-flash-lite after 2804ms → hedged second request
+14:45:56 latency: ack local first audio 72ms after request, 4226ms after step 1 started, 4227ms after route decision
+14:45:57 latency: ack local finished after 1316ms
+14:45:57 model: gemini-3.5-flash-lite skipped for 5 min (http 503; not for the day)
+14:45:58 duplex: user speech confirmed (windowed VAD) → listening during task cut=206ms
+14:45:59 latency: step 1 quick gemini-3.5-flash-lite model=7026ms screen=3ms total=7083ms
+14:45:59 action: play_media not executed — does not match the transcript (no matching intent in the transcript); asked once
+14:46:00 duplex: interrupt routed as next turn (520ms voiced)
+14:46:05 latency: stt 5375ms (2020ms audio) path=gemini:gemini-3.1-flash-lite
+14:46:05 timing: end-of-speech→stt 5633ms (end-of-speech wait 0ms)
+14:46:06 owner-lock: yes/no answer IGNORE (other voice (below reject on 91 clean frames))
+14:46:07 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+14:46:11 wake: hit (final)
+14:46:11 timing: hit→feedback 80ms (orb, cached greeting next)
+14:46:11 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+14:46:11 wake: bare name (name only) → greeting «جانم، بفرمایید.» (cached), then listening 8000ms
+14:46:11 timing: hit→greeting audio 528ms
+14:46:13 latency: quick line local finished after 1726ms
+14:46:13 latency: greeting done in 1763ms
+14:46:13 timing: hit→listening 2270ms
+14:46:13 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+14:46:14 live transcript ready in 746ms
+14:46:14 wake: arm=SKIP (inCall=false, session=true, task=false)
+14:46:19 capture: background audio kept the mic open (3300ms, voiced=3100ms) → «صدای پس‌زمینه زیاده؛ نزدیک‌تر بگو.» and listening again (§83)
+14:46:19 speak: 42 chars
+14:46:19 live gemini-4-live ready in 4ms (prewarmed)
+14:46:19 live gemini-4-live first audio in 617ms
+14:46:19 latency: wake→first audio 8570ms
+14:46:19 timing: end-of-speech→first audio 725ms
+14:46:19 turn stages: wake→listen 2270ms · speech 3300ms · end→stt — · model — · end→first audio 725ms
+14:46:23 live gemini-4-live voice=Leda → 167042 bytes in 4259ms 
+14:46:23 capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=false otherAudible=false
+14:46:24 live transcript ready in 706ms
+14:46:33 latency: stt 2052ms (6680ms audio) path=gemini:gemini-3.1-flash-lite
+14:46:33 timing: end-of-speech→stt 2832ms (end-of-speech wait 600ms)
+14:46:33 owner-lock: OWNER (owner verified) score=0.67 frames=374 audio=6680ms voicedMs=4440 clean=yes lowBand=-17.1dB tiers: low≥0.45 sensitive≥0.59 learned=12/12
+14:46:34 route: quick (device command (4 words))
+14:46:34 model: gemini-3.5-flash-lite not used first (http 503, cooldown 5 min) → gemini-3.1-flash-lite
+14:46:36 latency: step 1 quick gemini-3.1-flash-lite model=1585ms screen=2ms total=1609ms
+14:46:36 route: local song not found → asking (YouTube Music/Spotify) (no model call)
+14:46:36 speak: 66 chars
+14:46:36 live gemini-4-live ready in 1ms (prewarmed)
+14:46:37 live gemini-4-live first audio in 733ms
+14:46:37 latency: turn→first audio 6077ms
+14:46:37 timing: end-of-speech→first audio 6856ms (stt→first audio 4024ms)
+14:46:37 turn stages: wake→listen — · speech 6680ms · end→stt 2832ms · model 1585ms (1 step) · end→first audio 6856ms
+14:46:42 live gemini-4-live voice=Leda → 254882 bytes in 6102ms 
+14:46:43 capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=false otherAudible=false
+14:46:44 live transcript ready in 858ms
+14:46:47 latency: stt 1678ms (1720ms audio) path=gemini:gemini-3.1-flash-lite
+14:46:47 timing: end-of-speech→stt 2729ms (end-of-speech wait 1000ms)
+14:46:47 wake: bare name (name again mid-conversation) → greeting «بله؟» (cached), then listening 8000ms
+14:46:47 timing: end-of-speech→greeting audio 2968ms
+14:46:49 latency: quick line local finished after 2280ms
+14:46:49 latency: greeting done in 2386ms
+14:46:50 capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=false otherAudible=false
+14:46:50 live transcript ready in 742ms
+14:46:56 latency: stt 2204ms (2260ms audio) path=gemini:gemini-3.1-flash-lite
+14:46:56 timing: end-of-speech→stt 3281ms (end-of-speech wait 1000ms)
+14:46:56 owner-lock: OWNER (owner verified) score=0.63 frames=79 audio=2260ms voicedMs=820 clean=yes lowBand=-8.8dB tiers: low≥0.45 sensitive≥0.59 learned=12/12
+14:46:58 speak: 18 chars
+14:46:58 live gemini-4-live ready in 0ms (prewarmed)
+14:46:59 live gemini-4-live first audio in 753ms
+14:46:59 latency: turn→first audio 4895ms
+14:46:59 timing: end-of-speech→first audio 5971ms (stt→first audio 2690ms)
+14:46:59 turn stages: wake→listen — · speech 2260ms · end→stt 3281ms · model — · end→first audio 5971ms
+14:47:01 live gemini-4-live voice=Leda → 86402 bytes in 2619ms 
+14:47:01 capture: VOICE_RECOGNITION aec=true ns=false agc=false ownPlaying=false otherAudible=false
+14:47:02 live transcript ready in 651ms
+14:47:04 session: ended (stage=listen, turns=5, cancelled=true, quiet=false, endVoiceSession(userStopped=true) from AgentService.stopAgent:337)
+14:47:05 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+14:47:05 wake: arm=SKIP (inCall=false, session=false, task=false)

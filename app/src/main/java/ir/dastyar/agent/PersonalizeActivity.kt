@@ -78,7 +78,7 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
     val root = object : FrameLayout(ctx) {
         private val p = Paint(Paint.FILTER_BITMAP_FLAG)
         init { setWillNotDraw(false); setBackgroundColor(Color.rgb(4, 4, 4)) }
-        override fun onMeasure(w: Int, h: Int) { val nk = MeasureSpec.getSize(w) / 1080f; if (nk > 0 && nk != k) { k = nk; post { rebuild() } }; super.onMeasure(w, h) }
+        override fun onMeasure(w: Int, h: Int) { val nk = MeasureSpec.getSize(w) / 1080f; if (nk > 0 && nk != k) { k = nk; requestRebuild() }; super.onMeasure(w, h) }
         override fun onDraw(c: Canvas) {
             // نور سربرگ صفحه‌ی اصلی (ردیف‌های ۰–۲۹۲ از ۵۶۰)، کم‌رنگ (۵۵٪) و محو به پایین، ۱۲۰ پیکسل بالاتر از نوار وضعیت
             val b = VeloraLook.art(ctx, R.drawable.vl_bg_header, look.accent)
@@ -104,7 +104,7 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
         root.setOnApplyWindowInsetsListener { _, ins ->
             val c = androidx.core.view.WindowInsetsCompat.toWindowInsetsCompat(ins)
             val b = c.getInsets(androidx.core.view.WindowInsetsCompat.Type.systemBars() or androidx.core.view.WindowInsetsCompat.Type.displayCutout())
-            if (b.top != insetTop || b.bottom != insetBottom) { insetTop = b.top; insetBottom = b.bottom; rebuild() }
+            if (b.top != insetTop || b.bottom != insetBottom) { insetTop = b.top; insetBottom = b.bottom; requestRebuild() }
             ins
         }
         rebuild()
@@ -122,8 +122,21 @@ class PersonalizePage(val ctx: Context, initial: VeloraLook.Look, val host: Host
         look = l; host.saved(l)
         if (accentChanged && l.accent != VeloraLook.Accent.GOLD) {
             // رنگ‌آمیزی هنرها یک بار (پس‌زمینه) و بعد بازسازی
-            Thread { VeloraLook.warm(ctx, l.accent); root.post { acc = VeloraLook.color(look.accent); rebuild() } }.start()
-        } else { acc = VeloraLook.color(look.accent); rebuild() }
+            Thread { VeloraLook.warm(ctx, l.accent); root.post { acc = VeloraLook.color(look.accent); requestRebuild() } }.start()
+        } else { acc = VeloraLook.color(look.accent); requestRebuild() }
+    }
+
+    /**
+     * ۲.۳۲.۱۸ §98 — تنها راه بازسازی صفحه بعد از ساخت: یک بار، در نوبت بعدی حلقه‌ی اصلی (چند درخواست = یک بازسازی).
+     * علت: لغزنده onSet → update → rebuild را درون پخش لمس خودش صدا می‌زد؛ abs.removeAllViews() وسط dispatchTouchEvent همان والد
+     * درخت را خراب می‌کرد و اندازه‌گیری بعدی با NullPointerException در FrameLayout.onMeasure کرش می‌کرد (شبیه‌ساز API 34، دو اجرا؛
+     * PersonalizeRebuildTest). بیرون از لمس/اندازه‌گیری/چیدمان هیچ تفاوتی در ظاهر ندارد.
+     */
+    private var rebuildPending = false
+    fun requestRebuild() {
+        if (rebuildPending) return
+        rebuildPending = true
+        root.post { rebuildPending = false; rebuild() }
     }
 
     private fun text(t: String, size: Float, color: Int, bold: Boolean = false) = TextView(ctx).apply {

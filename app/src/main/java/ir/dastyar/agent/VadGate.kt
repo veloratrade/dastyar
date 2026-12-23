@@ -41,6 +41,13 @@ class VadGate(
     var floor = 0.0
         private set
 
+    /** ۲.۳۲.۱۶ §78: آخرین قاب «قوی» بود (بالای آستانه‌ی شروع) — همان «قاب گفتار» ضبط و سنجش صدا */
+    var lastStrong = false
+        private set
+    /** ۲.۳۲.۱۶ §77: میلی‌ثانیه از آخرین قاب قوی (برای پل آستانه‌ی نگه‌داشت) */
+    var sinceStrongMs = 0
+        private set
+
     fun threshold(): Double = if (relative) relativeThreshold(noise, factor) else maxOf(noise * factor, minThreshold)
 
     companion object {
@@ -57,7 +64,7 @@ class VadGate(
      * @param speaking آیا گیرنده الان در حالت ضبط صحبت است (آن‌وقت نویز به‌روز نمی‌شود)
      */
     fun feed(rms: Double, speaking: Boolean): Boolean {
-        if (rms < 0.5) { zeroMs += frameMs; return false }
+        if (rms < 0.5) { zeroMs += frameMs; lastStrong = false; sinceStrongMs += frameMs; return false }
         zeroMs = 0
         gotSignal = true
         if (!calibrated) {
@@ -67,9 +74,14 @@ class VadGate(
             if (prior > 0) est = minOf(est, prior * 2)
             noise = est
             if (cal.size == calFrames) floor = noise
-            return rms > threshold()
+            lastStrong = rms > threshold()
+            sinceStrongMs = if (lastStrong) 0 else sinceStrongMs + frameMs
+            return lastStrong
         }
-        val loud = if (hold) CaptureHold.loud(rms, noise, threshold(), speaking) else rms > threshold()
+        lastStrong = rms > threshold()
+        sinceStrongMs = if (lastStrong) 0 else sinceStrongMs + frameMs
+        // ۲.۳۲.۱۶ §77 (HoldBridge): آستانه‌ی پایین نگه‌داشت فقط نزدیک آخرین قاب قوی
+        val loud = if (hold) HoldBridge.loud(lastStrong, HoldBridge.holdAllowed(noise) && CaptureHold.loud(rms, noise, threshold(), speaking), sinceStrongMs) else lastStrong
         if (!speaking) {
             if (floor == 0.0 || noise < floor) floor = noise
             // پایین آمدن سریع (ته‌صدای دستیار/بلوتوث زود فراموش شود)، بالا رفتن آهسته و فقط با قاب‌های غیرِبلند

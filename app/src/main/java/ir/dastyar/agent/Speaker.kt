@@ -443,13 +443,18 @@ class Speaker(context: Context, private val prefs: Prefs) {
     }
 
     private suspend fun playPcm24k(pcm: ByteArray, onStarted: (() -> Unit)? = null): Boolean = withContext(Dispatchers.IO) {
+        var bufBytes = 0
         val t = try {
             val min = AudioTrack.getMinBufferSize(24000, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            bufBytes = maxOf(min * 4, 48000)
             AudioTrack.Builder()
                 .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build())
                 .setAudioFormat(AudioFormat.Builder().setSampleRate(24000).setEncoding(AudioFormat.ENCODING_PCM_16BIT).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
-                .setBufferSizeInBytes(maxOf(min * 4, 48000)).setTransferMode(AudioTrack.MODE_STREAM).build()
+                .setBufferSizeInBytes(bufBytes).setTransferMode(AudioTrack.MODE_STREAM).build()
         } catch (_: Exception) { return@withContext false }
+        // ۲.۳۲.۲۳ §112 (ShortClipStart): جمله‌ی کوتاه‌تر از بافر («جانم؟» ۰٫۸ ثانیه در بافر ۱ ثانیه) تا پر شدن بافر شروع نمی‌شد و ۱٫۵ ثانیه
+        // معطل می‌ماند؛ ته جریان با سکوت تا اندازه‌ی بافر پر می‌شود (پایان پخش همچنان با قاب‌های خود جمله سنجیده می‌شود)
+        val pad = ShortClipStart.padBytes(pcm.size, (t.bufferSizeInFrames.coerceAtLeast(0) * 2).takeIf { it > 0 } ?: bufBytes)
         track = t
         val refFeed = TtsRefFeeder(24000)
         try {
@@ -472,6 +477,7 @@ class Speaker(context: Context, private val prefs: Prefs) {
                 if (!started) { started = true; onStarted?.invoke() }
                 off += len
             }
+            if (pad > 0 && !TrackWriter.writeAll(t, ByteArray(pad)) { isActive && track === t }) return@withContext false
             val w = PlaybackWait((pcm.size / 2).toLong(), 24000, System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)
             while (isActive && track === t && t.playState == AudioTrack.PLAYSTATE_PLAYING && !w.done(System.currentTimeMillis(), t.playbackHeadPosition.toLong() and 0xffffffffL)) { refFeed.tick(); kotlinx.coroutines.delay(40) }
             true

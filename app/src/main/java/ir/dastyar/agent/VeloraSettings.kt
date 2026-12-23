@@ -361,8 +361,15 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
     init { ViewCompat.setAccessibilityDelegate(this, touch) }
     private inner class Touch : ExploreByTouchHelper(this@SettingsCanvasView) {
         override fun getVirtualViewAt(x: Float, y: Float): Int = hits.indexOfLast { it.r.contains(x, y) }.let { if (it < 0) INVALID_ID else it }
-        override fun getVisibleVirtualViews(ids: MutableList<Int>) { hits.indices.forEach { ids.add(it) } }
+        override fun getVisibleVirtualViews(ids: MutableList<Int>) { hits.indices.forEach { ids.add(it) }; if (footerNode()) ids.add(hits.size) }
         override fun onPopulateNodeForVirtualView(id: Int, node: AccessibilityNodeInfoCompat) {
+            // ۲.۳۲.۱۸: خط نسخه/پانویس یک گره‌ی متنی (لمس‌نشدنی) — TalkBack می‌خواندش و آزمون شبیه‌ساز جایش را با کارت‌ها می‌سنجد (§97)
+            if (id == hits.size && footerNode()) {
+                node.contentDescription = footerLabel; node.text = footerLabel; node.isClickable = false
+                val f = RectF(footerRect).apply { offset(0f, -scrollYf) }  // مثل ناحیه‌های لمس: مختصات صفحه، نه محتوا
+                node.setBoundsInParent(Rect(f.left.toInt(), f.top.toInt(), max(f.left.toInt() + 1, f.right.toInt()), max(f.top.toInt() + 1, f.bottom.toInt())))
+                return
+            }
             val h = hits.getOrNull(id); node.contentDescription = h?.label ?: ""
             val r = h?.r ?: RectF(0f, 0f, 1f, 1f); node.setBoundsInParent(Rect(r.left.toInt(), r.top.toInt(), max(r.left.toInt() + 1, r.right.toInt()), max(r.top.toInt() + 1, r.bottom.toInt())))
             node.addAction(AccessibilityNodeInfoCompat.ACTION_CLICK); node.isClickable = true
@@ -404,8 +411,34 @@ abstract class SettingsCanvasView(ctx: Context) : View(ctx) {
         painter.text(c, t, CX1, y + painter.dp(12f), painter.sp(12f), true, painter.cap, minX = X0); return y + painter.dp(24f)
     }
 
-    protected fun footer(c: Canvas, t: String) {
-        painter.text(c, t, W / 2, H - insetBottom - painter.dp(14f), painter.T_SMALL, false, Color.rgb(146, 138, 122), SettingsPainter.A.C)
+    /** ۲.۳۲.۱۷ §97: جای پانویس و پایین محتوا در آخرین کشیدن (برای تست «روی هم نیفتادن») */
+    val footerRect = RectF()
+    var contentBottomPx = 0f
+    /** متن پانویس آخرین رسم (برای گره‌ی دسترس‌پذیری) */
+    var footerLabel = ""
+    private fun footerNode() = footerLabel.isNotBlank() && footerRect.width() > 0f && footerRect.height() > 0f
+    /** طول اسکرول (۰ = صفحه جا می‌شود) — برای تست */
+    val contentHeightForTest get() = contentHeight
+    /** رندر/تست: اسکرول تا ته (بعد از یک بار کشیدن که طول محتوا معلوم شد) */
+    fun scrollToEndForTest() { scrollYf = max(0f, contentHeight - height); invalidate() }
+
+    /**
+     * پانویس (مثلاً «ولورا ۲.۳۲.۱۷، نسخه‌ی شخصی»). ۲.۳۲.۱۷ §97 (FooterPlace): جای ثابتش ته صفحه است مگر محتوا به آن برسد؛ آن‌وقت بعد از
+     * محتوا ([contentBottom]) با فاصله — هرگز روی کارت‌ها (صاحب پروژه ۱۴:۵۰: «شماره نسخه با متن‌ها روی هم افتاده»).
+     */
+    protected fun footer(c: Canvas, t: String, contentBottom: Float) {
+        val fixed = H - insetBottom - painter.dp(14f)
+        val y = FooterPlace.y(fixed, contentBottom, painter.dp(FOOTER_GAP_DP))
+        contentBottomPx = contentBottom
+        footerLabel = t
+        footerRect.set(painter.text(c, t, W / 2, y, painter.T_SMALL, false, Color.rgb(146, 138, 122), SettingsPainter.A.C, minX = X0, maxX = X1))
+        // پانویسی که پایین‌تر از جای ثابت رفت جزو طول اسکرول است
+        FooterPlace.contentHeight(y, fixed, insetBottom + painter.dp(14f)).takeIf { it > 0f }?.let { contentHeight = max(contentHeight, it) }
+    }
+
+    companion object {
+        /** فاصله‌ی مرکز پانویس از پایین محتوا (متن ۱۱sp ⇒ ≥ ۱۰dp فاصله‌ی خالی) */
+        const val FOOTER_GAP_DP = 22f
     }
 
     override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) { super.onSizeChanged(w, h, ow, oh); scrollYf = 0f }
@@ -465,7 +498,7 @@ class SettingsSectionView(ctx: Context, val section: SettingsCatalog.Section, va
         contentHeight = if (overflowPx > 0) y + insetBottom + P.dp(36f) else 0f
         val nn = SettingsState.needCount(sid, env)
         val dot = "، "
-        footer(c, "${FaDigits.toFa(section.items.size)} مورد" + (if (nn > 0) "$dot${FaDigits.toFa(nn)} مورد نیاز به دسترسی" else "") + (if (footerSample) "${dot}وضعیت‌ها نمونه‌اند" else ""))
+        footer(c, "${FaDigits.toFa(section.items.size)} مورد" + (if (nn > 0) "$dot${FaDigits.toFa(nn)} مورد نیاز به دسترسی" else "") + (if (footerSample) "${dot}وضعیت‌ها نمونه‌اند" else ""), y)
     }
 
     private fun row(c: Canvas, y: Float, rh: Float, item: SettingsCatalog.Item, first: Boolean) {
@@ -638,7 +671,7 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
         var y = appBar(c, "تنظیمات") { actions.back() } + P.dp(8f)
         y += summary(c, y) + P.dp(16f)
         y += search(c, y) + P.dp(8f)
-        if (query.isNotBlank()) { results(c, y); footer(c, footerText); return }
+        if (query.isNotBlank()) { footer(c, footerText, results(c, y)); return }
         val rh = P.dp(60f)
         for ((gi, g) in SettingsCatalog.HOME_GROUPS.withIndex()) {
             if (gi > 0) y += P.dp(8f)
@@ -661,7 +694,7 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
         }
         overflowPx = max(0f, y - limitY)
         contentHeight = if (overflowPx > 0) y + insetBottom + P.dp(36f) else 0f
-        footer(c, footerText)
+        footer(c, footerText, y)
     }
 
     private fun summary(c: Canvas, y: Float): Float {
@@ -704,13 +737,16 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
     }
 
     /** نتیجه‌های جستجو: همان ردیف‌های دوخطی (عنوان + «بخش › توضیح»)، تا جایی که جا شود */
-    private fun results(c: Canvas, y0: Float) {
+    /** @return پایین محتوای نتیجه‌ها (برای پانویس، §97) */
+    private fun results(c: Canvas, y0: Float): Float {
         val P = painter; var y = y0
         val hits0 = SettingsSearch.filter(query)
         y = caption(c, if (hits0.isEmpty()) "چیزی پیدا نشد" else "${FaDigits.toFa(hits0.size)} نتیجه", y)
-        if (hits0.isEmpty()) return
+        if (hits0.isEmpty()) return y
         val rh = P.dp(60f)
-        val fit = ((limitY - y) / rh).toInt().coerceAtLeast(1)
+        // ۲.۳۲.۱۷ §97: جای خط «و N مورد دیگر» کنار گذاشته می‌شود (قبلاً تا ۱۲dp مانده به ته صفحه، روی پانویس نسخه)
+        var fit = ((limitY - y) / rh).toInt().coerceAtLeast(1)
+        if (hits0.size > fit) fit = ((limitY - y - P.dp(28f)) / rh).toInt().coerceAtLeast(1)
         val shown = hits0.take(fit)
         P.card(c, RectF(X0, y, X1, y + rh * shown.size))
         for ((j, h) in shown.withIndex()) {
@@ -724,13 +760,16 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
             hit(RectF(X0, y, X1, y + rh), "${h.item.title}، در ${h.section.title}") { actions.openSection(h.section.id + "#" + h.item.id) }
             y += rh
         }
-        if (hits0.size > shown.size) P.text(c, "و ${FaDigits.toFa(hits0.size - shown.size)} مورد دیگر؛ دقیق‌تر بنویسید", CX1, y + P.dp(16f), P.T_SMALL, false, SettingsInk.SUB, minX = X0)
+        if (hits0.size > shown.size) { P.text(c, "و ${FaDigits.toFa(hits0.size - shown.size)} مورد دیگر؛ دقیق‌تر بنویسید", CX1, y + P.dp(16f), P.T_SMALL, false, SettingsInk.SUB, minX = X0); y += P.dp(26f) }
+        return y
     }
 }
 
 /** منوی ≡ گفت‌وگو: پنل ۳۳۶dp از چپ روی گفت‌وگوی محو */
 class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String, val cb: Callbacks) : SettingsCanvasView(ctx) {
-    interface Callbacks { fun newChat(); fun home(); fun personalize(); fun memory(); fun scheduled(); fun actionLog(); fun settings(); fun about(); fun close() }
+    interface Callbacks { fun newChat(); fun home(); fun personalize(); fun memory(); fun scheduled(); fun actionLog(); fun settings(); fun about(); fun close()
+        /** ۲.۳۲.۱۶ §85: «گفت‌وگوهای قبلی» (تاریخچه و جست‌وجو) */
+        fun history() {} }
     /** عکس محو صفحه‌ی گفت‌وگو (پشت پنل) */
     var backdrop: Bitmap? = null
     /** ۰..۱ باز شدن (پنل از چپ می‌لغزد) */
@@ -738,16 +777,24 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
 
     override fun paint(c: Canvas) {
         val P = painter
+        // ۲.۳۲.۱۷ §97: منو وقتی ردیف‌ها از صفحه بلندترند اسکرول می‌شود؛ پس‌زمینه، پرده، بدنه‌ی پنل و لبه‌ی طلایی به صفحه می‌چسبند (نه به محتوا)
+        val sy = scrollYf
+        c.save(); c.translate(0f, sy)
         backdrop?.let { c.drawBitmap(it, null, RectF(0f, 0f, W, H), Paint(Paint.FILTER_BITMAP_FLAG)) } ?: c.drawColor(Color.rgb(8, 7, 6))
         c.drawColor(Color.argb((150 * open).toInt(), 0, 0, 0))
+        c.restore()
         val PW = P.dp(336f).coerceAtMost(W - P.dp(48f))
-        hit(RectF(PW, 0f, W, H), "بستن منو") { cb.close() }
+        hit(RectF(PW, sy, W, sy + H), "بستن منو") { cb.close() }
         c.save(); c.translate(-(1 - open) * (PW + P.dp(24f)), 0f)
+        c.save(); c.translate(0f, sy)
         P.p.reset(); P.p.color = Color.argb(200, 0, 0, 0); P.p.maskFilter = BlurMaskFilter(24f, BlurMaskFilter.Blur.NORMAL); c.drawRect(0f, 0f, PW + 10, H, P.p); P.p.maskFilter = null
         P.p.reset(); P.p.isAntiAlias = true; P.p.color = Color.rgb(10, 9, 7); c.drawRoundRect(RectF(-100f, -100f, PW, H + 100), P.dp(28f), P.dp(28f), P.p)
+        c.restore()
         P.headerArt(PW.toInt(), .45f, 1.3f)?.let { c.save(); c.clipRect(0f, 0f, PW, H); c.drawBitmap(it, 0f, insetTop - P.dp(20f), null); c.restore() }
+        c.save(); c.translate(0f, sy)
         P.p.reset(); P.p.shader = LinearGradient(0f, 0f, 0f, H, SettingsInk.a(P.gold, 110), SettingsInk.a(P.gold, (110 * .25f).toInt()), Shader.TileMode.CLAMP)
         c.drawRect(PW - 2, 0f, PW, H, P.p); P.p.shader = null
+        c.restore()
         val gx0 = P.dp(16f); val gx1 = PW - P.dp(16f); val cx0 = gx0 + P.dp(16f); val cx1 = gx1 - P.dp(16f)
         var y = insetTop + P.dp(20f)
         val ecx = cx1 - P.dp(30f); val ecy = y + P.dp(30f)
@@ -773,7 +820,8 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
         y += bh + P.dp(12f)
         val rh = P.dp(64f)
         val groups = listOf(
-            "ولورا" to listOf(Link("look", "شخصی‌سازی گفتگو", "پس‌زمینه، رنگ اصلی و حباب‌ها", 0) { cb.personalize() },
+            "ولورا" to listOf(Link("search", "گفت‌وگوهای قبلی", "دیدن، ادامه دادن و جست‌وجو", 0) { cb.history() },
+                Link("look", "شخصی‌سازی گفتگو", "پس‌زمینه، رنگ اصلی و حباب‌ها", 0) { cb.personalize() },
                 Link("memory", "حافظه ولورا", "دیدن، افزودن یا فراموش کردن", 0) { cb.memory() },
                 Link("clock", "کارهای زمان‌بندی‌شده", "تماس، پیام و یادآوری سر وقت", 0) { cb.scheduled() },
                 Link("log", "گزارش اقدام‌ها", "آنچه ولورا انجام داد، بی‌محتوا", 0) { cb.actionLog() }),
@@ -795,10 +843,16 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
                 y += rh
             }
         }
-        val vy = H - insetBottom - P.dp(28f)
-        overflowPx = max(0f, y - (vy - P.dp(30f)))
+        // ۲.۳۲.۱۷ §97 (FooterPlace): خط نسخه جای ثابتش را دارد مگر ردیف‌ها به آن برسند (۲.۳۲.۱۶ ردیف «گفت‌وگوهای قبلی» اضافه شد)؛ آن‌وقت
+        // بعد از آخرین کارت و منو اسکرول می‌شود — هرگز روی «درباره‌ی ولورا»
+        val vyFixed = H - insetBottom - P.dp(28f)
+        val vy = FooterPlace.y(vyFixed, y + P.dp(22f), P.dp(30f))
+        overflowPx = max(0f, y - (vyFixed - P.dp(30f)))
+        contentHeight = FooterPlace.contentHeight(vy, vyFixed, insetBottom + P.dp(28f))
+        contentBottomPx = y
         P.hairline(c, gx0, gx1, vy - P.dp(22f))
-        P.text(c, "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی", PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C)
+        footerLabel = "ولورا ${FaDigits.toFa(versionName)}، نسخه‌ی شخصی"
+        footerRect.set(P.text(c, footerLabel, PW / 2, vy, P.T_SMALL, false, Color.rgb(150, 142, 126), SettingsPainter.A.C, minX = gx0, maxX = gx1))
         c.restore()
     }
 

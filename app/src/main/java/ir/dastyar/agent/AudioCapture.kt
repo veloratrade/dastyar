@@ -40,10 +40,18 @@ object AudioCapture {
         @Volatile var heardMsAtBarge: Long = -1L
         /** ۲.۳۲.۲: میلی‌ثانیه‌های اولِ این صدا که پخش‌کننده‌ی ولورا هنوز صدا داشت (برای سنجش صدای صاحب گوشی کنار گذاشته می‌شود؛ ClipAudit) */
         @Volatile var ownAudioMs: Long = 0L
+        /** 2.32.24 §113: §109 cut this capture to the owner's part — other voices were in it (the kept part can still hold them under the owner) */
+        @Volatile var otherVoices: Boolean = false
         /** ۲.۳۲.۲: سکوت پایانی که ضبط برای تشخیص پایان حرف منتظر ماند (StageTiming) */
         @Volatile var endSilenceMs: Long = 0L
         /** ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط شنیدنی بود */
         @Volatile var otherAudio: Boolean = false
+        /** ۲.۳۲.۱۶ §83 (BackgroundAudio): ضبط با صدای پیوسته‌ی پس‌زمینه (آهنگ/صدای دیگر) زود بسته شد؛ رونویسی و سنجش صدا نمی‌شود */
+        @Volatile var background: Boolean = false
+        /** ۲.۳۲.۱۷ §90: سنجش صدای پنجره‌ی پس‌زمینه (برای لاگ کوتاه) */
+        @Volatile var backgroundWhy: String = ""
+        /** ۲.۳۲.۱۷ §91: میلی‌ثانیه‌ای از ابتدای این صدا که بعدش صدای خود ولورا (TTS) نیست؛ ۰ = هم‌پوشانی نبود */
+        @Volatile var ownSpeechUntilMs: Long = 0L
         /** ۲.۳۲.۲: هم‌زمان با گفتن ولورا ضبط شد (حرف وسط جواب) */
         val bargeIn get() = heardMsAtBarge >= 0 || spokenAtBarge.isNotBlank()
     }
@@ -68,6 +76,15 @@ object AudioCapture {
     }
 
     @Volatile private var bargeOpenFailLoggedAt = 0L
+
+    /**
+     * ۲.۳۲.۱۷ §90 (BackgroundClose): سنجش صدای صاحب گوشی روی پنجره‌ی «شاید پس‌زمینه» (کل پنجره)؛ AgentService تنظیمش می‌کند.
+     * null = سنجش در دسترس نیست ⇒ ضبط بسته نمی‌شود.
+     */
+    @Volatile var backgroundProbe: ((ByteArray) -> Pair<BackgroundClose.Voice, String>)? = null
+
+    /** ۲.۳۲.۲۳ §109 (OwnerTrack): سنجش پنجره‌های کوتاه با صدای ثبت‌شده؛ null یا نتیجه‌ی null = قفل خاموش/CAM++ نیست ⇒ رفتار قبلی */
+    @Volatile var ownerScorer: (() -> OwnerTrack.Scorer?)? = null
 
     /** آخرین باری که صدای خود ولورا تمام شد (Speaker) */
     @Volatile var ownPlaybackEndedAt = 0L
@@ -105,20 +122,20 @@ object AudioCapture {
         val plan = TurnAudio.plan(ownPlaying, EchoReference.live() && DastyarApp.app.prefs.ownAec, otherAudible, maxMs, otherPausedByUs)
         AudioDiag.log("turn", "capture start ownPlaying=$ownPlaying otherAudible=$otherAudible held=${MediaFocus.state} " +
             "sources=${plan.sources.joinToString("/") { MicPolicy.name(it) }} aec=${plan.ownAec} wait=${waitForSpeechMs}ms max=${plan.maxMs}ms")
+        // ۲.۳۲.۲۲ §107 (فقط لاگ): ترتیب منبع با ورودی‌هایش — ترتیب قانون و حافظه‌ی منبع مرده
+        try { AudioDiag.log("turn", SourceOrderLog.line(MicPolicy.baseForTurn(otherAudible && !ownPlaying, otherPausedByUs), MicPolicy.deadList(), plan.sources)) } catch (_: Throwable) {}
         // OwnCapture پیش از باز کردن میکروفون: تغییر حالت صدایی که همین ضبط می‌سازد «تماس» حساب نشود
         OwnCapture.begin()
         try {
             var idx = 0
             while (idx < plan.sources.size) {
                 val src = plan.sources[idx]
-                val effects = !(plan.ownAec && src != MicPolicy.VOICE_COMMUNICATION)
+                // ۲.۳۲.۱۷ §96 (CaptureProfile): یک نمایه برای همه‌ی نوبت‌ها — AEC گوشی (جز وقتی AEC خود ولورا کار می‌کند)، NS و AGC گوشی خاموش
+                // (line 30 ns=true در برابر ns=false بقیه؛ §76 NsChoice کنار رفت). بلندی با بهره‌ی نرم‌افزاری پیش از رونویسی (SoftAgc / StreamGain).
+                val fx = CaptureProfile.forTurn(src == MicPolicy.VOICE_COMMUNICATION, plan.ownAec)
                 // میکروفون گاهی چند صد میلی‌ثانیه هنوز دست اپ دیگری است؛ یک بار دیگر صبر و تلاش
-                // ۲.۳۲.۱۵ §76 (NsChoice): کاهش نویز فقط وقتی اتاق نوبت قبل پرنویز بود
-                val priorN = if (System.currentTimeMillis() - lastNoiseAt < PRIOR_TTL_MS) lastNoise else 0.0
-                val ns = NsChoice.ns(effects, priorN)
-                if (effects && !ns) AudioDiag.log("turn", "quiet room (prior noise ${priorN.toInt()} < ${NsChoice.QUIET_FLOOR.toInt()}) → platform NS off (§76)")
-                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
-                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns) }
+                val mic = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec)
+                    ?: run { kotlinx.coroutines.delay(400); MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec) }
                 if (mic == null) { AudioDiag.log("turn", "${MicPolicy.name(src)} would not open"); idx++; continue }
                 AudioDiag.micSource = mic.describe()
                 try { DastyarApp.app.speaker.log("capture: ${mic.describe()} ownPlaying=$ownPlaying otherAudible=$otherAudible") } catch (_: Throwable) {}
@@ -140,15 +157,16 @@ object AudioCapture {
                 a.result?.otherAudio = otherAudible && !otherPausedByUs
                 // ۲.۳۲.۱۵ §76 (ShortCapture): کمتر از ۳۰۰ms گفتار ⇒ یک پنجره‌ی دیگر؛ حرف تازه به همین ضبط چسبیده می‌شود
                 val r0 = a.result
-                if (r0 != null && endSilenceMs < 0 && ShortCapture.extend(r0.voicedMs, false, ownPlaying)) {
+                if (r0 != null && !r0.background && endSilenceMs < 0 && ShortCapture.extend(r0.voicedMs, false, ownPlaying)) {
                     AudioDiag.log("turn", "only ${r0.voicedMs}ms voiced → listening ${ShortCapture.EXTRA_WAIT_MS}ms more before transcription (§76)")
-                    val mic2 = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = effects, ns = ns)
+                    val mic2 = MicSession.open(listOf(src), RATE, maxOf(minBuf, frame * 2 * 10), agc = fx.agc, ns = fx.ns, aec = fx.aec)
                     val b = if (mic2 == null) null else try { captureWith(mic2, plan, ShortCapture.EXTRA_WAIT_MS, endSilenceMs, onLevel, {}, false, ownPlaying) } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) { null } finally { mic2.release() }
                     val r1 = b?.result
                     if (r1 != null) {
                         AudioDiag.log("turn", "more speech after the short capture: +${r1.voicedMs}ms voiced (§76)")
                         return@withContext Result(r0.pcm + r1.pcm, r0.voicedMs + r1.voicedMs, maxOf(r0.snr, r1.snr), r0.erleDb, maxOf(r0.rawSnr, r1.rawSnr)).also {
                             it.ownAudioMs = r0.ownAudioMs; it.endSilenceMs = r1.endSilenceMs; it.otherAudio = r0.otherAudio
+                            it.background = r1.background
                         }
                     }
                     AudioDiag.log("turn", "nothing more → the short capture is used as is (§76)")
@@ -171,6 +189,25 @@ object AudioCapture {
         val frame = RATE / 50
         val out = ByteArrayOutputStream()
         val pre = ArrayDeque<ByteArray>() // ۳۰۰ میلی‌ثانیه قبل از شروع صحبت هم نگه داشته می‌شود
+        // ۲.۳۲.۱۶ §78: «قاب گفتار» = قاب قوی (بالای آستانه‌ی شروع)؛ voicedMs فقط این‌ها
+        val preStrong = ArrayDeque<Boolean>()
+        // ۲.۳۲.۱۶ §83: صدای پیوسته‌ی پس‌زمینه (آهنگ، تلویزیون) بعد از شروع «حرف»
+        val bg = BackgroundAudio()
+        var background = false
+        // ۲.۳۲.۱۷ §90: سطح «شاید پس‌زمینه» فقط با سنجش صدای همان پنجره ضبط را می‌بندد
+        val bgResult = java.util.concurrent.atomic.AtomicReference<Pair<BackgroundClose.Voice, String>?>(null)
+        var bgProbing = false; var bgProbeAt = 0L; var bgCleared = false; var bgLevelWhy = ""; var bgWhy = ""
+        // ۲.۳۲.۱۹ §101 (BackgroundRecheck): سنجش «نامطمئن» (بین مرز رد و پذیرش) دوباره روی پنجره‌ی ۳ ثانیه‌ای تازه
+        var bgChecks = 0; var bgNextAt = 0L
+        // ۲.۳۲.۲۳ §109 (OwnerTrack): با قفل روشن (CAM++) هر ۵۰۰ms آخرین ۱٫۵ ثانیه سنجیده می‌شود؛ صاحب گوشی شنیده شد و دیگر نیست ⇒ پایان ضبط
+        // (صداهای اطراف ضبط را باز نگه نمی‌دارند) و فقط بخش صاحب گوشی به رونویسی می‌رود. روی پخش خود ولورا خاموش (صدای آلوده، مثل §90).
+        val track = if (ownPlayingAtStart) null else try { ownerScorer?.invoke() } catch (_: Throwable) { null }
+        val marks = ArrayList<OwnerTrack.Mark>()
+        val markQueue = java.util.concurrent.ConcurrentLinkedQueue<OwnerTrack.Mark>()
+        val trackBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+        var trackAskedEnd = -1L
+        var ownerKeep: Pair<Long, Long>? = null
+        if (track != null) AudioDiag.log("turn", "owner track on (§109): ${OwnerTrack.SEG_MS}ms windows every ${OwnerTrack.HOP_MS}ms, accept=${"%.2f".format(java.util.Locale.US, track.accept)} reject=${"%.2f".format(java.util.Locale.US, track.reject)}")
         val buf = ShortArray(frame)
         // سطح نویز نوبت قبل (اگر تازه است) تا کالیبراسیون با صدای خود کاربر یا ته‌صدای دستیار خراب نشود؛
         // ولی وقتی هنوز پخشی شنیده می‌شود، نویز اتاقِ ساکت سقف کالیبراسیون نیست (وگرنه آهنگ «صحبت» حساب می‌شد)
@@ -244,7 +281,7 @@ object AudioCapture {
                 if (!speaking) {
                     // اندروید میکروفون را بی‌صدا کرده (فقط صفر می‌رسد): به گفت‌وگو خبر بده تا دوباره نگهش دارد
                     if (gate.zeroMs >= SILENCED_MS) throw MicSilencedException()
-                    pre.addLast(bytes); if (pre.size > 15) pre.removeFirst()
+                    pre.addLast(bytes); preStrong.addLast(gate.lastStrong && n == frame); if (pre.size > 15) { pre.removeFirst(); preStrong.removeFirst() }
                     // پنجره‌ای (۵ قاب بلند از ۱۰ قاب اخیر)، نه ۶ قاب پشت‌سرهم که با افت هجاها مدام صفر می‌شد
                     // ۲.۳۲.۴: روی آهنگ خود ولورا تا حذف پژواک آماده نشده، فقط صدای آشکارا بلندتر از آهنگ شروع حرف است
                     // (لاگ ۲.۳۲.۳، ۱۵:۰۴:۴۶: ۶۴۰ میلی‌ثانیه بعد از شروع ضبط، ERLE=0 و تأخیر قفل‌نشده؛ ته آهنگ «شروع حرف» شد، آهنگ مکث کرد و رونویسی خالی بود)
@@ -252,10 +289,11 @@ object AudioCapture {
                     val onsetOk = loud && AecWarmup.onsetAllowed(rms, gate.threshold(), warmPlayback, aec?.onsetReady == true)
                     if (loud && !onsetOk && !warmHeldLogged) { warmHeldLogged = true; AudioDiag.log("turn", "onset held: own AEC not converged yet (rms=${rms.toInt()} < ${(gate.threshold() * AecWarmup.FACTOR).toInt()}) — music echo, not speech") }
                     if (onset.feed(onsetOk)) {
-                        speaking = true; speechMs = 100; voicedMs = 100; eos?.feed(true, 100)
+                        speaking = true; speechMs = 100; voicedMs = 20L * preStrong.count { it }; eos?.feed(true, 100)
                         // ۲.۳۲.۵: روی آهنگ خود ولورا، مکث فقط بعد از شواهد گفتار (OwnEchoPause)، نه با اولین قاب بلند
                         if (ownPlayingAtStart && LocalPlayer.isPlaying()) pauseGate = OwnEchoPause.Gate() else onSpeechStart()
                         pre.forEach { out.write(it); tap(it) }; pre.clear()
+                        preStrong.clear()
                         if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                         for (v in onsetLoud) if (v > 0) { voicedSum += v; voicedN++ }
                         onsetRms = onsetLoud.filter { it > 0 }.let { if (it.isEmpty()) rms else it.average() }
@@ -268,6 +306,7 @@ object AudioCapture {
                     if (elapsed > waitForSpeechMs) { AudioDiag.log("turn", "no speech within ${waitForSpeechMs}ms (noise=${gate.noise.toInt()} thr=${gate.threshold().toInt()} peak=${dead.peak.toInt()})"); return@coroutineScope Attempt(null, false) }
                 } else {
                     out.write(bytes); tap(bytes)
+                    val strongNow = (if (pausedThr > 0) rms > pausedThr else gate.lastStrong) && n == frame
                     if (ownPlayingAtStart && LocalPlayer.isPlaying()) ownUntil = out.size()
                     // ۲.۲۵: پخش‌کننده‌ی ولورا برای شنیدن همین حرف مکث کرد → کف صدا دیگر آهنگ نیست
                     if (pausedThr == 0.0 && ownPlayingAtStart && plan.playbackSafeEnd && elapsed % 100 == 0L && !LocalPlayer.isPlaying()) {
@@ -283,10 +322,80 @@ object AudioCapture {
                         }
                     }
                     // SNR فقط با قاب‌های پیش از مکث پخش (نسبت به کف آهنگ معنی دارد)
-                    if (loudNow) { silenceMs = 0; speechMs += 20; voicedMs += 20; if (pausedThr == 0.0) { voicedSum += rms; voicedN++ } } else silenceMs += 20
+                    // ۲.۳۲.۱۶ §78: voicedMs فقط قاب‌های قوی (همان «قاب گفتار» سنجش صدا)؛ قاب پل (§77) ضبط را باز نگه می‌دارد ولی گفتار شمرده نمی‌شود
+                    voicedMs = VoicedCount.add(voicedMs, strongNow)
+                    if (loudNow) { silenceMs = 0; speechMs += 20; if (pausedThr == 0.0) { voicedSum += rms; voicedN++ } } else silenceMs += 20
                     // روی پخشی که هنوز شنیده می‌شود: پایان با افت سطح نسبت به گوینده هم
                     if (pausedThr == 0.0 && playbackEnd != null && playbackEnd.feed(rms, loudNow, 20)) { endReason = "level drop over playback"; break }
                     // مکث‌های کوتاه وسط جمله قطع نمی‌کند؛ پایان تطبیقی (EndOfSpeech)
+                    if (track != null) {
+                        // §109: سطح «شاید پس‌زمینه» (§83) فقط ورودی تصمیم پنجره‌ها است؛ سنجش کل پنجره‌ی ۳ ثانیه‌ای (§90/§101) کنار می‌رود
+                        val levelBg = pausedThr == 0.0 && bg.feed(rms, gate.noise)
+                        val audioMs = out.size() / 32L
+                        if (OwnerTrack.due(audioMs, trackAskedEnd, trackBusy.get())) {
+                            trackAskedEnd = audioMs
+                            val all = out.toByteArray()
+                            val win = ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.SEG_MS * 32), all.size))
+                            val endMs = audioMs
+                            trackBusy.set(true)
+                            Thread {
+                                val sc = try { track.score(win) } catch (_: Throwable) { Double.NaN }
+                                OwnerTrack.classify(sc, track.accept, track.reject)?.let { markQueue.add(OwnerTrack.Mark(endMs, sc, it, OwnerTrack.level(win))) }
+                                trackBusy.set(false)
+                            }.apply { name = "owner-track" }.start()
+                        }
+                        var fresh = false
+                        while (true) { val m = markQueue.poll() ?: break; marks.add(m); fresh = true }
+                        if (fresh) {
+                            val td = OwnerTrack.decide(marks, levelBg)
+                            if (td.d == OwnerTrack.D.OWNER_ENDED) {
+                                ownerKeep = td.keepFromMs to td.keepToMs
+                                endReason = "owner finished (§109: ${td.why}; kept ${td.keepFromMs}–${td.keepToMs}ms)"
+                                AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+                                break
+                            }
+                            if (td.d == OwnerTrack.D.BACKGROUND) {
+                                bgWhy = "other (owner track §109: ${td.why})"
+                                background = true; endReason = "background audio (${bg.why()}; voice: $bgWhy)"
+                                AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+                                break
+                            }
+                        }
+                    }
+                    val bgLevel = track == null && pausedThr == 0.0 && !ownPlayingAtStart && !bgCleared && bg.feed(rms, gate.noise)
+                    if (bgLevel && !bgProbing && elapsed >= bgNextAt) {
+                        bgLevelWhy = bg.why()
+                        val probe = backgroundProbe
+                        if (probe == null) {
+                            bgCleared = true; bgWhy = "no voice check available → kept listening"
+                            AudioDiag.log("turn", "background-like level ($bgLevelWhy) but no voice check available → keep listening (§90)")
+                        } else {
+                            val all = out.toByteArray()
+                            val win = all.copyOfRange(maxOf(0, all.size - BackgroundAudio.WINDOW_MS * 32), all.size)
+                            bgProbing = true; bgProbeAt = elapsed; bgResult.set(null)
+                            Thread { bgResult.set(try { probe(win) } catch (t: Throwable) { BackgroundClose.Voice.UNKNOWN to "check failed (${t.javaClass.simpleName})" }) }.apply { name = "bg-voice-check" }.start()
+                        }
+                    }
+                    if (bgProbing) {
+                        val r = bgResult.get()
+                        if (r != null || elapsed - bgProbeAt > BackgroundClose.PROBE_TIMEOUT_MS) {
+                            bgProbing = false
+                            val v = r?.first ?: BackgroundClose.Voice.UNKNOWN
+                            bgWhy = "${v.name.lowercase()} (${r?.second ?: "voice check not ready in ${BackgroundClose.PROBE_TIMEOUT_MS}ms"})"
+                            bgChecks++
+                            when (BackgroundRecheck.next(v, bgChecks)) {
+                                BackgroundRecheck.D.CLOSE -> { background = true; endReason = "background audio ($bgLevelWhy; voice: $bgWhy)"; break }
+                                BackgroundRecheck.D.CHECK_AGAIN -> {
+                                    bgNextAt = bgProbeAt + BackgroundAudio.WINDOW_MS
+                                    AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check is unsure: $bgWhy → keep listening, check again on the next ${BackgroundAudio.WINDOW_MS}ms window (check $bgChecks of ${BackgroundRecheck.MAX_CHECKS}, §101)")
+                                }
+                                BackgroundRecheck.D.STOP_CHECKING -> {
+                                    bgCleared = true
+                                    AudioDiag.log("turn", "background-like level ($bgLevelWhy) but voice check says $bgWhy → keep listening, not checked again in this capture (§90/§101)")
+                                }
+                            }
+                        }
+                    }
                     if (eos != null) { if (eos.feed(loudNow, 20)) { EndOfSpeech.learn(eos.longestResumedPause); endReason = "silence"; break } }
                     else {
                         val needed = if (speechMs > 4000) endSilenceMs + 300 else endSilenceMs
@@ -311,8 +420,19 @@ object AudioCapture {
         AudioDiag.log("turn", "capture end: $endReason, ${out.size() / 32}ms audio, voiced=${voicedMs}ms snr=${"%.1f".format(snr)} rawSnr=${"%.1f".format(rawSnr)}" +
             "${if (pausedThr > 0) " pausedThr=${pausedThr.toInt()}" else ""}${if (aec != null) " aec=" + aec.summary() else ""}")
         val endWait = if (endReason == "silence") silenceMs.coerceAtLeast(eos?.silenceMs?.toLong() ?: 0L) else 0L
-        Attempt(if (!speaking || out.size() < RATE / 2) null else Result(out.toByteArray(), voicedMs, snr, erle, rawSnr).also {
-            it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait
+        if (track != null && ownerKeep == null && !background && marks.isNotEmpty()) AudioDiag.log("turn", "owner track windows: ${OwnerTrack.trail(marks)}")
+        // §109: فقط بخش صاحب گوشی (پایان آخرین پنجره‌ای که بی صاحب گوشی نبود) به رونویسی و سنجش صدا می‌رود
+        val pcmAll = out.toByteArray()
+        val pcmOut = ownerKeep?.let { (a, z) ->
+            val from = (a * 32).toInt().coerceIn(0, pcmAll.size) and 1.inv()
+            val to = (z * 32).toInt().coerceIn(from, pcmAll.size) and 1.inv()
+            pcmAll.copyOfRange(from, to)
+        } ?: pcmAll
+        if (ownerKeep != null) { voicedMs = minOf(voicedMs, pcmOut.size / 32L); AudioDiag.log("turn", "owner part only (§109): ${pcmAll.size / 32}ms → ${pcmOut.size / 32}ms to STT and the voice check") }
+        Attempt(if (!speaking || pcmOut.size < RATE / 2) null else Result(pcmOut, voicedMs, snr, erle, rawSnr).also {
+            it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
+            it.background = background
+            it.otherVoices = ownerKeep != null
             if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")
         }, false)
     }
@@ -627,17 +747,17 @@ object AudioCapture {
      * ۲.۲۹.۳: صدای فرستادنی برای رونویسی: بهره‌ی نرم‌افزاری تا ≈ −۲۰ dBFS (سقف +۱۸ dB) با محدودکننده ([SoftAgc]).
      * امنیت صدا (VoiceSecurityHub) و Vosk همان PCM خام را می‌گیرند.
      */
-    fun wavForStt(pcm0: ByteArray, rate: Int = RATE): ByteArray {
+    fun wavForStt(pcm0: ByteArray, rate: Int = RATE, log: Boolean = true): ByteArray {
         // ۲.۳۲.۱: سکوت بلند اول/آخر ضبط‌های بلند فرستاده نمی‌شود (SttTrim؛ حاشیه‌ی نیم‌ثانیه‌ای دو طرف گفتار)
         val pcm = try {
             val sh = ShortArray(pcm0.size / 2) { ((pcm0[2 * it].toInt() and 0xff) or (pcm0[2 * it + 1].toInt() shl 8)).toShort() }
             SttTrim.bounds(sh)?.let { b ->
-                AudioDiag.log("stt", "trimmed silence: ${pcm0.size / 32}ms → ${(b.last - b.first + 1) / 16}ms")
+                if (log) AudioDiag.log("stt", "trimmed silence: ${pcm0.size / 32}ms → ${(b.last - b.first + 1) / 16}ms")
                 pcm0.copyOfRange(b.first * 2, (b.last + 1) * 2)
             } ?: pcm0
         } catch (_: Throwable) { pcm0 }
         val (out, r) = SoftAgc.processBytes(pcm)
-        if (r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
+        if (log && r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
         return wav(out, rate)
     }
 

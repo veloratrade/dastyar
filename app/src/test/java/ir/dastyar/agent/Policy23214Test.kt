@@ -194,7 +194,7 @@ class Policy23214Test {
         val a = ChatArchive.archive(emptyList(), cur, now)
         assertEquals(1, a.size)
         assertEquals(a, ChatArchive.archive(a, emptyList(), now))
-        var many = emptyList<ChatArchive.Thread>(); repeat(30) { many = ChatArchive.archive(many, cur, now + it) }
+        var many = emptyList<ChatArchive.Thread>(); repeat(ChatArchive.MAX_THREADS + 10) { many = ChatArchive.archive(many, cur, now + it) }
         assertEquals(ChatArchive.MAX_THREADS, many.size)
         val hits = ChatArchive.search("یادته رستوران مورد علاقه‌ام چی بود؟", a)
         assertEquals("رستوران مورد علاقه‌ام شاندیزه", hits.first().text)

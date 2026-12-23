@@ -330,20 +330,29 @@ object WakeMatcher {
      * برای اجرای آفلاینِ فرمان‌های پخش وقتی رونویسی آنلاین در دسترس نیست.
      */
     fun textAfterWake(text: String, phrase: String): String? {
-        val targets = spotTargets(phrase)
-        if (targets.isEmpty()) return null
         val t = tokens(text)
+        val e = lastNameEnd(t, phrase)
+        return if (e < 0) null else t.drop(e + 1).joinToString(" ")
+    }
+
+    /**
+     * ۲.۳۲.۲۰ §104: اندیسِ آخرین کلمه‌ی آخرین اسم در [t] (۱ تا ۴ کلمه‌ی چسبیده، مثل مرحله‌ی ۱: «و لورا» = اسم)، یا -1.
+     * تنها محلِ «اسم کجای متن است» برای «کلمه‌های بعد از اسم» (هم [textAfterWake] و هم NameOnly.voskTailWords).
+     */
+    fun lastNameEnd(t: List<String>, phrase: String): Int {
+        val targets = spotTargets(phrase)
+        if (targets.isEmpty()) return -1
         val maxLen = targets.maxOf { it.length }
-        var found: Int? = null
+        var found = -1
         for (i in t.indices) {
             val sb = StringBuilder()
             for (j in i until minOf(t.size, i + 4)) {
                 sb.append(t[j])
                 if (sb.length > maxLen + 2) break
-                if (isNameish(sb.toString(), targets, phrase)) found = j
+                if (isNameish(sb.toString(), targets, phrase) && j > found) found = j
             }
         }
-        return found?.let { t.drop(it + 1).joinToString(" ") }
+        return found
     }
 
     /** اسم‌هایی که از اول جمله برداشته می‌شوند («ولورا، آهنگ بذار» / «Velora, …»). */

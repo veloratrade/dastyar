@@ -92,6 +92,29 @@ object SherpaSpeaker {
         }
     }
 
+    /**
+     * ۲.۳۲.۱۷ §90: بردار صدای کل یک پنجره (بی انتخاب قاب گفتار با [SpeechSpan]) — برای «این صدای پیوسته مال صاحب گوشی است؟»
+     * روی پنجره‌ای که سطحش پیوسته است (حرف پیوسته یا آهنگ) قاب‌گزینی چیزی نمی‌ماند. frames = کل قاب‌های ۱۰ms.
+     */
+    @Synchronized fun embedWhole(ctx: Context, pcm: ShortArray): SpeakerEmbedder.Emb {
+        val t0 = System.currentTimeMillis()
+        val e = extractor(ctx) ?: return SpeakerEmbedder.Emb(null, 0, false, 0)
+        val frames = pcm.size / SpeechSpan.FRAME
+        if (pcm.size < 16000) return SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+        val f = FloatArray(pcm.size) { pcm[it] / 32768f }
+        return try {
+            val st = e.createStream()
+            try {
+                st.acceptWaveform(f, 16000); st.inputFinished()
+                if (!e.isReady(st)) SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+                else SpeakerEmbedder.Emb(e.compute(st), frames, true, System.currentTimeMillis() - t0)
+            } finally { try { st.release() } catch (_: Throwable) {} }
+        } catch (t: Throwable) {
+            AudioDiag.log("security", "CAM++ embed (whole window) failed: ${t.javaClass.simpleName}")
+            SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
+        }
+    }
+
     /** دانلود یک‌باره‌ی مدل (پوشه‌ی موقت، بررسی اندازه و SHA-256، بعد جابه‌جایی) */
     suspend fun download(ctx: Context, progress: (Int) -> Unit) = kotlinx.coroutines.withContext(Dispatchers.IO) {
         val dest = file(ctx); dest.parentFile?.mkdirs()
@@ -282,7 +305,9 @@ class VoiceSecurityHub(private val ctx: Context) {
                     /** ۲.۳۲.۸: انرژی باند پایین نسبت به کل (dB) برای لاگ کوتاه (صدای دیگر / فاصله) */
                     val lowBandDb: Double = Double.NaN,
                     /** ۲.۳۲.۱۰ §17: نسبت گفتار به کف (dB) از قاب‌های ۲۰ میلی‌ثانیه‌ای همین صدا */
-                    val snrDb: Double = Double.NaN)
+                    val snrDb: Double = Double.NaN,
+                    /** ۲.۳۲.۱۶ §78: قاب‌های گفتاری که سنجش دید (۱۰ms)، حتی وقتی بردار ساخته نشد (‎-1 = سنجیده نشد) — فقط لاگ */
+                    val voicedFrames: Int = -1)
 
     // ───── ۲.۳۲ قفل صدای صاحب گوشی + مهمان پنج‌دقیقه‌ای (OwnerLock.kt)
     /** اجازه‌ی مهمان؛ بردار صدای مهمان فقط در حافظه‌ی همین اجرا */
@@ -409,6 +434,41 @@ class VoiceSecurityHub(private val ctx: Context) {
         if (verdict != null) return TurnCheck(VoiceTrust.Evidence(verdict, Double.NaN, 0), null, null)
         val sc = SpeakerVerify.score(v!!, p)
         return TurnCheck(VoiceTrust.Evidence(SpeakerVerify.decide(sc, e.frames, p), sc, e.frames), null, v, guest.score(v))
+    }
+
+    /**
+     * ۲.۳۲.۱۷ §90 (BackgroundClose): صدای پیوسته‌ی یک پنجره‌ی ضبط (که سطحش «پس‌زمینه» به نظر می‌رسد) مال صاحب گوشی است؟
+     * فقط با قفل روشن و موتور CAM++ (مرزها روی توزیع CAM++ سنجیده شده‌اند)؛ وگرنه UNKNOWN (ضبط بسته نمی‌شود).
+     */
+    fun backgroundProbe(pcm: ByteArray): Pair<BackgroundClose.Voice, String> {
+        if (!lockOn()) return BackgroundClose.Voice.UNKNOWN to "owner lock off"
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (p.engine != SpkEngines.CAMPP) return BackgroundClose.Voice.UNKNOWN to "engine ${p.engine}"
+        val e = SherpaSpeaker.embedWhole(ctx, ReplayGuard.pcm16(pcm))
+        val v = e.vector ?: return BackgroundClose.Voice.UNKNOWN to if (!e.available) "engine unavailable" else "no vector"
+        val sc = SpeakerVerify.score(v, p)
+        val rej = SpeakerVerify.rejectThreshold(p)
+        val acc = SpeakerVerify.acceptThreshold(p)
+        // ۲.۳۲.۱۹ §101: بین رد و پذیرش = نامطمئن (دوباره سنجیده می‌شود)، نه «شبیه صاحب گوشی»
+        val voice = BackgroundRecheck.voice(sc, pcm.size / 32L, rej, acc, true)
+        val why = "score=${f2(sc)} reject=${f2(rej)} accept=${f2(acc)} on the whole ${pcm.size / 32}ms window, ${e.ms}ms"
+        AudioDiag.log("owner-lock", "background check: ${voice.name.lowercase()} ($why)")
+        return voice to why
+    }
+
+    /**
+     * ۲.۳۲.۲۳ §109 (OwnerTrack): امتیاز صاحب گوشی برای پنجره‌های کوتاه پشت‌سرهم یک ضبط (کل پنجره، مثل §90). فقط با قفل روشن و موتور CAM++
+     * آماده؛ وگرنه null ⇒ رفتار ضبط همان قبلی (قفل خاموش دست نمی‌خورد).
+     */
+    fun ownerScorer(): OwnerTrack.Scorer? {
+        if (!lockOn()) return null
+        val p = SpeakerVerify.decode(prefs.voiceprint)
+        if (p.isEmpty || p.engine != SpkEngines.CAMPP || !SherpaSpeaker.libAvailable() || !SherpaSpeaker.isReady(ctx)) return null
+        val cal = SpeakerVerify.calibrate(p)
+        return OwnerTrack.Scorer(cal.accept, cal.reject) { s ->
+            val v = SherpaSpeaker.embedWhole(ctx, s).vector
+            if (v == null) Double.NaN else SpeakerVerify.score(v, p)
+        }
     }
 
     /**
@@ -555,9 +615,11 @@ class VoiceSecurityHub(private val ctx: Context) {
         }
         var verdict = SpeakerVerify.Verdict.OFF; var score = Double.NaN; var frames = 0; var vec: FloatArray? = null
         var ms = 0L
+        var seenFrames = -1
         if (speakerOn()) {
             val p = SpeakerVerify.decode(prefs.voiceprint)
             val e = if (clean.size >= 1600) SpeakerEmbedder.embedFor(ctx, clean, p.engine) else SpeakerEmbedder.Emb(null, 0, SpeakerEmbedder.engineReady(ctx, p.engine), 0)
+            seenFrames = e.frames
             ms = e.ms
             verdict = when {
                 !e.available -> SpeakerVerify.Verdict.UNAVAILABLE
@@ -591,17 +653,38 @@ class VoiceSecurityHub(private val ctx: Context) {
                     AudioDiag.log("owner-lock", "long rejected clip: halves ${halves.joinToString("/") { if (it.isNaN()) "—" else "%.2f".format(java.util.Locale.US, it) }} reject=${"%.2f".format(java.util.Locale.US, rej)} → ${if (mixed) "mixed (not 'clearly other')" else "consistent"}")
                 }
             }
+            // ۲.۳۲.۲۳ §111 (MixedOwner): صدای آمیخته ⇒ پنجره‌های ۱٫۵ ثانیه‌ای جدا سنجیده می‌شوند؛ اگر صاحب گوشی نوبت را باز کرد، فقط بخش او
+            if (mixed && p.engine == SpkEngines.CAMPP) {
+                val w = MixedOwner.WINDOW_MS * 16
+                val n = minOf(clean.size / w, MixedOwner.MAX_WINDOWS)
+                val acc = SpeakerVerify.acceptThreshold(p)
+                val scores = (0 until n).map { i -> SherpaSpeaker.embedWhole(ctx, clean.copyOfRange(i * w, (i + 1) * w)).vector?.let { SpeakerVerify.score(it, p) } ?: Double.NaN }
+                val pick = MixedOwner.decide(scores, acc)
+                var outcome = "whole-clip verdict kept"
+                if (pick.use) {
+                    val part = ShortArray(pick.windows.size * w)
+                    pick.windows.forEachIndexed { k, i -> System.arraycopy(clean, i * w, part, k * w, w) }
+                    val e = SherpaSpeaker.embedWhole(ctx, part)
+                    if (e.vector != null) {
+                        val sc = SpeakerVerify.score(e.vector, p)
+                        val vd = SpeakerVerify.decide(sc, e.frames, p)
+                        outcome = "owner part ${part.size / 16}ms scored ${"%.2f".format(java.util.Locale.US, sc)} → ${vd.name.lowercase()}"
+                        if (vd == SpeakerVerify.Verdict.VERIFIED) { verdict = vd; score = sc; frames = e.frames; vec = e.vector }
+                    }
+                }
+                AudioDiag.log("owner-lock", "mixed clip (§111): windows ${scores.joinToString("/") { if (it.isNaN()) "—" else "%.2f".format(java.util.Locale.US, it) }} accept=${"%.2f".format(java.util.Locale.US, acc)} → ${pick.why}; $outcome")
+            }
         }
         val ev = VoiceTrust.Evidence(verdict, score, frames, replay, replayScore)
         val offWhy = if (verdict == SpeakerVerify.Verdict.OFF) SpeakerVerify.decode(prefs.voiceprint).let { p -> SpeakerVerify.offReason(prefs.speakerVerify, !p.isEmpty, SpeakerEmbedder.engineReady(ctx, p.engine)) } else null
-        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech)" else ""
+        val noVec = if (speakerOn() && vec == null && verdict == SpeakerVerify.Verdict.UNSURE) " (no x-vector: too little speech, checkSpeech=${seenFrames * 10}ms)" else ""
         AudioDiag.log("security", "turn check: ${ev.describe()}${if (offWhy != null) " ($offWhy)" else ""}$noVec lowBand=${"%.1f".format(java.util.Locale.US, ReplayGuard.lowBandDb(s))}dB " +
             "(${pcm.size / 32}ms audio, spk compute ${ms}ms${if (speakerOn()) SpeakerVerify.decode(prefs.voiceprint).let { p -> ", thr=${"%.2f".format(java.util.Locale.US, SpeakerVerify.acceptThreshold(p))} reject<${"%.2f".format(java.util.Locale.US, SpeakerVerify.rejectThreshold(p))}${if (SpeakerVerify.weak(p)) " weakProfile" else ""}" } else ""})")
         val gs = guest.score(vec)
         if (!gs.isNaN()) AudioDiag.log("owner-lock", "guest score ${f2(gs)} (guest left ${guest.remainingMs() / 1000}s)")
         val dirty = dirty0
         if (clip.whole || clip.partial) AudioDiag.log("owner-lock", "clip audit: ${clip.why} → ${if (clip.whole) "not scored" else "scored ${(s.size - clean.size) / 16}ms later (clean part ${clean.size / 16}ms)"}${if (dirty) " → contaminated (never 'other voice')" else ""}${if (ownOnly) "; whole clip verified over own playback" else ""}")
-        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s), snrDb = ClipSnr.db(s))
+        return TurnCheck(ev, print, vec, gs, contaminated = dirty, clipWhy = clip.why, ownPlaybackOnly = ownOnly, mixed = mixed, lowBandDb = ReplayGuard.lowBandDb(s), snrDb = ClipSnr.db(s), voicedFrames = seenFrames)
     }
 
     /** نتیجه‌ی بررسی (حداکثر [timeoutMs]؛ دیر شد = نامطمئن، نه رد) */
@@ -626,7 +709,7 @@ class VoiceSecurityHub(private val ctx: Context) {
         val ev = VoiceTrust.softenWeak(c.ev, weakProfile(), wakeTurn, inSession)
         if (ev === c.ev) return c
         AudioDiag.log("security", "turn kept: speaker REJECTED softened to UNSURE (weak profile, follow-up in active session; sensitive actions still gated) ${ev.describe()}")
-        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb, c.snrDb)
+        return TurnCheck(ev, c.print, c.vector, c.guestScore, c.contaminated, c.clipWhy, c.ownPlaybackOnly, c.mixed, c.lowBandDb, c.snrDb, c.voicedFrames)
     }
 
     /** نوبت پذیرفته شد و کار با آن شروع می‌شود */

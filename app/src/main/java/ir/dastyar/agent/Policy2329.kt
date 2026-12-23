@@ -45,11 +45,34 @@ object TurnIntent {
     private val upW = setOf("زیاد", "زیادش", "زیادتر", "زیادترش", "بلند", "بلندش", "بلندتر", "بلندترش", "بالا", "بالاتر", "بیشتر", "بیشترش", "up")
     private val downW = setOf("کم", "کمش", "کمتر", "کمترش", "یواش", "یواشش", "یواشتر", "اروم", "ارومش", "ارومتر", "پایین", "پایینتر", "اهسته", "down")
     private val volAlone = mapOf("بلندتر" to I.VOL_UP, "بلندترش" to I.VOL_UP, "louder" to I.VOL_UP, "یواشتر" to I.VOL_DOWN, "ارومتر" to I.VOL_DOWN, "quieter" to I.VOL_DOWN)
-    private val openPhrase = Regex("(^| )(باز ?(ش|شو)? ?(کن|کنم|کنی|کنید|کنین)|سرچ|جستجو|جست و جو|گوگل|گوگلش|search|لینک|لینکش|سایت|سایتش|نشونم بده|نشون بده|نشان بده|برو به|برو تو|برام بیارش)( |$)")
+    // 2.32.25 §115: «دانلود» asks for a page too (phone 2026-12-23 10:55:43: «آهنگ دانلود کن» → «کدوم آهنگ؟» → «خداحافظ از عرفان طهماسبی»;
+    // open_url was held as «no matching intent» and asked «صفحه‌ش رو باز کنم؟» once more)
+    private val openPhrase = Regex("(^| )(دانلود|دانلودش|download|باز ?(ش|شو)? ?(کن|کنم|کنی|کنید|کنین)|سرچ|جستجو|جست و جو|گوگل|گوگلش|search|لینک|لینکش|سایت|سایتش|نشونم بده|نشون بده|نشان بده|برو به|برو تو|برام بیارش)( |$)")
 
     private fun clauses(text: String): List<String> = text.split(clauseSplit)
         .flatMap { c -> (" " + norm(c) + " ").split(conj) }
         .map { it.trim() }.filter { it.isNotBlank() }
+        // ۲.۳۲.۱۷ §93: «می ذاری» (رونویسی با فاصله به‌جای نیم‌فاصله) = «میذاری»
+        .map { it.replace(miSplit, "\$1می") }
+
+    // ───── ۲.۳۲.۱۷ §93 (PlayIntent): فعل‌ها و اسم‌های پخش فارسی با پیشوند/پسوند (line 16: «play_media … no matching intent» برای درخواست پخش ۱۱ کلمه‌ای)
+    private val miSplit = Regex("(^| )می (?=ذار|زار|خون|شنو)")
+    /** بذار/بزار/میذاری/بذارین/بزارش/بخونه/میخونه — فقط با پیشوند «ب»/«می» (تا «خونه» و «ذاری» تنها فعل نباشند) */
+    private val playVerbRx = Regex("^(ب|می)(ذار|زار|خون)(م|ی|ه|ین|ید|یم|ن|ند)?(ش|شو|شون|شونو|شرو)?$")
+    /** پلی‌کن/پخش‌کن بی فاصله (نیم‌فاصله حذف می‌شود) */
+    private val playJoinedRx = Regex("^(پلی|پخش)(ش|شو)?(کن|کنی|کنید|کنین|بکن|بکنی)$")
+    /** گوش بدم/بشنوم/اجرا کن: پخش فقط کنار اسم رسانه */
+    private val listenRx = Regex("^((ب|می)?شنو(م|یم|ی|ن)|گوش|اجرا|اجراش)$")
+    private val mediaStems = setOf("اهنگ", "موزیک", "موسیقی", "ترانه", "ترک", "پادکست", "ویدیو", "ویدئو", "فیلم", "کلیپ", "رادیو",
+        "مداحی", "نوحه", "روضه", "سرود", "تلاوت", "قران", "البوم", "پلیلیست", "پلی لیست", "song", "music", "podcast", "playlist")
+    private val nounSuffix = Regex("(هاشو|هاشون|هارو|های|ها|ای|یو|رو|شو|ش|و|ی|ه|ا)$")
+    private fun isMediaNoun(w: String): Boolean {
+        if (w in mediaNoun) return true
+        if (w in mediaStems) return true
+        var t = w
+        repeat(2) { val u = t.replace(nounSuffix, ""); if (u.length >= 3 && u != t) { t = u; if (t in mediaStems && t != "ترک") return true } }
+        return false
+    }
 
     private fun clauseIntents(c: String): Set<I> {
         val w = c.split(' ').filter { it.isNotBlank() }
@@ -58,11 +81,13 @@ object TurnIntent {
         if (w.any { it in stopW } || p.contains(" نگه دار ") || p.contains(" نگهش دار ")) out.add(I.STOP)
         if (w.any { it in nextW } || (w.any { it in otherW } && w.any { it in otherObj })) out.add(I.NEXT)
         if (w.any { it in prevW }) out.add(I.PREV)
-        val media = w.any { it in mediaNoun }
+        val media = w.any { isMediaNoun(it) }
         val alarmish = w.any { it in notMedia }
-        if (!alarmish && (w.any { it in playStrong } || (w.any { it in playSoft } && (media || w.none { it == "بزن" || it == "بزنم" || it == "بزنش" })))) {
+        val strongPlay = w.any { it in playStrong || playJoinedRx.matches(it) }
+        val softPlay = w.any { it in playSoft || playVerbRx.matches(it) } || (media && w.any { listenRx.matches(it) })
+        if (!alarmish && (strongPlay || (softPlay && (media || w.none { it == "بزن" || it == "بزنم" || it == "بزنش" })))) {
             // «بزن» بی اسم رسانه («زنگ بزن» بیرون رفت) پخش نیست؛ «ادامه» فقط با اسم رسانه یا «پخش»
-            val onlyAdama = w.none { it in playStrong } && w.filter { it in playSoft }.all { it == "ادامه" }
+            val onlyAdama = !strongPlay && w.none { playVerbRx.matches(it) || listenRx.matches(it) } && w.filter { it in playSoft }.all { it == "ادامه" }
             if (!onlyAdama || media) out.add(I.PLAY)
         }
         val vol = w.any { it in volNoun }

@@ -1,11 +1,71 @@
 # Velora — next steps (handoff, 2026-12-21)
 
+**Latest: 2.32.24 (vc114) on PR #48 — start with `docs/HANDOFF-2.32.24.md`** (2.32.23 §109–§112 from the phone test, §109 «gone» = not OWNER
+and ≤ −3 dB; 2.32.24 §113: no previous turns in the STT prompt when other voices are in the capture).
+
+## Next (2.32.28, vc118: §117 no music pumping; earlier §114 screenshot punctuation, §115 «دانلود» = open, §116 a request is a goal — download end-to-end)
+- CI: API 30/34/35 green on one commit → apksigner check of the CI APK (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
+- API 30 §109 text: look for «§113» in the diag; if it still fails, owner decision on the check (see HANDOFF-2.32.24 §4).
+
+Before: **2.32.22 (vc112) on PR #48 — start with `docs/HANDOFF-2.32.22.md`** (wake fixture rebuilt + cloud-STT pre-check, stt_ab on API 30 only,
+§106/§107 diagnostic logs, §108 dead-source expiry). Earlier: **2.32.21 (vc111) — `docs/HANDOFF-2.32.21.md`.** (2.32.19/2.32.20: `docs/HANDOFF-2.32.19.md`, with the
+2.32.21 correction: API 34 and 35 both run HAL multiplier 2; the «half buffer» claim was false.)
+
+## Next (2.32.22)
+- §108 (owner-approved 2026-12-22): dead-source marks expire after 5 min (`DeadSourceExpiry`). Check the `[mic] dead-source mark expired (§108)`
+  lines and that §107 returns to «as chosen» in later checks. Device test: after another app held the mic, Velora's normal source returns within 5 min.
+- Harness: `turn_wait.py` (reply wait capped above SttPolicy.deadlineMs, wake delivery-lag evidence); API 30 wake clip on a fresh stream.
+- Read the §106/§107 lines of the next API 30 echo / lock-ON FAIL: which playback config tripped «other playback».
+- Wake fixture: `wake_fixture` job must be green before the wake text counts. APK only when 30/34/35 green on one commit.
+
+## Next (2.32.21, round 2 — owner decisions A/B/C)
+- A/B (`stt_ab.py`, run 51033414792): the name prompt is NOT the cause — the clean synthetic wake clip is misheard 0/12 with it and 0/8 without;
+  the command alone 11/11. No app change, no §106; wake TEXT judged only on API 30 (HIT still required on 34/35).
+- End-of-speech/lock-ON on API 34: SKIP when ended «silence» with ≥ 10 HAL inserts, only if API 30 PASSed the same check (`api30_gate.py`, release job).
+- Run 51045586795 (9c03d8f): API 34 ✅ 35 ✅, API 30 ❌ only wake text — the clean synthetic wake clip is read 0/39 by the cloud STT (command alone
+  30/30) ⇒ the fixture cannot judge wake text; owner decision on the fixture (see HANDOFF-2.32.21 last section). No deliverable APK yet.
+- Open: API 30 intermittent §91 self-interrupt before AEC lock and §90 12 s cap after a false «other playback» (same app code was green). Next:
+  diagnostic logging of playback configs / capture-source ranking (owner decision). APK only when 30/34/35 green on one commit.
+
+## Next (2.32.21)
+- App: §105 `LiveEvidence` (long non-final live text = §102 evidence); `SttDump` (emulator-only wake STT WAV). NOT device-tested.
+- Proven: WakeLead pre-roll is NOT truncated (API 34 dump bit-exact, API 30 dump complete); the wake FAIL is the cloud STT mis-hearing intact
+  audio (safe: §102 asks again). `stt_ab.py` results (prompt / name / voice) decide whether an app change is needed — owner decision.
+- API 34: cores 3 halved «late» (2438 → 1230) but did not remove it; text and end-of-speech checks judged on API 30 when their capture had ≥ 10
+  inserts (end-of-speech part = judgement, owner to confirm).
+- API 35: audio SKIPped with kernel evidence (multiplier 8 → read EIO; pcm_buffer_ms 1000 + rebind → EIO 0 but zero input). Stopped.
+- Pending decisions unchanged: beep before the voice check; closing a capture when the lock is off; live transcript right after the name.
+
+
+## Next (2.32.20)
+- App: §103 script rule before §102, §104 one name locator (wake «و لورا …»). §100–§102 from 2.32.19. NOT device-tested.
+- CI: API 35 EIO root cause = kernel 6.6 ALSA 100 ms timeout + halved HAL buffer (multiplier 2) + virtio-snd period wrap → `hal_buffer.sh`;
+  API 34 death/zeros = emulator injectAudio forwarder × virtio-snd voice reopen → one armed stream per run on API ≥ 33.
+- Deliverable APK only when API 30/34/35 green on one commit. Pending decisions unchanged: beep before the voice check; closing a capture when
+  the lock is off; live transcript right after the name.
+
+
 State: main = 2.32.11 (vc101). **2.32.15 (vc105)** = PR #26 (`fix/v2.32.15`). **2.32.12 (vc102)** = PR #23, **2.32.13 (vc103)** = PR #24, **2.32.14 (vc104)** = PR #25 (`fix/v2.32.14`, includes #24 and #23). None merged.
 2.32.14 = fixes from the first device test of 2.32.13 + owner requests: §45–§61 (`Policy23214.kt`, `Policy23214Test`), see `docs/specs/device-2.32.13-fixes.md`
 (evidence `docs/specs/evidence/device-2.32.13-full-diag.txt`, `device-2.32.13-app-log.txt`). NOT device-tested.
 Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§61), skills/README.md, docs/specs/device-2.32.13-fixes.md, docs/specs/evidence/.
 
-## Next (2.32.15)
+## Next (2.32.18 — emulator CI)
+- **2.32.18 (vc108)** on PR #48 `fix/v2.32.17`: app code = `ca25cac`; later commits are emulator CI only. Task list and run history: `docs/HANDOFF-2.32.18.md`.
+- Rule (owner): the deliverable APK artifact exists only when Emulator smoke API 30/34/35 are green on the same commit; SKIP only with a log line as evidence.
+- Open: API 35 emulator audio HAL fails with EIO (no fix attempted after two failures; SKIP with evidence), real-phone test of 2.32.16–2.32.18.
+- Pending decisions unchanged: beep before the voice check; closing a capture when the lock is off; live transcript right after the name.
+
+## Next (2.32.17)
+- **2.32.17 (vc107)** = PR #48 `fix/v2.32.17` (stacked on #27): §90–§97 — fixes from the 2.32.16 phone log (`docs/specs/evidence/device-2.32.16-log.txt`) and the settings
+  version-footer overlap. Task list `docs/HANDOFF-2.32.17.md`, details/phone test `docs/specs/device-2.32.16-fixes.md`. NOT device-tested.
+- Owner runs `device-2.32.16-fixes.md` §3 and sends the FULL diag. Pending decisions: fast beep before the wake owner check; §90 with the lock off; live-first on the wake turn.
+
+## (previous) Next (2.32.16)
+- main = 29e3365 (2.32.15 merged). **2.32.16 (vc106)** = PR #27 `fix/v2.32.16`: §77–§89 (CI green, signed APK artifact `Velora-2.32.16-apk`), task list `docs/HANDOFF-2.32.16.md` (issues #28–#47, label v2.32.16), details `docs/specs/device-2.32.15-fixes.md`. NOT device-tested.
+- Owner runs `device-2.32.15-fixes.md` §2 and sends the FULL diag. Open: in-chat ⌕ icon in the chat header (C4, owner decision), early voice check for non-owner speech (A12, proposal).
+
+## (previous) Next (2.32.15)
 - 2.32.15 (vc105) = PR #26 `fix/v2.32.15` (includes #25, #24, #23): §62–§76, see `docs/specs/device-2.32.14-fixes.md`. NOT device-tested.
 - Owner runs `device-2.32.14-fixes.md` §3 and sends the FULL diag + short app log. Watch: `turn stages:` lines, `(§65)`, `(§66)`, `(§76)` lines.
 - The four pending decisions of 2.32.14 are settled (§71–§74).

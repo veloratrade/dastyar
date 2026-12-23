@@ -578,3 +578,304 @@ concentricity, equal cells, one start edge, preview below header, and the home h
 After onset, «still speaking» uses noise × 1.6 (≥ 100) instead of the onset threshold (noise × 2.6); speech < 1 s ends only after 1 s of silence;
 a turn capture with < 300 ms voiced listens 1.5 s more and joins the new speech; platform NS only when the previous turn's noise floor ≥ 120 rms
 (quiet room ⇒ NS off). Voice security unchanged (same audio, same gate). Evidence: diag 343–351, 367–376; app-log-2 lines 19, 98.
+
+# 2.32.16 (vc106) — §77–§89
+
+Source: phone test of 2.32.15 (SM-A266B, 2026-12-21 13:10–13:38) — `docs/specs/evidence/device-2.32.15-full-diag.txt` ("diag N"),
+`device-2.32.15-app-log.txt` ("line N") — and owner requests 13:45–13:48. Pure decisions in `Policy23216.kt` (`Policy23216Test`) and `ChatHistory.kt`
+(`ChatHistoryTest`). Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.15-fixes.md`; task list `docs/HANDOFF-2.32.16.md`.
+
+## 77. The §76 lowered hold only in a quiet room and only near real speech — `HoldBridge`
+Hold-level frames (noise × 1.6) count as «still speaking» only when the noise floor ≤ 200 rms and within 600 ms of the last onset-level frame.
+Evidence: diag 68 (noise 1000), 84 (noise 233) kept captures open 7.7 / 8.2 s.
+
+## 78. voicedMs = onset-level frames; the voice-check log prints the speech frames it saw — `VoicedCount`
+The speaker check itself is unchanged (SpeechSpan, thresholds, MIN_FRAMES). Evidence: diag 70/72 «voiced=6900ms» vs «frames=0».
+
+## 79. Name again mid-conversation → «جانم؟»/«بله؟» only — `MidName` (diag 61)
+## 80. Greeting timing for that case from the turn's end of speech — `GreetTiming` (diag 62)
+## 81. A listening window Velora opened (greeting / repeat) that hears nothing → «چیزی نشنیدم.»; a session that ends without a reply or cancelled is written to the short app log — `NothingHeard`
+## 82. Wake feedback label says when the beep waited for the owner voice check — `FeedbackLabel` (diag 30–32)
+## 83. Sustained background audio is not the owner speaking — `BackgroundAudio`, `BackgroundLine`
+After onset, a 3 s window with ≥ 80 % of frames above floor × 1.6 and level depth p90/p10 < 3 ⇒ capture ends, no STT, no voice check, no REPEAT;
+«صدای پس‌زمینه زیاده؛ نزدیک‌تر بگو.» once per conversation and listen again; the second time the conversation closes (logged). Evidence: diag 65–97 (song lyrics).
+## 84. STT vocabulary warmed at capture start when the 5-min cache is stale — `VocabWarm` (diag 355–361: STT started 3.5 s after capture end)
+## 85. Chat history like ChatGPT — `ChatThreads`, `ChatStore.history/openThread/renameThread/deleteThread`, `ChatHistoryActivity` (owner 13:45)
+New chat = empty thread; previous chats in the ≡ drawer row «گفت‌وگوهای قبلی» (newest first, auto title = first user line ≤ 40 chars, date);
+tap = open and continue (current chat archived first); long-press = rename / delete (one confirmation). Local, text only, ≤ 100 chats × 200 messages (§89). Recall (ChatArchive.search) spans all.
+## 86. Search like Telegram — `FaSearch`, `RecentSearches` (owner 13:47–13:48)
+⌕ in the history header → full bar (back, ×); instant results «گفت‌وگوها» then «پیام‌ها» with sender, date and highlighted snippet; Persian normalization
+(ی/ي، ک/ك، space = ZWNJ = none، اعراب، tatweel، آ/أ/إ، Persian/Arabic digits) with offsets mapped back for highlighting; a message hit opens the chat with an in-chat bar
+(↑ ↓, «۳ از ۱۲», ×) and the match highlighted in the bubble; 10 recent searches, clearable.
+## 87. One «دوباره بگو» per conversation — `RepeatOnce` (diag 59–96)
+The owner-lock REPEAT («صدات رو…، دوباره بگو») is said at most once per conversation; after it every unsure turn is IGNORE (GreetFlow keeps listening up to its
+limit, then closes). Root cause: `repeatAsked` was cleared after every gate decision, so REPEAT → IGNORE → REPEAT looped (diag 74 → 88). Security unchanged:
+an unsure turn never runs. Test `Policy23216Test.repeatOncePerConversation`.
+## 88. A chat reopened from history continues with its own context — `ReopenedContext`, `ChatStore.reopened()`
+While the visible chat was opened from history (until «گفت‌وگوی جدید»), the model's recent turns are that chat's last pairs with no age limit
+(before: memory turns since the reopen, or the last 20 min with memory off ⇒ no context). Long-term memory/archive recall is shared by all chats as before.
+## 89. History bounds and dates — `ChatArchive`, `ChatThreads.dateLabel`
+≤ 100 chats × 200 messages (the current chat has the same cap); a chat's date = its last message (reopening and leaving without a message keeps its
+place); date label: today → time, yesterday (day difference on the local calendar, safe across the new year), this Persian year → «۱۰ آذر», older → «۱۰ آذر ۱۴۰۴».
+
+
+# 2.32.17 (vc107) — §90–§97
+
+Source: owner's phone log of 2.32.16 (2026-12-21 14:44–14:47 Tehran) — `docs/specs/evidence/device-2.32.16-log.txt` ("line N"; short app log, no transcripts)
+and owner request 14:50 (settings version text overlaps). Pure decisions in `Policy23217.kt` (`Policy23217Test`), settings footer `SettingsFooterTest`.
+Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.16-fixes.md`; task list `docs/HANDOFF-2.32.17.md`.
+
+## 90. Background audio closes a capture only after a voice check says «not the owner» — `BackgroundClose` (line 33, 45)
+§83's level test (≥ 80 % loud, p90/p10 < 3 in 3 s) now only *suggests* background. The capture keeps recording while a CAM++ check of the whole 3 s window
+(`SherpaSpeaker.embedWhole`, no SpeechSpan frame picking — music has no "speech frames") runs on its own thread (≤ 1.5 s). Score < reject (and window ≥ 2 s)
+⇒ close (§83 line, no STT/voice check/REPEAT); score ≥ reject ⇒ keep listening and do not check again in this capture; no result (lock off, Vosk engine,
+model missing, timeout) ⇒ keep listening (never close on a guess). Security unchanged: the turn still goes through `OwnerGate`.
+
+## 91. A capture that overlapped Velora's own speech is scored only after it — `TtsOverlap`, `ClipAudit.forTurn(ownSpeechUntilMs)` (line 14–20)
+During a duplex capture, the intervals in which `speaker.isSpeaking` was true are sampled (20 ms); the part of the clip up to the end of the last one
+(+ `ClipAudit.MARGIN_MS`) is excluded from the voice check. Too little left (< 80 clean frames) ⇒ contaminated (never "other voice"; `ConfirmGate` ⇒ ASK_AGAIN).
+Not `ownPlaybackOnly` (that whole-clip exception is only for Velora's own music).
+
+## 92. An ignored answer never ends the conversation silently — `AnswerIgnored` (line 20–21)
+A yes/no answer that `ConfirmGate` did not accept (IGNORE, or a second ASK_AGAIN): first time ⇒ the question stays open and Velora listens again
+(window ends with §81 «چیزی نشنیدم.» / «منتظر جوابتم.»); second time ⇒ «صدات رو مطمئن نشناختم؛ انجامش ندادم.» and close. Nothing runs either way.
+
+## 93. Persian play requests — `TurnIntent` (play vocabulary) (line 16)
+Play verbs with prefix only (ب/می + ذار/زار/خون + person/object suffix: بذارین، میذاری، بزارش، بخونه) so «خونه»/«ذاری» alone are not verbs; «می ذاری» (space
+instead of ZWNJ) is joined; پلی‌کن/پخش‌کن without a space; گوش بدم / بشنوم / اجرا + a media noun. Media nouns add مداحی، نوحه، روضه، سرود، تلاوت، قرآن،
+آلبوم، پلی‌لیست with suffixes (ها، های، رو، و، ی…; «ترکی» is not «ترک»). Negation (§4 CancelRule, `negImp`) is unchanged and still runs first.
+
+## 94. The quick model is hedged early on a different model — `QuickHedge` (line 10–15)
+Quick path: primary model, then — if no answer by p75(primary) + 200 ms clamped to 1.2–2.0 s, or at once if the primary fails early — the next model of
+the quick chain that is not cooling, in parallel; first good answer wins, the other is cancelled; then the rest of the chain in order. No other model ⇒
+the old same-model hedge (separate client). Step cap `ModelRace.STEP_CAP_MS`.
+
+## 95. The live transcript is the turn's text when it is final and safe — `LiveFirst` (line 18, 43, 59, 67)
+**2.32.19: superseded by §100** — the live text no longer cancels the cloud STT; `LiveFirst.decide` is kept only as the safety limits §100 applies to a fallback text.
+For non-wake turns (no on-device STT running), cloud STT and the live transcript's final result race. A final live text wins and cancels the cloud call
+unless: wake-name check turn, contaminated audio (barge-in, own playback, other app, media follow-up), Latin letters, or a command that needs exact
+names/numbers (call, message, messengers, card/payment, delete, install, lock/password, any digit). A name-only live text is used (nothing runs). If the
+cloud call fails first, a final safe live text is used instead of «نشنیدم». §7 `FinalTranscript` still runs on the chosen text.
+
+## 96. One capture profile for every turn — `CaptureProfile`, `StreamGain` (line 30 vs 3/41/57/65/77)
+Turn captures on VOICE_RECOGNITION/MIC: platform AEC on, NS off, AGC off (same as the wake loop); §76 `NsChoice` is no longer used. VOICE_COMMUNICATION keeps
+its own processing. Loudness: `SoftAgc` before STT (unchanged) and `StreamGain` (−20 dBFS target, ≤ +18 dB, slow attack/release, soft limiter) only on the
+copy fed to the live transcriber. The audio used for the voice check is never changed.
+
+## 97. The settings footer (version line) never overlaps content — `FooterPlace` (owner 14:50)
+Settings home, section pages and the ≡ drawer draw the footer at its fixed bottom spot unless the content reaches it; then the footer goes after the content
+(gap 22 dp to its centre, drawer 30 dp + hairline) and the page scrolls. Search results reserve a line for «و N مورد دیگر». Pages that fit (the approved
+411×914 renders) keep the same spot.
+
+## 98. The personalization page is rebuilt only outside touch/measure/layout — `PersonalizePage.requestRebuild` (run 50823868427 / 50834188818)
+Every rebuild after construction (slider/tile/accent `update`, width change in `onMeasure`, inset change) goes through `requestRebuild`: one rebuild on
+the next main-looper tick, several requests = one rebuild. Cause: the «تیرگی شیشه‌ی حباب‌ها» slider called `rebuild()` (→ `removeAllViews`) from inside
+its own touch dispatch; the next measure pass hit a null child → `NullPointerException` in `FrameLayout.onMeasure` (emulator API 30 and 34, both runs).
+Looks identical (same views, same numbers). Test: `PersonalizeRebuildTest` (real DOWN/UP on the slider at 3 positions + a tile, then measure/layout).
+
+## 99. A turn cut off by the service going away is never silent — `ServiceLoss` (run 50834188818 API 30)
+`AgentService` hosts every turn; when it is destroyed (accessibility unbound by the system, the user, or a test's UiAutomation) its scope is cancelled.
+Before: no reply, no error, no log (150 s of nothing after «fallback: starting …»). Now: if a turn is running and has not replied/asked yet ⇒ one honest
+chat line «کار نیمه‌کاره ماند، چون «کنترل صفحه» قطع شد. دوباره بفرست.» (logged as `[turn] reply … (success=false)`; not spoken — the speaker is going away).
+Otherwise nothing. Test: `Policy23218Test`.
+
+
+# 2.32.19 (vc109) — §100
+
+Source: emulator run 50882550865 API 30 (eos check) and the owner's decision 2026-12-22: correctness before speed («تأخیر مهم نیست»).
+Pure decision in `Policy23219.kt` (`Policy23219Test`, table).
+
+## 100. The cloud transcript is the turn's text; live/on-device text is only a fallback — `CloudWins` (replaces §95's cancel)
+The cloud STT is never cancelled because another text arrived first (live transcript of §95, on-device recogniser). When it succeeds its text is the
+turn's text, also when it differs from the live text (logged «live «…» ≠ cloud «…» → cloud wins (§100)»), also when it is empty («nothing heard»).
+Only when the cloud STT **fails**: the final live text, else the on-device text, is used if it passes §95's limits (final, not the wake-name check
+turn, audio not contaminated, no Latin letters, nothing that needs exact names/numbers) **and** has ≥ 3 words after the name is removed
+(`CloudWins.MIN_WORDS`; «ساعت چنده؟» is 2 words, the wrong live text was «تا چندی»); a name-only live text is still «بله؟» (nothing runs);
+on-device text also needs `SttPolicy.acceptOnDevice`. Otherwise no text ⇒ the existing STT-error path (honest, §18). Cost: every turn waits for
+the cloud STT (≈ 1.5–5 s); accepted by the owner. §7 `FinalTranscript` and the Latin-alternative of 2.25.1 run as before.
+
+## 101–102 (2.32.19, vc109) — see `Policy23219.kt`
+§101 `BackgroundRecheck`: an unsure background voice check (between reject and accept) is measured again (up to 5×), never taken as «owner».
+§102 `SttSecondOpinion`: a cloud transcript that no independent text of the same audio agrees with (similarity < 0.8) gets a second transcription
+on another model; two agree ⇒ that text; three different texts ⇒ «مطمئن نشدم؛ دوباره بگو» (nothing runs).
+
+
+# 2.32.20 (vc110) — §103–§104
+
+Source: emulator runs 50910691295 and 50911991676, **API 30** (Intel HDA sound card, injected audio intact: `hal_late_inserts=0`), so these are
+app errors, not emulator damage. Pure logic in `Policy23220.kt` (`Policy23220Test`, tables).
+
+## 103. The script rule runs before the second opinion — `SttScriptFirst` (an order, one decision point)
+Run 50910691295 (wake): Vosk «ساعت چنده» (right), cloud «Velora, touch and go» (Persian heard as English). §102 ran first, the second model wrote
+«ولورا، صبح‌بخیر.», «three different texts» ⇒ the command was lost; the 2.25.1 script rule never got its turn. Now the cloud text first goes through
+`SttScript.choose` (stray non-brand Latin ⇒ the Persian alternative: Vosk of the wake turn / on-device; otherwise one stricter re-ask), and §102
+judges the **result**. In `AgentService` the script block moved in front of the §102 block; nothing else changed.
+
+## 104. «Words after the name» use the wake spotter's locator — `WakeMatcher.lastNameEnd`
+Run 50911991676 (wake): Vosk «و لورا تا چنده» (the name split into two tokens), cloud «Velora». Stage 1 joins 1–4 tokens and found the name;
+`NameOnly.voskTailWords` matched one token at a time ⇒ «vosk after name: «»» ⇒ GREET ⇒ the command was dropped. There is now ONE locator for
+where the name ends (`WakeMatcher.lastNameEnd`, joined tokens exactly like stage 1); `WakeMatcher.textAfterWake` and `NameOnly.voskTailWords`
+both use it (the old per-token match is kept as a floor). With the tail found, the existing 2.32.6 rule re-transcribes the whole clip once.
+
+
+# 2.32.21 (vc111) — §105
+
+Source: emulator run 51005222657 **API 34** (speech_flat_lock1). Pure logic in `Policy23221.kt` (`Policy23221Test`, tables).
+
+## 105. A long live transcript is §102 evidence even when it is not final — `LiveEvidence.forSecondOpinion`
+Run 51005222657 API 34: 18.7 s of continuous speech; the live transcript held the whole text («امروز می‌خواستم درباره برنامه سفر آخر هفته با تو
+صحبت کنم. باید بلیط قطار را بگی…») but was not final when the cloud text arrived; the cloud wrote only «مانیم و برمی‌گردیم.». §100 made the cloud text
+the turn's text and §102 had no independent text (2.32.19 counted the live text only when final) ⇒ no second opinion ⇒ half a sentence ran.
+Rule (one decision point): the live text is independent evidence for §102 when it is final **or** has ≥ `LONG_WORDS` (6) words after the
+assistant's name is removed (punctuation is not a word). A short non-final live text (a cut-off start) still does not count. Evidence only:
+the turn's text is still the cloud text or the §102 second opinion (§100/§102 unchanged). Log: «live text not final but long (N words) →
+independent evidence for §102 (§105)».
+
+## Emulator test hook (not a behaviour rule) — `SttDump.allowed`
+Owner-approved for the emulator CI only: the WAV the wake turn sends to the cloud STT (and the raw PCM) is saved in app-private storage when
+BOTH an emulator kernel (`ro.kernel.qemu=1` or `ro.boot.qemu=1`) AND `debug.velora.sttdump=1` (set only by `adb shell setprop` in
+`ci/emulator/smoke.py`) are present. Never on a phone; the product rule «no audio stored» is unchanged there. Table test: `Policy23221Test.sttDumpOnlyOnEmulatorWithProperty`.
+
+## Emulator CI judgement rules (owner decisions 2.32.21 A/B — not behaviour rules, no § number)
+- **A**: on API ≠ 30 an end-of-speech-sensitive check (lock ON continuous speech, eos timing) whose capture ended «silence» with ≥ 10 HAL silence
+  inserts is SKIPped with the counts as evidence, and counts only if the same check PASSed on API 30 in the same run (`ci/emulator/api30_gate.py`).
+- **B**: wake TEXT is judged only on API 30. Evidence (run 51033414792, `stt_ab.py`): the clean synthetic name+command clip is misheard by the
+  cloud STT with the name prompt (0/12) and without it (0/8); the name prompt is not the cause, so the app is unchanged. Wake HIT is still required.
+
+# 2.32.22 (vc112) — §106–§107 (diagnostic log lines only, no behaviour change)
+
+Source: emulator runs 51033414792 / 51045586795 **API 30** (two intermittent FAILs on unchanged app code: §91 echo, §90 lock ON).
+Pure formatting in `Policy23222.kt` (`Policy23222Test`, tables). No decision point: every capture/source/focus decision is 2.32.21's.
+
+## 106. Precapture logs the playback configurations behind «otherAudible» — `PlaybackLog.line`
+At every `MediaFocus.prepareCapture` the first check (and, when focus was requested, the last check of the wait) logs one line:
+«precapture playback (§106) first|after Nms: n=K {USAGE/CONTENT <player type> <state> piid=… dev=…; …} own: player=… speaking=… (tts=…, ended …ms ago)
+musicActive=… → otherAudible=…». Player type/state/piid/device come from the public `AudioPlaybackConfiguration.toString()`. Why: run 51033414792
+«other playback detected → still audible after 700ms» capped a lock-ON capture at 12 s although the only playback in logcat was the app's own;
+which configuration tripped `OtherPlayback.detect` was not logged.
+
+## 107. Turn capture logs its source order with the inputs — `SourceOrderLog.line`
+After «capture start» one line: «order (§107): base=<rule order> dead=[<dead-source memory>] → <order used> (as chosen | reordered by the dead-source
+memory)». Why: runs 51033414792 and 51045586795 logged «otherAudible=false … sources=VOICE_COMMUNICATION/…» — not the rule's order
+(VOICE_RECOGNITION first); the only other input is `MicPolicy`'s dead-source memory, which was not logged. `MicPolicy.forTurn` = `ordered(baseForTurn(…))`
+(pure refactor, `Policy23222Test.forTurnUnchanged`).
+
+## Emulator CI fixture rule (2.32.22, owner task 1 — not a behaviour rule)
+The wake clip is built in CI (`ci/emulator/wake_clip.py`, job `wake_fixture`) from the name render `clips/wake_owner.flac` + 0.25 s + the
+command render `clips/cmd_clock_owner.flac` (read right 30/30), name taken from `WakeMatcher.DEFAULT_PHRASE` and checked against
+`clips/manifest.json`. It is sent to the cloud STT (the app's two quick models × the app's wake prompt × 2) BEFORE any app is judged; one
+decision (`verdict`): ≥ 3 valid answers and ≥ 75 % contain the command keyword ⇒ usable; otherwise the FIXTURE job is red (FAIL = unreadable,
+UNVERIFIED = quota/5xx) and the app's wake text is SKIPped «fixture failed», never FAILed. `stt_ab.py` runs only on API 30, only after a wake-text
+miss, after the last app turn of the audio phase, paced 3 s/call.
+
+# 2.32.22 (vc112, same version — no vc112 APK has left CI) — §108 (owner decision of 2026-12-22)
+
+## 108. A dead-source mark expires after 5 minutes — `DeadSourceExpiry.expired`
+`MicPolicy.markDead(src)` (a source that delivered only digital zeros for 1 s: turn capture, wake loop, barge-in mic) now stores the time of the
+mark (`SystemClock.elapsedRealtime`); a repeated mark refreshes it, `markWorking` clears it as before. One decision point:
+`DeadSourceExpiry.expired(markedAt, now)` = `now − markedAt ≥ TTL_MS (300 000)` (or the clock went backwards). Expired marks are removed the next time
+the order is read (`MicPolicy.ordered` / `deadList`), each with one log line «[mic] dead-source mark expired (§108): <SOURCE> after Ns (ttl 300s) → back
+in its rule order, will be retried», so the source is tried again in the rule's position (§107 then logs «as chosen»).
+Why time and not a capture count: digital zeros are a transient device state (another app holding the mic with priority, a call, Android silencing
+a background capture, or on the emulator no injection stream), which ends with time, not with the number of our captures. The wake loop reopens its
+sources every few seconds after a capture error (run 51079657034 API 30: «capture error … → retry in 4s» repeatedly), so a count would re-test a truly
+dead source (1 s of silence each time) every few seconds; with time the cost is at most 1 s per 5 min. 5 min is longer than one conversation (no
+mid-conversation flip-flop) and far shorter than the process lifetime. Evidence: run 51079657034 API 30, marks made at t=176 s/178 s (captures with no
+injection stream) still reordered a turn at t=1653 s (§107 «reordered by the dead-source memory», VOICE_COMMUNICATION first with otherAudible=false).
+Tests: `DeadSourceExpiryTest` (tables: decision, order + log through `MicPolicy`, log line). No UI change.
+
+## Emulator CI timing rule (2.32.22 harness — not a behaviour rule): `ci/emulator/turn_wait.py`
+After «capture end» the harness waits for the app to finish the turn («[app] speak:» / «[turn] reply «» / «ended without any reply» / «[session] ended»)
+up to `reply_wait_cap_s` = 2 × `SttPolicy.deadlineMs(audio)` (read from the app source) + 4 s latin re-ask + 10 s reply margin — not a fixed 9 s.
+The wake clip on API 30 gets a fresh injection stream after the drain barrier; wake PASS still needs HIT ≤ 10 s after the clip start, and a later
+HIT is reported with `wake_delivery` (delivery lag vs app time). Table test: `turn_wait.py --selftest` (CI job wake_fixture).
+
+## 109. The owner's voice ends the capture, not the room's energy (owner lock ON only) — `OwnerTrack.decide`
+Phone 2.32.22 (SM-A266B, 2026-12-22 20:16–20:18, lock ON, CAM++ 8+12, accept 0.45 / reject 0.33): session 1 ran 16.3 s after the owner's command
+(energy end-of-speech never fired while people around kept talking) until the owner long-pressed stop; session 2 §90 scored the last 3 s as a whole
+(0.11) and threw the owner's turn away with the background line. Rule (only when `VoiceSecurityHub.ownerScorer()` exists: owner lock ON, enrolled,
+CAM++ library + model ready; not over Velora's own playback; lock OFF = no change at all): every `HOP_MS` 500 ms the last `SEG_MS` 1500 ms of the
+capture are scored (whole window, as §90) → OWNER (≥ accept) / ABSENT (< reject) / UNSURE. One decision point `OwnerTrack.decide(marks, level)`:
+owner heard (≥ 1 OWNER window) and the last `GONE_WINDOWS` 3 windows ABSENT ⇒ OWNER_ENDED: the capture ends («capture end: owner finished (§109 …)»)
+and only [first non-ABSENT window start if ≥ 3 ABSENT windows came first, else 0 … end of the last non-ABSENT window] goes to STT and the voice
+check («owner part only (§109)»); §83 level «maybe background» + owner never heard + no OWNER window in the last 3 s + ABSENT ≥ 2 and > UNSURE ⇒
+BACKGROUND (the §83 line as before); else CONTINUE. With the track on, the whole-window §90/§101 probe is not used (it is unchanged with the track off).
+The energy end-of-speech (`EndOfSpeech`) is unchanged and still ends a clean turn first.
+Evidence (synthetic, CAM++ = the app's model, profile from the 8 CI enrollment sentences, loo 0.83 ⇒ 0.45/0.33; scripts `/workspace/work/ev/*.py`
+of the 2.32.23 round): 1.5 s windows — owner min 0.58; owner + other at −12/−6 dB min 0.51/0.52; other voices max 0.29 (amir) / 0.38 (gyro);
+music max 0.19; مداحی max 0.21. 1.0 s windows overlap (owner 0.49 vs other 0.37) ⇒ 1.5 s. Owner + other at −3 dB: longest ABSENT run while the
+owner spoke = 2 ⇒ 3 windows (equal level: 7 — not separable by any voice model; energy rules still apply). CI clip `cmd_bg_other_owner`: the 3rd
+ABSENT window ends 2.1 s after the owner's last word, the cut keeps the whole command (+0.6 s). Hypothesis (needs the phone): the owner's real
+1.5 s windows reach accept — if they only reach UNSURE the track never activates and the capture behaves as 2.32.22 (each window is logged).
+Level (2.32.23, 58b9d46): a window counts as «owner gone» (`OwnerTrack.gone`) when it is not OWNER AND its level (p75 of 20 ms frame RMS)
+≤ `LEVEL_FRAC` 0.71 (−3 dB) × the owner's level (median of the OWNER windows); OWNER_ENDED needs the last 3 windows gone; the kept part ends at the
+last window that is not gone. Why: a mixed window can score «absent» while the owner speaks (run 51118257801 API 34); −6 dB (f09db69) held the
+capture 7.2 s on API 30 (run 51133203104: other voice alone −27…−29 dBFS vs owner −23, and UNSURE windows reset the count). −3 dB is the
+smallest drop from the mixture to the rest alone for any other voice not louder than the owner. Run 51147826301 API 30: end PASS (6220 ms, kept
+0–4500) — the text failure there is §113.
+Tests: `Policy23223Test.ownerTrack*`; CI check «§109 lock ON: owner command with another voice talking on …» (API 30/34).
+
+## 110. Two texts of the same audio agree when they carry the same command, whatever script the app name is in — `SttAgree.agrees`
+Phone 20:17:57: live «تلگراممو باز کن.», cloud «Telegram باز کن»; §102 compared letters only ⇒ «disagree» ⇒ second model «تلگرام موباز کو؟» was
+taken ⇒ §7 asked «منظورت … بود؟» and nothing ran. One decision point `SttAgree.agrees(a, b, wake)` used by every §102 comparison: (a) letters
+similar ≥ 0.8 after every known app name (`AppMatcher.KNOWN`) is written in one canonical Persian form, or (b) the same non-empty `TurnIntent`
+about the same named app (app names ≥ 4 letters also inside a word: «تلگراممو»). `SttSecondOpinion.choose` keeps the first text whenever it
+agrees with an independent text — a second opinion can never replace two agreeing texts. Tests: `Policy23223Test.sttAgree`,
+`secondOpinionTelegramReplay`; the existing §102/§103/§105 tables are unchanged.
+
+## 111. A mixed long clip is judged on the owner's part — `MixedOwner.decide`
+Phone 20:18:20: 16.9 s, whole 0.27 REJECTED, halves 0.37/0.17 «mixed». When §8's halves say «mixed» (CAM++ only), the clean part is cut into
+1.5 s windows (≤ 20) and scored; if a window reaches accept and the owner opens the turn (window 0 or 1 ≥ accept — the person who was asked is the
+one who answers; a stranger who starts while the owner talks later is not lifted), the owner windows are joined and scored again; VERIFIED only if
+that score reaches accept, otherwise the whole-clip verdict stays. Log «mixed clip (§111): windows …». Tests: `Policy23223Test.mixedOwner`.
+
+## 112. A cached line shorter than the track buffer starts at once — `ShortClipStart.padBytes`
+Phone: cached «جانم؟» «quick line local finished after 2462ms» (hit→listening ≈ 2.95 s). CI run 51033414792 API 34: «جانم؟» = 19680 frames in a
+24000-frame stream track, AudioFlinger «BUFFER TIMEOUT … remove from active list», finished 2343 ms = 0.82 s + the 1.5 s `PlaybackWait` margin;
+a 3.31 s line finished in 3368 ms. A streaming AudioTrack starts only once its buffer is full, so the short line waited for the margin and was
+drained by stop(). Rule: the written stream is padded with silence up to the track buffer (`bufferSizeInFrames`); the end is still judged on the
+line's own frames. Expected: «جانم؟» finished ≈ 0.9–1.1 s. Tests: `Policy23223Test.shortClipStart`.
+Not changed (evidence too thin): the STT primary model. Phone: 3.1-flash-lite unanswered at the 4.0/4.2 s hedge twice, 3.5-flash-lite answered
+in 0.84 s once; `SttLatency.order` swaps the primary after ≥ 3 samples of each with a 20 % margin, which this phone did not have yet.
+
+## 113. Other voices in the capture ⇒ the STT prompt carries no previous turns — `ActionSafety.contextFor(…, otherVoices)`
+2.32.24 (vc114). Run 51147826301 API 30, attempt 1 and 2 (58b9d46): §109 ended the capture right (kept 0–4500 ms), but the cloud STT
+(gemini-3.5-flash-lite, confidence 0.44 / 0.36) wrote the OTHER voice («روزهای سال تحویل…», «…برنامه‌سفر آخر…») and §102 asked again. The other
+voice's sentence («امروز می‌خواستم درباره برنامه سفر آخر هفته…») had been transcribed in the two speech_flat turns just before, so it was in the
+prompt's recent turns (`turns=6`): the context primed the model toward the room, not the owner. Rule, one decision point: when §109 cut the
+capture to the owner's part (`AudioCapture.Result.otherVoices`), `contextFor` returns no previous turns; the vocabulary (the owner's names and
+apps) and the pending question (Velora's own words) stay. Velora's own voice in the clip (`contaminated`) keeps its stricter rule (no turns, no
+recent songs, no pending question). Log: «[stt] other voices in the clip (§109 cut) → context without previous turns (§113 …)».
+Not proven: that STT on a −9 dB two-speaker mixture always picks the owner without the priming (the 51133203104 run got «ساعت چنده؟» from
+8.5 s of it with 3.1-flash-lite). If the CI check still fails on text with this log line present, the clip itself is the limit (owner decision:
+judge §109 on the end and «never a wrong action», or start the other voice after the owner's command).
+Tests: `Policy23224Test.contextForOtherVoices`.
+
+## 114. Sentence punctuation is not a word in the screenshot rule — `ScreenshotIntent.matches`
+2.32.25 (vc115). Phone 2026-12-23 10:51:23 (2.32.24): cloud STT «از این صفحه اسکرین‌شات بگیر.» — «بگیر.» was not in the verb set, so the
+no-model screenshot path was missed; the turn went to the model (2 steps, HTTP 503 on gemini-4-helium and 3.5-flash-lite, model 14.4 s,
+end-of-speech → first audio 25.6 s). Rule: \p{P}/\p{S} become spaces before the word check (ZWNJ handling unchanged); the «bad» words still
+block. Tests: `Policy23225Test.screenshotPunctuation`.
+
+## 115. «دانلود» is an open intent for the action agreement — `TurnIntent.openPhrase` (§8 `ActionAgreement`)
+2.32.26 (vc116). Phone 2026-12-23 10:55: «آهنگ دانلود کن» → «کدوم آهنگ رو می‌خوای دانلود کنی؟» → «خداحافظ از عرفان طهماسبی»: the model's
+open_url was held («no matching intent in the transcript» — neither the task nor the question carried an OPEN word) and Velora asked «صفحه‌ش
+رو باز کنم؟» once more. Rule: «دانلود / دانلودش / download» read as OPEN; «دانلود نکن» stays negated (same clause rule).
+Tests: `Policy23225Test.downloadSupportsOpen`.
+
+## 116. A request is a goal, not a step — `Tools.GOAL_RULE` (both prompts) + `Tools.DOWNLOAD_RULE` (task prompt)
+2.32.27 (vc117). Owner 2026-12-23: «multi-step tasks: I say what I want once; Velora asks only what the task is if unclear, then does every
+step itself, like a person — e.g. download: open a site, scroll, find Download, download, deliver». Phone 10:55: «آهنگ دانلود کن» → name →
+open_url + finish «صفحه باز شد» (the quick prompt listed open_url as a one-step command). Rule: finish only when the result is on screen;
+opening an app/link/search is a step; ask only what only the user knows; multi-step on the quick route ⇒ escalate. Download recipe: search
+«name + دانلود» → open a result → scroll to the Download/mp3 link → tap → confirm the browser's download → wait + find_file in Download →
+play it / say where it is; «دانلود شد» only with the file seen. Not unit-testable (model behaviour); judged on the phone.
+
+## 117. Two false ducks on the wake listener latch proactive ducking off — `OwnPlaybackListen.decide` (`falseDucks`, `FALSE_LATCH` 2)
+2.32.28 (vc118). Owner 2026-12-23: «music from Velora's own player goes up and down in a rhythm». §12/§24 duck the own music −15 dB for
+4 s when the AEC output rises 6 dB over its baseline; on the wake listener a real name ends the capture, so a duck that runs out its 4 s was
+false (the music's own transients) — then 1.5 s full, duck again: the pumping (same pattern as log 2.32.10 23:46:36–23:46:55). Rule: in a
+wake capture, after 2 ducks that ran out, no more proactive ducks in that capture (the name still wakes; the wake pauses the music anyway).
+Turn captures are not counted (a long command legitimately outlasts a duck). Log: «own music: no more proactive ducks in this capture (§117 …)».
+Hypothesis to confirm on the phone: the pumping is these ducks (look for «own music ducked −15dB / back to full» pairs every ~5.5 s).
+Tests: `Policy23228Test.table`.

@@ -14,6 +14,12 @@ val ksProps = Properties().apply {
 }
 fun prop(key: String, env: String): String? = ksProps.getProperty(key) ?: System.getenv(env)
 
+/** ۲.۳۲.۱۸: ABI اضافه فقط برای APK آزمون شبیه‌ساز (CI)؛ بی این متغیرها APK همان arm64/armv7 همیشگی است */
+object EmuAbi {
+    val extra: List<String> = (System.getenv("VELORA_EXTRA_ABIS") ?: "").split(',').map { it.trim() }.filter { it == "x86_64" }
+    val jniDir: String? = System.getenv("VELORA_EXTRA_JNI")?.takeIf { extra.isNotEmpty() && it.isNotBlank() }
+}
+
 android {
     namespace = "ir.dastyar.agent"
     compileSdk = 34
@@ -22,9 +28,12 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "105").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.32.15"
-        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+        versionCode = (System.getenv("VERSION_CODE") ?: "118").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.32.28"
+        // ۲.۳۲.۱۸: APK تحویلی فقط arm64-v8a/armeabi-v7a. VELORA_EXTRA_ABIS=x86_64 فقط در CI یک APK دوم برای شبیه‌ساز x86_64 می‌سازد
+        // (همان کد/dex/منابع، فقط lib/x86_64 اضافه): Vosk و sherpa-onnx بازو زیر مترجم ARM→x86 شبیه‌ساز کرش می‌کنند
+        // (SIGILL vosk-load، SIGSEGV sherpa-onnx-jni؛ اجراهای 50834188818، 50848120630، 50860978009). راهنما: docs/HANDOFF-2.32.18.md
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") + EmuAbi.extra }
     }
 
     signingConfigs {
@@ -52,6 +61,8 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { buildConfig = true }
+    // ۲.۳۲.۱۸: sherpa-onnx x86_64 (از sherpa-onnx-static-link-onnxruntime-2.0.4.aar رسمی، sha256 ثابت در build.yml) فقط برای APK شبیه‌ساز
+    EmuAbi.jniDir?.let { sourceSets["main"].jniLibs.srcDir(it) }
     // تست‌های واحد JVM (منطق خالص: SafetyGuard، بله/نه، کلمه‌های توقف، دامنه‌ی تأیید، تطبیق اپ، تشخیص موزیک محلی…)
     testOptions {
         unitTests.isReturnDefaultValues = true

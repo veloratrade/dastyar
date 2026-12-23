@@ -1,0 +1,17 @@
+{
+ "_note": "What each synthetic render says (gen_clips.py, Piper fa_IR voices). wake_clip.py checks wake_owner against the app's WakeMatcher.DEFAULT_PHRASE.",
+ "wake_owner": {
+  "says": "ولورا",
+  "voice": "fa_IR-ganji-medium"
+ },
+ "cmd_clock_owner": {
+  "says": "ساعت چنده؟",
+  "voice": "fa_IR-ganji-medium"
+ },
+ "cmd_bg_other_owner": {
+  "says": "لطفاً ساعت رو بهم بگو، ساعت چنده؟",
+  "voice": "fa_IR-ganji-medium",
+  "owner_end_s": 3.69,
+  "other": "fa_IR-amir-medium at 0.35× (−9 dB) from 0.6 s to the end (travel sentences), owner never alone after 0.6 s"
+ }
+}

@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class ChatMessage(val role: String, val text: String, val time: Long = System.currentTimeMillis())
 
-/** تاریخچه‌ی گفت‌وگو (رمزگذاری‌شده، حداکثر ۸۰ پیام). */
+/** تاریخچه‌ی گفت‌وگو (رمزگذاری‌شده، حداکثر [ChatArchive.MAX_MSGS] پیام). */
 class ChatStore(private val prefs: Prefs) {
     private val items = mutableListOf<ChatMessage>()
     private val listeners = mutableSetOf<() -> Unit>()
@@ -28,12 +28,12 @@ class ChatStore(private val prefs: Prefs) {
         val text = if (role == "assistant") SafeSpeechText.strip(raw) else raw
         if (text.isBlank()) return
         items.add(ChatMessage(role, text.trim()))
-        while (items.size > 80) items.removeAt(0)
+        while (items.size > ChatArchive.MAX_MSGS) items.removeAt(0)  // ۲.۳۲.۱۶ §89: همان سقف بایگانی
         save()
         listeners.toList().forEach { it() }
     }
 
-    fun clear() { items.clear(); save(); listeners.toList().forEach { it() } }
+    fun clear() { items.clear(); prefs.chatCurrentMeta = ""; save(); listeners.toList().forEach { it() } }
 
     /**
      * ۲.۳۲.۱۴ §56: «گفت‌وگوی جدید» = رشته‌ی دیدنی تازه؛ پیام‌های همین رشته بایگانی می‌شوند (ChatArchive، محدود) و ولورا بعداً می‌تواند
@@ -41,22 +41,66 @@ class ChatStore(private val prefs: Prefs) {
      */
     @Synchronized
     fun newThread() {
-        val cur = items.map { ChatArchive.Msg(it.role, it.text, it.time) }
-        prefs.chatArchiveJson = encodeArchive(ChatArchive.archive(archived(), cur, System.currentTimeMillis()))
+        val (id, title) = currentMeta()
+        prefs.chatArchiveJson = encodeArchive(ChatArchive.archive(archived(), currentMsgs(), System.currentTimeMillis(), id, title))
+        prefs.chatCurrentMeta = ""
         clear()
     }
 
+    private fun currentMsgs() = items.map { ChatArchive.Msg(it.role, it.text, it.time) }
+
+    /** ۲.۳۲.۱۶ §85: شناسه/نام گفت‌وگوی جاری (۰/خالی = گفت‌وگوی تازه، شناسه از اولین پیام) */
+    fun currentMeta(): Pair<Long, String> = prefs.chatCurrentMeta.let { m -> (m.substringBefore('|').toLongOrNull() ?: 0L) to m.substringAfter('|', "") }
+
+    /** ۲.۳۲.۱۶ §85: فهرست گفت‌وگوهای قبلی برای کشو (تازه‌ترین اول) */
+    fun history(): List<ChatThreads.Row> = ChatThreads.list(archived())
+
+    /** ۲.۳۲.۱۶ §88: گفت‌وگوی جاری از تاریخچه باز شده (نه «گفت‌وگوی جدید») ⇒ زمینه‌ی مدل از خود همین گفت‌وگو، بی مرز سنی */
+    fun reopened(): Boolean = currentMeta().first > 0L
+
+    /** ۲.۳۲.۱۶ §85: باز کردن گفت‌وگوی قبلی برای خواندن و ادامه؛ گفت‌وگوی جاری بایگانی می‌شود */
+    @Synchronized
+    fun openThread(id: Long): Boolean {
+        val (cid, ctitle) = currentMeta()
+        val o = ChatThreads.open(archived(), currentMsgs(), cid, ctitle, id, System.currentTimeMillis()) ?: return false
+        prefs.chatArchiveJson = encodeArchive(o.archive)
+        prefs.chatCurrentMeta = "${o.currentId}|${o.currentTitle}"
+        items.clear(); o.current.forEach { items.add(ChatMessage(it.role, it.text, it.time)) }
+        save(); listeners.toList().forEach { it() }
+        return true
+    }
+
+    @Synchronized fun renameThread(id: Long, title: String) { prefs.chatArchiveJson = encodeArchive(ChatThreads.rename(archived(), id, title)) }
+    @Synchronized fun deleteThread(id: Long) { prefs.chatArchiveJson = encodeArchive(ChatThreads.delete(archived(), id)) }
+
+    /** ۲.۳۲.۱۶ §86: جست‌وجو در همه‌ی گفت‌وگوها (جاری + بایگانی)؛ شناسه‌ی گفت‌وگوی جاری = [CURRENT_ID] */
+    fun search(q: String): List<FaSearch.Hit> {
+        val cur = currentMsgs()
+        val all = archived() + if (cur.isEmpty()) emptyList() else listOf(ChatArchive.Thread(System.currentTimeMillis(), cur, CURRENT_ID, currentMeta().second))
+        return FaSearch.search(q, all)
+    }
+
+    fun recentSearches(): List<String> = RecentSearches.decode(prefs.chatRecentSearches)
+    fun rememberSearch(q: String) { prefs.chatRecentSearches = RecentSearches.encode(RecentSearches.add(recentSearches(), q)) }
+    fun clearRecentSearches() { prefs.chatRecentSearches = "[]" }
+
     fun archived(): List<ChatArchive.Thread> = try {
         val arr = JSONArray(prefs.chatArchiveJson)
+        val seen = HashSet<Long>()
         (0 until arr.length()).map { i ->
             val o = arr.getJSONObject(i); val ms = o.getJSONArray("m")
-            ChatArchive.Thread(o.optLong("e"), (0 until ms.length()).map { j -> ms.getJSONObject(j).let { m -> ChatArchive.Msg(m.getString("r"), m.getString("t"), m.optLong("ts")) } })
+            val t = ChatArchive.Thread(o.optLong("e"), (0 until ms.length()).map { j -> ms.getJSONObject(j).let { m -> ChatArchive.Msg(m.getString("r"), m.getString("t"), m.optLong("ts")) } })
+            val id0 = o.optLong("id", 0L).takeIf { it > 0L } ?: t.id
+            var id = id0; while (!seen.add(id)) id++
+            t.copy(id = id, title = o.optString("ti", ""))
         }
     } catch (_: Exception) { emptyList() }
 
     private fun encodeArchive(ts: List<ChatArchive.Thread>): String = JSONArray().also { a ->
-        ts.forEach { t -> a.put(JSONObject().put("e", t.endedAt).put("m", JSONArray().also { m -> t.msgs.forEach { x -> m.put(JSONObject().put("r", x.role).put("t", x.text).put("ts", x.time)) } })) }
+        ts.forEach { t -> a.put(JSONObject().put("e", t.endedAt).put("id", t.id).put("ti", t.title).put("m", JSONArray().also { m -> t.msgs.forEach { x -> m.put(JSONObject().put("r", x.role).put("t", x.text).put("ts", x.time)) } })) }
     }.toString()
+
+    companion object { const val CURRENT_ID = -1L }
 
     private fun save() {
         val arr = JSONArray()

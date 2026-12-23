@@ -111,7 +111,11 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
 
     /** بوق/گوی/سلام: اولین بازخورد (یک بار برای هر بیدارباش) */
     fun feedback(what: String): String? { if (hitAt == 0L || feedbackLogged) return null; feedbackLogged = true; return "timing: hit→feedback ${since(hitAt)}ms ($what)" }
-    fun greetingAudio(): String? { if (hitAt == 0L || greetLogged) return null; greetLogged = true; return "timing: hit→greeting audio ${since(hitAt)}ms" }
+    /** ۲.۳۲.۱۶ §80 (GreetTiming): سلامِ اسمِ دوباره وسط گفت‌وگو از پایان همان حرف؛ فقط سلامِ خود بیدارباش از لحظه‌ی بیدارباش */
+    fun greetingAudio(midConversation: Boolean = false): String? {
+        if (midConversation && speechEndAt > 0L) return GreetTiming.line(hitAt, speechEndAt, now())
+        if (hitAt == 0L || greetLogged) return null; greetLogged = true; return GreetTiming.line(hitAt, 0L, now())
+    }
     fun listening(): String? { if (hitAt == 0L || listenLogged) return null; listenLogged = true; wakeListenMs = since(hitAt); return "timing: hit→listening ${wakeListenMs}ms" }
 
     /** ضبط با [silenceMs] سکوت تمام شد: پایان واقعی حرف [silenceMs] پیش از حالا بود */
@@ -178,6 +182,12 @@ class SttLatency(private val alpha: Double = 0.35) {
     fun recentTimeout(now: Long = System.currentTimeMillis()): Boolean = lastTimeoutAt > 0 && now - lastTimeoutAt < AdaptiveHedge.AFTER_TIMEOUT_MS
 
     @Synchronized fun samples(model: String): Int = count[model] ?: 0
+
+    /** ۲.۳۲.۱۷ §94: صدک ۷۵ زمان‌های اخیر این مدل (null = نمونه نیست) */
+    @Synchronized fun p75(model: String): Long? {
+        val w = window[model]?.map { it.first }?.sorted().orEmpty()
+        return if (w.isEmpty()) null else w[((w.size * 3) / 4).coerceAtMost(w.size - 1)]
+    }
 
     @Synchronized fun typical(model: String): Double? = if ((count[model] ?: 0) >= MIN_SAMPLES) ewma[model] else null
 
@@ -278,11 +288,15 @@ object ClipAudit {
      * یک نوبت گفت‌وگو. [bargeIn]: هم‌زمان با گفتن ولورا ضبط شد (صدای خودش در آن است) → کلش؛ [ownAudioMs]: میلی‌ثانیه‌های اول که پخش‌کننده‌ی
      * ولورا هنوز صدا داشت → از بعدش.
      */
-    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long, otherAudio: Boolean = false): Clip = when {
+    fun forTurn(totalBytes: Int, bargeIn: Boolean, ownAudioMs: Long, otherAudio: Boolean = false,
+                /** ۲.۳۲.۱۷ §91 (TtsOverlap): ولورا تا این میلی‌ثانیه‌ی ضبط حرف زد (۰ = نه) */
+                ownSpeechUntilMs: Long = 0L): Clip = when {
         bargeIn -> Clip(totalBytes, true, "barge-in during Velora's own speech")
         // ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط: کل صدا آلوده. تا ۲.۳۲.۷ این را «unreliableAudio» از وضعیت کل گفت‌وگو (mediaFollowUp)
         // می‌گرفت، نه از همین ضبط: لاگ ۱۹:۲۲:۲۸ — پخش‌کننده مکث بود (ownPlaying=false) ولی امتیاز VERIFIED 0.50 «آلوده» شد
         otherAudio -> Clip(totalBytes, true, "other app's playback (no echo reference)")
+        // ۲.۳۲.۱۷ §91: سؤال/جواب خود ولورا وسط این ضبط — فقط بعد از پایانش سنجیده می‌شود (هرگز «فقط آهنگ خودش»)
+        ownSpeechUntilMs > 0 -> clip(totalBytes, (maxOf(ownSpeechUntilMs, ownAudioMs) + MARGIN_MS) * BYTES_PER_MS, "Velora's own speech until ${ownSpeechUntilMs}ms of this capture")
         ownAudioMs > 0 -> clip(totalBytes, (ownAudioMs + MARGIN_MS) * BYTES_PER_MS, "own playback in the first ${ownAudioMs}ms").copy(ownPlaybackOnly = true)
         else -> CLEAN
     }

@@ -1,0 +1,59 @@
+# HANDOFF 2.32.24 (vc114) — PR #48 `fix/v2.32.17` (stacked on #27; neither may merge)
+
+Covers 2.32.23 (vc113: 7e0c906, f09db69, 58b9d46) and 2.32.24 (vc114). Rules unchanged: root cause only, one decision point per rule, table
+tests, ICU-clean regexes, § from 113, no UI change, APK only from Actions with the Dastyar key and only when API 30/34/35 are green on one commit,
+synthetic audio only, no hardcoded assistant name, never merge/tag/release.
+
+## 1. 2.32.23 — phone test of 2.32.22 (Samsung SM-A266B, Android 17)
+§109 OwnerTrack (capture ends on the owner's end, owner part only to STT), §110 SttAgree (Telegram≡تلگرام), §111 MixedOwner, §112 ShortClipStart.
+
+## 2. CI history of §109
+| run | commit | API 30 | API 34 | API 35 |
+|---|---|---|---|---|
+| 51118257801 | 7e0c906 | ❌ echo/wake only; §109 PASS | ✅ (§109 cut the owner mid-sentence → level gate) | ✅ SKIP |
+| 51133203104 | f09db69 (−6 dB) | ❌ §109 held 7.2 s past the owner | ✅ §109 SKIP (HAL 48×) | ✅ SKIP |
+| 51147826301 #1/#2 | 58b9d46 (−3 dB, «gone» rule) | ❌ §109 end PASS, text FAIL twice | ✅ §109 SKIP (HAL 302×) | ✅ SKIP |
+
+## 3. Root cause of the text FAIL (both attempts) — §113
+The other synthetic voice says the speech_flat text, which the app had transcribed in the two turns just before; the STT prompt carries the last
+turns (`turns=6`), so the model wrote the room's sentence (conf 0.44/0.36; attempt 2 even the live text). 2.32.24: when §109 cut the capture
+(other voices present), the STT context drops previous turns (`ActionSafety.contextFor`, one decision point). Same priming can happen on a phone
+(TV or people repeating what was said). The second rerun rule was respected: same error twice ⇒ stopped, then this root-cause change.
+
+## 4. Run 51189718999 (047564c)
+API 30 ✅ — §109 PASS with §113 («turns 6→0», STT got the owner text). API 35 ✅ (SKIP). API 34 ❌ §90 lock ON speech_flat_lock1: owner-only
+continuous speech ended by §109 «owner finished» 0.5 s early — 500 HAL inserts inside that 18 s capture lowered the tail windows −12 → −17 dBFS;
+earlier runs ended the same damaged capture by «silence» and rule A SKIPped it. Harness (judgement under the owner's «freedom» of 2026-12-23):
+rule A now also covers a §109 «owner finished» end (`level_end` in smoke.py) — still only with ≥ 10 inserts in the capture and only if the same
+check PASSes on API 30 (api30_gate.py). screens ❌ = Robolectric MavenArtifactFetcher download (infra), not the app.
+
+## 5. Run 51201135662 (84f37f7)
+API 34 ✅ (rule A: §90 lock ON SKIP 428 inserts, §109 SKIP 86), API 35 ✅, screens ✅, API 30 ❌ §109 text only: «§113 turns 6→0» present, end right
+(kept 0–4500), but BOTH texts mixed the two voices — live «لطفاً درباره برنامه برای آخر هفته», cloud 3.1-flash-lite «لطفاً درباره برنامه» (0.80);
+§102 → ask_again. Windows 2500–4000 (owner still speaking) at −24…−26 vs owner −23: in this clip the owner is only ~3–5 dB over the other voice
+for most of the command. With §113: 1 PASS (51189718999) / 1 FAIL. Conclusion: priming is gone; the remaining limit is the clip (two speakers
+overlapping the whole command). Stopped (same check failed again) — owner decision, see §6.
+
+## 6. 2.32.25 (vc115) — phone 2026-12-23 10:51 (owner: «slow, does not understand»)
+Log: wake→listen 2.4 s · STT 5.5 s (3.5-flash-lite no answer in 3.0 s → hedge 3.1-flash-lite) · route «task (refers to the screen)» · model
+14.4 s (2 steps; HTTP 503 helium and 3.5-flash-lite) · end→first audio 25.6 s · Live spoke a stage direction («باید با لحنی خنثی و طبیعی بگم»).
+Fixed (§114): screenshot no-model rule missed «بگیر.» (punctuation). Not changed (evidence only from one turn): the 3 s STT hedge, the Google
+503s (server side), the Live stage-direction leak (already detected and logged; needs more samples).
+
+## 7. 2.32.26 (vc116) — phone 2026-12-23 10:54–10:56 (owner: «multi-step tasks are not done»)
+- §115: download → page needed an extra «آره» (fixed).
+- NOT changed, owner decision: «type what I say here» stopped at the sensitive tap: owner scores 0.50–0.58 vs sensitive bar 0.57, so the
+  second utterance was asked; the answer had 540 ms voiced (score 0.05, combined 0.39 vs 0.65) ⇒ DENY «متوقف شد». A too-short second
+  utterance is not voice evidence; proposal: treat it as «too short to verify» and ask once for a full sentence (changes §16's single ask).
+- NOT changed, needs samples: STT hedge at 3.0–3.5 s fired in 4 of 8 turns (normal answers 1.4–2.5 s); Google HTTP 503 on helium/3.5-flash-lite.
+
+## 8. 2.32.27 (vc117) — §116 goal rule (owner requirement, see policy-rules §116). Phone check: «آهنگ X رو دانلود کن» end-to-end.
+
+## 9. 2.32.28 (vc118) — §117 false-duck latch on the wake listener (owner: own player's music pumps up and down). Phone check: play a song
+from Velora's player for 1 min without speaking; volume must stay level; the diag shows at most 2 «ducked» lines then the §117 line.
+
+## 10. Open
+- If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
+  action», or start the other voice after the owner's command).
+- Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
+- Owner decisions not implemented: beep before the voice check; closing the capture when the lock is off; live text after the name in a wake turn.

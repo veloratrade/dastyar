@@ -44,6 +44,8 @@ object AudioDiag {
             ring.addLast(fmt.format(Date()) + " [" + tag + "] " + DiagText.asciiNumbers(msg))
             while (ring.size > MAX) ring.removeFirst()
         }
+        // ۲.۳۲.۱۸: آینه‌ی logcat فقط وقتی با adb روشن شده (آزمون شبیه‌ساز CI)؛ روی گوشی کاربر خاموش است (DiagLogcat)
+        if (DiagLogcat.on()) try { android.util.Log.d(DiagLogcat.TAG, "[" + tag + "] " + DiagText.asciiNumbers(msg)) } catch (_: Throwable) {}
     }
 
     fun lines(): List<String> = synchronized(ring) { ring.toList() }
@@ -158,5 +160,33 @@ object DiagText {
             }
         }
         return sb.toString()
+    }
+}
+
+/**
+ * ۲.۳۲.۱۸: خط‌های «عیب‌یابی صدا» در logcat — فقط برای آزمون شبیه‌ساز (CI) که باید رخدادهای ضبط/بیدارباش/نوبت را بخواند.
+ * پیش‌فرض خاموش (نسخه‌ی release در logcat چیزی نمی‌نویسد)؛ فقط `adb shell setprop log.tag.VeloraDiag DEBUG` روشنش می‌کند
+ * (ویژگی سیستمی که فقط adb/ریشه می‌تواند بگذارد؛ اپ دیگری نه). یک نقطه‌ی تصمیم: [decide].
+ */
+object DiagLogcat {
+    const val TAG = "VeloraDiag"
+    /** هر چند وقت یک بار ویژگی دوباره خوانده شود (ms) */
+    const val RECHECK_MS = 2000L
+    @Volatile private var cached = false
+    @Volatile private var checkedAt = Long.MIN_VALUE / 2
+
+    /** @param loggable نتیجه‌ی Log.isLoggable(TAG, DEBUG) (سطح پیش‌فرض INFO ⇒ false) */
+    fun decide(loggable: Boolean): Boolean = loggable
+
+    /** آیا باید دوباره ویژگی خوانده شود */
+    fun due(now: Long, last: Long): Boolean = now - last >= RECHECK_MS || now < last
+
+    fun on(): Boolean {
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (due(now, checkedAt)) {
+            cached = decide(try { android.util.Log.isLoggable(TAG, android.util.Log.DEBUG) } catch (_: Throwable) { false })
+            checkedAt = now
+        }
+        return cached
     }
 }

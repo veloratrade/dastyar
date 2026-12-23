@@ -373,16 +373,24 @@ object StatusText {
  * به گذشته اشاره می‌کنند (PastReference)، با سقف [NOTE_CHARS]. شواهد صدا (§32) جداست و همان‌طور پاک می‌شود.
  */
 object ChatArchive {
-    const val MAX_THREADS = 20
-    const val MAX_MSGS = 80
+    /** ۲.۳۲.۱۶ §85/§89: تاریخچه‌ی دیدنی مثل ChatGPT (۲۰ → ۱۰۰ گفت‌وگو؛ هر کدام حداکثر ۲۰۰ پیام متنی، همان سقف گفت‌وگوی جاری) */
+    const val MAX_THREADS = 100
+    const val MAX_MSGS = 200
     const val NOTE_CHARS = 700
 
     data class Msg(val role: String, val text: String, val time: Long)
-    data class Thread(val endedAt: Long, val msgs: List<Msg>)
+    /** ۲.۳۲.۱۶ §85: [id] شناسه‌ی پایدار (زمان شروع)، [title] نام دلخواه کاربر (خالی = خودکار) */
+    data class Thread(val endedAt: Long, val msgs: List<Msg>, val id: Long = msgs.firstOrNull()?.time?.takeIf { it > 0 } ?: endedAt, val title: String = "")
 
-    fun archive(threads: List<Thread>, current: List<Msg>, now: Long): List<Thread> {
+    fun archive(threads: List<Thread>, current: List<Msg>, now: Long, id: Long = 0L, title: String = ""): List<Thread> {
         if (current.isEmpty()) return threads
-        return (threads + Thread(now, current.takeLast(MAX_MSGS))).takeLast(MAX_THREADS)
+        // ۲.۳۲.۱۶ §89: تاریخ گفت‌وگو = آخرین پیامش (نه لحظه‌ی بایگانی): باز کردن و بستن بی پیام تازه ترتیب فهرست را به هم نمی‌زند
+        val end = current.maxOf { it.time }.takeIf { it in 1..now } ?: now
+        val t0 = Thread(end, current.takeLast(MAX_MSGS)).let { if (id > 0L) it.copy(id = id) else it }.copy(title = title)
+        // شناسه یکتا می‌ماند (باز کردن/حذف با شناسه)
+        val ids = threads.map { it.id }.toSet()
+        val t = if (t0.id !in ids) t0 else t0.copy(id = if (now !in ids) now else (ids.maxOrNull() ?: now) + 1)
+        return (threads + t).sortedBy { it.endedAt }.takeLast(MAX_THREADS)
     }
 
     private val stop = setOf("که", "را", "رو", "به", "از", "با", "در", "این", "اون", "یه", "یک", "و", "هم", "من", "تو", "چی", "کی", "قبلی", "قبل", "دفعه", "یادته", "یادت", "هست", "گفتم", "گفتی", "بود", "چیه")

@@ -6,7 +6,7 @@
 > و بعد برمی‌گردد؛ کل صفحه بدون اسکرول در یک صفحه‌ی گوشی جا شود؛ فونت وزیرمتن و اعداد فارسی؛ شخصی‌سازی گفتگو به سبک تلگرام.
 > روش کار: برش ماکاپ ← تصویر ترکیبی ← مقایسه‌ی کنار‌به‌کنار ← تأیید کاربر ← فقط بعد پیاده‌سازی ← رندر CI (حداقل دو دور)
 > ← افزایش نسخه ← APK امضاشده (CN=Dastyar) که روی نسخه‌ی قبلی نصب شود. همیشه شاخه‌ی جدا و PR؛ بدون تأیید کاربر هرگز merge نکنید.
-> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود؛ قانون‌ها در `docs/specs/policy-rules.md`.** ۲.۳۲.۱۱: رفع‌های لاگ‌های گوشی ۲.۳۲.۱۰ — نتیجه‌ی صادق ابزار (§18)، جواب سیم (§19)، تماس/پیام مستقیم با مخاطب قطعی و صدای کافی یا یک سؤال ترکیبی (§20)، «آره» با قانون تأیید (§21)، «نه،» ساعت نیست + اسم آوایی (§22)، فرمان از جمله‌ی آخر (§23)، آرام کردن آهنگ بی نوسان (§24)، بی متن «فکر می‌کنم» (§25)، بیدارباش ضعیف بی‌صدا تا تأیید ابری اسم (§26)، هویت = اسم بیدارباش تنظیم‌شده‌ی هر کاربر، بی هیچ اسم ثابت (§27) (`docs/specs/device-2.32.10-fixes.md`). ۲.۳۲.۱۰: رفع‌های لاگ‌های گوشی ۲.۳۲.۹ — گوش دادن روی آهنگ خود ولورا و بیدارباش ضعیف که به سنجش ابری می‌رسد (§12)، سیم تماس با یک قانون (§13)، قفل صفحه (§14)، کار بی‌صدا تمام نمی‌شود و گیرنده/متن پیام اول (§15)، کار حساس با مرز بالاتر و یک «یه بار دیگه بگو» با شواهد ترکیبی فقط برای CAM++ (§16)، یادگیری امن صدا (§17) (`docs/specs/device-2.32.9-fixes.md`). ۲.۳۲.۹: رفع‌های لاگ‌های گوشی ۲.۳۲.۸ — متن روی صفحه = متن اجرا (§7)، اقدام باید از متن درآمدنی باشد (§8)، هر جمله دوم‌شخص و کلمه‌به‌کلمه با بررسی رونوشت صدای Live (§9)، هرگز «دارم فکر می‌کنم» (§10)، جواب «آره»ی تأیید در کار صاحب گوشی (§11) (`docs/specs/device-2.32.8-fixes.md`). ۲.۳۲.۸: رفع‌های لاگ گوشی ۲.۳۲.۷ — قطع کاذب با صدای خود ولورا (پنجره‌ی پهن تا قفل تأخیر، توقف واقعی TTS، قانون پژواک اول)، آلودگی صدا فقط از همین ضبط، اسم بیدارباش جدا سنجیده، سلام ≤ ۲ کلمه، قانون ۵ جواب گفتاری کوتاه (`docs/specs/device-2.32.7-fixes.md`). ۲.۳۲.۷: چهار قانون کلی با یک نقطه‌ی تصمیم (دروازه‌ی صدای واحد `OwnerGate`، `SelfLine` برای جمله‌های خود ولورا، `ActionSafety`، `CancelRule` برای نفی/لغو) + ۶ باگ ممیزی (`docs/specs/device-2.32.6-fixes.md`). **قانون صاحب پروژه: قانون کلی و یک نقطه‌ی تصمیم، نه وصله‌ی موردی برای هر جمله.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
+> **کار بعدی از `docs/HANDOFF-NEXT.md` شروع می‌شود؛ قانون‌ها در `docs/specs/policy-rules.md`.** ۲.۳۲.۲۸: §117 آهنگ پخش‌کنندهٔ خود ولورا دیگر ریتمیک کم‌وزیاد نمی‌شود. ۲.۳۲.۲۷: §116 درخواست «هدف» است نه یک قدم؛ دانلود مثل آدم تا آخر. ۲.۳۲.۲۶: §115 «دانلود» نیت باز کردن صفحه است. ۲.۳۲.۲۵: §114 «اسکرین‌شات بگیر.» با نقطه هم بی مدل اجرا می‌شود. ۲.۳۲.۲۴: §113 وقتی §109 صدای دیگران را در ضبط دید، نوبت‌های قبلی به پرامپت رونویسی نمی‌روند (اجرای 51147826301: جملهٔ صدای دیگر در نوبت‌های قبلی بود و مدل همان را نوشت). ۲.۳۲.۲۳: §109 پایان ضبط با پایان حرف صاحب (پنجرهٔ «رفته» = نه صاحب و ≤ −۳ دسی‌بل)، §110 Telegram≡تلگرام، §111، §112 (`docs/HANDOFF-2.32.24.md`). ۲.۳۲.۲۲: لاگ تشخیصی پیکربندی پخش در precapture (§106) و ترتیب منبع ضبط (§107)؛ علامت «منبع مرده» بعد از ۵ دقیقه منقضی می‌شود (§108، تصمیم مالک)؛ فایل صوتی بیدارباش CI از اسم + فرمانِ ۳۰/۳۰ ساخته و پیش از داوری با STT ابری سنجیده می‌شود (`docs/HANDOFF-2.32.22.md`). ۲.۳۲.۲۱: §105 متن زندهٔ بلندِ نانهایی شاهد §102؛ فرضیهٔ برش pre-roll با WAV ذخیره‌شده در شبیه‌ساز رد شد؛ صدای API 35 با شاهد کرنل SKIP (`docs/HANDOFF-2.32.21.md`). ۲.۳۲.۱۸: آزمون شبیه‌ساز (API ۳۰/۳۴/۳۵) روی همان APK امضاشده؛ APK تحویلی فقط وقتی هر سه روی یک commit سبز باشند (بخش ۷ و `docs/HANDOFF-2.32.18.md`). ۲.۳۲.۱۷: رفع‌های لاگ گوشی ۲.۳۲.۱۶ — بستن ضبط «پس‌زمینه» فقط با سنجش صدا (§90)، سنجش فقط بعد از صدای خود ولورا (§91)، جواب نادیده هرگز بی‌صدا نیست (§92)، فعل‌ها/اسم‌های پخش فارسی (§93)، درخواست دوم مسیر سریع زود و به مدل دیگر (§94)، متن زنده‌ی نهایی پیش از رونویسی ابری (§95)، یک نمایه‌ی ضبط (§96)، پانویس نسخه‌ی تنظیمات هرگز روی کارت‌ها نیست (§97) (`docs/HANDOFF-2.32.17.md`). ۲.۳۲.۱۱: رفع‌های لاگ‌های گوشی ۲.۳۲.۱۰ — نتیجه‌ی صادق ابزار (§18)، جواب سیم (§19)، تماس/پیام مستقیم با مخاطب قطعی و صدای کافی یا یک سؤال ترکیبی (§20)، «آره» با قانون تأیید (§21)، «نه،» ساعت نیست + اسم آوایی (§22)، فرمان از جمله‌ی آخر (§23)، آرام کردن آهنگ بی نوسان (§24)، بی متن «فکر می‌کنم» (§25)، بیدارباش ضعیف بی‌صدا تا تأیید ابری اسم (§26)، هویت = اسم بیدارباش تنظیم‌شده‌ی هر کاربر، بی هیچ اسم ثابت (§27) (`docs/specs/device-2.32.10-fixes.md`). ۲.۳۲.۱۰: رفع‌های لاگ‌های گوشی ۲.۳۲.۹ — گوش دادن روی آهنگ خود ولورا و بیدارباش ضعیف که به سنجش ابری می‌رسد (§12)، سیم تماس با یک قانون (§13)، قفل صفحه (§14)، کار بی‌صدا تمام نمی‌شود و گیرنده/متن پیام اول (§15)، کار حساس با مرز بالاتر و یک «یه بار دیگه بگو» با شواهد ترکیبی فقط برای CAM++ (§16)، یادگیری امن صدا (§17) (`docs/specs/device-2.32.9-fixes.md`). ۲.۳۲.۹: رفع‌های لاگ‌های گوشی ۲.۳۲.۸ — متن روی صفحه = متن اجرا (§7)، اقدام باید از متن درآمدنی باشد (§8)، هر جمله دوم‌شخص و کلمه‌به‌کلمه با بررسی رونوشت صدای Live (§9)، هرگز «دارم فکر می‌کنم» (§10)، جواب «آره»ی تأیید در کار صاحب گوشی (§11) (`docs/specs/device-2.32.8-fixes.md`). ۲.۳۲.۸: رفع‌های لاگ گوشی ۲.۳۲.۷ — قطع کاذب با صدای خود ولورا (پنجره‌ی پهن تا قفل تأخیر، توقف واقعی TTS، قانون پژواک اول)، آلودگی صدا فقط از همین ضبط، اسم بیدارباش جدا سنجیده، سلام ≤ ۲ کلمه، قانون ۵ جواب گفتاری کوتاه (`docs/specs/device-2.32.7-fixes.md`). ۲.۳۲.۷: چهار قانون کلی با یک نقطه‌ی تصمیم (دروازه‌ی صدای واحد `OwnerGate`، `SelfLine` برای جمله‌های خود ولورا، `ActionSafety`، `CancelRule` برای نفی/لغو) + ۶ باگ ممیزی (`docs/specs/device-2.32.6-fixes.md`). **قانون صاحب پروژه: قانون کلی و یک نقطه‌ی تصمیم، نه وصله‌ی موردی برای هر جمله.** ۲.۳۲.۶: رفع‌های لاگ‌های ۲.۳۲.۵ («سارا سارا» به مدل نمی‌رود، اقدام از صدای آلوده/حدسی با رونویسی بی‌زمینه یا یک سؤال، اسکرین‌شات محلی، صدای «رد»شده وسط کار اجرا نمی‌شود، ولورا با صدای امضای خودش قطع نمی‌شود، منشأ هر توقف، لاگ متن/مسیر/ابزار هر نوبت و حدس‌ها/سطح صدای بیدارباش) (`docs/specs/device-2.32.5-fixes.md`). ۲.۳۲.۵: رفع‌های لاگ ۲.۳۲.۴ (دستورِ هم‌نفسِ اسم کامل یا اصلاً، بیدارباش بی‌صدا نمی‌ماند، آهنگ خودش را مکث نمی‌کند، درخواست دوم تطبیقی) + بازبینی ریشه‌ای قابلیت‌های طبیعی + حال/صدا/خنده‌ی مشخصات شخصیت (`docs/specs/device-2.32.4-fixes.md`). ۲.۳۲.۲: بیدار شدن فوری (سلام ذخیره‌شده‌ی محلی) و قفل صدای امن (صدای آلوده سنجیده نمی‌شود) (`docs/specs/fast-wake-safe-lock-2.32.2.md`). ۲.۳۲.۰: قفل صدای صاحب گوشی + مهمان ۵ دقیقه‌ای، موتور بردار صدای CAM++ (sherpa-onnx)، ثبت صدای ۸ جمله‌ای (`docs/specs/voice-lock-2.32.0.md`). ۲.۳۱.۰: علت کرش‌های ۲.۳۰.۱ (regex ناسازگار با ICU اندروید) رفع شد، همه‌ی regexها با ICU واقعی سنجیده می‌شوند، گزارش خطا روی گوشی (`docs/specs/audit-2.31.0.md`). ۲.۳۰.۱: یادداشت لحن دیگر هرگز به شکل متن به موتور گفتار نمی‌رود + بازبینی تلفظ. وضعیت ۲.۳۰.۰: تنظیمات و منوی ≡ پیاده شد (طرح v2)، حافظه‌ی ساختاری/گفت‌وگوی طبیعی/تلفظ/لحن
 > احساسی با یک صدا (`docs/specs/plan-2.30.md`)، متن زنده زیر اُرب، آهنگ روی قفل با «قفل سخت»، یک آیکون در لانچر. هیچ‌کدام روی گوشی آزموده نشده.
 
 ---
@@ -185,6 +185,17 @@ Always report honestly what was compromised; if you loop more than twice on one 
   `CancelRule.decide`; see `docs/specs/policy-rules.md`). Add a case only with evidence (a log line) and only as a row in that rule's table and in its
   table-driven test (`Policy2327Test`). Callers ask the rule; they never re-implement it.
 
+### Pitfalls learned in 2.32.17 (2.32.16 device log)
+- **A level-only detector cannot tell continuous speech from music.** §83 (p90/p10 < 3) closed on the owner's own fluent speech (line 33). Any "this is not the
+  user" decision that ends a capture needs a voice check; on a level-flat window score the whole window (`SherpaSpeaker.embedWhole`) — `SpeechSpan` finds no
+  speech frames in music *or* in flat speech.
+- **A capture can start while Velora is silent and still contain her voice.** `bargeIn` only looked at the moment speech was confirmed; the question was spoken
+  later in the same capture. Record TTS intervals for the capture's whole life (`TtsOverlap`).
+- **Read log labels against the code.** «live transcript ready in 700ms» is the websocket handshake, not a transcript.
+- **A fixed-position footer on a scrollable canvas overlaps as soon as content grows** (2.32.16 added one drawer row). Place it after the content
+  (`FooterPlace`) and test geometry at several sizes/font scales (`SettingsFooterTest`), not only the approved 411×914 render.
+- Kotlin test files: `private typealias X` at file level clashes with the same name in another test file of the package (`V` already in `OwnerLock232Test`).
+
 ### Pitfalls learned in 2.32.8 (2.32.7 device log)
 - **A state machine fed once goes stale.** `DuplexMachine` got "speaking?" when the duplex mic opened (during the task, silent); the reply started
   3 s later and the barge-in returned NONE instead of STOP_TTS, while the log printed "voice stopped". Pass the live state at the decision and log
@@ -291,6 +302,70 @@ Always report honestly what was compromised; if you loop more than twice on one 
 - Pixel diff exists (`compare_render.py`, MAE); a next step is running it inside CI and posting the heat-maps on the PR.
 - Test sizes: 1080×2400@420 dpi, 1080×2160@480 dpi, 1080×1920@480 dpi (360×640 dp) with 3-button nav.
 
+
+## 7. Emulator CI (2.32.18)
+
+Job `Emulator smoke (API 30/34/35)` in `.github/workflows/build.yml`, script `ci/emulator/smoke.py`, audio `ci/emulator/emu_audio.py`, handoff
+`docs/HANDOFF-2.32.18.md`. The `release` job (deliverable `Velora-<ver>-apk`) needs all three emulator jobs green on the same commit.
+- Runner must be x86_64 with KVM; images x86_64 `google_apis`, 4 cores, 4 GB. Audio: `QEMU_AUDIO_DRV=none` + gRPC forwarder (`-grpc 8554 -grpc-use-token`,
+  token from the emulator's `pid_*.ini`); PulseAudio never initialised on the runner.
+- Mic = `injectAudio`, MODE_UNSPECIFIED (blocking) paced at 20 ms; never open it while no AudioRecord is open (NULL voice in the emulator's
+  forwarder). API 30 (Intel HDA): one stream per capture, opened ≤ 300 ms after «[turn] capture start». API ≥ 33 (virtio-snd): ONE stream per run,
+  armed/disarmed per capture (2.32.20, `smoke.py PERSIST`; closing a stream after the guest released its PCM corrupts the emulator). Speaker = `streamAudio`.
+- API 35 boots with `-writable-system`; `ci/emulator/hal_buffer.sh` sets the HAL ALSA buffer multiplier to 8 and reboots. 2.32.21: read EIO remained
+  (virtio_snd buffer cap); the one further approach (`vsnd_buffer.sh`) broke the input → API 35 audio checks are SKIPped with the kernel evidence.
+- Native libraries: the delivered APK is arm64/armv7 only; on x86_64 images Vosk/sherpa crash under `libndk_translation`. CI builds a second APK
+  (`VELORA_EXTRA_ABIS=x86_64`, `Velora-<ver>-emu-x86_64.apk`), proves with `apk_same.py` that it is the delivered APK + `lib/x86_64/*` only, and
+  installs it with `install -r` only for enrolment / lock ON / wake / stranger. Never hand it to the owner.
+- Results: `emulator-api<N>/summary.md`; voice turns in `audio/<api>_<name>.diag.txt` (VeloraDiag mirrored to logcat with
+  `setprop log.tag.VeloraDiag DEBUG`). Job logs: `GET /repos/veloratrade/dastyar/actions/jobs/<id>/logs`.
+
+### Pitfalls learned in 2.32.22 (emulator)
+- **Pre-check the fixture with the reference, in its own job, before the app is judged** (`wake_clip.py`, job `wake_fixture`): a red fixture
+  job means the clip, never the app. Build fixtures from renders the reference already reads right; take the assistant name from the app source.
+- **A harness timeout shorter than the app's own deadline manufactures «no reply» FAILs** (run 51045586795: 10 s wait vs §102's 11 s). Wait for
+  the app's completion line, capped above its deadline.
+- **Process-lifetime state leaks between checks:** zero-input captures early in the run demote mic sources (`MicPolicy.markDead`) for every later
+  check; read `order (§107)` before comparing two runs.
+- Diagnostics on a shared key run once, last, paced (`PENDING_AB`).
+- **Read the app's deadline from its source, never copy it** (`turn_wait.py` parses `SttPolicy.deadlineMs`): run 51079657034 API 30 speech_flat
+  failed only because audio_turn read the log 9 s after capture end while the app's second STT request was still inside its 15 s deadline.
+- **Injection lag can grow with the stream's age** (API 30, two runs: lag ≈ 1/3 of the stream age at play): give a timed clip a fresh stream on
+  one-stream-per-capture images; measure name arrival (Vosk word time + «listening») before blaming the app.
+- **Dead-source marks now expire (§108, 5 min)**; `[mic] dead-source mark expired (§108)` lines explain an order change between checks.
+
+### Pitfalls learned in 2.32.21 (emulator)
+- **Dump the exact bytes before blaming a pipeline stage.** The WakeLead «pre-roll cut» hypothesis lived for two rounds; one emulator-only WAV dump
+  (`SttDump`, gated by an emulator kernel AND `debug.velora.sttdump=1`) refuted it in one run: API 34 bytes identical to the clip.
+- **A guest driver can cap what a HAL property asks for.** virtio_snd `pcm_buffer_ms` (160) limits `buffer_bytes_max` at probe, so HAL
+  multiplier 8 could not lengthen the ALSA buffer. Raising it + rebinding removed EIO but the emulator's injectAudio then delivered zeros —
+  never rebind virtio-snd under a running emulator again.
+- **Fewer emulator cores helped but did not fix** «late delivering» (API 34: 4 cores 2438 lines, 3 cores 1230). Judge fidelity-sensitive checks
+  on API 30 (Intel HDA, 0 inserts) and record the insert count as the SKIP evidence.
+- API 30's HDA capture path reshapes the waveform (speech ≈ 1.29× longer, waveform correlation 0.1): compare envelopes there, not samples.
+- **A/B the reference before blaming the app.** `stt_ab.py` sent the CLEAN synthetic wake clip to the cloud STT: 0/20 right with or without the
+  name prompt, the command alone 11/11 ⇒ the fixture, not the prompt or the emulator, fails the wake text. Wake text is judged on API 30 only.
+- **Validate the fixture against the reference before it judges the app.** Over four jobs the clean wake clip was read 0/39 — no API can pass
+  wake text with it. Diagnostics that call the same API key (stt_ab.py) compete with the app under test for quota: run them on one API only.
+- A SKIP «judged only on API 30» is only valid with the API 30 PASS of the same check in the same run: `api30_gate.py` enforces it in `release`.
+- Parallel tool calls run at the same time: a «sleep N; poll» repeated in one batch does not wait N× — poll one call at a time.
+
+### Pitfalls learned in 2.32.20 (emulator root causes)
+- **Read the emulator's own source before changing the harness.** `external/qemu` (`audio/audio_forwarder.c`, `hw/audio/virtio-snd.c`) explained
+  both the API 34 deaths and the zeros; «fwd: Warning! Unexpected active device!» in the job log is the tell (stderr, flushed at exit).
+- **Compare image build props, not just API levels — and read them, don't infer them.** 2.32.20 claimed API 35 halved the HAL buffer
+  (`period_size_multiplier` 2 vs 4); FALSE (2.32.21): API 34 getprop shows 2 and API 35 does not set it. The real difference is the kernel:
+  6.6's ALSA timeout is max(100 ms, 1.1×buffer) vs 10 s on 6.1 — same stalls, EIO instead of «late».
+- **Order of rules is a rule.** Adding §102 in front of the 2.25.1 script rule silently disabled it (§103).
+
+### Pitfalls learned in 2.32.18 (emulator)
+- **A loopback is only an echo test if its delay is physical.** A 2 s speaker→mic FIFO made Velora interrupt herself on API 34 (`aligned=false
+  ERLE=0.0dB`); the app's echo canceller searches 0–300 ms. Keep the loopback ≤ 150 ms and record the delay.
+- **Read the guest HAL before blaming the injection.** API 35 `android.hardware.audio@7.1-impl.ranchu` failed `pcm_readi`/`pcm_writei` with EIO
+  even before any injection; changing the injection mode twice did not help (owner rule: same error twice → stop and report).
+- **Clip time-stretch:** under load the guest inserts silence («pcm_readi was late … inserting 16000 us»), so a 21 s clip can last 25 s in the app.
+  Judge end-of-speech timing on short clips only.
+- **Gemini 503 is external:** all APIs saw helium 503 in the same hour; one resend after the 5-min cooldown, never PASS an all-5xx outage.
 
 ## Next work
 **Start with `docs/HANDOFF-NEXT.md`** (user decisions of 2026-12-20, approved settings design v2, next-version spec, task order).

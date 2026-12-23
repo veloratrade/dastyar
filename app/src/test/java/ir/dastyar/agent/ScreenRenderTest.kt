@@ -231,6 +231,37 @@ class ScreenRenderTest {
         settingsPage(a, d, "drawer_menu.png")
     }
 
+    // ───── ۲.۳۲.۱۷ §97: پانویس نسخه روی گوشی کوچک (۳۶۰×۶۴۰dp، ۱۰۸۰×۱۹۲۰) — بالای صفحه و ته اسکرول؛ هرگز روی کارت‌ها
+    private fun shootAt(a: Activity, v: SettingsCanvasView, name: String, end: Boolean) {
+        val dm = a.resources.displayMetrics; val w = dm.widthPixels; val h = dm.heightPixels; val d = dm.density
+        v.insetTop = (24 * d).toInt(); v.insetBottom = (48 * d).toInt()
+        v.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(h, View.MeasureSpec.EXACTLY))
+        v.layout(0, 0, w, h)
+        val bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        v.draw(Canvas(bm))
+        if (end) { v.scrollToEndForTest(); v.draw(Canvas(bm)) }
+        out(name).outputStream().use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        val gap = (v.footerRect.top - v.contentBottomPx) / d
+        println("VELORA_FOOTER $name gap=${"%.1f".format(gap)}dp contentHeight=${v.contentHeightForTest}")
+        assert(gap >= 6f) { "$name: version footer overlaps content (gap ${gap}dp)" }
+    }
+
+    @Config(sdk = [34], qualifiers = "w360dp-h640dp-night-xxhdpi", application = android.app.Application::class)
+    @Test fun settingsSmallScreens() {
+        assumeTrue(System.getenv("VELORA_SHOT") == "1")
+        // هنرِ رمزگشایی‌شده با چگالی دیگر (xxhdpi) در حافظه‌ی مشترک VeloraLook نماند تا رندرهای تأییدشده‌ی ۴۲۰dpi دست نخورند
+        VeloraLook.clearMemory()
+        val a = activity()
+        val env = sample.copy(versionName = "2.32.17", versionCode = 107)
+        shootAt(a, SettingsHomeView(a, env, noop, footerText = "ولورا ۲.۳۲.۱۷، نسخه‌ی شخصی"), "settings_main_small.png", end = false)
+        shootAt(a, SettingsHomeView(a, env, noop, footerText = "ولورا ۲.۳۲.۱۷، نسخه‌ی شخصی"), "settings_main_small_end.png", end = true)
+        shootAt(a, VeloraDrawerView(a, SettingsState.needTotal(env), "2.32.17", object : VeloraDrawerView.Callbacks {
+            override fun newChat() {}; override fun home() {}; override fun personalize() {}; override fun memory() {}
+            override fun scheduled() {}; override fun actionLog() {}; override fun settings() {}; override fun about() {}; override fun close() {}
+        }), "drawer_menu_small_end.png", end = true)
+        VeloraLook.clearMemory()
+    }
+
     // ───── ۲.۳۲.۱۵ §75: «گوی ولورا» پیش و پس از طراحی تازه (پیش = بازسازی دقیق buildOrbPicker ۲.۳۲.۱۴ در AlertDialog)
     private fun legacyOrbPicker(a: Activity, sel: String): View {
         val ctx = a

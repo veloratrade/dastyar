@@ -49,7 +49,9 @@ object NameOnly {
     /** کلمه‌های واقعی (نه اسم، نه پرکننده) که Vosk بعد از آخرین اسم شنید */
     fun voskTailWords(voskText: String, phrase: String): List<String> {
         val toks = normTokens(voskText)
-        val last = toks.indexOfLast { isNameWord(it, phrase) }
+        // ۲.۳۲.۲۰ §104: Vosk اسم را گاهی دو تکه می‌نویسد («و لورا تا چنده»؛ اجرای 50911991676 API 30): همان مکان‌یابِ کلمه‌های چسبیده‌ی
+        // مرحله‌ی ۱ ([WakeMatcher.lastNameEnd])، وگرنه «بعد از اسم» خالی می‌شد و دستورِ گفته‌شده با «فقط اسم» سلام می‌گرفت
+        val last = maxOf(toks.indexOfLast { isNameWord(it, phrase) }, WakeMatcher.lastNameEnd(toks, phrase))
         if (last < 0) return emptyList()
         return toks.drop(last + 1).filter { !isNameWord(it, phrase) && it !in FILLERS }
     }
@@ -137,11 +139,20 @@ object ActionSafety {
         return if (WakeMatcher.tokens(t).size <= 5) "$t؟" else "درست شنیدم؟ «${t.take(60)}»"
     }
 
-    /** واژه‌نامه/نوبت‌ها برای رونویسی با زمینه: صدای آلوده بی آهنگ‌ها و بی نوبت‌های قبلی (صدای ولورا در آن است) */
-    fun contextFor(contaminated: Boolean, turns: List<SttContext.Turn>, vocab: List<String>, songs: Collection<String>): Pair<List<SttContext.Turn>, List<String>> {
-        if (!contaminated) return turns to vocab
-        val s = songs.map { it.trim().lowercase() }.toSet()
-        return emptyList<SttContext.Turn>() to vocab.filter { it.trim().lowercase() !in s }
+    /**
+     * واژه‌نامه/نوبت‌ها برای رونویسی با زمینه: صدای آلوده بی آهنگ‌ها و بی نوبت‌های قبلی (صدای ولورا در آن است).
+     * 2.32.24 §113: [otherVoices] (§109 found other speakers in this capture) ⇒ no previous turns either: a prompt holding earlier sentences
+     * makes the model write the OTHER voice when it says something close to them (run 51147826301 API 30, twice: the other voice's
+     * «برنامه سفر آخر هفته» was in the last turns, cloud 0.44/0.36 wrote it instead of the owner's «ساعت چنده؟»). Vocabulary stays (names
+     * and apps are the owner's), and so does the pending question (the caller's: Velora's own words, not the room's).
+     */
+    fun contextFor(contaminated: Boolean, turns: List<SttContext.Turn>, vocab: List<String>, songs: Collection<String>, otherVoices: Boolean = false): Pair<List<SttContext.Turn>, List<String>> {
+        if (contaminated) {
+            val s = songs.map { it.trim().lowercase() }.toSet()
+            return emptyList<SttContext.Turn>() to vocab.filter { it.trim().lowercase() !in s }
+        }
+        if (otherVoices) return emptyList<SttContext.Turn>() to vocab
+        return turns to vocab
     }
 }
 
@@ -153,8 +164,13 @@ object ScreenshotIntent {
     private val fill = setOf("یه", "یک", "لطفا", "برام", "واسم", "از", "رو", "را", "این", "همین", "صفحه", "عکس", "تصویر", "اسکرین", "شات", "اسکرینشات", "screenshot",
         "screen", "shot", "شوت", "روی", "می", "شه", "میشه", "ببین", "خب", "دیگه", "حالا", "سریع", "بی", "زحمت", "زود")
 
+    /** 2.32.25 §114: sentence punctuation is not a word — the cloud STT ends most commands with «.»/«؟»/«!» (phone 2026-12-23 10:51:23:
+     *  «از این صفحه اسکرین‌شات بگیر.» missed this rule on «بگیر.» and went to the model: 2 steps, two HTTP 503, 14.4 s instead of at once) */
+    private val punct = Regex("[\\p{P}\\p{S}]")
+    private val spaces = Regex("\\s+")
+
     fun matches(text: String): Boolean {
-        val n = FaText.norm(WakeName.stripLead(text)).lowercase().replace("‌", " ")
+        val n = FaText.norm(WakeName.stripLead(text)).lowercase().replace("‌", " ").replace(punct, " ").replace(spaces, " ").trim()
         if (n.isBlank() || !noun.containsMatchIn(n) || bad.containsMatchIn(n)) return false
         val w = n.split(' ').filter { it.isNotBlank() }
         if (w.size > 9) return false
