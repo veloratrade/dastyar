@@ -85,8 +85,16 @@ object GesturePlan {
         // total under the platform limit: the move gives way first, holds keep what the model asked for
         if (hs + move + he > MAX_TOTAL_MS) move = (MAX_TOTAL_MS - hs - he).coerceAtLeast(MIN_MOVE_MS)
         val phases = ArrayList<Phase>()
-        if (hs > 0) phases.add(Phase(listOf(Stroke(listOf(points.first()), 0, hs, willContinue = true))))
-        phases.add(Phase(listOf(Stroke(points, 0, move, willContinue = he > 0, continues = hs > 0))))
+        var movePts = points
+        if (hs > 0) {
+            // A one-point stroke that continues completes at once (emulator API 35, run 51455229365: hold 500 ms → 31 ms; the press was
+            // 497 ms shorter than planned): the injector has no later point to wait for. A 1 px creep gives it points across the whole hold
+            // (well under any touch slop), and the move continues from where the creep ended.
+            val creep = creepFrom(points[0], points[1])
+            phases.add(Phase(listOf(Stroke(listOf(points[0], creep), 0, hs, willContinue = true))))
+            movePts = listOf(creep) + points.drop(1)
+        }
+        phases.add(Phase(listOf(Stroke(movePts, 0, move, willContinue = he > 0, continues = hs > 0))))
         if (he > 0) phases.add(Phase(listOf(Stroke(listOf(points.last()), 0, he, continues = true))))
         return Plan(phases)
     }
@@ -115,6 +123,13 @@ object GesturePlan {
         val a = finger(+1); val b = finger(-1)
         return Plan(listOf(Phase(listOf(Stroke(a, 0, dur), Stroke(b, 0, dur)))),
             note = "span ${(2 * r0).toInt()}→${(2 * r1).toInt()} px, rotate ${rotateDeg.toInt()}°")
+    }
+
+    /** 1 px from [a] toward [b] (the hold's creep), never past [b]. */
+    fun creepFrom(a: Pt, b: Pt): Pt {
+        val d = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()).toFloat()
+        if (d < 2f) return a
+        return Pt(a.x + (b.x - a.x) / d, a.y + (b.y - a.y) / d)
     }
 
     /** Every finger position of the plan (for SafetyGuard: what lies under the touch). */

@@ -47,11 +47,14 @@ class HandsTest {
         val p = GesturePlan.drag(pts, speed = GesturePlan.Speed.SLOW, holdStartMs = 500, holdEndMs = 300)
         assertEquals(3, p.phases.size)
         val (hold, move, end) = p.phases.map { it.strokes.single() }
-        assertTrue(hold.willContinue && !hold.continues && hold.points == listOf(pts.first()) && hold.durMs == 500L)
-        assertTrue(move.continues && move.willContinue && move.points == pts)
+        // the hold creeps 1 px toward the next point (a one-point continuing stroke completes at once — emulator API 35)
+        assertTrue(hold.willContinue && !hold.continues && hold.points.size == 2 && hold.points[0] == pts.first() && hold.durMs == 500L)
+        assertEquals(1f, hypot((hold.points[1].x - hold.points[0].x).toDouble(), (hold.points[1].y - hold.points[0].y).toDouble()).toFloat(), 0.001f)
+        assertTrue(move.continues && move.willContinue && move.points.drop(1) == pts.drop(1) && move.points[0] == hold.points[1])
         assertTrue(end.continues && !end.willContinue && end.points == listOf(pts.last()) && end.durMs == 300L)
         // slow speed: 1600 px at 0.45 px/ms ≈ 3556 ms
         assertEquals(3556.0, move.durMs.toDouble(), 2.0)
+        assertEquals(pts[0], GesturePlan.creepFrom(pts[0], pts[0]))
         // each continued phase starts where the previous ended (continueStroke requirement)
         assertEquals(hold.points.last(), move.points.first()); assertEquals(move.points.last(), end.points.first())
     }

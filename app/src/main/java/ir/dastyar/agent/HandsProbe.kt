@@ -73,13 +73,16 @@ class HandsProbeActivity : Activity() {
         val d = resources.displayMetrics.density
         pps = 60 * d   // 60 dp of strip per second, like a zoomed-out editor timeline
         val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.WHITE) }
-        clock = TextView(this).apply { text = "00:00.0 / 00:20.0"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.BLACK) }
+        clock = TextView(this).apply { text = "00:00.00 / 00:20.00"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.BLACK) }
         strip = object : HorizontalScrollView(this) {
             override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); clock.text = clockText(l / pps) }
         }.apply {
             contentDescription = "probe-strip"; isHorizontalScrollBarEnabled = false
             val w = resources.displayMetrics.widthPixels
-            addView(View(this@HandsProbeActivity).apply { setBackgroundColor(Color.rgb(40, 160, 200)) }, ViewGroup.LayoutParams((20 * pps).toInt() + w, (90 * d).toInt()))
+            // a plain View measured with UNSPECIFIED width takes its minimum width, not LayoutParams (run 51455229365: the strip had nothing
+            // to scroll, the clock stayed 00:00 and set_value said honestly «did not move»)
+            addView(View(this@HandsProbeActivity).apply { setBackgroundColor(Color.rgb(40, 160, 200)); minimumWidth = (20 * pps).toInt() + w },
+                ViewGroup.LayoutParams((20 * pps).toInt() + w, (90 * d).toInt()))
         }
         seek = SeekBar(this).apply { max = 100; progress = 10; contentDescription = "probe-seek" }
         edit = EditText(this).apply { hint = "probe-edit"; contentDescription = "probe-edit" }
@@ -96,7 +99,8 @@ class HandsProbeActivity : Activity() {
 
     private fun clockText(t: Float): String {
         val s = t.coerceAtLeast(0f)
-        return String.format(java.util.Locale.US, "%02d:%04.1f / 00:20.0", (s / 60).toInt(), s % 60)
+        // two decimals: the check compares the real scroll position with ±0.06 s, so the clock must not round to 0.1 s
+        return String.format(java.util.Locale.US, "%02d:%05.2f / 00:20.00", (s / 60).toInt(), s % 60)
     }
 
     override fun onResume() {
@@ -173,6 +177,7 @@ class HandsProbeActivity : Activity() {
         log("set_value-seekbar-25", seek.progress == 25, "progress=${seek.progress} «$res»")
 
         strip.scrollTo((3 * pps).toInt(), 0); delay(400)
+        Log.i(HandsProbe.TAG, "HANDS_CHECK timeline-setup scrollX=${strip.scrollX} child=${strip.getChildAt(0).width} clock=«${clock.text}»")
         val stripIdx = idx(svc, "probe-strip")
         val t0 = System.currentTimeMillis()
         res = exec(svc, "set_value", JSONObject().put("index", stripIdx).put("target", "0:12.5").put("kind", "timeline"))
