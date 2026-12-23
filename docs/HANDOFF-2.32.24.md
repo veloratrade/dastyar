@@ -138,3 +138,29 @@ text on screen, to keep other voices/ambient sound out of the subtitle and the u
   leak, AEC barge-in by the owner — NOT_EXERCISED (no screenshot request, no leak seen, no owner barge-in; ERLE −2.4…7.9 dB).
 - Not device-tested: §126–§130.
 
+
+## 15. 2.32.40 (vc130) — automatic problem reports (§131–§133)
+Owner spec 2026-12-24 (`docs/crash-reports.md`): every problem, with no user action, becomes a file in the private repo
+`veloratrade/hamzad-reports` at `reports/dastyar/<crash|anr|native|killed|nonfatal>/<sig>/<UTC>_<device8>/report.md` (Contents API PUT,
+409 retried). Owner decision: no speech/message text in any report.
+- `21206af` code: `ProblemReport.kt` (pure: `ReportText` redaction/signature/path/skin/body, `ExitFilter`, `ReportCaps`, `ReportSummary`,
+  `PendingReport`), `ReportUpload.kt` (Contents API), `Reporter.kt` (facade, no Android types), `ProblemReporter.kt` (crash file in every
+  process from DastyarApp's handler next to `CrashLog` — integrated, not a second handler; exit reasons API 30+; WorkManager
+  `androidx.work:work-runtime-ktx:2.9.1`, CONNECTED + exponential backoff). Report points: STT ×3, turn capture, mic silenced, wake capture,
+  wake model, model chain BUSY, GoalGate DOWNGRADE, download verify ×2, open_app/startActivity, CAM++ load/download, Vosk download,
+  `recordRecovered`. Token: `BuildConfig.REPORTS_TOKEN` ← secret `DASTYAR_REPORTS_TOKEN` (owner created it 2026-12-24 00:21 Tehran), build job
+  env only for non-PR runs of `feat/execution-core`; CI logs «crash reports: on/off (no token)». Off on emulators unless setprop (CI e2e).
+- CI: release job `ci/reports/selftest.sh` (continue-on-error); API 34 emulator `ci/reports/app_e2e.sh` after all checks (never changes RC).
+- Tests: `ProblemReportTest` (17 table tests), `ReportUploadTest` (local socket HTTP server: base64 PUT, 409 retry delays, sha read–change–write).
+  Local: 1198 unit tests ✅, icu_regex_check 419 + 222 ✅. No assertion, rule A, api30_gate, wake_fixture or §108 change; open owner decisions untouched.
+- Run 51438520436 (21206af): build + unit ✅ («crash reports: on»), screens ✅, wake_fixture ✅, API 30 ✅ (37 PASS, no SKIP), API 34 ✅ (35 PASS,
+  rule A SKIP: مداحی lock ON 213 inserts, §109 — both PASS on API 30, api30_gate ✅), API 35 ✅ (audio SKIP, owner rule 2.32.21), release ✅.
+  Release self-test PASS (write 201, read back, update with sha 200, delete 200, 404 after). API 34 app e2e PASS: the APP wrote
+  `reports/dastyar/nonfatal/d1b7bfbc47cf/2026-12-23T220632Z_1d26c5c2/report.md` through its own WorkManager PUT 1 s after start (hamzad-reports
+  commit 84210cc «report nonfatal d1b7bfbc47cf»), fields + no Persian text checked, then deleted (5ff3972). hamzad-reports has no files left.
+- APK: `Velora-2.32.40.apk` from run 51438520436 (commit 21206af13508894d415dba8b42ffdd1555324625), ir.dastyar.agent 2.32.40 / 130, signer
+  CN=Dastyar cert SHA-256 6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (CI apksigner + local v2 block), APK SHA-256
+  69953be972b140d72747b1ce9dc7cc23b509f8dcdefc947ccef5f7620eada816, 61 590 104 bytes. Not device-tested; no tag/release/PR.
+- Not proven yet (phone): a real crash / ANR / native crash / kill report from a phone, exit reasons on Samsung/Xiaomi, WorkManager delivery
+  under «بهینه» battery mode and Doze, skin strings on a real device, the log section (empty on the e2e: the app had just started).
+- Next rule number §134 (§131 report text, §132 exit filter, §133 caps; §125 still reserved).

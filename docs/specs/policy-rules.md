@@ -1061,3 +1061,52 @@ Dominant causes: (1) failed models in the chain (§130 addresses repeats); (2) p
 gestures; (3) greeting playback blocking listening (serial plan; changing it touches the open «beep/live text after name» decisions); (4)
 ≈ 0.4–1.2 s of local work between STT and routing (live-final wait §95 400 ms, first-turn voice checks). Changed in 2.32.39: (1) §130; and the owner-lock engine diagnostic line (134 ms on the phone) is built off the wake→greeting path (commit 3433529). (2)–(4) are measured, not changed.
 
+
+## 131. Automatic problem reports: what leaves the phone — `ReportText` (`ProblemReport.kt`), `Reporter`, `ProblemReporter`
+2.32.40 (vc130). Owner spec 2026-12-24 («گزارش خودکار مشکلات»; no user action). Every problem is written, with no button, as a file into the
+private repo `veloratrade/hamzad-reports` (GitHub Contents API, `PUT /repos/veloratrade/hamzad-reports/contents/<path>`, base64, short commit
+message; a 409 is retried with 1.5 / 3 / 4.5 s delay) at `reports/dastyar/<type>/<sig>/<UTC yyyy-MM-ddTHHmmssZ>_<device8>/report.md`.
+- Types: `crash` (uncaught, every process: DastyarApp's handler calls `ProblemReporter.onCrash` next to `CrashLog`), `anr` / `native` / `killed`
+  (§132), `nonfatal` (`Reporter.nonFatal(tag, throwable)` / `Reporter.problem(tag, what)` at: STT error ×3, turn capture failure, mic silenced,
+  wake capture error, wake model load, model chain exhausted (`allOutError` BUSY), GoalGate DOWNGRADE, download verify failure (browser +
+  manager), open_app / startActivity failure, CAM++ model load and download, Vosk model download, every `recordRecovered` coroutine error).
+- Signature: 12 hex of SHA-256(root-cause exception type + top 5 frames, no line numbers, no message, lambda/synthetic numbers removed); a
+  `Reporter.problem` adds its tag to the type. ANR: «ANR» + the main thread's frames of the system trace; native: signal + «library function»
+  frames of the tombstone (API 31+ tombstones are protobuf: only printable runs); killed: reason + importance class.
+- Device id: a random UUID made once (prefs `velora_reports`), first 8 hex in the path — never IMEI / Android ID.
+- Content ONLY: type, local time with zone + UTC, process name, maker/model, Android version + SDK + skin (One UI, MIUI, HyperOS, ColorOS,
+  realme UI, OxygenOS, HiOS, XOS, EMUI, HarmonyOS, MagicOS, OriginOS…, «stock»), app version + versionCode, stack trace (ANR/native: also the
+  system trace), at most the last 200 lines of the app's own log (`AudioDiag` ring). ≤ 64 KB.
+- Redaction (one decision point `ReportText.redact`, BEFORE the local file is written): the text of the user's messages/speech (owner decision:
+  no speech text — «…» quotes, text-like key=value and JSON fields, quoted free text, every Persian/Arabic-script word), e-mails and account
+  names (@handles, Account{name=}), tokens/secrets (AIza…, github_pat_/gh*_, Bearer, sk-, JWT, key=/token=/password=…), URL paths and queries
+  (scheme+host kept), shared-storage file names, IPv4/IPv6, phone numbers (≥ 10 digits, separators allowed) and long digit runs (Latin ≥ 7,
+  Persian/Arabic ≥ 4), long ids/hex. Stack frames, log times, ms values and dB lists stay.
+- Safety: at the crash only one small local file (`files/reports/pending/<type>-<sig>.md`, temp+rename, ThreadLocal re-entry guard, ≤ 20 files,
+  one per type+signature, a repeat raises its count); sending only by WorkManager (`CONNECTED`, exponential backoff from 1 min, unique work
+  KEEP) — no battery exemption. Token: `BuildConfig.REPORTS_TOKEN` from the Actions secret `DASTYAR_REPORTS_TOKEN`, release build of
+  push/dispatch on `feat/execution-core` only; empty (debug, PR, local) ⇒ off. Off on emulators unless `adb shell setprop debug.velora.reports 1`
+  (CI e2e only). 401/403/404 ⇒ the job stops and keeps the files (≤ 14 days) for a build with a working token.
+Tests: `ProblemReportTest` (signature, redaction, skin, path, body ≤ 64 KB, 200-line log, wiring), `ReportUploadTest` (local HTTP server).
+
+## 132. Which process exits are problems — `ExitFilter.decide`
+2.32.40 (vc130). API 30+: `ActivityManager.getHistoricalProcessExitReasons` at each main-process start, only entries newer than the last seen
+(prefs `exit_seen`; the first start of the reporter only records where it starts). Below API 30: skipped silently. One decision point:
+ANR ⇒ anr (+ `getTraceInputStream`), CRASH_NATIVE ⇒ native (+ tombstone), INITIALIZATION_FAILURE / EXCESSIVE_RESOURCE_USAGE ⇒ killed;
+SIGNALED / LOW_MEMORY / OTHER / UNKNOWN / DEPENDENCY_DIED / FREEZER ⇒ killed only at importance ≤ PERCEPTIBLE (foreground, foreground service,
+visible, perceptible) and not «remove task» / force stop; Java CRASH ⇒ none (the uncaught handler wrote it); USER_REQUESTED, USER_STOPPED,
+PACKAGE_UPDATED, PACKAGE_STATE_CHANGE, PERMISSION_CHANGE, EXIT_SELF and cached/empty/background kills ⇒ none. At most 10 per start.
+Tests: `ProblemReportTest.exitFilterTable`.
+
+## 133. Per-device report caps — `ReportCaps.admit` + `ReportSummary.merge`
+2.32.40 (vc130). So a crash loop cannot get the token blocked: per device each `<type>/<sig>` at most one file per hour and at most 30 files per
+UTC day; the rest (and a sent report's extra occurrences) is only counted and written into `reports/dastyar/<type>/<sig>/summary.md` (one row
+per UTC day and device; read–change–write with sha, 409/422 re-read and retry; at most one summary write per signature per hour, 30 per day).
+Tests: `ProblemReportTest.capsTable`, `capsCountSummaryAndRoundTrip`, `summaryMergeTable`, `ReportUploadTest.summaryReadChangeWriteWithShaAndConflict`.
+
+## CI problem-report checks (2.32.40 — not behaviour rules)
+- `ci/reports/selftest.sh` (release job, after the tested APK artifact, `continue-on-error`): PUT / GET / PUT-with-sha / DELETE of
+  `reports/dastyar/_ci-selftest/<ver>_<sha7>_<run>/report.md` with `DASTYAR_REPORTS_TOKEN`; error annotation + job summary on failure (403 names
+  the missing Contents write); no token ⇒ «skipped: no token».
+- `ci/reports/app_e2e.sh` (API 34 emulator, after every smoke check, never changes the job result): setprop on, one synthetic
+  `Reporter.problem("ci-selftest")`, waits for the app's own WorkManager PUT, checks the fields and that no Persian text is left, deletes it.

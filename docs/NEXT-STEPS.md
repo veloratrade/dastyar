@@ -1,4 +1,9 @@
-# Velora — next steps (handoff, 2026-12-23)
+# Velora — next steps (handoff, 2026-12-24)
+
+**Latest: 2.32.40 (vc130) on `feat/execution-core` — §131–§133 automatic problem reports** (`docs/crash-reports.md`, `docs/HANDOFF-2.32.24.md`
+§15). Run 51438520436 (21206af): API 30 ✅ 34 ✅ 35 ✅ + release ✅, CI self-test PASS and app e2e PASS on API 34 ⇒ tested APK Velora-2.32.40.
+Next rule number §134. Phone check: after a day of use look in veloratrade/hamzad-reports `reports/dastyar/`; to force one, the owner can
+kill the app from «Developer options» while it speaks (killed) — normal swipe-away/force-stop must NOT appear. Rotate DASTYAR_REPORTS_TOKEN per version.
 
 **Latest: 2.32.39 (vc129) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§14** (execution core §118–§120; Phase 2
 §121–§123; §124 STT main speaker; 2.32.39 phone fixes: §126 no own-music duck on the wake listener, §127 browser download found and verified,
