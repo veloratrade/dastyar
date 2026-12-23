@@ -901,7 +901,8 @@ verification method (open_url = INTENT_STARTED: its «[تأییدشده]» only 
 must equal the real declarations and handlers, so no tool is advertised as functional when it is not.
 `CapabilityRegistryTest`: declared tools (task + quick, incl. escalate) == registry; inputs == schema; every EXECUTOR entry has an
 `ActionExecutor.execute` branch and every branch is registered; RUNNER entries handled in AgentRunner; every declared tool is usable;
-permissions exist in `AndroidManifest.xml`; `download_file` is NOT_IMPLEMENTED (Phase 2).
+permissions exist in `AndroidManifest.xml`; a tool that does not exist is NOT_IMPLEMENTED. 2.32.35: `download_file`/`await_download` are
+IMPLEMENTED with `Verify.FILE_EXISTS` (§122).
 
 ## 120. The user's step setting counts for a task with an enforced goal — `StepBudget.of`
 2.32.33 (vc123). AgentRunner capped every task at MAX_TASK_STEPS 15 while the settings slider is 1–25 (default 25, label «۲۵ قدم»): above 15
@@ -909,3 +910,30 @@ the setting had no effect, and the download chain (≥ 9 model steps, 503 hedges
 §118 enforces (DOWNLOAD/PLAY/SEND/SAVE) gets the user's setting up to 25; every other task keeps the old ceiling 15 (no cost or latency
 change). A lower setting always wins. Loops stay bounded by the ceiling, TriedLog and the FinishGate/GoalGate one-retry-then-honest-end.
 Whether plain tasks should also honour > 15 is left to the owner. Tests: `Policy23229Test.stepBudget`.
+
+## 121. A file id survives a restart — `FileRef` / `FileRefStore`
+2.32.34 (vc124). File ids («f1») lived only in `FileActions.found` (process memory): after the service restarted «f1» meant nothing and a
+downloaded file could not be handed to anything. One persistent record per file the assistant touched (found, picked, downloaded):
+uri, display name, mime, size, source, created time, task id, verification (VERIFIED / PARTIALLY_VERIFIED / UNVERIFIED / PENDING / FAILED /
+BLOCKED), plus source URL, DownloadManager id and path for downloads. Stored in the same encrypted memory store (`MemoryStore.files`,
+key `mem_files`), cleared with the conversation. One decision point, `FileRefStore`: ids keep the «f<n>» form from a persisted counter and
+are never reused; the same URI/path is one record; a FOUND/PICKED row (a query result = UNVERIFIED) never downgrades a VERIFIED download;
+eviction keeps downloads. `FileActions.get` falls back to the persistent records; `share_file` remembers the file's name, not «f1».
+FileActions permission texts use `Identity.APP_NAME` (no hardcoded assistant name). Limitation: `pick_file` takes no persistable URI
+permission, so a picked URI may not open after a restart. Tests: `FileRefTest` (persistence across restart, lookup, duplicate table,
+eviction, damaged store, MemoryStore wiring).
+
+## 122. A download is a verified file, not an opened page — `download_file` / `await_download` (`DownloadFlow`)
+2.32.35 (vc125). Phone 2026-12-23: «دانلود کن» only opened a page. A real download through Android's DownloadManager into the public
+Download folder, then the file itself is checked by one decision point, `DownloadPolicy.verify`: it opens, size > 0 and equal to the size the
+server announced, not a web page (text/html by mime or first bytes), and on API 29+ its MediaStore row is no longer IS_PENDING. Only then
+the result starts with «[تأییدشده]» and the FileRef (§121) is VERIFIED — that result is GoalGate's (§118) evidence for DOWNLOAD (the old
+fresh find_file stays a fallback for a browser download). download_file waits ≤ 45 s, then IN_PROGRESS ⇒ `await_download` (≤ 120 s).
+Failure ⇒ honest «خطا: …» with the reason, partial file removed, FileRef FAILED. Same URL (same task, verified within 24 h, or still
+running) ⇒ the same FileRef, no second download. Copyright/source terms: only a URL that is itself a file; streaming-service pages
+(YouTube, Spotify, Aparat, …) and search pages are refused up front, no extraction around them. «دانلودش نکن» ⇒ refused before anything
+starts. WRITE_EXTERNAL_STORAGE only on API 26–28 (manifest maxSdkVersion=28). DOWNLOAD_RULE: download_file with a direct file URL; open_url
+only to find the link. 2.32.36 (vc126): model-facing texts wrote «[تأییدشده]ِ» — a kasra after «]» is an orphan mark for
+`PronunciationAuditTest` (run 51341343466); now «[تأییدشده] از …». Tests: `DownloadFlowTest` (success, 7 failure kinds, IS_PENDING,
+IN_PROGRESS → await, paused, duplicates, refusal, unsupported sources, names/types), `DownloadPortTest` (Robolectric ShadowDownloadManager).
+Not device-tested.

@@ -72,3 +72,14 @@ CI run 51325102015 (bd4bda4): build ✅, screens ✅, wake_fixture ✅, API 35 �
 loopback voice stopped her before the AEC delay lock; first time on API 30, passed on API 30 in 51201135662 and on API 34 here) plus the
 known §109 owner_bg text («لوت فان سورس رو به هم بریز…», owner decision). Not device-tested. Docs commit: this section, §118–§120 in
 `docs/specs/policy-rules.md`, `docs/NEXT-STEPS.md`, `skills/README.md`.
+
+## 12. 2.32.34–2.32.36 (vc124–vc126) — Phase 2 start, branch `feat/execution-core`
+- `a0e08cd` 2.32.34 vc124 §121 persistent FileRef (`FileRef.kt`, `FileActions`, `Memory.kt`, `FileRefTest`); FileActions name → `Identity.APP_NAME`.
+- `9e7b4f8` 2.32.35 vc125 §122 download_file + await_download (`DownloadFlow.kt`, `DownloadActions.kt`, manifest WRITE_EXTERNAL_STORAGE
+  maxSdk 28, `Tools`, GoalGate DOWNLOAD evidence, CapabilityRegistry, `DownloadFlowTest`, `DownloadPortTest`).
+- `a29825c` 2.32.36 vc126 §122 fix: CI run 51341343466 (9e7b4f8) failed at unit tests — 1151 tests, 1 failed:
+  `PronunciationAuditTest.everyHardCodedSpokenStringIsClean` (orphan kasra in «[تأییدشده]ِ» in `Policy23229.kt` ×2 and `Tools.kt` DOWNLOAD_RULE).
+  Root cause fixed in the text (no test weakened).
+- CI run 51339845384 (a0e08cd): unit tests passed (job reached the Build step); see NEXT-STEPS for the final emulator result.
+Not device-tested. Next: §123 play a downloaded FileRef by URI (`LocalPlayer.play(uris)`) with GoalGate PLAY evidence.
+
