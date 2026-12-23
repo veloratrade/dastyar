@@ -47,12 +47,19 @@ object OwnPlaybackListen {
     /** ۲.۳۲.۱۱ §24: ERLE زیر این (AEC چیزی کم نمی‌کند یا اضافه می‌کند) ⇒ نسبت خروجی/مرجع شاهد صدای کاربر نیست */
     const val MIN_ERLE_DB = 0.0
 
-    enum class Reason { NOT_OWN, LEARNING, VOICE, HOLD, RELEASE, IDLE, REARM, AEC_UNTRUSTED }
+    /** 2.32.28 §117: on the wake listener a duck that runs out its [DUCK_MS] was false (a real name ends the wake capture); after this many,
+     *  no more proactive ducks in that capture. Owner 2026-12-23: «own player's music goes up and down in a rhythm» — duck 4 s, full 1.5 s
+     *  (REARM), duck again on the music's own transients (same pattern as log 2.32.10 23:46:36–23:46:55). */
+    const val FALSE_LATCH = 2
+
+    enum class Reason { NOT_OWN, LEARNING, VOICE, HOLD, RELEASE, IDLE, REARM, AEC_UNTRUSTED, FALSE_LATCH }
     data class In(val ownPlaying: Boolean, val learned: Boolean, val hits: Int, val ducked: Boolean, val duckedForMs: Long,
                   /** ۲.۳۲.۱۱: از آخرین برگشت به بلندی کامل (Long.MAX_VALUE = هرگز) */
                   val sinceReleaseMs: Long = Long.MAX_VALUE,
                   /** ۲.۳۲.۱۱: ERLE همین ضبط (NaN = نامعلوم) */
-                  val erleDb: Double = Double.NaN)
+                  val erleDb: Double = Double.NaN,
+                  /** 2.32.28 §117: ducks in this capture that ran out without the capture ending (wake listener only) */
+                  val falseDucks: Int = 0)
     data class Out(val gain: Double, val reason: Reason)
 
     /** تنها نقطه‌ی تصمیم. لاگ ۲.۳۲.۱۰ ۲۳:۴۶:۳۶–۲۳:۴۶:۵۵: آرام/کامل/آرام هر ~۴ ثانیه با ERLE≈−۲ dB (آرامِ پشت‌سرهم ۳ ms بعد از برگشت) */
@@ -60,6 +67,7 @@ object OwnPlaybackListen {
         !i.ownPlaying -> Out(1.0, Reason.NOT_OWN)
         i.ducked && i.duckedForMs < DUCK_MS -> Out(DUCK_GAIN, Reason.HOLD)
         i.ducked -> Out(1.0, Reason.RELEASE)
+        i.falseDucks >= FALSE_LATCH -> Out(1.0, Reason.FALSE_LATCH)
         !i.learned -> Out(1.0, Reason.LEARNING)
         i.sinceReleaseMs < REARM_MS -> Out(1.0, Reason.REARM)
         i.hits >= TRIGGER_BLOCKS && !i.erleDb.isNaN() && i.erleDb < MIN_ERLE_DB -> Out(1.0, Reason.AEC_UNTRUSTED)
@@ -133,7 +141,8 @@ object OwnPlaybackListen {
     }
 
     /** وضعیت آرام/کامل یک ضبط (زمان با ساعت تزریقی) — [decide] را صدا می‌زند */
-    class Controller(private val clock: () -> Long = System::currentTimeMillis) {
+    class Controller(private val countsFalse: Boolean = false, private val clock: () -> Long = System::currentTimeMillis) {
+        var falseDucks = 0; private set
         val det = Detector()
         var ducked = false; private set
         private var duckedAt = 0L
@@ -144,7 +153,8 @@ object OwnPlaybackListen {
             val now = clock()
             det.feed(out, ref, ducked)
             val since = if (releasedAt == Long.MIN_VALUE) Long.MAX_VALUE else now - releasedAt
-            val o = decide(In(ownPlaying, det.learned, det.hits, ducked, if (ducked) now - duckedAt else 0L, since, erleDb))
+            val o = decide(In(ownPlaying, det.learned, det.hits, ducked, if (ducked) now - duckedAt else 0L, since, erleDb, falseDucks))
+            if (o.reason == Reason.RELEASE && countsFalse) falseDucks++
             lastReason = o.reason
             val want = o.gain < 1.0
             if (want == ducked) return null

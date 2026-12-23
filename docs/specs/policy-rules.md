@@ -870,3 +870,12 @@ open_url + finish «صفحه باز شد» (the quick prompt listed open_url as 
 opening an app/link/search is a step; ask only what only the user knows; multi-step on the quick route ⇒ escalate. Download recipe: search
 «name + دانلود» → open a result → scroll to the Download/mp3 link → tap → confirm the browser's download → wait + find_file in Download →
 play it / say where it is; «دانلود شد» only with the file seen. Not unit-testable (model behaviour); judged on the phone.
+
+## 117. Two false ducks on the wake listener latch proactive ducking off — `OwnPlaybackListen.decide` (`falseDucks`, `FALSE_LATCH` 2)
+2.32.28 (vc118). Owner 2026-12-23: «music from Velora's own player goes up and down in a rhythm». §12/§24 duck the own music −15 dB for
+4 s when the AEC output rises 6 dB over its baseline; on the wake listener a real name ends the capture, so a duck that runs out its 4 s was
+false (the music's own transients) — then 1.5 s full, duck again: the pumping (same pattern as log 2.32.10 23:46:36–23:46:55). Rule: in a
+wake capture, after 2 ducks that ran out, no more proactive ducks in that capture (the name still wakes; the wake pauses the music anyway).
+Turn captures are not counted (a long command legitimately outlasts a duck). Log: «own music: no more proactive ducks in this capture (§117 …)».
+Hypothesis to confirm on the phone: the pumping is these ducks (look for «own music ducked −15dB / back to full» pairs every ~5.5 s).
+Tests: `Policy23228Test.table`.

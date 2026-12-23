@@ -49,7 +49,10 @@ Fixed (§114): screenshot no-model rule missed «بگیر.» (punctuation). Not 
 
 ## 8. 2.32.27 (vc117) — §116 goal rule (owner requirement, see policy-rules §116). Phone check: «آهنگ X رو دانلود کن» end-to-end.
 
-## 9. Open
+## 9. 2.32.28 (vc118) — §117 false-duck latch on the wake listener (owner: own player's music pumps up and down). Phone check: play a song
+from Velora's player for 1 min without speaking; volume must stay level; the diag shows at most 2 «ducked» lines then the §117 line.
+
+## 10. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
