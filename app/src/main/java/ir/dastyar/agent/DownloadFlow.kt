@@ -292,7 +292,7 @@ class DownloadFlow(
     private fun browserFinish(c: BrowserDownload.Cand, size: Long, taskId: Long): String {
         val mime = DownloadPolicy.mimeFor(c.name, c.mime)
         val check = DownloadPolicy.verify(size, mime, 0L, c.name, port.htmlAt(c.uri))
-        if (check.verification != FileRef.Verification.VERIFIED) return DownloadPolicy.failedText(check.why)
+        if (check.verification != FileRef.Verification.VERIFIED) { Reporter.problem("download.verify", "browser ${check.why}"); return DownloadPolicy.failedText(check.why) }
         val ref = store.add(c.name, c.uri, mime, size, FileRef.Source.DOWNLOAD, taskId, FileRef.Verification.VERIFIED,
             sourceUrl = "browser", path = c.path, folder = "Download", createdAt = clock())
         return DownloadPolicy.okText(ref, reused = false)
@@ -323,7 +323,7 @@ class DownloadFlow(
         val name = s.path?.substringAfterLast('/')?.takeIf { it.isNotBlank() } ?: ref.displayName
         val mime = DownloadPolicy.mimeFor(name, s.mime ?: row.mediaType)
         val check = DownloadPolicy.verify(s.size, mime, row.total, name, s.looksHtml)
-        if (check.verification != FileRef.Verification.VERIFIED) return fail(ref, check.why, remove = true)
+        if (check.verification != FileRef.Verification.VERIFIED) { Reporter.problem("download.verify", "manager ${check.why}"); return fail(ref, check.why, remove = true) }
         val done = store.update(ref.id) {
             it.copy(uri = s.uri, displayName = name, mime = mime, size = s.size, path = s.path, folder = "Download", taskId = taskId,
                 verification = FileRef.Verification.VERIFIED, createdAt = clock(), why = "")

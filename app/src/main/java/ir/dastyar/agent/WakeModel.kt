@@ -65,6 +65,9 @@ object WakeModel {
             val dest = File(base, n)
             dest.deleteRecursively()
             if (!unpacked.renameTo(dest)) { unpacked.copyRecursively(dest, overwrite = true) }
+        } catch (e: Throwable) {
+            if (e !is kotlinx.coroutines.CancellationException) Reporter.nonFatal("download.wake_model", e)
+            throw e
         } finally {
             tmp.delete()
             stage.deleteRecursively()

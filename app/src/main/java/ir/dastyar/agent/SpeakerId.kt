@@ -65,7 +65,7 @@ object SherpaSpeaker {
         return try {
             com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor(config = com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig(
                 model = file(ctx).absolutePath, numThreads = 2, debug = false, provider = "cpu")).also { ex = it }
-        } catch (t: Throwable) { AudioDiag.log("security", "CAM++ model failed to load: ${t.javaClass.simpleName} ${t.message?.take(80) ?: ""}"); null }
+        } catch (t: Throwable) { AudioDiag.log("security", "CAM++ model failed to load: ${t.javaClass.simpleName} ${t.message?.take(80) ?: ""}"); Reporter.nonFatal("voice.model", t); null }
     }
 
     /** ۲.۳۲.۲: مدل را از پیش بار کن (اولین سنجش لحظه‌ی بیدارباش در ۲.۳۲.۱ ۱٫۴ ثانیه طول کشید) */
@@ -141,6 +141,9 @@ object SherpaSpeaker {
             dest.delete()
             if (!tmp.renameTo(dest)) { tmp.copyTo(dest, overwrite = true) }
             AudioDiag.log("security", "CAM++ speaker model downloaded and verified (${BYTES / 1_000_000} MB)")
+        } catch (e: Throwable) {
+            if (e !is kotlinx.coroutines.CancellationException) Reporter.nonFatal("download.voice_model", e)
+            throw e
         } finally { try { tmp.delete() } catch (_: Throwable) {} }
     }
 }

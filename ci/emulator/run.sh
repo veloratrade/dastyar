@@ -23,6 +23,8 @@ python3 ci/emulator/smoke.py --api "$API" --apk "$APK" --old-apk "$OLD" --adbkey
   --native-apk "$NATIVE" --out "$OUT" --clips ci/emulator/clips --expect-version "$VER" --wake-fixture wake-fixture
 RC=$?
 bash ci/emulator/guest_audio.sh post "$OUT"
+# 2.32.40 §131: the app's own problem-report path end to end (one emulator, after every check; never changes RC)
+if [ "$API" = 34 ]; then bash ci/reports/app_e2e.sh "$OUT" "$VER" || true; fi
 # 2.32.18: an emulator that dies leaves no guest log (run 50834188818 API 34) → keep the host side: OOM killer, emulator crash reports
 {
   echo "smoke exit code: $RC"; free -m; echo

@@ -546,7 +546,7 @@ class ActionExecutor(private val service: AgentService) {
 
     private fun start(i: Intent): Boolean = try {
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK); service.startActivity(i); true
-    } catch (_: Exception) { false }
+    } catch (e: Exception) { Reporter.nonFatal("screen.start", e); false }
 
     /** آلارم/تایمر با Intent برنامه‌ی ساعت (EXTRA_SKIP_UI: بدون باز ماندن صفحه‌ی ساعت) */
     private fun setAlarm(a: org.json.JSONObject): String {
@@ -661,7 +661,7 @@ class ActionExecutor(private val service: AgentService) {
         val launch = apps.launchIntent(pkg) ?: return "خطا: اپ «$label» قابل اجرا نیست."
         launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
         for (attempt in 0..1) {
-            try { service.startActivity(launch) } catch (e: Exception) { return "خطا: اپ «$label» باز نشد (${e.message})." }
+            try { service.startActivity(launch) } catch (e: Exception) { Reporter.nonFatal("screen.open_app", e); return "خطا: اپ «$label» باز نشد (${e.message})." }
             if (service.waitForForeground(pkg, 3500)) return "${FinishGate.VERIFIED} اپ «$label» باز شد."
         }
         val fg = service.foregroundPackage() ?: "نامشخص"

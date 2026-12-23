@@ -166,7 +166,9 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
             ModelQuota.AllOut.DAY -> GeminiException(prefix + ModelQuota.TODAY_TEXT, quotaToday = true)
             ModelQuota.AllOut.MINUTE -> GeminiException(prefix + ModelQuota.MINUTE_TEXT)
             // ۲.۳۲.۱۴ §49: همه از کار افتاده (5xx/بی‌پاسخی) ⇒ یک جمله‌ی کوتاه و صادق، نه متن خطای فنی
-            ModelQuota.AllOut.BUSY -> if (last == null || last.message.orEmpty().startsWith("خطای 5")) GeminiException(prefix + ModelRace.DOWN_SHOWN) else last
+            ModelQuota.AllOut.BUSY -> (if (last == null || last.message.orEmpty().startsWith("خطای 5")) GeminiException(prefix + ModelRace.DOWN_SHOWN) else last)
+                // 2.32.40 §131: every model of the chain failed (5xx / no answer) — a non-fatal report (stack of this call, cause = last error)
+                .also { Reporter.nonFatal("model.chain", it) }
         }
 
     /** چرا هر مدل کنار رفته (برای گزارش صدا؛ فقط در حافظه) */

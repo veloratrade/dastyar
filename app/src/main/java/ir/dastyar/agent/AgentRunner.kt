@@ -1374,6 +1374,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
         val d = GoalGate.decide(taskGoals, ev, claimed, goalRejects)
         if (d.verdict != FinishGate.Verdict.ACCEPT) AudioDiag.log("turn", "goal gate (§118): required=${taskGoals.required.joinToString("+") { it.name }} unmet=${d.unmet.joinToString("+") { it.name }} → ${d.verdict}")
+        if (d.verdict == FinishGate.Verdict.DOWNGRADE) Reporter.problem("goalgate", "unmet ${d.unmet.joinToString("+") { it.name }}")
         return d to ev
     }
 

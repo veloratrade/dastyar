@@ -15,6 +15,8 @@ class DastyarApp : Application() {
         app = this
         // ۲.۳۰.۲: ثبت خطا اولین کار است (قبلاً بعد از CallMonitor و زمان‌بندی نصب می‌شد؛ کرش در همان‌ها ثبت نمی‌شد)
         installCrashHandler()
+        // ۲.۳۲.۴۰ §131: گزارش خودکار مشکلات (فقط بیلد ریلیز با توکن؛ در هر پردازش؛ ارسال بعداً با WorkManager)
+        try { ProblemReporter.install(this) } catch (_: Throwable) {}
         // آگاهی از تماس: هر جا میکروفون لازم شد، از قبل بداند تماسی در جریان است یا نه
         try { CallMonitor.start(this) } catch (_: Throwable) {}
         // نسخه‌ی تازه: مدل‌هایی که نسخه‌ی قبل کنار گذاشته بود دوباره امتحان می‌شوند
@@ -34,6 +36,8 @@ class DastyarApp : Application() {
                 val now = System.currentTimeMillis()
                 CrashLog.record(filesDir, now, true, CrashLog.format(now, true, "thread ${t.name}", version(), device(), android.util.Log.getStackTraceString(e)))
             } catch (_: Throwable) {}
+            // ۲.۳۲.۴۰ §131: همان کرش یک فایل محلی کوچک و پاک‌شده برای گزارش خودکار (بی شبکه؛ ارسال در اجرای بعدی)
+            try { ProblemReporter.onCrash(t, e) } catch (_: Throwable) {}
             prev?.uncaughtException(t, e)
         }
     }
@@ -48,6 +52,7 @@ class DastyarApp : Application() {
             val now = System.currentTimeMillis()
             CrashLog.record(filesDir, now, false, CrashLog.format(now, false, where, version(), device(), android.util.Log.getStackTraceString(e)))
         } catch (_: Throwable) {}
+        Reporter.nonFatal("recovered", e)
     }
 
     fun lastCrash(): String? = CrashLog.list(filesDir).takeIf { it.isNotEmpty() }?.let { CrashLog.report(it) }

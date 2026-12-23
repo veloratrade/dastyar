@@ -176,6 +176,7 @@ class WakeWordService : Service() {
                     resumeListening()
                 }
             } catch (e: Throwable) {
+                Reporter.nonFatal("wake.model", e)
                 main.post { loading = false; notifyText("مدل بیدارباش بارگذاری نشد؛ از تنظیمات دوباره فعال کنید."); stopEverything() }
             }
         }
@@ -596,6 +597,7 @@ class WakeWordService : Service() {
             } catch (e: Throwable) {
                 wlog("wake: capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""} → retry in 4s")
                 AudioDiag.log("wake", "capture error ${e.javaClass.simpleName} ${e.message?.take(60) ?: ""}")
+                Reporter.nonFatal("audio.wake", e)
                 if (loopRun) main.post { listening = false; main.postDelayed({ resumeListening() }, 4000) }
             } finally {
                 try { mic?.release() } catch (_: Throwable) {}

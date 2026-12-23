@@ -19,8 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       ver: ${{ steps.ver.outputs.ver }}
+    # 2.32.40 §131: automatic problem reports — the fine-grained token (Contents RW on veloratrade/hamzad-reports only) goes into the
+    # release build (BuildConfig.REPORTS_TOKEN) only for push / manual runs of feat/execution-core, never for PRs; empty ⇒ reporting off.
+    env:
+      DASTYAR_REPORTS_TOKEN: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/feat/execution-core') && secrets.DASTYAR_REPORTS_TOKEN || '' }}
     steps:
       - uses: actions/checkout@v5
+
+      - name: Problem reports switch
+        run: |
+          if [ -n "$DASTYAR_REPORTS_TOKEN" ]; then echo "crash reports: on (token from DASTYAR_REPORTS_TOKEN, release build only)"
+          else echo "crash reports: off (no token)"; fi
 
       - uses: actions/setup-java@v5
         with:
@@ -231,6 +240,8 @@ jobs:
           EMU_GRPC_PORT: "8554"
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
           EMU_CORES: ${{ matrix.cores }}
+          # 2.32.40 §131: only ci/reports/app_e2e.sh (API 34, after every check) uses it to find and delete the app's test report
+          DASTYAR_REPORTS_TOKEN: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/feat/execution-core') && secrets.DASTYAR_REPORTS_TOKEN || '' }}
         with:
           api-level: ${{ matrix.api }}
           arch: x86_64
@@ -269,7 +280,9 @@ jobs:
       - uses: actions/checkout@v5
         with:
           path: src
-          sparse-checkout: ci/emulator
+          sparse-checkout: |
+            ci/emulator
+            ci/reports
       - uses: actions/download-artifact@v7
         with:
           pattern: emulator-api*
@@ -291,6 +304,14 @@ jobs:
             apksigner.txt
             emulator-passed.txt
           retention-days: 14
+
+      # 2.32.40 §131: write + read + update + delete one file under reports/dastyar/_ci-selftest/ with the same token the APK carries.
+      # Loud on failure (error annotation + job summary) but never holds the APK back; without the token: «skipped: no token».
+      - name: Problem-report self-test (hamzad-reports)
+        continue-on-error: true
+        env:
+          DASTYAR_REPORTS_TOKEN: ${{ (github.event_name != 'pull_request' && github.ref == 'refs/heads/feat/execution-core') && secrets.DASTYAR_REPORTS_TOKEN || '' }}
+        run: bash src/ci/reports/selftest.sh "${{ needs.build.outputs.ver }}" "$GITHUB_SHA"
 
       # انتشار فقط از main/master (push یا اجرای دستی روی همان شاخه)؛ PR و شاخه‌های دیگر هرگز نسخه/تگ منتشر نمی‌کنند
       - name: Publish release

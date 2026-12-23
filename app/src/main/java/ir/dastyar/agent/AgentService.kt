@@ -623,12 +623,13 @@ class AgentService : AccessibilityService() {
                         else {
                             // میکروفون را اپ دیگری گرفته/اندروید بی‌صدا کرده: گفته و نوشته شود، نه فقط بسته شدن بی‌دلیل
                             sayFallback("میکروفون در پس‌زمینه بی‌صدا شده؛ از دکمه‌ها استفاده کن یا دوباره صدام کن.", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE)
+                            Reporter.nonFatal("audio.mic_silenced", e)
                             micFailed = true; null
                         }
                     } catch (e: Exception) {
                         // میکروفون را تماس تلفنی گرفته: گفت‌وگو بی‌سروصدا تمام شود (این خطا نیست)
                         if (inPhoneCall()) { quietEnd = true; null }
-                        else { sayFallback("${TurnFallback.MIC}\n(${e.message})", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE); micFailed = true; null }
+                        else { Reporter.nonFatal("audio.capture", e); sayFallback("${TurnFallback.MIC}\n(${e.message})", TurnFallback.MIC_SPOKEN, TurnFallback.Drop.MIC_UNAVAILABLE); micFailed = true; null }
                     }
                     val afterGreeting = greetListen
                     greetListen = false
@@ -888,6 +889,7 @@ class AgentService : AccessibilityService() {
                     speaker.log("latency: stt ${System.currentTimeMillis() - tStt}ms (${heard.pcm.size / 32}ms audio) path=${stt.path}${if (sttError != null) " error" else ""}")
                     if (queuedText == null) StageTiming.app.sttDone()?.let { speaker.log(it) }
                     AudioDiag.stt(stt.path, rawText.length, heard.pcm.size / 32L, sttError?.message, rawText)
+                    sttError?.let { Reporter.nonFatal("stt", it) }
                     // ۲.۳۲.۲۰ §103 (SttScriptFirst): قانون خط (لاتینِ غیربرند در رونویسی ابری ⇒ متن فارسیِ Vosk/روی گوشی، یا یک بار دوباره) پیش از
                     // §102 اجرا می‌شود؛ §102 متنِ اصلاح‌شده را می‌سنجد. اجرای 50910691295 API 30: «Velora, touch and go» با Vosk «ساعت چنده» → §102 اول
                     // اجرا شد، نظر دوم «ولورا، صبح‌بخیر.» → «سه متن مختلف» → دستور گم شد؛ قانون خطِ ۲.۲۵.۱ هرگز نوبت نگرفت.
@@ -2240,6 +2242,7 @@ class AgentService : AccessibilityService() {
                 }
                 val stt = answerText(r.pcm)
                 AudioDiag.stt(stt.path, stt.text.length, r.pcm.size / 32L, stt.error?.message, stt.text)
+                stt.error?.let { Reporter.nonFatal("stt.confirm", it) }
                 val t = stt.text
                 if (t.isBlank()) { attempt++; continue }
                 runOnMain { setVoice("thinking", t) }
@@ -2313,6 +2316,7 @@ class AgentService : AccessibilityService() {
             pcmOut?.invoke(rr.pcm)
             val stt = answerText(rr.pcm)
             AudioDiag.stt(stt.path, stt.text.length, rr.pcm.size / 32L, stt.error?.message, stt.text)
+            stt.error?.let { Reporter.nonFatal("stt.ask", it) }
             speaker.log("ask: answer ${stt.text.length} chars")
             if (stt.alt.isNotBlank()) altOut?.invoke(stt.alt)
             return stt.text.trim().ifBlank { null }
