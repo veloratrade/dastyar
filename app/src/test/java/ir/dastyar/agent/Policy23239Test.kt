@@ -161,7 +161,6 @@ class Policy23239Test {
     private fun m(end: Long, score: Double, seg: OwnerTrack.Seg, db: Double) = OwnerTrack.Mark(end, score, seg, 32768.0 * Math.pow(10.0, db / 20.0))
 
     @Test fun liveOwnerGateTable() {
-        val S = LiveOwnerGate.Show
         val owner = m(3000, 0.54, OwnerTrack.Seg.OWNER, -23.0)
         val otherQuiet = m(9500, 0.12, OwnerTrack.Seg.ABSENT, -35.0)
         val otherLoud = m(7500, 0.03, OwnerTrack.Seg.ABSENT, -20.0)
@@ -169,15 +168,15 @@ class Policy23239Test {
         val own = OwnerTrack.ownerLevel(listOf(owner))
         data class R(val why: String, val on: Boolean?, val cov: List<OwnerTrack.Mark>, val heard: Boolean, val want: LiveOwnerGate.Show)
         listOf(
-            R("track state unknown (capture not begun)", null, listOf(owner), true, S.HOLD),
-            R("lock off / own playback: as before", false, emptyList(), false, S.SHOW),
-            R("not scored yet", true, emptyList(), false, S.HOLD),
-            R("an owner window", true, listOf(otherQuiet, owner), true, S.SHOW),
-            R("nobody verified yet, unsure", true, listOf(unsure), false, S.HOLD),
-            R("nobody verified yet, a non-owner voice (TV, another person)", true, listOf(m(1500, 0.21, OwnerTrack.Seg.ABSENT, -34.0)), false, S.DROP),
-            R("owner heard, the voice after is quiet and not the owner (crow, TV in the next room)", true, listOf(otherQuiet), true, S.DROP),
-            R("owner heard, loud window (the owner mixed with others): kept like §109", true, listOf(otherLoud), true, S.SHOW),
-            R("owner heard, unsure at the owner's level", true, listOf(unsure), true, S.SHOW),
+            R("track state unknown (capture not begun)", null, listOf(owner), true, LiveOwnerGate.Show.HOLD),
+            R("lock off / own playback: as before", false, emptyList(), false, LiveOwnerGate.Show.SHOW),
+            R("not scored yet", true, emptyList(), false, LiveOwnerGate.Show.HOLD),
+            R("an owner window", true, listOf(otherQuiet, owner), true, LiveOwnerGate.Show.SHOW),
+            R("nobody verified yet, unsure", true, listOf(unsure), false, LiveOwnerGate.Show.HOLD),
+            R("nobody verified yet, a non-owner voice (TV, another person)", true, listOf(m(1500, 0.21, OwnerTrack.Seg.ABSENT, -34.0)), false, LiveOwnerGate.Show.DROP),
+            R("owner heard, the voice after is quiet and not the owner (crow, TV in the next room)", true, listOf(otherQuiet), true, LiveOwnerGate.Show.DROP),
+            R("owner heard, loud window (the owner mixed with others): kept like §109", true, listOf(otherLoud), true, LiveOwnerGate.Show.SHOW),
+            R("owner heard, unsure at the owner's level", true, listOf(unsure), true, LiveOwnerGate.Show.SHOW),
         ).forEach { r -> assertEquals(r.why, r.want, LiveOwnerGate.decide(r.on, r.cov, r.heard, own)) }
     }
 

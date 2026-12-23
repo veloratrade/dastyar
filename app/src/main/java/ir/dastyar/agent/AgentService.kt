@@ -441,7 +441,8 @@ class AgentService : AccessibilityService() {
         keepPendingOnce = false
         takeFocus()
         // ۲.۳۲.۱: موتور تشخیص صدا، مدل، نمایه و آستانه‌ها در «عیب‌یابی صدا» (یک خط در هر گفت‌وگو)
-        if (prefs.speakerVerify) try { speaker.log("owner-lock: ${security.engineLine()}") } catch (_: Throwable) {}
+        // 2.32.39 (latency): the diagnostic engine line is built off the wake path (phone log 21:03:05.924→06.058: 134 ms before the greeting)
+        if (prefs.speakerVerify) scope.launch(Dispatchers.IO) { try { speaker.log("owner-lock: ${security.engineLine()}") } catch (_: Throwable) {} }
         val health = try { security.profileHealth() } catch (_: Throwable) { ProfileHealth.Status.OK }
         if (fromWake) try {
             val pl = FastWake.plan(if (wakeFast) FastWake.Path.BARE_NOW else FastWake.Path.CAPTURE, speaker.anyQuickCached(WakeGreeting.ALL.map { it.spoken }), wakeNameOnly, wakeStrong, security.lockOn())
