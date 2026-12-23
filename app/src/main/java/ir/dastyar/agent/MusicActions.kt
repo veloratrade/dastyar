@@ -112,6 +112,30 @@ class MusicActions(private val service: AgentService) {
         return emptyList()
     }
 
+    /**
+     * 2.32.37 §123 play_file: this exact file by its own URI with the in-app player, verified by the first real audio buffer.
+     * Which file and whether it can be played is [FilePlay.check]'s decision; this only starts the player and waits.
+     */
+    suspend fun playFile(arg: String): String {
+        lastVerified = null
+        val store = try { DastyarApp.app.memory.files } catch (_: Throwable) { null }
+        val ref = FilePlay.resolve(arg, { store?.get(it) }, { store?.latestDownload(FileRef.Verification.VERIFIED) })
+        val v = FilePlay.check(ref, arg)
+        AudioDiag.log("player", "play_file(${arg.ifBlank { "latest download" }}) → ${ref?.id ?: "—"} ${ref?.mime ?: ""} ${ref?.verification ?: ""}: $v")
+        if (v != FilePlay.Verdict.OK || ref == null) { lastVerified = false; return FilePlay.refusal(v, ref, arg) }
+        val uri = try { Uri.parse(ref.uri) } catch (_: Exception) { null }
+        val started = uri != null && LocalPlayer.play(service, listOf(uri), listOf(ref.displayName.substringBeforeLast('.'))) &&
+            LocalPlayer.awaitStarted(OWN_START_TIMEOUT_MS)
+        if (!started) {
+            if (OwnPlayback.overridesNotPlaying(LocalPlayer.ownState(), LocalPlayer.sinceStartMs())) {
+                lastVerified = true; service.mediaStarted = true; return FilePlay.okText(ref)
+            }
+            lastVerified = false; return FilePlay.notStartedText(ref)
+        }
+        lastVerified = true; service.mediaStarted = true
+        return FilePlay.okText(ref)
+    }
+
     /** play_media */
     suspend fun play(query0: String, app: String, kind: String, request: String): String {
         lastVerified = null

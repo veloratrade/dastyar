@@ -201,6 +201,7 @@ object ActionAgreement {
                 else -> null
             }
             "play_media" -> setOf(TurnIntent.I.PLAY, TurnIntent.I.NEXT)
+            "play_file" -> setOf(TurnIntent.I.PLAY)   // 2.32.37 §123: «دانلودش کن ولی پخشش نکن» ⇒ not played
             "open_url" -> setOf(TurnIntent.I.OPEN)
             else -> null
         }
@@ -208,6 +209,7 @@ object ActionAgreement {
 
     private fun primary(tool: String, args: org.json.JSONObject?): TurnIntent.I? = when (tool) {
         "play_media" -> TurnIntent.I.PLAY
+        "play_file" -> TurnIntent.I.PLAY
         "open_url" -> TurnIntent.I.OPEN
         else -> supports(tool, args)?.firstOrNull()
     }

@@ -228,6 +228,7 @@ class ActionExecutor(private val service: AgentService) {
                 if (service.performGlobalAction(act)) "${FinishGate.VERIFIED} انجام شد (${a.optString("action")})." else "خطا: انجام نشد."
             }
             "open_app" -> openApp(a.optString("name"), a.optString("remember_as"))
+            "play_file" -> music.playFile(a.optString("file"))   // 2.32.37 §123
             "play_media" -> music.play(a.optString("query"), a.optString("app"), a.optString("kind", "music"), service.currentRequest)
             "media_control" -> music.control(a.optString("action"))
             "open_url" -> openUrl(a.optString("url"))

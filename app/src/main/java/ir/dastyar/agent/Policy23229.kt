@@ -9,7 +9,8 @@ package ir.dastyar.agent
  *
  *  - DOWNLOAD ⇒ a VERIFIED FileRef from download_file/await_download in this task (2.32.35 §122: the file exists, is complete and is
  *    not a web page), or — for a browser download — a file whose modification time is inside this task, seen by find_file.
- *  - PLAY     ⇒ playback verified (play_media «[تأییدشده]», or AudioManager says music is playing now). A download alone is not playback.
+ *  - PLAY     ⇒ playback verified (play_media / play_file «[تأییدشده]» — 2.32.37 §123 — or AudioManager says music is playing now).
+ *    A download alone is not playback.
  *  - SEND     ⇒ an action that can send (send_message, share_file, schedule_task, or a tap/typing in the messenger); the on-screen
  *    evidence of the send itself is still FinishGate's job.
  *  - SAVE     ⇒ an action that can save (remember, schedule_task, a tap/typing, a screenshot, a new file).
@@ -128,7 +129,7 @@ object GoalGate {
 
     fun satisfied(goal: Goal, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean = scheduled(ev) || when (goal) {
         Goal.DOWNLOAD -> ev.tools.any { (t, r) -> (t in downloadTools && r.startsWith(FinishGate.VERIFIED)) || (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
-        Goal.PLAY -> ev.playingNow == true || ev.tools.any { (t, r) -> (t == "play_media" || t == "media_control") && r.startsWith(FinishGate.VERIFIED) && r.contains("پخش") }
+        Goal.PLAY -> ev.playingNow == true || ev.tools.any { (t, r) -> (t == "play_media" || t == "media_control" || t == "play_file") && r.startsWith(FinishGate.VERIFIED) && r.contains("پخش") }
         Goal.SEND -> ev.tools.any { (t, r) -> t in sendTools && ok(r) }
         Goal.SAVE -> ev.tools.any { (t, r) -> (t in saveTools && ok(r)) || (t == "global_action" && r.startsWith(FinishGate.VERIFIED) && r.contains("اسکرین")) ||
             (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
@@ -165,7 +166,7 @@ object GoalGate {
         val sb = StringBuilder("finish پذیرفته نشد: کاربر «${goals.required.joinToString(" و ") { fa(it) }}» خواسته و هنوز شاهدِ «${unmet.joinToString(" و ") { fa(it) }}» در همین کار نیست. ")
         sb.append("باز کردن صفحه یا اپ فقط یک قدم است. ")
         if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک مستقیم فایل را پیدا کن و download_file بزن (IN_PROGRESS ⇒ await_download)؛ اگر فقط دکمه‌ی دانلود مرورگر هست، بزنش، تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن. فقط نتیجه‌ی [تأییدشده] از download_file یا فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
-        if (Goal.PLAY in unmet) sb.append("برای پخش: play_media با اسم دقیق همان فایل/آهنگ بزن تا پخش تأیید شود. ")
+        if (Goal.PLAY in unmet) sb.append("برای پخش: فایل دانلودشده یا پیداشده را با play_file و شناسه‌اش (مثل f7) پخش کن؛ آهنگ بی فایل را با play_media و اسم دقیقش. فقط نتیجه‌ی [تأییدشده] پخش حساب می‌شود. ")
         if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
         if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
         if (goals.negated.isNotEmpty()) sb.append("کاربر این‌ها را نخواسته، انجامشان نده: ${goals.negated.joinToString("، ") { fa(it) }}. ")

@@ -72,7 +72,7 @@ object CapabilityRegistry {
         Capability("play_media", "play a song/video by text query (local library first, then an online app)", setOf("query", "app", "kind"),
             permissions = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_EXTERNAL_STORAGE", "${P}FOREGROUND_SERVICE_MEDIA_PLAYBACK"),
             status = Status.PARTIALLY_IMPLEMENTED, verify = Verify.AUDIO_PLAYING,
-            limitations = "text query only (TITLE/ARTIST/DISPLAY_NAME), no file/URI input; video = YouTube search only, not verified until media_control(status)"),
+            limitations = "text query only (TITLE/ARTIST/DISPLAY_NAME) — an exact file goes through play_file (§123); video = YouTube search only, not verified until media_control(status)"),
         Capability("media_control", "play/pause/next/previous/stop/volume/mute/status", setOf("action"), verify = Verify.AUDIO_PLAYING,
             limitations = "other apps only through media keys / own session; pause/stop not verified"),
         Capability("camera", "open the camera in photo or video mode", setOf("mode"), verify = Verify.INTENT_STARTED,
@@ -96,6 +96,11 @@ object CapabilityRegistry {
                 "WRITE_EXTERNAL_STORAGE only on API 26–28; same URL reused (24 h / same task)"),
         Capability("await_download", "wait for a running download_file (≤ 120 s) and verify the file", setOf("file", "seconds"), verify = Verify.FILE_EXISTS,
             limitations = "only downloads started by download_file"),
+        // 2.32.37 §123: one exact file by its FileRef URI (not a text query); verified by the in-app player's first real audio buffer
+        Capability("play_file", "play one audio file by its FileRef id (download_file/find_file/pick_file) with the in-app player", setOf("file"),
+            permissions = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_EXTERNAL_STORAGE", "${P}FOREGROUND_SERVICE_MEDIA_PLAYBACK"), verify = Verify.AUDIO_PLAYING,
+            limitations = "audio only (video/image/document refused); empty id = newest VERIFIED download; a PENDING/FAILED download is not played; " +
+                "a picked URI may not open after a restart (§121); guests denied, locked phone needs unlock (default tiers)"),
         Capability("place_call", "call a contact or number", setOf("who", "choice", "sim"), permissions = setOf("${P}CALL_PHONE", "${P}READ_CONTACTS", "${P}READ_PHONE_STATE"),
             risk = Risk.SENSITIVE, verify = Verify.CALL_STATE, limitations = "never claims the other side answered"),
         Capability("smart_call", "AI call that talks to the other side for the user's goal", setOf("who", "goal", "choice", "sim"),

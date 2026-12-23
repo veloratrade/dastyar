@@ -28,8 +28,8 @@ android {
         applicationId = "ir.dastyar.agent"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE") ?: "126").toInt()
-        versionName = System.getenv("VERSION_NAME") ?: "2.32.36"
+        versionCode = (System.getenv("VERSION_CODE") ?: "127").toInt()
+        versionName = System.getenv("VERSION_NAME") ?: "2.32.37"
         // ۲.۳۲.۱۸: APK تحویلی فقط arm64-v8a/armeabi-v7a. VELORA_EXTRA_ABIS=x86_64 فقط در CI یک APK دوم برای شبیه‌ساز x86_64 می‌سازد
         // (همان کد/dex/منابع، فقط lib/x86_64 اضافه): Vosk و sherpa-onnx بازو زیر مترجم ARM→x86 شبیه‌ساز کرش می‌کنند
         // (SIGILL vosk-load، SIGSEGV sherpa-onnx-jni؛ اجراهای 50834188818، 50848120630، 50860978009). راهنما: docs/HANDOFF-2.32.18.md

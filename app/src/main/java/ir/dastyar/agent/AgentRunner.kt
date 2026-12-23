@@ -79,9 +79,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
     private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
-    /** tools after which the rest of the model's batch is not run (the next choice needs this result); 2.32.35 §122: + download_file, await_download */
+    /** tools after which the rest of the model's batch is not run (the next choice needs this result); 2.32.35 §122: + download_file, await_download; 2.32.37 §123: + play_file */
     private val batchEnders = setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "smart_call",
-        "send_message", "pick_file", "download_file", "await_download")
+        "send_message", "pick_file", "download_file", "await_download", "play_file")
     /** ابزارهای یک‌قدمی Intent: بعدشان finish هم‌نوبت مجاز است (نتیجه‌شان با resolve/بررسی خودِ ابزار تأیید می‌شود) */
     /** ۲.۳۲.۹ §8: درخواستی که کار فعلی (و سؤال در انتظارش) با آن شروع شد */
     @Volatile private var taskRequest: String = ""
