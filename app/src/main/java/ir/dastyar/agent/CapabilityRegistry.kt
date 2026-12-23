@@ -1,0 +1,134 @@
+package ir.dastyar.agent
+
+/**
+ * 2.32.32 — §119 CapabilityRegistry (docs/specs/policy-rules.md §119, test CapabilityRegistryTest).
+ *
+ * One honest record per model tool that exists today: what it does, its inputs (the schema keys in [Tools.declarations], without the
+ * cross-cutting `description`/`risk`), the Android permissions and special access it needs, its minimum SDK, its status, its risk, how
+ * its result is verified, and what it cannot do. Pure data — nothing reads it at run time yet (no behaviour change); the test keeps it
+ * equal to the declarations the model sees and to the handlers that run them, so no tool is advertised without an executor.
+ *
+ * Verification is stated as it really is: `open_url` returns «[تأییدشده]» but only proves the browser intent started ([Verify.INTENT_STARTED]),
+ * which is why GoalGate §118 never counts it as evidence for a download.
+ */
+object CapabilityRegistry {
+    enum class Status { IMPLEMENTED, PARTIALLY_IMPLEMENTED, NOT_IMPLEMENTED, BLOCKED_BY_ANDROID, REQUIRES_EXTERNAL_INTEGRATION, TEMPORARILY_UNAVAILABLE }
+    enum class Risk { NONE, LOW, SCREEN, SENSITIVE }
+    /** How the tool's own result is checked (not whether the user's goal is met — that is GoalGate). */
+    enum class Verify {
+        NONE,              // read-only / control / pause: nothing to verify
+        NEXT_SCREEN,       // the next step reads the screen again (ScreenDiff); success shows there
+        API_RESULT,        // the platform call returned success (performGlobalAction, setTorchMode)
+        FOREGROUND_APP,    // the target package came to the foreground
+        INTENT_STARTED,    // startActivity did not throw; the destination is not checked
+        AUDIO_PLAYING,     // AudioManager / own player says music is playing
+        CALL_STATE,        // CallMonitor saw the dialing state
+        REGISTERED,        // stored in the task database + AlarmManager, read back
+        QUERY_RESULT,      // MediaStore / file walk returned these rows
+        USER_SELECTION,    // the user picked it in a system picker
+        SCREEN_EVIDENCE,   // FinishGate needs on-screen evidence (sent message, saved label)
+        STORED,            // written to the encrypted memory store
+    }
+    /** Who runs the tool: ActionExecutor.execute, or AgentRunner itself (control tools). */
+    enum class Handler { EXECUTOR, RUNNER }
+
+    data class Capability(
+        val name: String,
+        val description: String,
+        val inputs: Set<String>,
+        val permissions: Set<String> = emptySet(),
+        val specialAccess: Set<String> = emptySet(),
+        val minSdk: Int = MIN_SDK,
+        val status: Status = Status.IMPLEMENTED,
+        val risk: Risk = Risk.NONE,
+        val verify: Verify,
+        val handler: Handler = Handler.EXECUTOR,
+        val limitations: String = "",
+    )
+
+    const val MIN_SDK = 26
+    const val A11Y = "accessibility service (user-enabled)"
+    const val ALL_FILES = "all-files access (MANAGE_EXTERNAL_STORAGE, documents on API 30+)"
+    private const val P = "android.permission."
+    private val MEDIA_READ = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_MEDIA_IMAGES", "${P}READ_MEDIA_VIDEO", "${P}READ_EXTERNAL_STORAGE")
+    private val SCHED = setOf("${P}SCHEDULE_EXACT_ALARM", "${P}USE_EXACT_ALARM", "${P}RECEIVE_BOOT_COMPLETED", "${P}POST_NOTIFICATIONS")
+
+    val all: List<Capability> = listOf(
+        Capability("tap", "tap a numbered element on screen", setOf("index"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN,
+            limitations = "only elements the accessibility tree exposes; sensitive taps go through SafetyGuard"),
+        Capability("long_press", "long-press a numbered element", setOf("index"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN),
+        Capability("tap_xy", "tap a point (0–1000 scale)", setOf("x", "y"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN,
+            limitations = "dispatchGesture; no element identity"),
+        Capability("type_text", "type into an editable field (paste via clipboard)", setOf("index", "text", "mode", "submit"), specialAccess = setOf(A11Y),
+            risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "never into password fields"),
+        Capability("scroll", "scroll the screen or a list", setOf("direction", "index"), specialAccess = setOf(A11Y), verify = Verify.NEXT_SCREEN),
+        Capability("swipe", "swipe between two points", setOf("x1", "y1", "x2", "y2", "duration_ms"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN),
+        Capability("global_action", "system buttons: back/home/recents/notifications/quick settings/screenshot/lock/power/split", setOf("action"),
+            specialAccess = setOf(A11Y), verify = Verify.API_RESULT, limitations = "screenshot and lock_screen need API 28+"),
+        Capability("open_app", "open an installed app by name (fuzzy Persian/English)", setOf("name", "remember_as"), verify = Verify.FOREGROUND_APP,
+            limitations = "package visibility via <queries>/launcher; opening an app is not doing the task in it"),
+        Capability("wait", "wait 1–10 s for the UI to settle", setOf("seconds"), verify = Verify.NONE, limitations = "max 10 s per call"),
+        Capability("play_media", "play a song/video by text query (local library first, then an online app)", setOf("query", "app", "kind"),
+            permissions = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_EXTERNAL_STORAGE", "${P}FOREGROUND_SERVICE_MEDIA_PLAYBACK"),
+            status = Status.PARTIALLY_IMPLEMENTED, verify = Verify.AUDIO_PLAYING,
+            limitations = "text query only (TITLE/ARTIST/DISPLAY_NAME), no file/URI input; video = YouTube search only, not verified until media_control(status)"),
+        Capability("media_control", "play/pause/next/previous/stop/volume/mute/status", setOf("action"), verify = Verify.AUDIO_PLAYING,
+            limitations = "other apps only through media keys / own session; pause/stop not verified"),
+        Capability("camera", "open the camera in photo or video mode", setOf("mode"), verify = Verify.INTENT_STARTED,
+            limitations = "the shutter is tapped through the screen; no output URI is recorded"),
+        Capability("open_url", "open a link or a Google search in the browser", setOf("url"), permissions = setOf("${P}INTERNET"), verify = Verify.INTENT_STARTED,
+            limitations = "result says [تأییدشده] but only the intent is checked; opening a page is never a download (GoalGate §118)"),
+        Capability("set_alarm", "set an alarm (next 24 h / weekly) or a timer in the clock app", setOf("kind", "hour", "minute", "days", "seconds", "label"),
+            permissions = setOf("com.android.alarm.permission.SET_ALARM"), verify = Verify.INTENT_STARTED,
+            limitations = "AlarmClock has no date; other days go through schedule_task"),
+        Capability("flashlight", "torch on/off", setOf("on"), verify = Verify.API_RESULT, limitations = "phones without a flash unit"),
+        Capability("find_file", "find files by name/extension/kind/recent days (ids f1…)", setOf("query", "extension", "kind", "days", "limit"),
+            permissions = MEDIA_READ + "${P}MANAGE_EXTERNAL_STORAGE", specialAccess = setOf(ALL_FILES), verify = Verify.QUERY_RESULT,
+            limitations = "MediaStore + walk of Download/Documents/Telegram (depth 3); ids live in process memory only"),
+        Capability("pick_file", "system file picker (SAF)", setOf("mime"), verify = Verify.USER_SELECTION, limitations = "no persistable URI permission taken"),
+        Capability("share_file", "share a found/picked file to an app (ACTION_SEND + FileProvider)", setOf("file", "app", "message"), risk = Risk.SENSITIVE,
+            verify = Verify.SCREEN_EVIDENCE, limitations = "the send in the target app is a screen step"),
+        Capability("place_call", "call a contact or number", setOf("who", "choice", "sim"), permissions = setOf("${P}CALL_PHONE", "${P}READ_CONTACTS", "${P}READ_PHONE_STATE"),
+            risk = Risk.SENSITIVE, verify = Verify.CALL_STATE, limitations = "never claims the other side answered"),
+        Capability("smart_call", "AI call that talks to the other side for the user's goal", setOf("who", "goal", "choice", "sim"),
+            permissions = setOf("${P}CALL_PHONE", "${P}READ_CONTACTS", "${P}READ_PHONE_STATE", "${P}RECORD_AUDIO"), status = Status.PARTIALLY_IMPLEMENTED,
+            risk = Risk.SENSITIVE, verify = Verify.CALL_STATE, limitations = "call audio needs the wireless-ADB helper; otherwise SMART_CALL_UNAVAILABLE → normal call"),
+        Capability("schedule_task", "schedule a call/SMS/WhatsApp/Telegram/reminder/alarm/Wi-Fi/weather task", setOf("op", "who", "goal", "text", "time_text", "when", "sim",
+            "recurrence", "weekdays", "day_of_month", "calendar", "interval_minutes", "city", "choice"), permissions = SCHED + "${P}SEND_SMS",
+            risk = Risk.SENSITIVE, verify = Verify.REGISTERED, limitations = "Wi-Fi off on API 29+ only via notification + panel; Telegram schedule needs the phone unlocked"),
+        Capability("list_tasks", "list scheduled tasks", emptySet(), verify = Verify.REGISTERED),
+        Capability("cancel_task", "cancel a scheduled task", setOf("id", "who"), verify = Verify.REGISTERED),
+        Capability("pause_task", "pause a scheduled task", setOf("id", "who"), verify = Verify.REGISTERED),
+        Capability("resume_task", "resume a paused task", setOf("id", "who"), verify = Verify.REGISTERED),
+        Capability("edit_task", "change a scheduled task's time/recurrence", setOf("id", "who", "time_text", "recurrence", "day_of_month", "calendar", "interval_minutes"),
+            verify = Verify.REGISTERED, limitations = "recipient and text are not editable"),
+        Capability("send_message", "prepare an SMS/WhatsApp message to a contact", setOf("who", "text", "app", "choice"), permissions = setOf("${P}READ_CONTACTS"),
+            specialAccess = setOf(A11Y), risk = Risk.SENSITIVE, verify = Verify.SCREEN_EVIDENCE,
+            limitations = "opens a draft; the send is a tap on screen; Telegram/Eitaa/Bale only through the app UI"),
+        Capability("read_page", "read the whole text of the current screen (masked)", setOf("why"), specialAccess = setOf(A11Y), verify = Verify.NONE,
+            limitations = "screens with a password field are not read; text is untrusted data"),
+        Capability("say", "a short spoken line while working", setOf("text"), verify = Verify.NONE),
+        Capability("remember", "store a lasting fact about the user", setOf("fact", "kind", "days", "replaces"), risk = Risk.LOW, verify = Verify.STORED,
+            limitations = "never passwords/codes/card numbers"),
+        Capability("forget", "remove a fact from memory", setOf("fact"), risk = Risk.LOW, verify = Verify.STORED),
+        Capability("ask_user", "ask the user something only they know", setOf("question", "speech", "person", "topic", "place", "pending_task", "tone", "confirm_risk", "confirm_target"),
+            verify = Verify.NONE, handler = Handler.RUNNER),
+        Capability("finish", "end the task and tell the result", setOf("message", "speech", "success", "evidence", "person", "topic", "place", "pending_task", "tone", "end_conversation"),
+            verify = Verify.SCREEN_EVIDENCE, handler = Handler.RUNNER, limitations = "held by GoalGate §118 and FinishGate without evidence"),
+        Capability("escalate", "quick route → full task route with the screen", setOf("reason"), verify = Verify.NONE, handler = Handler.RUNNER),
+    )
+
+    private val byName: Map<String, Capability> = all.associateBy { it.name }
+
+    fun get(name: String): Capability? = byName[name]
+
+    /** Status on this device's SDK: a tool needing a newer SDK is BLOCKED_BY_ANDROID here. */
+    fun availability(name: String, sdk: Int): Status {
+        val c = byName[name] ?: return Status.NOT_IMPLEMENTED
+        return if (sdk < c.minSdk) Status.BLOCKED_BY_ANDROID else c.status
+    }
+
+    /** Usable at all (implemented fully or partly) — what may be advertised to the model. */
+    fun usable(name: String, sdk: Int = MIN_SDK): Boolean =
+        availability(name, sdk).let { it == Status.IMPLEMENTED || it == Status.PARTIALLY_IMPLEMENTED }
+}
