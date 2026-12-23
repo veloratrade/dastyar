@@ -1,4 +1,16 @@
-# Velora — next steps (handoff, 2026-12-21)
+# Velora — next steps (handoff, 2026-12-23)
+
+**Latest: 2.32.33 (vc123) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11** (execution core: §118 GoalGate,
+§119 CapabilityRegistry, §120 StepBudget; §116/§118 download recipe plays only when asked). `fix/v2.32.17` is still at 2.32.28 (vc118).
+
+## Next (2.32.34+, vc124+ — Phase 2, after the owner's go-ahead)
+- §121 download_file + await_download (DownloadManager, MediaStore IS_PENDING=0) + persistent FileRef in MemoryStore; WRITE_EXTERNAL_STORAGE
+  maxSdk=28; Robolectric ShadowDownloadManager. Then playback of a downloaded FileRef (`LocalPlayer.play(uris)`), file open/share, file ops.
+- §122 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), report from verified state.
+- CI: API 30/34/35 green on one commit → apksigner check (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
+- API 30 §109 text: owner decision (judge the end + «never a wrong action», or start the other voice after the owner's command).
+- §91 own-TTS echo is a timing race (AEC delay lock), seen once on API 34 (a6753ac) and once on API 30 (bd4bda4); same code green before.
+
 
 **Latest: 2.32.24 (vc114) on PR #48 — start with `docs/HANDOFF-2.32.24.md`** (2.32.23 §109–§112 from the phone test, §109 «gone» = not OWNER
 and ≤ −3 dB; 2.32.24 §113: no previous turns in the STT prompt when other voices are in the capture).

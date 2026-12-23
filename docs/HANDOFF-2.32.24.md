@@ -57,3 +57,18 @@ from Velora's player for 1 min without speaking; volume must stay level; the dia
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
 - Owner decisions not implemented: beep before the voice check; closing the capture when the lock is off; live text after the name in a wake turn.
+
+## 11. 2.32.29–2.32.33 (vc119–vc123) — execution core, branch `feat/execution-core`
+Master prompt (owner, 2026-12-23 14:53): understand → plan → execute → verify; a successful tool call is not a successful task. Milestone 1
+(Phase 0 + Phase 1) on a new branch from `a6753ac`; `fix/v2.32.17` untouched. Phase 0 re-read the audit against the code: all five root
+limits confirmed (open_url «[تأییدشده]» + oneStep; the goal lived only in prompt text; no executable download/file/PDF/calendar tool;
+`FileActions.found` in process memory and `play_media` text-only; MAX_TASK_STEPS 15 vs the 25 setting).
+- `e43689c` 2.32.29 vc119 §118 GoalGate (`Policy23229.kt`, `Policy23229Test`, `FinishGate`, `AgentRunner`, `Policy2329`).
+- `16053bb` 2.32.30 vc120 §116/§118: DOWNLOAD_RULE plays only when playback was asked (`Tools.kt`).
+- `6ac2f68` 2.32.31 vc121 §118: wiring moved out of `runInner` (Kotlin back-end StackOverflowError; no behaviour change).
+- `9372092` 2.32.32 vc122 §119 CapabilityRegistry (`CapabilityRegistry.kt`, `CapabilityRegistryTest`).
+- `bd4bda4` 2.32.33 vc123 §120 StepBudget (`StepBudget.of`).
+CI run 51325102015 (bd4bda4): build ✅, screens ✅, wake_fixture ✅, API 35 ✅, API 34 ✅, API 30 ❌ — §91 own-TTS echo (Velora's own
+loopback voice stopped her before the AEC delay lock; first time on API 30, passed on API 30 in 51201135662 and on API 34 here) plus the
+known §109 owner_bg text («لوت فان سورس رو به هم بریز…», owner decision). Not device-tested. Docs commit: this section, §118–§120 in
+`docs/specs/policy-rules.md`, `docs/NEXT-STEPS.md`, `skills/README.md`.

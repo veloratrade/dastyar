@@ -879,3 +879,33 @@ wake capture, after 2 ducks that ran out, no more proactive ducks in that captur
 Turn captures are not counted (a long command legitimately outlasts a duck). Log: «own music: no more proactive ducks in this capture (§117 …)».
 Hypothesis to confirm on the phone: the pumping is these ducks (look for «own music ducked −15dB / back to full» pairs every ~5.5 s).
 Tests: `Policy23228Test.table`.
+
+## 118. A goal is not finished by opening a page or an app — `GoalGate.decide`
+2.32.29 (vc119). Phone 2026-12-23 10:55: «آهنگ دانلود کن» → open_url + finish «صفحه باز شد» was accepted, because open_url returns
+«[تأییدشده]» and the quick route lists it as a one-step command. Goals are read from the user's own words (the shared TurnIntent clause
+plus negation: «دانلودش نکن، فقط صفحه رو باز کن», «دانلودش کن ولی فعلاً پخشش نکن», «فقط پیام رو آماده کن، ارسال نکن»), combined goals
+(«دانلود کن و پخشش کن»), and one decision point runs before FinishGate: DOWNLOAD needs a file modified inside this task, seen by find_file
+(no download tool exists yet; none was faked); PLAY needs verified playback (play_media/media_control «[تأییدشده]» or AudioManager playing
+now) — a download alone is not playback; SEND/SAVE need an action that can send/save, opening is never enough. First miss: the finish is
+held and the model is told what is missing; second: honest «… انجام نشد» (success=false), never a success claim. Text-only answers after
+phone actions and the quick route's local «done» line go through the same gate. 2.32.30 (vc120): DOWNLOAD_RULE plays the file only when
+the user also asked to play («دانلود کن و پخشش کن»); «only download» / «don't play» ⇒ no playback, say where it was saved — otherwise
+ActionAgreement rightly held the play_media and asked an extra question. 2.32.31 (vc121): the wiring lives in small AgentRunner members,
+not in runInner — the first version pushed the coroutine transformer into a Kotlin back-end StackOverflowError, same rule, same decision
+point. Tests: `Policy23229Test` (goal table with rejection cases, finish decision table, honest text, quick hold, downloadRulePlaysOnlyWhenAsked).
+
+## 119. One honest record per existing tool — `CapabilityRegistry`
+2.32.32 (vc122). Pure data, nothing reads it at run time yet: name, description, inputs (schema keys without description/risk), manifest
+permissions + special access (accessibility, all files), minSdk, status (IMPLEMENTED / PARTIALLY_IMPLEMENTED / NOT_IMPLEMENTED …), risk,
+verification method (open_url = INTENT_STARTED: its «[تأییدشده]» only proves the browser intent started), limitations. Rule: the registry
+must equal the real declarations and handlers, so no tool is advertised as functional when it is not.
+`CapabilityRegistryTest`: declared tools (task + quick, incl. escalate) == registry; inputs == schema; every EXECUTOR entry has an
+`ActionExecutor.execute` branch and every branch is registered; RUNNER entries handled in AgentRunner; every declared tool is usable;
+permissions exist in `AndroidManifest.xml`; `download_file` is NOT_IMPLEMENTED (Phase 2).
+
+## 120. The user's step setting counts for a task with an enforced goal — `StepBudget.of`
+2.32.33 (vc123). AgentRunner capped every task at MAX_TASK_STEPS 15 while the settings slider is 1–25 (default 25, label «۲۵ قدم»): above 15
+the setting had no effect, and the download chain (≥ 9 model steps, 503 hedges) ran out of steps. One decision point: a task whose goals
+§118 enforces (DOWNLOAD/PLAY/SEND/SAVE) gets the user's setting up to 25; every other task keeps the old ceiling 15 (no cost or latency
+change). A lower setting always wins. Loops stay bounded by the ceiling, TriedLog and the FinishGate/GoalGate one-retry-then-honest-end.
+Whether plain tasks should also honour > 15 is left to the owner. Tests: `Policy23229Test.stepBudget`.
