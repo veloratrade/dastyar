@@ -7,8 +7,8 @@ package ir.dastyar.agent
  * words, and a successful end of the task needs evidence for every goal that was asked for — opening a page or an app is never
  * evidence for a download, a playback, a send or a save. One decision point: [decide].
  *
- *  - DOWNLOAD ⇒ a file whose modification time is inside this task, seen by find_file (no download tool exists yet: until one does,
- *    the honest outcome without such a file is «not completed»).
+ *  - DOWNLOAD ⇒ a VERIFIED FileRef from download_file/await_download in this task (2.32.35 §122: the file exists, is complete and is
+ *    not a web page), or — for a browser download — a file whose modification time is inside this task, seen by find_file.
  *  - PLAY     ⇒ playback verified (play_media «[تأییدشده]», or AudioManager says music is playing now). A download alone is not playback.
  *  - SEND     ⇒ an action that can send (send_message, share_file, schedule_task, or a tap/typing in the messenger); the on-screen
  *    evidence of the send itself is still FinishGate's job.
@@ -120,11 +120,14 @@ object GoalGate {
 
     private fun ok(res: String) = ToolOutcome.success(res)
 
+    /** 2.32.35 §122: download_file / await_download answer «[تأییدشده]» only for a checked file (DownloadPolicy.verify) */
+    private val downloadTools = setOf("download_file", "await_download")
+
     /** A future task was registered (schedule_task «[تأییدشده]»): the goal words describe that task, which is not run now. */
     private fun scheduled(ev: Evidence) = ev.tools.any { (t, r) -> t == "schedule_task" && r.startsWith(FinishGate.VERIFIED) }
 
     fun satisfied(goal: Goal, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean = scheduled(ev) || when (goal) {
-        Goal.DOWNLOAD -> ev.tools.any { (t, r) -> t == "find_file" && freshFile(r, ev.taskStartMs, tz) }
+        Goal.DOWNLOAD -> ev.tools.any { (t, r) -> (t in downloadTools && r.startsWith(FinishGate.VERIFIED)) || (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
         Goal.PLAY -> ev.playingNow == true || ev.tools.any { (t, r) -> (t == "play_media" || t == "media_control") && r.startsWith(FinishGate.VERIFIED) && r.contains("پخش") }
         Goal.SEND -> ev.tools.any { (t, r) -> t in sendTools && ok(r) }
         Goal.SAVE -> ev.tools.any { (t, r) -> (t in saveTools && ok(r)) || (t == "global_action" && r.startsWith(FinishGate.VERIFIED) && r.contains("اسکرین")) ||
@@ -161,7 +164,7 @@ object GoalGate {
     fun feedback(goals: Goals, unmet: List<Goal>): String {
         val sb = StringBuilder("finish پذیرفته نشد: کاربر «${goals.required.joinToString(" و ") { fa(it) }}» خواسته و هنوز شاهدِ «${unmet.joinToString(" و ") { fa(it) }}» در همین کار نیست. ")
         sb.append("باز کردن صفحه یا اپ فقط یک قدم است. ")
-        if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک/دکمه‌ی دانلود را پیدا کن و بزن، دانلود مرورگر را تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن؛ فقط فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
+        if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک مستقیم فایل را پیدا کن و download_file بزن (IN_PROGRESS ⇒ await_download)؛ اگر فقط دکمه‌ی دانلود مرورگر هست، بزنش، تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن. فقط نتیجه‌ی [تأییدشده]ِ download_file یا فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
         if (Goal.PLAY in unmet) sb.append("برای پخش: play_media با اسم دقیق همان فایل/آهنگ بزن تا پخش تأیید شود. ")
         if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
         if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
@@ -191,7 +194,7 @@ object GoalGate {
         if (Goal.OPEN_ONLY in goals.wanted) parts.add("کاربر فقط باز کردن خواسته؛ بعد از باز شدن finish کن و کار دیگری نکن")
         if (goals.required.isNotEmpty()) parts.add("برنامه پایان موفق را فقط با شاهدِ این هدف‌ها می‌پذیرد: " + goals.required.joinToString("، ") { g ->
             when (g) {
-                Goal.DOWNLOAD -> "دانلود (فایل تازه‌ای که find_file در همین کار ببیند)"
+                Goal.DOWNLOAD -> "دانلود (نتیجه‌ی [تأییدشده]ِ download_file، یا فایل تازه‌ای که find_file در همین کار ببیند)"
                 Goal.PLAY -> "پخش (پخش تأییدشده)"
                 Goal.SEND -> "ارسال"
                 Goal.SAVE -> "ذخیره"

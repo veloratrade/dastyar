@@ -59,8 +59,11 @@ class CapabilityRegistryTest {
     @Test fun nothingAdvertisedThatDoesNotWork() {
         for (name in declared().keys) assertTrue("$name is declared to the model but not usable", CapabilityRegistry.usable(name))
         for (q in Tools.QUICK_TOOLS) assertTrue("quick tool $q not registered", CapabilityRegistry.get(q) != null)
-        assertEquals(CapabilityRegistry.Status.NOT_IMPLEMENTED, CapabilityRegistry.availability("download_file", 34))   // Phase 2, not yet
-        assertFalse(CapabilityRegistry.usable("download_file"))
+        // 2.32.35 §122: download_file is a real tool now; something that does not exist is still NOT_IMPLEMENTED
+        assertEquals(CapabilityRegistry.Status.IMPLEMENTED, CapabilityRegistry.availability("download_file", 34))
+        assertTrue(CapabilityRegistry.usable("download_file"))
+        assertEquals(CapabilityRegistry.Status.NOT_IMPLEMENTED, CapabilityRegistry.availability("rename_file", 34))
+        assertFalse(CapabilityRegistry.usable("rename_file"))
         assertEquals(CapabilityRegistry.Status.BLOCKED_BY_ANDROID, CapabilityRegistry.availability("tap", 25))
     }
 
@@ -75,6 +78,9 @@ class CapabilityRegistryTest {
         assertEquals(CapabilityRegistry.Verify.INTENT_STARTED, CapabilityRegistry.get("open_url")!!.verify)
         assertEquals(CapabilityRegistry.Verify.AUDIO_PLAYING, CapabilityRegistry.get("play_media")!!.verify)
         assertEquals(CapabilityRegistry.Status.PARTIALLY_IMPLEMENTED, CapabilityRegistry.get("play_media")!!.status)
+        // 2.32.35 §122: a download is verified on the file itself, never by a page that opened
+        assertEquals(CapabilityRegistry.Verify.FILE_EXISTS, CapabilityRegistry.get("download_file")!!.verify)
+        assertEquals(CapabilityRegistry.Verify.FILE_EXISTS, CapabilityRegistry.get("await_download")!!.verify)
         // every sensitive tool is one SafetyGuard/ConfirmPolicy knows (call, message, share, schedule)
         assertEquals(setOf("share_file", "place_call", "smart_call", "schedule_task", "send_message"),
             CapabilityRegistry.all.filter { it.risk == CapabilityRegistry.Risk.SENSITIVE }.map { it.name }.toSet())

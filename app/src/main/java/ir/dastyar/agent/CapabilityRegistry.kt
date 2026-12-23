@@ -28,6 +28,7 @@ object CapabilityRegistry {
         USER_SELECTION,    // the user picked it in a system picker
         SCREEN_EVIDENCE,   // FinishGate needs on-screen evidence (sent message, saved label)
         STORED,            // written to the encrypted memory store
+        FILE_EXISTS,       // 2.32.35: the file itself was opened — size > 0 (= announced size), not HTML, MediaStore IS_PENDING = 0
     }
     /** Who runs the tool: ActionExecutor.execute, or AgentRunner itself (control tools). */
     enum class Handler { EXECUTOR, RUNNER }
@@ -89,6 +90,12 @@ object CapabilityRegistry {
             limitations = "no persistable URI permission taken: the FileRef is kept (§121) but the URI may not open after a restart"),
         Capability("share_file", "share a found/picked file to an app (ACTION_SEND + FileProvider)", setOf("file", "app", "message"), risk = Risk.SENSITIVE,
             verify = Verify.SCREEN_EVIDENCE, limitations = "the send in the target app is a screen step"),
+        Capability("download_file", "download a file from its direct http(s) URL into the public Download folder (DownloadManager), wait and verify it",
+            setOf("url", "file_name"), permissions = setOf("${P}INTERNET", "${P}WRITE_EXTERNAL_STORAGE"), risk = Risk.LOW, verify = Verify.FILE_EXISTS,
+            limitations = "direct file URLs only (a page/search URL is refused or fails as NOT_A_FILE); streaming services refused; waits ≤ 45 s then IN_PROGRESS; " +
+                "WRITE_EXTERNAL_STORAGE only on API 26–28; same URL reused (24 h / same task)"),
+        Capability("await_download", "wait for a running download_file (≤ 120 s) and verify the file", setOf("file", "seconds"), verify = Verify.FILE_EXISTS,
+            limitations = "only downloads started by download_file"),
         Capability("place_call", "call a contact or number", setOf("who", "choice", "sim"), permissions = setOf("${P}CALL_PHONE", "${P}READ_CONTACTS", "${P}READ_PHONE_STATE"),
             risk = Risk.SENSITIVE, verify = Verify.CALL_STATE, limitations = "never claims the other side answered"),
         Capability("smart_call", "AI call that talks to the other side for the user's goal", setOf("who", "goal", "choice", "sim"),

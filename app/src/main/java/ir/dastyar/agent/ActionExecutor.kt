@@ -21,6 +21,8 @@ class ActionExecutor(private val service: AgentService) {
     val files = FileActions(service)
     val comm = CommActions(service)
     val music = MusicActions(service)
+    /** 2.32.35 §122: download_file / await_download (DownloadManager → verified FileRef) */
+    val downloads by lazy { DownloadActions(service) }
 
     /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
     val calls = CallGuard()
@@ -234,6 +236,8 @@ class ActionExecutor(private val service: AgentService) {
             "find_file" -> files.findFile(a.optString("query"), a.optString("extension"), a.optString("kind"), a.optInt("days", 0), a.optInt("limit", 5))
             "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
+            "download_file" -> downloads.download(a.optString("url"), a.optString("file_name"), files.taskId, synchronized(taskTexts) { taskTexts.toList() })
+            "await_download" -> downloads.await(a.optString("file"), a.optInt("seconds", DownloadPolicy.AWAIT_DEFAULT_S), files.taskId)
             "place_call" -> { lastRisk = SafetyGuard.Risk.CALL
                 calls.check(service.currentRequest) ?: comm.placeCall(a.optString("who"), a.optInt("choice", 0), ::confirmDirect, calls,
                     simRef = a.optString("sim").takeIf { it.isNotBlank() }?.let { SimChoice.parseAnswer(it) }) }
