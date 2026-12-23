@@ -27,7 +27,14 @@ earlier runs ended the same damaged capture by «silence» and rule A SKIPped it
 rule A now also covers a §109 «owner finished» end (`level_end` in smoke.py) — still only with ≥ 10 inserts in the capture and only if the same
 check PASSes on API 30 (api30_gate.py). screens ❌ = Robolectric MavenArtifactFetcher download (infra), not the app.
 
-## 5. Open
+## 5. Run 51201135662 (84f37f7)
+API 34 ✅ (rule A: §90 lock ON SKIP 428 inserts, §109 SKIP 86), API 35 ✅, screens ✅, API 30 ❌ §109 text only: «§113 turns 6→0» present, end right
+(kept 0–4500), but BOTH texts mixed the two voices — live «لطفاً درباره برنامه برای آخر هفته», cloud 3.1-flash-lite «لطفاً درباره برنامه» (0.80);
+§102 → ask_again. Windows 2500–4000 (owner still speaking) at −24…−26 vs owner −23: in this clip the owner is only ~3–5 dB over the other voice
+for most of the command. With §113: 1 PASS (51189718999) / 1 FAIL. Conclusion: priming is gone; the remaining limit is the clip (two speakers
+overlapping the whole command). Stopped (same check failed again) — owner decision, see §6.
+
+## 6. Open
 - If API 30 still fails on text WITH the §113 log line: the mixed clip is the limit — owner decision (judge §109 on the end + «never a wrong
   action», or start the other voice after the owner's command).
 - Phone: «owner track windows» (score+seg/dBFS) and the quick line from «کپی گزارش صدا»; tune 0.45/0.33, −3 dB and the 1.5 s window after ≥ 3 samples.
