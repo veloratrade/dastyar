@@ -197,6 +197,29 @@ class FileActions(private val service: AgentService) {
      * share_file: ACTION_SEND با EXTRA_STREAM و اجازه‌ی خواندن؛ اگر اپ مقصد معلوم است مستقیم به همان اپ، وگرنه انتخابگر اشتراک.
      * خروجی: (پیام نتیجه، پکیج مقصد یا null)
      */
+    /** 2.32.41 §139: ACTION_SEND_MULTIPLE with every file's read grant; direct to [targetPkg] when it accepts it, else the chooser. */
+    fun shareMany(list: List<Found>, targetPkg: String?, message: String): Pair<String, String?> {
+        val uris = ArrayList(list.map { shareUri(it) })
+        val send = Intent(Intent.ACTION_SEND_MULTIPLE).setType(FileShareMany.mime(list.map { it.mime }))
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        send.clipData = ClipData.newRawUri(list[0].name, uris[0]).apply { for (u in uris.drop(1)) addItem(ClipData.Item(u)) }
+        if (message.isNotBlank()) send.putExtra(Intent.EXTRA_TEXT, message)
+        if (targetPkg != null) {
+            val direct = Intent(send).setPackage(targetPkg)
+            if (direct.resolveActivity(service.packageManager) != null) {
+                for (u in uris) try { service.grantUriPermission(targetPkg, u, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                return try { service.startActivity(direct); "${list.size} فایل با اشتراک‌گذاری مستقیم به اپ ${service.apps.label(targetPkg)} داده شد." to targetPkg }
+                catch (e: Exception) { "خطا: اپ مقصد فایل‌ها را نپذیرفت (${e.message})." to null }
+            }
+        }
+        val chooser = Intent.createChooser(send, "فرستادن ${list.size} فایل با…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        return try {
+            service.startActivity(chooser)
+            (if (targetPkg != null) "اپ مقصد اشتراک چندفایلی این نوع را قبول نکرد؛ " else "") + "انتخابگر اشتراک باز شد؛ اپ مقصد را در فهرست تپ کن." to null
+        } catch (e: Exception) { "خطا: انتخابگر اشتراک باز نشد (${e.message})." to null }
+    }
+
     fun share(f: Found, targetPkg: String?, message: String): Pair<String, String?> {
         val uri = shareUri(f)
         val send = Intent(Intent.ACTION_SEND).setType(f.mime).putExtra(Intent.EXTRA_STREAM, uri)
@@ -216,5 +239,18 @@ class FileActions(private val service: AgentService) {
             service.startActivity(chooser)
             (if (targetPkg != null) "اپ مقصد اشتراک مستقیم این نوع فایل را قبول نکرد؛ " else "") + "انتخابگر اشتراک باز شد؛ اپ مقصد را در فهرست تپ کن." to null
         } catch (e: Exception) { "خطا: انتخابگر اشتراک باز نشد (${e.message})." to null }
+    }
+}
+
+/** 2.32.41 §139 (pure, test HandsTest): the ids of a multi-file share and the one MIME type that covers them. */
+object FileShareMany {
+    const val MAX = 30
+    fun ids(ref: String): List<String> = ref.split(',', '،', ' ').map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX)
+    // the exact type when all are equal, else the family wildcard (video, image…), else the any-type wildcard
+    fun mime(types: List<String>): String {
+        val t = types.map { it.lowercase().ifBlank { "*/*" } }.distinct()
+        if (t.size == 1) return t[0]
+        val fam = t.map { it.substringBefore('/') }.distinct()
+        return if (fam.size == 1 && fam[0] != "*") "${fam[0]}/*" else "*/*"
     }
 }

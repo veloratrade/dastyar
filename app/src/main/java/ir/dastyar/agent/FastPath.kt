@@ -469,7 +469,8 @@ object ModelRoute {
             results.all { r -> askPrefixes.any { r.second.startsWith(it) } || r.second.startsWith(FinishGate.VERIFIED) || r.first == "say" }
 
     /** کار سبک دیگر سبک نیست: مدل صفحه خواست، یا روی صفحه کاری کرد */
-    private val heavyTools = setOf("tap", "tap_xy", "long_press", "swipe", "type_text", "scroll", "read_page", "escalate", "global_action", "find_file", "pick_file", "share_file")
+    private val heavyTools = setOf("tap", "tap_xy", "long_press", "swipe", "type_text", "scroll", "read_page", "escalate", "global_action", "find_file", "pick_file", "share_file",
+        "pinch", "set_value", "find_beats", "app_memory")
     fun staysLight(calls: List<String>): Boolean = calls.none { it in heavyTools }
 
     fun model(quick: Boolean, light: Boolean, quickModel: String, taskModel: String): String = if (quick || light) quickModel else taskModel

@@ -76,9 +76,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private var pendingLight = false
 
     /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
-    private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll")
+    private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll", "pinch", "set_value")
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
-    private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget")
+    private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget", "find_beats", "app_memory")
     /** tools after which the rest of the model's batch is not run (the next choice needs this result); 2.32.35 §122: + download_file, await_download; 2.32.37 §123: + play_file */
     private val batchEnders = setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "smart_call",
         "send_message", "pick_file", "download_file", "await_download", "play_file")
@@ -175,6 +175,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** ثبت ابزار در حافظه */
     private fun memTool(memOn: Boolean, call: FunctionCall, res: String) { if (memOn) try { mem.onTool(call.name, call.args, res) } catch (_: Exception) {} }
     private fun memEnd(memOn: Boolean, text: String, success: Boolean = true, asked: Boolean = false, args: JSONObject? = null) {
+        // 2.32.41 §136: app knowledge learned in this task gets ✓/✗ from the task's real outcome (no personal data — independent of the memory switch)
+        try { AppKnowledgeHub.taskEnd(service, success, asked) } catch (_: Exception) {}
         if (!memOn) return
         try { args?.let { mem.onModelContext(it) }; mem.endTurn(text, success = success, askedQuestion = asked) } catch (_: Exception) {}
     }
@@ -696,7 +698,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 if (prevSnap != null && lastCalls.any { it.first.name !in readOnly }) obs.append("نتیجه‌ی اقدام قبلی روی صفحه: ").append(ScreenDiff.summarize(prevSnap, state.snap)).append('\n')
                 prevSnap = state.snap
                 if (inOwnApp) obs.append("کاربر الان داخل اپ ولورا (صفحه‌ی گفت‌وگو) است. اگر کار به گوشی نیاز دارد open_app یا global_action(home) بزن؛ اگر فقط سؤال یا گپ است، مستقیم finish کن.\n")
-                else obs.append(state.description)
+                else obs.append(state.description).append(appNotes(state))
             }
             if (state.hasPasswordField) obs.append("\n(فیلد رمز روی صفحه است؛ اسکرین‌شات فرستاده نشد.)")
             if (step > 1) tried.block().takeIf { it.isNotBlank() }?.let { obs.append("\n\n").append(it) }
@@ -1353,7 +1355,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private var goalRejects = 0
 
     /** کار تازه: هدف‌ها، ابزارها و شمارنده پاک می‌شوند */
-    private fun goalsNewTask() { goalRejects = 0; taskTools.clear(); taskStartedAt = System.currentTimeMillis() }
+    private fun goalsNewTask() { goalRejects = 0; taskTools.clear(); taskStartedAt = System.currentTimeMillis(); AppKnowledgeHub.newTask() }
+
+    /** 2.32.41 §136: what earlier runs learned about the app on screen — every step while it is on screen, bounded (outside runInner: §118 note). */
+    private fun appNotes(state: ScreenState): String = try {
+        AppKnowledgeHub.block(service, state.packageName).let { if (it.isBlank()) "" else "\n\n$it" }
+    } catch (_: Exception) { "" }
 
     /** هدف‌ها از متن خود کاربر (درخواست اول + جواب سؤال همان کار)؛ خروجی: یادداشت برای اولین نگاه مدل («» = چیزی نیست یا ادامه‌ی کار) */
     private fun goalsRead(continuing: Boolean, taskText: String?, request: String): String {

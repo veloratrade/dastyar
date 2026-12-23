@@ -191,7 +191,7 @@ object DuplexNote {
  * بعد از تمام شدن همان قدم اعمال می‌شود (ensureActive درست بعد از قدم).
  */
 object StepGuard {
-    val ATOMIC = setOf("type_text", "tap", "long_press", "tap_xy", "swipe", "scroll")
+    val ATOMIC = setOf("type_text", "tap", "long_press", "tap_xy", "swipe", "scroll", "pinch", "set_value")
     private val busy = java.util.concurrent.atomic.AtomicInteger()
     val busyNow: Boolean get() = busy.get() > 0
 

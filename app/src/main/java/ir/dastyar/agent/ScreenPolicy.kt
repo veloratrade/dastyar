@@ -34,8 +34,9 @@ object WindowOrder {
     data class W(val type: Int, val layer: Int, val active: Boolean, val ownApp: Boolean)
 
     /** پنجره‌هایی که خوانده می‌شوند، به ترتیب. */
-    fun order(ws: List<W>): List<W> = ws
-        .filter { !it.ownApp && it.type != ACCESSIBILITY_OVERLAY && it.type != INPUT_METHOD }
+    /** [includeOwn]: only the emulator hands probe (§134, [HandsProbe.active]) reads Velora's own test screen; the orb overlay never. */
+    fun order(ws: List<W>, includeOwn: Boolean = false): List<W> = ws
+        .filter { (includeOwn || !it.ownApp) && it.type != ACCESSIBILITY_OVERLAY && it.type != INPUT_METHOD }
         .sortedWith(compareBy<W> { when { it.type == APPLICATION && it.active -> 0; it.type == APPLICATION -> 1; else -> 2 } }
             .thenByDescending { it.layer })
 
@@ -75,7 +76,7 @@ object Settle {
     /** (آرامش لازم، سقف، رویداد لازم است؟) */
     fun after(tool: String): Triple<Long, Long, Boolean> = when (tool) {
         "open_app", "play_media", "open_url", "camera", "share_file", "send_message" -> Triple(500L, 3000L, true)
-        "tap", "long_press", "tap_xy", "swipe", "global_action" -> Triple(400L, 2500L, true)
+        "tap", "long_press", "tap_xy", "swipe", "global_action", "pinch" -> Triple(400L, 2500L, true)
         "type_text", "scroll" -> Triple(300L, 1500L, true)
         else -> Triple(250L, 1200L, false)
     }

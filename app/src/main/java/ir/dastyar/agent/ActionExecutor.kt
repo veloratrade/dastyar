@@ -1,9 +1,7 @@
 package ir.dastyar.agent
 
 import android.accessibilityservice.AccessibilityService
-import android.accessibilityservice.GestureDescription
 import android.content.Intent
-import android.graphics.Path
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
@@ -11,8 +9,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
+import kotlin.math.abs
 
 /** اجرای اقدام‌هایی که مدل انتخاب کرده، با بررسی امنیتی قبل از اقدام‌های حساس. */
 class ActionExecutor(private val service: AgentService) {
@@ -23,6 +20,8 @@ class ActionExecutor(private val service: AgentService) {
     val music = MusicActions(service)
     /** 2.32.35 §122: download_file / await_download (DownloadManager → verified FileRef) */
     val downloads by lazy { DownloadActions(service) }
+    /** 2.32.41 §134: the one gesture dispatcher (taps, drags, pinch) + set_value / wait-until */
+    val hands = HandsActions(service)
 
     /** قواعد تماس همین کار (یک تماس، فقط با دستور صریح) */
     val calls = CallGuard()
@@ -162,7 +161,11 @@ class ActionExecutor(private val service: AgentService) {
                 val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE && draft != null) ConfirmScope.draftTarget(draft)
                     else if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget("") else elTarget(e)
                 if (!confirm(risk, state.packageName, target, desc, draft ?: e.label, screen = screenText(state), labels = labelsOf(state), tapLabel = e.label)) return takeRefusal()
-                if (call.name == "tap") tap(e, afterChange) else longPress(e, afterChange)
+                val holdMs = a.optLong("hold_ms", 0)
+                if (call.name == "tap") tap(e, afterChange)
+                // 2.32.41 §134: a press of a chosen length (drag-to-reorder, «hold to record») is a touch, not ACTION_LONG_CLICK
+                else if (holdMs > 0) pressAt(e, afterChange, holdMs)
+                else longPress(e, afterChange)
             }
             "tap_xy" -> {
                 if (afterChange) return ActionExecutorTexts.STALE
@@ -176,7 +179,11 @@ class ActionExecutor(private val service: AgentService) {
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
                 val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget(draft) else "xy:${a.optInt("x")},${a.optInt("y")}|$under"
                 if (!confirm(risk, state.packageName, target, desc, draft ?: under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
-                if (gesture(x, y, x, y, 60)) "تپ روی ($x,$y) انجام شد." else "خطا: تپ انجام نشد."
+                // 2.32.41 §134: count 2–3 = double/triple tap, hold_ms = long press of that length at the point
+                val count = a.optInt("count", 1).coerceIn(1, 3); val hold = a.optLong("hold_ms", 0).coerceIn(0, GesturePlan.MAX_HOLD_MS)
+                val what = if (hold > 0) "لمس ${hold}ms" else if (count > 1) "$count تپ" else "تپ"
+                if (hands.run(GesturePlan.tap(GesturePlan.Pt(x.coerceIn(1f, state.screenW - 2f), y.coerceIn(1f, state.screenH - 2f)), count, hold)))
+                    "$what روی (${a.optInt("x")},${a.optInt("y")}) انجام شد." else "خطا: $what انجام نشد."
             }
             "type_text" -> {
                 val e = element() ?: return "خطا: المان ${a.optInt("index")} وجود ندارد."
@@ -199,15 +206,46 @@ class ActionExecutor(private val service: AgentService) {
             }
             "swipe" -> {
                 if (afterChange) return ActionExecutorTexts.STALE
-                val x1 = a.optInt("x1") * state.screenW / 1000f; val y1 = a.optInt("y1") * state.screenH / 1000f
-                val x2 = a.optInt("x2") * state.screenW / 1000f; val y2 = a.optInt("y2") * state.screenH / 1000f
-                // «بکشید تا پرداخت شود» و مانند آن: المان‌های زیر نقطه‌ی شروع و پایان بررسی می‌شوند
-                val under = (labelUnder(state, x1, y1) + " " + labelUnder(state, x2, y2)).trim()
+                // 2.32.41 §134: one drag tool for every app — two points, a path of up to 40 points, or element → element; chosen
+                // speed or duration; hold at the start (pick up / no tap) and at the end (no fling)
+                val pts = swipePoints(a, state) ?: return "خطا: برای کشیدن x1,y1,x2,y2 یا path (دست‌کم دو نقطه) یا from_index/to_index بده."
+                // «بکشید تا پرداخت شود» و مانند آن: المان‌های زیر نقطه‌های مسیر بررسی می‌شوند (نه فقط شروع و پایان)
+                val under = sample(pts, 8).joinToString(" ") { labelUnder(state, it.x, it.y) }.trim()
                 val auto = SafetyGuard.detect(under, state.packageName)
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else auto
                 if (!confirm(risk, state.packageName, "swipe:$under", desc, under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
-                val ok = gesture(x1, y1, x2, y2, a.optLong("duration_ms", 350).coerceIn(50, 3000))
-                if (ok) "کشیدن انجام شد." else "خطا: کشیدن انجام نشد."
+                val speed = when (a.optString("speed")) { "slow" -> GesturePlan.Speed.SLOW; "fast" -> GesturePlan.Speed.FAST; "normal" -> GesturePlan.Speed.NORMAL; else -> null }
+                val dur = a.optLong("duration_ms", 0).takeIf { it > 0 } ?: if (speed == null) 350L else null
+                val plan = GesturePlan.drag(pts, dur, speed, a.optLong("hold_start_ms", 0), a.optLong("hold_end_ms", 0))
+                val ok = hands.run(plan)
+                if (ok) "کشیدن انجام شد (${pts.size} نقطه، ${plan.totalMs}ms)." else "خطا: کشیدن انجام نشد."
+            }
+            // 2.32.41 §134: two fingers — zoom in/out and rotate (timeline zoom, photo, map, crop)
+            "pinch" -> {
+                if (afterChange) return ActionExecutorTexts.STALE
+                val e = state.elements.getOrNull(a.optInt("index", -1))
+                val c = if (e != null) GesturePlan.Pt(e.bounds.exactCenterX(), e.bounds.exactCenterY())
+                    else GesturePlan.Pt(GesturePlan.px(a.optInt("x", 500), state.screenW), GesturePlan.px(a.optInt("y", 500), state.screenH))
+                val scale = a.optDouble("scale", 1.0).toFloat().takeIf { !it.isNaN() && it > 0 } ?: 1f
+                val rot = a.optDouble("rotate_deg", 0.0).toFloat().takeIf { !it.isNaN() } ?: 0f
+                if (abs(scale - 1f) < 0.02f && abs(rot) < 1f) return "خطا: scale (مثلاً 2 = بزرگ‌نمایی، 0.5 = کوچک‌نمایی) یا rotate_deg بده."
+                val span = (a.optInt("span", if (scale < 1f) 600 else 250).coerceIn(50, 1000) * state.screenW / 1000f)
+                val under = labelUnder(state, c.x, c.y)
+                val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else SafetyGuard.detect(under, state.packageName)
+                if (!confirm(risk, state.packageName, "pinch:$under", desc, under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
+                val plan = GesturePlan.pinch(c, span, scale, rot, a.optLong("duration_ms", 400), state.screenW, state.screenH)
+                if (hands.run(plan)) "دو انگشت انجام شد (${plan.note})." else "خطا: حرکت دو انگشتی انجام نشد."
+            }
+            // 2.32.41 §135: slider / seekbar / timeline to an exact value or time, read back and corrected
+            "set_value" -> {
+                if (afterChange) return ActionExecutorTexts.STALE
+                val e = state.elements.getOrNull(a.optInt("index", -1))
+                val track = if (e == null && a.has("x1") && a.has("x2")) GesturePlan.Pt(GesturePlan.px(a.optInt("x1"), state.screenW), GesturePlan.px(a.optInt("y1"), state.screenH)) to
+                    GesturePlan.Pt(GesturePlan.px(a.optInt("x2"), state.screenW), GesturePlan.px(a.optInt("y2", a.optInt("y1")), state.screenH)) else null
+                val label = e?.label ?: track?.let { labelUnder(state, (it.first.x + it.second.x) / 2, it.first.y) }.orEmpty()
+                val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else SafetyGuard.detect(label + " " + (e?.node?.viewIdResourceName ?: ""), state.packageName)
+                if (!confirm(risk, state.packageName, "value:$label|${a.optString("target")}", desc, label, screen = screenText(state), labels = labelsOf(state), tapLabel = label)) return takeRefusal()
+                hands.setValue(e, track, a.optString("target"), a.optString("kind", "auto"), state.packageName, state.screenW, state.screenH)
             }
             "global_action" -> {
                 val act = when (a.optString("action")) {
@@ -267,13 +305,21 @@ class ActionExecutor(private val service: AgentService) {
             "say" -> { service.speaker.speak(a.optString("text")); "گفته شد." }
             "remember" -> MemoryTools.remember(a.optString("fact"), kind = a.optString("kind"), replaces = a.optString("replaces"), days = a.optInt("days", 7))
             "forget" -> MemoryTools.forget(a.optString("fact"))
-            "wait" -> { val s = a.optLong("seconds", 2).coerceIn(1, 10) * 1000; service.waitForUiIdle(600, s, needEvent = true); "صبر کردم." }
+            // 2.32.41 §138: until a text appears / disappears, or until the screen is quiet
+            "wait" -> hands.waitFor(a.optInt("seconds", 2), a.optString("until_text"), a.optString("until_gone"), a.optString("until") == "settled")
+            // 2.32.41 §137: beat times of a music/video file (the «ear» for cutting on the beat)
+            "find_beats" -> findBeats(a.optString("file"), a.optDouble("from_s", 0.0), a.optDouble("to_s", 0.0), a.optInt("max", 40))
+            // 2.32.41 §136: the app-knowledge layer (learn / wrong / forget / show) for the app on screen
+            "app_memory" -> appMemory(a, state)
             else -> "خطا: تابع ناشناخته ${call.name}"
         }
     }
 
     /** share_file: تأیید (فایل + اپ مقصد + متن) ← Intent اشتراک. تأیید، تپ ارسالِ همین متن را در همان اپ هم یک بار پوشش می‌دهد. */
     private suspend fun shareFile(ref: String, app: String, message: String, desc: String): String {
+        // 2.32.41 §139: several ids («f1,f2,f3») = one ACTION_SEND_MULTIPLE (import clips into an editor, several photos into a chat)
+        val ids = FileShareMany.ids(ref)
+        if (ids.size > 1) return shareMany(ids, app, message)
         val f = files.get(ref) ?: return "خطا: فایل «$ref» در نتایج find_file/pick_file نیست. اول find_file بزن."
         var pkg: String? = null
         if (app.isNotBlank()) when (val r = service.apps.match(app)) {
@@ -301,6 +347,30 @@ class ActionExecutor(private val service: AgentService) {
         val fg = service.foregroundPackage()
         return "$res اپ جلو: ${fg ?: "?"}. حالا صفحه را ببین: باید پیش‌نمایش/چیپ فایل «${f.name}» دیده شود. اگر متن پیام لازم است در فیلد بنویس و دکمه‌ی ارسال را با risk=send_message بزن (تأیید کاربر قبلاً گرفته شده). " +
             "فقط وقتی پیام با فایل در گفت‌وگو دیده شد finish کن و evidence را اسم فایل بگذار. اگر اپ فایل را نپذیرفت، دکمه‌ی پیوست (📎/+) داخل اپ را بزن و در انتخابگر سراغ Downloads/Documents برو."
+    }
+
+    /** 2.32.41 §139: several files to one app in one share (same single question rule as one file: target app + files certain ⇒ no question). */
+    private suspend fun shareMany(ids: List<String>, app: String, message: String): String {
+        val list = ids.map { id -> files.get(id) ?: return "خطا: فایل «$id» در نتایج find_file/pick_file نیست. اول find_file بزن." }
+        var pkg: String? = null
+        if (app.isNotBlank()) when (val r = service.apps.match(app)) {
+            is AppMatcher.Result.Found -> pkg = r.pkg
+            is AppMatcher.Result.Ambiguous -> return "AMBIGUOUS: اپ مقصد معلوم نیست: " + r.pkgs.joinToString("، ") { service.apps.label(it) } + ". با ask_user بپرس کدام."
+            is AppMatcher.Result.NotFound -> return "NOT_FOUND: اپ «$app» روی گوشی نصب نیست."
+        }
+        lastRisk = SafetyGuard.Risk.SHARE_FILE
+        val where = pkg?.let { service.apps.label(it) } ?: "اپی که انتخاب کنی"
+        val texts = synchronized(taskTexts) { taskTexts.toList() }
+        val msgOk = message.isBlank() || texts.any { ConfirmScope.normDraft(it).contains(ConfirmScope.normDraft(message)) }
+        val policy = ConfirmPolicy.In(SafetyGuard.Risk.SHARE_FILE, targetCertain = pkg != null, paramsCertain = msgOk, voiceOk = service.security.voiceOkFor("share_file"))
+        val ok = confirm(SafetyGuard.Risk.SHARE_FILE, "direct", "files:${list.joinToString("|") { it.uri.toString() }}|${pkg ?: "*"}|" + ConfirmScope.normDraft(message),
+            "فرستادن ${list.size} فایل به $where", message, "${list.size} تا فایل رو بِفرِستَم بَرایِ ${where}؟", policy = policy)
+        if (!ok) return REJECTED
+        val (res, target) = files.shareMany(list, pkg, message)
+        if (target != null && message.isNotBlank()) scope.approve(ConfirmScope.Key(SafetyGuard.Risk.SEND_MESSAGE, target, ConfirmScope.draftTarget(message)))
+        if (res.startsWith("خطا")) return res
+        service.waitForUiIdle(500, 4000, needEvent = true)
+        return "$res اپ جلو: ${service.foregroundPackage() ?: "?"}. صفحه را ببین که فایل‌ها (${list.size} تا) واقعاً وارد شده‌اند؛ اگر اپ چیزی نشان نداد از دکمه‌ی وارد کردن خود اپ (Import/+/New project) و انتخابگر استفاده کن."
     }
 
     /** تأیید برای اقدام‌های مستقیم (تماس، پیام، اشتراک فایل). */
@@ -524,22 +594,82 @@ class ActionExecutor(private val service: AgentService) {
         return if (ok) "اسکرول $dir انجام شد." else "خطا: اسکرول انجام نشد."
     }
 
+    /** 2.32.41 §134: every tap/scroll/swipe of this class goes through the one dispatcher ([HandsActions.run]). */
     private suspend fun gesture(x1: Float, y1: Float, x2: Float, y2: Float, duration: Long): Boolean {
-        val path = Path().apply { moveTo(x1.coerceAtLeast(0f), y1.coerceAtLeast(0f)); lineTo(x2.coerceAtLeast(0f), y2.coerceAtLeast(0f)) }
-        val g = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, duration.coerceAtLeast(1)))
-            .build()
-        service.overlay.setTouchable(false)
-        delay(60)
-        val result = suspendCancellableCoroutine { cont ->
-            val ok = service.dispatchGesture(g, object : AccessibilityService.GestureResultCallback() {
-                override fun onCompleted(d: GestureDescription?) { if (cont.isActive) cont.resume(true) }
-                override fun onCancelled(d: GestureDescription?) { if (cont.isActive) cont.resume(false) }
-            }, null)
-            if (!ok && cont.isActive) cont.resume(false)
+        val a = GesturePlan.Pt(x1.coerceAtLeast(1f), y1.coerceAtLeast(1f)); val b = GesturePlan.Pt(x2.coerceAtLeast(1f), y2.coerceAtLeast(1f))
+        val plan = if (a == b) GesturePlan.tap(a, holdMs = if (duration > GesturePlan.TAP_MS) duration else 0) else GesturePlan.drag(listOf(a, b), durationMs = duration)
+        return hands.run(plan)
+    }
+
+    /** 2.32.41 §134: press an element for [holdMs] at its centre (only if it is still where the model saw it). */
+    private suspend fun pressAt(e: UiElement, afterChange: Boolean, holdMs: Long): String {
+        val fresh = withContext(Dispatchers.Default) { try { e.node.refresh() && Rect().also { r -> e.node.getBoundsInScreen(r) } == e.bounds } catch (_: Exception) { false } }
+        if (!fresh && afterChange) return ActionExecutorTexts.STALE
+        val ok = hands.run(GesturePlan.tap(GesturePlan.Pt(e.bounds.exactCenterX(), e.bounds.exactCenterY()), holdMs = holdMs.coerceIn(GesturePlan.TAP_MS, GesturePlan.MAX_HOLD_MS)))
+        return if (ok) "لمس ${holdMs}ms روی [${e.index}] انجام شد." else "خطا: لمس طولانی انجام نشد."
+    }
+
+    /** 2.32.41 §134: the drag points of a swipe call: path, element → element, or x1..y2 (0–1000). */
+    private fun swipePoints(a: org.json.JSONObject, state: ScreenState): List<GesturePlan.Pt>? {
+        a.optJSONArray("path")?.let { arr ->
+            val flat = (0 until arr.length()).map { arr.optInt(it) }
+            return GesturePlan.pathOf(flat, state.screenW, state.screenH).takeIf { it.size >= 2 }
         }
-        service.overlay.setTouchable(true)
-        return result
+        val from = state.elements.getOrNull(a.optInt("from_index", -1)); val to = state.elements.getOrNull(a.optInt("to_index", -1))
+        if (from != null && (to != null || a.has("x2"))) {
+            val p0 = GesturePlan.Pt(from.bounds.exactCenterX(), from.bounds.exactCenterY())
+            val p1 = to?.let { GesturePlan.Pt(it.bounds.exactCenterX(), it.bounds.exactCenterY()) } ?: GesturePlan.Pt(GesturePlan.px(a.optInt("x2"), state.screenW), GesturePlan.px(a.optInt("y2"), state.screenH))
+            return listOf(p0, p1).takeIf { p0 != p1 }
+        }
+        if (!a.has("x1") || !a.has("y1") || !a.has("x2") || !a.has("y2")) return null
+        return GesturePlan.pathOf(listOf(a.optInt("x1"), a.optInt("y1"), a.optInt("x2"), a.optInt("y2")), state.screenW, state.screenH).takeIf { it.size >= 2 }
+    }
+
+    private fun sample(pts: List<GesturePlan.Pt>, n: Int): List<GesturePlan.Pt> =
+        if (pts.size <= n) pts else (0 until n).map { pts[it * (pts.size - 1) / (n - 1)] }
+
+    /** 2.32.41 §137: decode the file's audio and return its beats. */
+    private suspend fun findBeats(ref: String, fromS: Double, toS: Double, max: Int): String {
+        val f = files.get(ref) ?: return "خطا: فایل «$ref» در نتایج find_file/pick_file/download نیست. اول find_file بزن (kind=audio یا video)."
+        if (!(f.mime.startsWith("audio/") || f.mime.startsWith("video/"))) return "خطا: «${f.name}» صدا یا ویدیو نیست."
+        val t0 = System.currentTimeMillis()
+        val pcm = withContext(Dispatchers.Default) { BeatDecode.decode(service, f.uri, fromS.coerceAtLeast(0.0), 180.0) } ?: return "خطا: صدای «${f.name}» خوانده نشد (رمزگشایی نشد)."
+        val r = withContext(Dispatchers.Default) { BeatFind.find(pcm.samples, pcm.rate) } ?: return "ضرب روشنی در «${f.name}» پیدا نشد (صدا خیلی کوتاه یا بی‌ضرب است)."
+        AudioDiag.log("hands", "find_beats ${f.id}: ${pcm.samples.size / pcm.rate} s → ${r.beats.size} beats, ${r.bpm.toInt()} bpm, conf ${"%.2f".format(r.confidence)}, ${System.currentTimeMillis() - t0} ms")
+        val shift = fromS.coerceAtLeast(0.0)
+        val shifted = r.copy(beats = r.beats.map { it + shift }, strong = r.strong.map { it + shift }, seconds = r.seconds)
+        return "«${f.name}»: " + BeatFind.text(shifted, shift, if (toS > shift) toS else Double.MAX_VALUE, max.coerceIn(1, 120))
+    }
+
+    /** 2.32.41 §136: learn / wrong / forget / show for the app on screen (or the app named in [app]). */
+    private fun appMemory(a: org.json.JSONObject, state: ScreenState): String {
+        val op = a.optString("op", "show")
+        val named = a.optString("app").takeIf { it.isNotBlank() }?.let { (service.apps.match(it) as? AppMatcher.Result.Found)?.pkg }
+        val pkg = named ?: state.packageName.takeIf { it != service.packageName && it.contains('.') }
+        val texts = synchronized(taskTexts) { taskTexts.toList() }
+        val kind = AppKnowledge.Kind.of(a.optString("kind"))
+        return when (op) {
+            "show" -> AppKnowledgeHub.show(service, pkg)
+            "forget" -> { AppKnowledgeHub.forget(service, pkg, a.optString("key").ifBlank { null }); "پاک شد." }
+            "learn" -> {
+                if (pkg == null) return "خطا: اپی روی صفحه نیست؛ app را بده."
+                val k = kind ?: return "خطا: kind یکی از screen، control، recipe."
+                if (k == AppKnowledge.Kind.CALIBRATION) return "خطا: اندازه‌گیری را خود برنامه ثبت می‌کند."
+                val r = AppKnowledgeHub.learn(service, pkg, k, a.optString("key"), a.optString("text"), texts)
+                when (r.outcome) {
+                    AppKnowledge.Outcome.REFUSED -> "ذخیره نشد (${r.why}). فقط دانش رابط اپ را بنویس، بی متن، اسم، شماره یا نشانی کاربر."
+                    AppKnowledge.Outcome.CORRECTED -> "اصلاح شد: «${AppKnowledge.normKey(a.optString("key"))}»."
+                    AppKnowledge.Outcome.CONFIRMED -> "همین از قبل بود؛ تأیید شد."
+                    else -> "یاد گرفتم: «${AppKnowledge.normKey(a.optString("key"))}»."
+                }
+            }
+            "wrong" -> {
+                if (pkg == null) return "خطا: اپی روی صفحه نیست؛ app را بده."
+                val r = AppKnowledgeHub.wrong(service, pkg, kind, a.optString("key"), a.optString("text").ifBlank { null }, texts)
+                if (r.outcome == AppKnowledge.Outcome.REFUSED) "ثبت نشد (${r.why})." else "ثبت شد که «${AppKnowledge.normKey(a.optString("key"))}» درست کار نکرد" + if (a.optString("text").isNotBlank()) "؛ راه تازه جایش نشست." else "."
+            }
+            else -> "خطا: op یکی از learn، wrong، forget، show."
+        }
     }
 
     private fun norm(s: String) = s.lowercase().replace('ي', 'ی').replace('ك', 'ک').replace("\u200c", "").replace(" ", "")

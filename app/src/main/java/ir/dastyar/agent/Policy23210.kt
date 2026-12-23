@@ -294,7 +294,7 @@ object TaskEnd {
         State.REPLIED, State.ASKED, State.USER_STOPPED -> null
         State.ENDED_SILENT, State.FAILED_SILENT -> when {
             lastTool == "open_app" && !appLabel.isNullOrBlank() -> Line("$appLabel رو باز کردم ولی کار تموم نشد؛ دوباره بگو چی کار کنم.", "$appLabel رو باز کردم وَلی کار تَموم نَشُد؛ دوباره بِگو چی کار کُنَم.")
-            lastTool != null && lastTool in setOf("type_text", "tap", "tap_xy", "scroll", "swipe", "long_press") -> Line("کار نیمه‌کاره موند؛ انجامش ندادم.", "کار نیمه‌کاره موند؛ اَنجامِش نَدادَم.")
+            lastTool != null && lastTool in setOf("type_text", "tap", "tap_xy", "scroll", "swipe", "long_press", "pinch", "set_value") -> Line("کار نیمه‌کاره موند؛ انجامش ندادم.", "کار نیمه‌کاره موند؛ اَنجامِش نَدادَم.")
             else -> Line("نتونستم انجامش بدم؛ یه بار دیگه بگو.", "نَتونِستَم اَنجامِش بِدَم؛ یه بار دیگه بِگو.")
         }
     }

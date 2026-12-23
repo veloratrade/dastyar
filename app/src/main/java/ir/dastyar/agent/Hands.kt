@@ -1,0 +1,122 @@
+package ir.dastyar.agent
+
+import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.roundToLong
+import kotlin.math.sin
+
+/**
+ * 2.32.41 §134 — universal hands: ONE gesture planner for every app (docs/specs/policy-rules.md §134, test HandsTest).
+ *
+ * Owner 2026-12-24: «the agent has the brain, it lacks the tools; no per-app tools». Every touch the model can ask for — tap, double tap,
+ * long press of any length, drag/swipe along any path with a chosen speed and a hold at the start (pick up) and/or the end (no fling),
+ * two-finger pinch/rotate — is turned here, as pure data, into the phases AccessibilityService.dispatchGesture runs ([HandsActions]).
+ * One decision point per question: coordinates ([px]), timing ([moveMs]), limits ([MAX_TOTAL_MS], [MAX_POINTS], finger gap).
+ *
+ * A phase is one dispatchGesture call. A drag with holds is three phases joined by StrokeDescription.continueStroke (API 26+, the app's
+ * minSdk), so the finger never lifts between «hold», «move» and «hold»; a hold cannot be written into one path because Android spreads a
+ * stroke's duration evenly over its length.
+ */
+object GesturePlan {
+    data class Pt(val x: Float, val y: Float)
+    /** One finger in one phase. [continues] = continues the same finger from the previous phase; [willContinue] = the finger stays down. */
+    data class Stroke(val points: List<Pt>, val startMs: Long, val durMs: Long, val willContinue: Boolean = false, val continues: Boolean = false)
+    data class Phase(val strokes: List<Stroke>)
+    data class Plan(val phases: List<Phase>, val note: String = "") {
+        val totalMs: Long get() = phases.sumOf { p -> p.strokes.maxOf { it.startMs + it.durMs } }
+    }
+
+    enum class Speed(val pxPerMs: Float) { SLOW(0.45f), NORMAL(1.4f), FAST(3.5f) }
+
+    /** dispatchGesture refuses anything over getMaxGestureDuration (60 s); stay under it with margin. */
+    const val MAX_TOTAL_MS = 55_000L
+    const val MAX_HOLD_MS = 10_000L
+    const val MAX_POINTS = 40
+    const val TAP_MS = 60L
+    const val LONG_PRESS_MS = 800L
+    const val MULTI_TAP_GAP_MS = 90L
+    const val MIN_MOVE_MS = 60L
+    const val MAX_MOVE_MS = 20_000L
+    /** Two fingers closer than this merge into one touch on most panels. */
+    const val MIN_FINGER_GAP_PX = 48f
+    const val PINCH_STEPS = 16
+
+    /** 0–1000 model scale → screen pixels, kept 1 px inside the screen (a stroke on the very edge is cancelled on some devices). */
+    fun px(v: Int, size: Int): Float = (v.coerceIn(0, 1000) * size / 1000f).coerceIn(1f, (size - 2).coerceAtLeast(1).toFloat())
+    fun clampPt(p: Pt, w: Int, h: Int) = Pt(p.x.coerceIn(1f, (w - 2).coerceAtLeast(1).toFloat()), p.y.coerceIn(1f, (h - 2).coerceAtLeast(1).toFloat()))
+
+    fun length(points: List<Pt>): Float = points.zipWithNext().sumOf { (a, b) -> hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()) }.toFloat()
+
+    /** Move time: explicit [durationMs] wins; else path length / speed. Always in [MIN_MOVE_MS, MAX_MOVE_MS]. */
+    fun moveMs(lengthPx: Float, durationMs: Long?, speed: Speed?): Long =
+        (durationMs?.takeIf { it > 0 } ?: (lengthPx / (speed ?: Speed.NORMAL).pxPerMs).roundToLong()).coerceIn(MIN_MOVE_MS, MAX_MOVE_MS)
+
+    /** Flat [x1,y1,x2,y2,…] (0–1000) → points; odd tail dropped; consecutive duplicates removed; at most [MAX_POINTS]. */
+    fun pathOf(flat: List<Int>, w: Int, h: Int): List<Pt> {
+        val out = ArrayList<Pt>()
+        var i = 0
+        while (i + 1 < flat.size && out.size < MAX_POINTS) {
+            val p = Pt(px(flat[i], w), px(flat[i + 1], h))
+            if (out.lastOrNull() != p) out.add(p)
+            i += 2
+        }
+        return out
+    }
+
+    /** Tap / double tap / long press at one point. count 1–3; hold 0 = tap, else the press lasts [holdMs] (long press ≥ 500). */
+    fun tap(p: Pt, count: Int = 1, holdMs: Long = 0): Plan {
+        val n = count.coerceIn(1, 3)
+        val dur = if (holdMs > 0) holdMs.coerceIn(TAP_MS, MAX_HOLD_MS) else TAP_MS
+        val strokes = (0 until n).map { i -> Stroke(listOf(p), i * (dur + MULTI_TAP_GAP_MS), dur) }
+        return Plan(listOf(Phase(strokes)))
+    }
+
+    /**
+     * Drag along [points] (≥ 2). [holdStartMs] > 0: press and hold first (pick up an item, start a timeline drag without a tap), then move;
+     * [holdEndMs] > 0: stay on the last point before lifting (no fling — a list or timeline stops exactly where the finger stopped).
+     */
+    fun drag(points: List<Pt>, durationMs: Long? = null, speed: Speed? = null, holdStartMs: Long = 0, holdEndMs: Long = 0): Plan {
+        require(points.size >= 2) { "drag needs at least two points" }
+        val hs = holdStartMs.coerceIn(0, MAX_HOLD_MS)
+        val he = holdEndMs.coerceIn(0, MAX_HOLD_MS)
+        var move = moveMs(length(points), durationMs, speed)
+        // total under the platform limit: the move gives way first, holds keep what the model asked for
+        if (hs + move + he > MAX_TOTAL_MS) move = (MAX_TOTAL_MS - hs - he).coerceAtLeast(MIN_MOVE_MS)
+        val phases = ArrayList<Phase>()
+        if (hs > 0) phases.add(Phase(listOf(Stroke(listOf(points.first()), 0, hs, willContinue = true))))
+        phases.add(Phase(listOf(Stroke(points, 0, move, willContinue = he > 0, continues = hs > 0))))
+        if (he > 0) phases.add(Phase(listOf(Stroke(listOf(points.last()), 0, he, continues = true))))
+        return Plan(phases)
+    }
+
+    /**
+     * Two-finger pinch/rotate around [c]. [startSpan] = distance between the fingers at the start (px), [scale] > 1 spreads (zoom in),
+     * < 1 pinches (zoom out); [rotateDeg] turns both fingers (positive = clockwise on screen). Fingers stay on screen and never closer than
+     * [MIN_FINGER_GAP_PX]; the spans actually used are in the note so the result can say what really happened.
+     */
+    fun pinch(c: Pt, startSpan: Float, scale: Float, rotateDeg: Float, durationMs: Long, w: Int, h: Int, startAngleDeg: Float = 0f): Plan {
+        val s0 = startSpan.coerceAtLeast(MIN_FINGER_GAP_PX)
+        // the largest radius that keeps both fingers on screen around c
+        val maxR = minOf(c.x - 1, w - 2 - c.x, c.y - 1, h - 2 - c.y).coerceAtLeast(MIN_FINGER_GAP_PX / 2)
+        val r0 = (s0 / 2).coerceAtMost(maxR)
+        val r1 = (r0 * scale.coerceIn(0.05f, 20f)).coerceIn(MIN_FINGER_GAP_PX / 2, maxR)
+        val a0 = startAngleDeg * PI / 180
+        val turn = rotateDeg.coerceIn(-720f, 720f) * PI / 180
+        val steps = if (abs(rotateDeg) >= 1f) PINCH_STEPS else 1
+        fun finger(sign: Int): List<Pt> = (0..steps).map { i ->
+            val t = i.toDouble() / steps
+            val r = r0 + (r1 - r0) * t
+            val a = a0 + turn * t
+            clampPt(Pt((c.x + sign * r * cos(a)).toFloat(), (c.y + sign * r * sin(a)).toFloat()), w, h)
+        }
+        val dur = durationMs.coerceIn(MIN_MOVE_MS * 2, MAX_MOVE_MS)
+        val a = finger(+1); val b = finger(-1)
+        return Plan(listOf(Phase(listOf(Stroke(a, 0, dur), Stroke(b, 0, dur)))),
+            note = "span ${(2 * r0).toInt()}→${(2 * r1).toInt()} px, rotate ${rotateDeg.toInt()}°")
+    }
+
+    /** Every finger position of the plan (for SafetyGuard: what lies under the touch). */
+    fun touchedPoints(plan: Plan): List<Pt> = plan.phases.flatMap { ph -> ph.strokes.flatMap { it.points } }
+}

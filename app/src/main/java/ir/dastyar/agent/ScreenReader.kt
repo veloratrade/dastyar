@@ -47,11 +47,11 @@ object ScreenReader {
                 Triple(w, r, WindowOrder.W(w.type, w.layer, w.isActive, own))
             }
             keyboard = WindowOrder.keyboardOpen(ws.map { it.third })
-            val order = WindowOrder.order(ws.map { it.third })
+            val order = WindowOrder.order(ws.map { it.third }, includeOwn = HandsProbe.active)
             order.forEach { o -> ws.firstOrNull { it.third === o }?.let { roots.add(it.second) } }
         } catch (_: Exception) { }
         if (roots.isEmpty()) service.rootInActiveWindow?.let {
-            if (it.packageName?.toString() != service.packageName) roots.add(it)
+            if (it.packageName?.toString() != service.packageName || HandsProbe.active) roots.add(it)
         }
 
         val activePkg = service.rootInActiveWindow?.packageName?.toString()
@@ -86,8 +86,10 @@ object ScreenReader {
             val scrollable = n.isScrollable
 
             val label = if (pwd) "[فیلد رمز — محتوا هرگز خوانده نمی‌شود]" else buildLabel(n)
-            val interesting = clickable || editable || scrollable || label.isNotBlank()
-            if (interesting && (label.isNotBlank() || clickable || editable || scrollable)) {
+            // 2.32.41 §135: a slider (RangeInfo) is a control even when it is neither clickable nor labelled (SeekBar)
+            val ranged = try { n.rangeInfo != null } catch (_: Exception) { false }
+            val interesting = clickable || editable || scrollable || ranged || label.isNotBlank()
+            if (interesting) {
                 // متن‌های تکراری بچه را حذف کن تا فهرست کوتاه بماند
                 val dup = out.lastOrNull()?.let { it.label == label && it.bounds.contains(b) && !clickable && !editable } ?: false
                 if (!dup) {
@@ -122,8 +124,15 @@ object ScreenReader {
             if (e.node.isChecked) flags.add("checked")
             if (e.node.isFocused) flags.add("focused")
             if (!e.node.isEnabled) flags.add("disabled")
+            // 2.32.41 §135: a slider's range and value (set_value sets it exactly), and the box of sliders/lists (drag inside, timeline strips)
+            val ri = try { e.node.rangeInfo } catch (_: Exception) { null }
+            if (ri != null) flags.add("range ${num(ri.min)}..${num(ri.max)}=${num(ri.current)}")
             if (flags.isNotEmpty()) sb.append(" {").append(flags.joinToString(",")).append('}')
-            sb.append(" @(").append(cx).append(',').append(cy).append(")\n")
+            sb.append(" @(").append(cx).append(',').append(cy).append(")")
+            if (ri != null || e.scrollable) sb.append(" box(").append(e.bounds.left * 1000 / screenW.coerceAtLeast(1)).append(',')
+                .append(e.bounds.top * 1000 / screenH.coerceAtLeast(1)).append(',').append(e.bounds.right * 1000 / screenW.coerceAtLeast(1)).append(',')
+                .append(e.bounds.bottom * 1000 / screenH.coerceAtLeast(1)).append(')')
+            sb.append('\n')
         }
         if (out.isEmpty()) sb.append("(هیچ المانی خوانده نشد؛ از اسکرین‌شات و tap_xy استفاده کن)\n")
         val snap = ScreenSnap(activePkg, out.map { e ->
@@ -133,6 +142,8 @@ object ScreenReader {
         })
         return ScreenState(activePkg, out, sb.toString(), hasPassword, screenW, screenH, snap)
     }
+
+    private fun num(v: Float): String = if (v == Math.round(v).toFloat()) Math.round(v).toString() else String.format(java.util.Locale.US, "%.2f", v)
 
     private fun buildLabel(n: AccessibilityNodeInfo): String {
         val parts = mutableListOf<String>()

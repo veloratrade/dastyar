@@ -29,6 +29,7 @@ object CapabilityRegistry {
         SCREEN_EVIDENCE,   // FinishGate needs on-screen evidence (sent message, saved label)
         STORED,            // written to the encrypted memory store
         FILE_EXISTS,       // 2.32.35: the file itself was opened — size > 0 (= announced size), not HTML, MediaStore IS_PENDING = 0
+        READ_BACK,         // 2.32.41: the value/text was read back from the screen after the move (RangeInfo or on-screen clock/text)
     }
     /** Who runs the tool: ActionExecutor.execute, or AgentRunner itself (control tools). */
     enum class Handler { EXECUTOR, RUNNER }
@@ -57,18 +58,31 @@ object CapabilityRegistry {
     val all: List<Capability> = listOf(
         Capability("tap", "tap a numbered element on screen", setOf("index"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN,
             limitations = "only elements the accessibility tree exposes; sensitive taps go through SafetyGuard"),
-        Capability("long_press", "long-press a numbered element", setOf("index"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN),
-        Capability("tap_xy", "tap a point (0–1000 scale)", setOf("x", "y"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN,
-            limitations = "dispatchGesture; no element identity"),
+        Capability("long_press", "long-press a numbered element (2.32.41: hold_ms = a touch held that long)", setOf("index", "hold_ms"), specialAccess = setOf(A11Y),
+            risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "hold ≤ 10 s"),
+        Capability("tap_xy", "tap a point (0–1000 scale); 2.32.41: count = double/triple tap, hold_ms = long press at the point", setOf("x", "y", "count", "hold_ms"),
+            specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "dispatchGesture; no element identity"),
         Capability("type_text", "type into an editable field (paste via clipboard)", setOf("index", "text", "mode", "submit"), specialAccess = setOf(A11Y),
             risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "never into password fields"),
         Capability("scroll", "scroll the screen or a list", setOf("direction", "index"), specialAccess = setOf(A11Y), verify = Verify.NEXT_SCREEN),
-        Capability("swipe", "swipe between two points", setOf("x1", "y1", "x2", "y2", "duration_ms"), specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN),
+        Capability("swipe", "drag/swipe along two points, a path (≤ 40 points) or element → element, with speed/duration and holds at start/end (§134)",
+            setOf("x1", "y1", "x2", "y2", "path", "from_index", "to_index", "speed", "duration_ms", "hold_start_ms", "hold_end_ms"), specialAccess = setOf(A11Y),
+            risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "one finger; total ≤ 55 s (platform 60 s); SafetyGuard checks labels under up to 8 path points"),
+        Capability("pinch", "two-finger pinch/spread and rotate around a point or element (§134)", setOf("index", "x", "y", "scale", "rotate_deg", "span", "duration_ms"),
+            specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.NEXT_SCREEN, limitations = "fingers kept on screen and ≥ 48 px apart, so a large scale near an edge is reduced (the result says the spans used)"),
+        Capability("set_value", "set a slider/seekbar/timeline to an exact value, percent or time; read back and corrected (§135)", setOf("index", "x1", "y1", "x2", "y2", "target", "kind"),
+            specialAccess = setOf(A11Y), risk = Risk.SCREEN, verify = Verify.READ_BACK,
+            limitations = "exact only when RangeInfo or an on-screen clock («00:03 / 00:14») is readable; otherwise UNVERIFIED/UNREADABLE; ≤ 5 moves"),
         Capability("global_action", "system buttons: back/home/recents/notifications/quick settings/screenshot/lock/power/split", setOf("action"),
             specialAccess = setOf(A11Y), verify = Verify.API_RESULT, limitations = "screenshot and lock_screen need API 28+"),
         Capability("open_app", "open an installed app by name (fuzzy Persian/English)", setOf("name", "remember_as"), verify = Verify.FOREGROUND_APP,
             limitations = "package visibility via <queries>/launcher; opening an app is not doing the task in it"),
-        Capability("wait", "wait 1–10 s for the UI to settle", setOf("seconds"), verify = Verify.NONE, limitations = "max 10 s per call"),
+        Capability("wait", "wait for a text to appear/disappear (≤ 30 s), for the screen to settle, or 1–10 s (§138)", setOf("seconds", "until_text", "until_gone", "until"),
+            verify = Verify.READ_BACK, limitations = "polls the accessibility text every ≈ 300 ms; text drawn only in pixels is not seen"),
+        Capability("find_beats", "tempo, beat times and strong beats of an audio file or a video's audio track (§137)", setOf("file", "from_s", "to_s", "max"),
+            verify = Verify.NONE, limitations = "first 180 s from from_s; onset/tempo estimate with a confidence; music with no clear pulse gives few or wrong beats"),
+        Capability("app_memory", "self-learning app knowledge per package + version: learn/wrong/show/forget (§136)", setOf("op", "kind", "key", "text", "app"),
+            risk = Risk.LOW, verify = Verify.STORED, limitations = "UI knowledge only — e-mails, URL paths, digit runs ≥ 5 and the user's own words are refused; ≤ 40 apps × 48 entries, 64 KB"),
         Capability("play_media", "play a song/video by text query (local library first, then an online app)", setOf("query", "app", "kind"),
             permissions = setOf("${P}READ_MEDIA_AUDIO", "${P}READ_EXTERNAL_STORAGE", "${P}FOREGROUND_SERVICE_MEDIA_PLAYBACK"),
             status = Status.PARTIALLY_IMPLEMENTED, verify = Verify.AUDIO_PLAYING,

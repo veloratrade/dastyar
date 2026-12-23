@@ -16,6 +16,8 @@ object Tools {
 
     private fun int(desc: String) = JSONObject().put("type", "INTEGER").put("description", desc)
     private fun bool(desc: String) = JSONObject().put("type", "BOOLEAN").put("description", desc)
+    private fun num(desc: String) = JSONObject().put("type", "NUMBER").put("description", desc)
+    private fun ints(desc: String) = JSONObject().put("type", "ARRAY").put("items", JSONObject().put("type", "INTEGER")).put("description", desc)
 
     private val describe = "description" to str("توضیح خیلی کوتاه فارسی از همین قدم برای نمایش به کاربر، مثلاً «باز کردن تلگرام»")
     private val risk = "risk" to str(
@@ -30,9 +32,11 @@ object Tools {
         put(fn("tap", "روی المان شماره‌دار تپ کن.",
             obj("index" to int("شماره‌ی المان از فهرست"), describe, risk, required = listOf("index", "description", "risk"))))
         put(fn("long_press", "روی المان شماره‌دار لمس طولانی کن.",
-            obj("index" to int("شماره‌ی المان"), describe, risk, required = listOf("index", "description", "risk"))))
-        put(fn("tap_xy", "روی یک نقطه از صفحه تپ کن (وقتی المان در فهرست نیست). مختصات در مقیاس ۰ تا ۱۰۰۰.",
-            obj("x" to int("۰ تا ۱۰۰۰ از چپ"), "y" to int("۰ تا ۱۰۰۰ از بالا"), describe, risk,
+            obj("index" to int("شماره‌ی المان"), "hold_ms" to int("اختیاری: مدت نگه داشتن به میلی‌ثانیه (مثلاً ۱۵۰۰ برای «نگه دار تا ضبط شود» یا برداشتن کلیپ برای جابه‌جایی)؛ خالی = لمس طولانی عادی"),
+                describe, risk, required = listOf("index", "description", "risk"))))
+        put(fn("tap_xy", "روی یک نقطه از صفحه تپ کن (وقتی المان در فهرست نیست). مختصات در مقیاس ۰ تا ۱۰۰۰. با count=2 دوبار تپ، با hold_ms لمس طولانی همان نقطه.",
+            obj("x" to int("۰ تا ۱۰۰۰ از چپ"), "y" to int("۰ تا ۱۰۰۰ از بالا"), "count" to int("اختیاری: ۱ تا ۳ (۲ = دوبار تپ)"),
+                "hold_ms" to int("اختیاری: مدت فشار به میلی‌ثانیه؛ ≥ ۵۰۰ یعنی لمس طولانی"), describe, risk,
                 required = listOf("x", "y", "description", "risk"))))
         put(fn("type_text", "متن را در فیلد قابل‌ویرایش بنویس (متن قبلی جایگزین می‌شود). هرگز در فیلد رمز ننویس.",
             obj("index" to int("شماره‌ی فیلد editable"), "text" to str("متن تمیز و درست، با املای صحیح فارسی، نیم‌فاصله و علائم نگارشی"),
@@ -43,10 +47,27 @@ object Tools {
             obj("direction" to str("جهت دیدن محتوا", listOf("down", "up", "left", "right")),
                 "index" to int("اختیاری: شماره‌ی المان scrollable"), describe,
                 required = listOf("direction", "description"))))
-        put(fn("swipe", "کشیدن انگشت از یک نقطه به نقطه‌ی دیگر (مقیاس ۰ تا ۱۰۰۰).",
+        put(fn("swipe", "کشیدن/درگ انگشت در هر اپی (مقیاس ۰ تا ۱۰۰۰): دو نقطه (x1,y1→x2,y2)، یا مسیر چندنقطه‌ای path، یا از المان from_index به المان to_index. سرعت با speed یا duration_ms؛ hold_start_ms = اول نگه دار بعد بکش (برداشتن و جابه‌جا کردن کلیپ/آیکون، کشیدن دسته‌ی برش)؛ hold_end_ms = آخر مسیر نگه دار بعد رها کن تا لیست/تایم‌لاین سُر نخورد.",
             obj("x1" to int("شروع x"), "y1" to int("شروع y"), "x2" to int("پایان x"), "y2" to int("پایان y"),
-                "duration_ms" to int("مدت کشیدن، پیش‌فرض ۳۵۰"), describe, risk,
-                required = listOf("x1", "y1", "x2", "y2", "description", "risk"))))
+                "path" to ints("اختیاری: مسیر [x1,y1,x2,y2,x3,y3,…] تا ۴۰ نقطه (۰ تا ۱۰۰۰)؛ جای x1..y2"),
+                "from_index" to int("اختیاری: المانی که برداشته می‌شود"), "to_index" to int("اختیاری: المانی که رویش رها می‌شود"),
+                "speed" to str("اختیاری: slow برای کار دقیق، normal، fast برای ورق زدن", listOf("slow", "normal", "fast")),
+                "duration_ms" to int("اختیاری: مدت حرکت (بی speed پیش‌فرض ۳۵۰)"),
+                "hold_start_ms" to int("اختیاری: نگه داشتن پیش از حرکت (برای درگ معمولاً ۴۰۰ تا ۸۰۰)"),
+                "hold_end_ms" to int("اختیاری: نگه داشتن پیش از رها کردن (برای توقف دقیق ۱۵۰ تا ۳۰۰)"), describe, risk,
+                required = listOf("description", "risk"))))
+        // 2.32.41 §134/§135: two fingers, and exact values on sliders/timelines (one universal set, no per-app tools)
+        put(fn("pinch", "حرکت دو انگشتی در هر اپی: باز کردن/بستن (بزرگ‌نمایی، کوچک‌نمایی تایم‌لاین ویدیو، عکس، نقشه) و چرخاندن.",
+            obj("index" to int("اختیاری: المانی که وسطش انجام شود"), "x" to int("اختیاری: مرکز x (۰ تا ۱۰۰۰، پیش‌فرض ۵۰۰)"), "y" to int("اختیاری: مرکز y"),
+                "scale" to num("ضریب: ۲ = دو برابر بزرگ‌تر (باز کردن انگشت‌ها)، ۰٫۵ = کوچک‌تر (بستن)؛ ۱ = بی تغییر"),
+                "rotate_deg" to num("اختیاری: چرخش به درجه (مثبت = ساعتگرد)"), "span" to int("اختیاری: فاصله‌ی شروع دو انگشت (۰ تا ۱۰۰۰ از عرض صفحه)"),
+                "duration_ms" to int("اختیاری: مدت، پیش‌فرض ۴۰۰"), describe, risk, required = listOf("description", "risk"))))
+        put(fn("set_value", "اسلایدر، نوار پیشرفت یا تایم‌لاین را دقیق روی یک مقدار یا زمان بگذار؛ برنامه مقدار را می‌خواند، حرکت می‌دهد، دوباره می‌خواند و اصلاح می‌کند. OK یعنی مقدار خوانده‌شده در حد دقت است؛ UNREADABLE/UNVERIFIED یعنی مقدار روی صفحه خوانا نیست (با اسکرین‌شات بررسی کن). تایم‌لاین ویدیو: زمان نشانگر از روی صفحه (مثل «00:03 / 00:14») خوانده می‌شود.",
+            obj("index" to int("المان اسلایدر/تایم‌لاین از فهرست"), "x1" to int("اختیاری اگر index نیست: شروع مسیر x"), "y1" to int("اختیاری: y مسیر"),
+                "x2" to int("اختیاری: پایان مسیر x"), "y2" to int("اختیاری"),
+                "target" to str("هدف: درصد («۳۵٪»)، مقدار («7» یا «0.4») یا زمان («0:07.5» = هفت و نیم ثانیه)"),
+                "kind" to str("auto (پیش‌فرض)، slider یا timeline (نوار زمانی که زیر نشانگر ثابت جابه‌جا می‌شود)", listOf("auto", "slider", "timeline")),
+                describe, risk, required = listOf("target", "description", "risk"))))
         put(fn("global_action", "دکمه‌های سیستمی: back، home، recents، notifications، quick_settings، screenshot (اسکرین‌شات می‌گیرد و در گالری ذخیره می‌کند)، lock_screen، power_dialog، split_screen.",
             obj("action" to str("نوع", listOf("back", "home", "recents", "notifications", "quick_settings", "screenshot", "lock_screen", "power_dialog", "split_screen")), describe,
                 required = listOf("action", "description"))))
@@ -54,8 +75,20 @@ object Tools {
             obj("name" to str("اسم اپ همان‌طور که کاربر گفت، یا اسم دقیقی که کاربر در جواب سؤالت انتخاب کرد"),
                 "remember_as" to str("اختیاری: وقتی کاربر از بین چند اپ یکی را انتخاب کرد، اسمی که اول گفته بود (تا دفعه‌ی بعد بی‌سؤال باز شود)"),
                 describe, required = listOf("name", "description"))))
-        put(fn("wait", "چند ثانیه صبر کن تا صفحه بارگذاری شود.",
-            obj("seconds" to int("۱ تا ۱۰"), describe, required = listOf("seconds", "description"))))
+        put(fn("wait", "صبر کن: تا متنی روی صفحه بیاید (until_text، مثلاً «Exported»/«ذخیره شد») یا برود (until_gone، مثلاً «در حال پردازش»)، یا until=settled تا صفحه آرام شود (زودتر برمی‌گردد)، یا چند ثانیه.",
+            obj("seconds" to int("سقف صبر: ۱ تا ۱۰، با until_text/until_gone تا ۳۰"), "until_text" to str("اختیاری: صبر تا این متن روی صفحه دیده شود"),
+                "until_gone" to str("اختیاری: صبر تا این متن از صفحه برود"), "until" to str("اختیاری: settled = تا آرام شدن صفحه", listOf("settled")),
+                describe, required = listOf("seconds", "description"))))
+        // 2.32.41 §137: the «ear» for cutting on the beat
+        put(fn("find_beats", "زمان ضرب‌های آهنگِ یک فایل صوتی یا صدای یک ویدیو (شناسه از find_file/download_file/pick_file) را پیدا کن: تمپو، زمان هر ضرب و ضرب‌های قوی به ثانیه. برای برش یا افکت روی ضرب: بعد با set_value تایم‌لاین را روی هر زمان ببر و برش (Split) را بزن.",
+            obj("file" to str("شناسه‌ی فایل، مثل f3"), "from_s" to num("اختیاری: از ثانیه‌ی"), "to_s" to num("اختیاری: تا ثانیه‌ی"),
+                "max" to int("اختیاری: حداکثر تعداد ضرب‌ها، پیش‌فرض ۴۰"), describe, required = listOf("file", "description"))))
+        // 2.32.41 §136: self-learning app knowledge
+        put(fn("app_memory", "دانسته‌های خودت درباره‌ی اپ‌ها (فقط رابط اپ، بی هیچ اطلاعات شخصی): learn = چیزی که همین الان کار کرد را ثبت کن (صفحه، کنترل، یا دستورالعمل چندقدمی یک کار)؛ wrong = دانسته‌ی قبلی غلط بود (با text راه درست)؛ show = نشان بده چه یاد گرفته‌ای؛ forget = پاک کن. دانسته‌های اپِ روی صفحه خودش در اولین نگاه برایت می‌آید.",
+            obj("op" to str("کار", listOf("learn", "wrong", "show", "forget")), "kind" to str("برای learn/wrong", listOf("screen", "control", "recipe")),
+                "key" to str("اسم کوتاه انگلیسی/فارسی، مثل «export» یا «add music» یا «edit screen»"),
+                "text" to str("کوتاه (تا ۲۴۰ نویسه) و کلی: کجا چه را بزنی؛ بی متن پیام، اسم آدم، شماره یا نشانی"),
+                "app" to str("اختیاری: اسم اپ؛ خالی = اپ روی صفحه"), describe, required = listOf("op", "description"))))
         put(fn("play_media", "آهنگ یا ویدیو پخش کن. برنامه خودش پخش را با AudioManager بررسی می‌کند: فقط اگر نتیجه با [تأییدشده] شروع شد موزیک واقعاً پخش می‌شود؛ NOT_PLAYING یعنی پخش نشده. موزیک «خود گوشی» با پخش‌کننده‌ی گوشی یا فایل‌های صوتی گوشی پخش می‌شود و هرگز به یوتیوب نمی‌رود مگر کاربر اسمش را بیاورد یا آنلاین بخواهد. در پس‌زمینه پخش می‌شود (کاربر از اپی که در آن است بیرون نمی‌رود)؛ برای آهنگ همیشه همین را به باز کردن اپ موزیک و تپ کردن ترجیح بده.",
             obj("query" to str("اسم آهنگ و خواننده، یا موضوع ویدیو؛ برای «آهنگ‌های گوشی» یا «موزیک خود گوشی» همان عبارت را بنویس"),
                 "app" to str("فقط اگر کاربر اسم اپ را گفت: Spotify، YouTube Music، YouTube، Samsung Music…؛ وگرنه خالی بگذار"),
@@ -82,7 +115,7 @@ object Tools {
         put(fn("pick_file", "انتخابگر فایل سیستم را باز کن تا کاربر خودش فایل را انتخاب کند (وقتی اجازه‌ی دسترسی به فایل‌ها نیست یا find_file پیدا نکرد).",
             obj("mime" to str("نوع فایل، مثل application/pdf یا */*"), describe, required = listOf("description"))))
         put(fn("share_file", "فایلی که با find_file یا pick_file پیدا شده را مستقیم با Intent اشتراک به یک اپ بده (مثل ChatGPT، تلگرام، واتساپ). برنامه فقط اگر چیزی نامطمئن باشد یک سؤال صوتی می‌پرسد (فایل/اپ/متن قطعی ⇒ بی سؤال). بعدش در اپ مقصد، پیش‌نمایش فایل را ببین، متن را بنویس و ارسال را بزن.",
-            obj("file" to str("شناسه‌ی فایل از find_file/pick_file، مثل f1"), "app" to str("اسم اپ مقصد؛ اگر خالی باشد انتخابگر اشتراک باز می‌شود"),
+            obj("file" to str("شناسه‌ی فایل از find_file/pick_file، مثل f1؛ چند فایل با ویرگول، مثل «f1,f2,f3» (مثلاً وارد کردن چند کلیپ در ویرایشگر ویدیو)"), "app" to str("اسم اپ مقصد؛ اگر خالی باشد انتخابگر اشتراک باز می‌شود"),
                 "message" to str("اختیاری: متنی که کاربر خواسته همراه فایل فرستاده شود"), describe, required = listOf("file", "description"))))
         // 2.32.35 §122: real download (DownloadManager → verified FileRef), not a browser navigation
         put(fn("download_file", "فایل را با لینک مستقیمِ خودِ فایل (http/https، مثل …/song.mp3 یا …/file.pdf) با مدیر دانلود اندروید در پوشه‌ی Download گوشی دانلود کن. برنامه تا آخر دانلود صبر می‌کند (حداکثر ۴۵ ثانیه) و خود فایل را بررسی می‌کند (باز می‌شود، حجمش کامل است، صفحه‌ی وب نیست). فقط نتیجه‌ای که با [تأییدشده] شروع شود یعنی دانلود شد؛ IN_PROGRESS یعنی هنوز تمام نشده (await_download بزن)؛ «خطا» یعنی نشد. لینک صفحه یا جستجو فایل نیست؛ سرویس‌های پخش آنلاین (یوتیوب، اسپاتیفای…) پشتیبانی نمی‌شوند. همان لینک دوباره دانلود نمی‌شود (همان شناسه برمی‌گردد).",
@@ -206,6 +239,14 @@ object Tools {
         "فقط اگر کاربر پخش هم خواسته («دانلود کن و پخشش کن») همان فایل را با play_file و شناسه‌ی همان دانلود (مثل f7) پخش کن (نه play_media با اسم)؛ " +
         "اگر فقط دانلود خواسته (یا گفته پخش نکن) پخش نکن و بگو کجا ذخیره شد. اگر سایت تبلیغ یا صفحه‌ی واسط داشت، ببندش یا ردش کن؛ اگر یک سایت نشد سایت دیگری از نتایج. " +
         "«دانلود شد» فقط با نتیجه‌ی [تأییدشده] از download_file/await_download یا فایلِ تازه‌ی دیده‌شده (برنامه بی آن finish را نمی‌پذیرد، §118)."
+    /**
+     * 2.32.41 §134–§139 (owner 2026-12-24): one universal set of hands for any app + self-learning app knowledge. Task prompt only (the
+     * quick route has no screen tools). Kept short: every step's prompt pays for it.
+     */
+    const val HANDS_RULE = "- دست‌ها (در هر اپی، بی ابزار مخصوص اپ): tap/tap_xy (count، hold_ms)، long_press (hold_ms)، swipe با path/from_index→to_index، speed و hold_start_ms/hold_end_ms (درگ دقیق بی سُر خوردن)، pinch (scale/rotate_deg)، set_value برای اسلایدر یا تایم‌لاین روی مقدار/زمان دقیق، type_text، wait با until_text/until_gone/settled، read_page، find_file/pick_file/share_file (چند فایل با «f1,f2»)، find_beats برای ضرب آهنگ. " +
+        "نتیجه‌ی OK یعنی برنامه خودش خواند و درست بود؛ UNVERIFIED/UNREADABLE یعنی با اسکرین‌شات بررسی کن.\n" +
+        "- ویرایش ویدیو (CapCut، InShot یا هر ویرایشگر نصب‌شده): کلیپ‌ها را با find_file (kind=video) پیدا کن و از راه دکمه‌ی پروژه‌ی تازه/Import خود اپ و انتخابگر، یا share_file چندتایی وارد کن؛ آهنگ را اضافه کن؛ find_beats روی فایل آهنگ (یا ویدیوی منبع آهنگ) زمان ضرب‌ها را می‌دهد؛ برای هر برش set_value (kind=timeline) روی زمان ضرب و بعد دکمه‌ی Split؛ کلیپ اضافه را حذف کن؛ افکت/فیلتر را از منوی خود اپ؛ صدای کلیپ‌ها را اگر خواسته شده ببند؛ آخر Export و wait با until_text تا ذخیره شدن. «ساخته شد» فقط وقتی ذخیره روی صفحه دیده شد.\n" +
+        "- دانسته‌های اپ: اگر بلوک «دانسته‌های خودت…» آمد، اول از آن استفاده کن (با صفحه تطبیق بده). هر چیز تازه‌ای که کار کرد (راه یک کار، جای یک کنترل) با app_memory op=learn کوتاه و کلی ثبت کن؛ اگر دانسته‌ای غلط بود op=wrong. هرگز متن، اسم، شماره یا نشانی کاربر را ثبت نکن."
     /** ۲.۲۸: قاعده‌ی زمان‌بندی (هر دو دستورالعمل) */
     const val SCHEDULE_RULE = "- هرگز در متن یا finish نگو «زنگ می‌زنم/زدم» یا «زمان‌بندی کردم» مگر نتیجه‌ی place_call/smart_call/schedule_task همین الان با VERIFIED آمده باشد؛ بدون ابزار، ادعا ممنوع است (برنامه ادعای بی‌ابزار را رد می‌کند). جمله‌ی گفتاری («یه زنگ به مامانم بزن»، «مامانمو بگیر»، «شماره‌ی بابامو بگیر») هم دستور تماس است.\n- دستورِ زمان‌دار برای آینده («فردا ساعت ۷ به علی زنگ بزن»، «ساعت ۴ زنگ بزن و بپرس …»، «هر روز ۹ صبح …») → schedule_task با time_text (کلمه‌های زمان خود کاربر)؛ هرگز همین الان place_call یا smart_call نزن. اگر ساعت یا صبح/شب مبهم است فقط همان را کوتاه بپرس. «کارهای زمان‌بندی‌شده چیه؟» → list_tasks؛ «لغوش کن» → cancel_task؛ «متوقفش کن»/«ادامه بده» → pause_task/resume_task؛ «ساعتشو بکن ۸» → edit_task.\n- پیامک/واتساپ/تلگرام (op=telegram)/یادآور/آلارمِ روز دیگر/وای‌فای/هوا برای آینده («جمعه به سعید پیام بده که …»، «سه روز دیگه یادم بنداز …») → schedule_task با op مناسب؛ هرگز همین الان send_message نزن. «آپدیت برنامه رو چک کن» زمان‌بندی نمی‌شود (این قابلیت در برنامه نیست)؛ صادقانه بگو."
 
@@ -297,6 +338,7 @@ ${if (memory.isNotBlank()) "\n===== حافظه (پیش از هر چیز؛ برا
 - بعد از هر اقدام نتیجه را در قدم بعد بررسی کن؛ اگر کار نکرد راه دیگری امتحان کن و یک کار را بیش از دو بار تکرار نکن.
 $GOAL_RULE
 $DOWNLOAD_RULE
+$HANDS_RULE
 - وقتی کار تمام شد یا ممکن نیست، finish را با توضیح کوتاه صدا بزن. اگر کاربر فقط سؤال پرسیده و نیازی به گوشی نیست، مستقیم finish کن.
 
 گفت‌وگو مثل یک آدم واقعی:

@@ -99,5 +99,5 @@ object BackgroundPolicy {
 
     /** ابزارهایی که ممکن است اپ دیگری را جلو بیاورند (کار روی اپ دیگر به‌عنوان «وسیله»). */
     val APP_SWITCHING_TOOLS = setOf("open_app", "play_media", "send_message", "set_alarm", "share_file", "tap", "tap_xy", "type_text",
-        "long_press", "swipe", "scroll", "global_action_back", "media_control")
+        "long_press", "swipe", "scroll", "global_action_back", "media_control", "pinch", "set_value")
 }
