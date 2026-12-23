@@ -164,7 +164,7 @@ object GoalGate {
     fun feedback(goals: Goals, unmet: List<Goal>): String {
         val sb = StringBuilder("finish پذیرفته نشد: کاربر «${goals.required.joinToString(" و ") { fa(it) }}» خواسته و هنوز شاهدِ «${unmet.joinToString(" و ") { fa(it) }}» در همین کار نیست. ")
         sb.append("باز کردن صفحه یا اپ فقط یک قدم است. ")
-        if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک مستقیم فایل را پیدا کن و download_file بزن (IN_PROGRESS ⇒ await_download)؛ اگر فقط دکمه‌ی دانلود مرورگر هست، بزنش، تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن. فقط نتیجه‌ی [تأییدشده]ِ download_file یا فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
+        if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک مستقیم فایل را پیدا کن و download_file بزن (IN_PROGRESS ⇒ await_download)؛ اگر فقط دکمه‌ی دانلود مرورگر هست، بزنش، تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن. فقط نتیجه‌ی [تأییدشده] از download_file یا فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
         if (Goal.PLAY in unmet) sb.append("برای پخش: play_media با اسم دقیق همان فایل/آهنگ بزن تا پخش تأیید شود. ")
         if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
         if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
@@ -194,7 +194,7 @@ object GoalGate {
         if (Goal.OPEN_ONLY in goals.wanted) parts.add("کاربر فقط باز کردن خواسته؛ بعد از باز شدن finish کن و کار دیگری نکن")
         if (goals.required.isNotEmpty()) parts.add("برنامه پایان موفق را فقط با شاهدِ این هدف‌ها می‌پذیرد: " + goals.required.joinToString("، ") { g ->
             when (g) {
-                Goal.DOWNLOAD -> "دانلود (نتیجه‌ی [تأییدشده]ِ download_file، یا فایل تازه‌ای که find_file در همین کار ببیند)"
+                Goal.DOWNLOAD -> "دانلود (نتیجه‌ی [تأییدشده] از download_file، یا فایل تازه‌ای که find_file در همین کار ببیند)"
                 Goal.PLAY -> "پخش (پخش تأییدشده)"
                 Goal.SEND -> "ارسال"
                 Goal.SAVE -> "ذخیره"
