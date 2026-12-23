@@ -730,7 +730,9 @@ class SettingsHomeView(ctx: Context, var env: SettingsEnv, val actions: Settings
 
 /** منوی ≡ گفت‌وگو: پنل ۳۳۶dp از چپ روی گفت‌وگوی محو */
 class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String, val cb: Callbacks) : SettingsCanvasView(ctx) {
-    interface Callbacks { fun newChat(); fun home(); fun personalize(); fun memory(); fun scheduled(); fun actionLog(); fun settings(); fun about(); fun close() }
+    interface Callbacks { fun newChat(); fun home(); fun personalize(); fun memory(); fun scheduled(); fun actionLog(); fun settings(); fun about(); fun close()
+        /** ۲.۳۲.۱۶ §85: «گفت‌وگوهای قبلی» (تاریخچه و جست‌وجو) */
+        fun history() {} }
     /** عکس محو صفحه‌ی گفت‌وگو (پشت پنل) */
     var backdrop: Bitmap? = null
     /** ۰..۱ باز شدن (پنل از چپ می‌لغزد) */
@@ -773,7 +775,8 @@ class VeloraDrawerView(ctx: Context, var needTotal: Int, var versionName: String
         y += bh + P.dp(12f)
         val rh = P.dp(64f)
         val groups = listOf(
-            "ولورا" to listOf(Link("look", "شخصی‌سازی گفتگو", "پس‌زمینه، رنگ اصلی و حباب‌ها", 0) { cb.personalize() },
+            "ولورا" to listOf(Link("search", "گفت‌وگوهای قبلی", "دیدن، ادامه دادن و جست‌وجو", 0) { cb.history() },
+                Link("look", "شخصی‌سازی گفتگو", "پس‌زمینه، رنگ اصلی و حباب‌ها", 0) { cb.personalize() },
                 Link("memory", "حافظه ولورا", "دیدن، افزودن یا فراموش کردن", 0) { cb.memory() },
                 Link("clock", "کارهای زمان‌بندی‌شده", "تماس، پیام و یادآوری سر وقت", 0) { cb.scheduled() },
                 Link("log", "گزارش اقدام‌ها", "آنچه ولورا انجام داد، بی‌محتوا", 0) { cb.actionLog() }),

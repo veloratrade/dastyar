@@ -508,7 +508,7 @@ class WakeWordService : Service() {
                                     // ۲.۳۲.۲: روی پخش، بافر بیدارباش آهنگ دارد → هرگز «صدای دیگر» (لاگ ۲.۳۲.۱: صاحب گوشی 0.06–0.15 → بی‌بوق نادیده)
                                     val ign = try { sec.wakeHitIgnored(hitPcm, contaminated = m0) } catch (_: Throwable) { false }
                                     // ۲.۳۲.۳: اگر حلقه بعد از مهلت خودش تصمیم گرفته، نتیجه‌ی دیررس دور ریخته می‌شود (نه بوق وسط گفت‌وگو، نه hitIgnored کهنه)
-                                    if (token.claim()) { if (ign) hitIgnored = true else main.post { onWakeStart(m0, silent = !WakeConfirm.feedbackAtHit(s0)) }; hitCheckPending = false }
+                                    if (token.claim()) { if (ign) hitIgnored = true else main.post { onWakeStart(m0, silent = !WakeConfirm.feedbackAtHit(s0), afterOwnerCheck = true) }; hitCheckPending = false }
                                     else AudioDiag.log("owner-lock", "wake hit check finished after the capture moved on → result dropped (ignored=$ign)")
                                 }.apply { name = "wake-owner-check" }.start()
                             } else { val s1 = hitStrong; main.post { onWakeStart(music, silent = !WakeConfirm.feedbackAtHit(s1)) } }
@@ -662,7 +662,7 @@ class WakeWordService : Service() {
     }
 
     /** [silent] ۲.۳۲.۱۱ §26 (WakeConfirm): بیدارباش ضعیف — بی بوق و بی گوی تا سنجش ابری اسم را تأیید کند (فقط مکث پخش برای شنیدن دستور) */
-    private fun onWakeStart(music: Boolean = false, bare: Boolean = false, silent: Boolean = false) {
+    private fun onWakeStart(music: Boolean = false, bare: Boolean = false, silent: Boolean = false, afterOwnerCheck: Boolean = false) {
         lastTrigger = System.currentTimeMillis()
         // ۲.۲۷ (#12): خود گوشی همین حالا گفتار از بلندگو پخش می‌کند؟ (پیش از آن‌که پخش‌ها برای گوش دادن مکث کنند)
         if (prefs.antiReplay) WakeEvidence.noteWake(this) else WakeEvidence.deviceSpeechAt = 0L
@@ -687,7 +687,8 @@ class WakeWordService : Service() {
         val svc = AgentService.instance
         if (svc != null && svc.showOverlay()) svc.overlay.showListening("")
         else AgentService.listeners.toList().forEach { try { it.onWake() } catch (_: Throwable) {} }
-        StageTiming.app.feedback(if (bare && cached) "orb, cached greeting next" else "beep + orb")?.let { wlog(it) }
+        // ۲.۳۲.۱۶ §82 (FeedbackLabel): با قفل صدا بوق بعد از سنجش صدای لحظه‌ی بیدارباش است (علت ~۵۰۰ms)
+        StageTiming.app.feedback(FeedbackLabel.of(bare, cached, afterOwnerCheck))?.let { wlog(it) }
     }
 
     private fun onWakeDone(pcm: ByteArray, voskText: String = "", music: Boolean = false, nameOnly: Boolean = false, strong: Boolean = false,

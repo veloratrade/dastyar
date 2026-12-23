@@ -316,6 +316,29 @@ class VeloraChatScreen(
     fun hideLive() { liveRow?.let { list.removeView(it) }; liveRow = null }
     fun scrollToEnd() { scroll.post { scroll.fullScroll(View.FOCUS_DOWN) } }
 
+    /** ۲.۳۲.۱۶ §86: پیام [index] را با واژه‌های [q] پررنگ نشان می‌دهد و به آن می‌رود (جست‌وجو داخل گفت‌وگو). */
+    fun highlightMessage(index: Int, q: String): Boolean {
+        clearHighlights()
+        val rows = (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<Row>()
+        val row = rows.getOrNull(index) ?: return false
+        val sp = android.text.SpannableString(row.msg)
+        FaSearch.ranges(row.msg, q).forEach { r ->
+            sp.setSpan(android.text.style.BackgroundColorSpan(Color.argb(150, 243, 202, 93)), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            sp.setSpan(android.text.style.ForegroundColorSpan(Color.rgb(20, 14, 4)), r.first, r.last + 1, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        row.tv.text = sp
+        // ۲.۳۲.۱۶: ردیف‌ها تازه ساخته شده‌اند (renderMessages)؛ جای ردیف فقط بعد از چیدمان معتبر است
+        fun go() = scroll.post { scroll.smoothScrollTo(0, (row.top - scroll.height / 3).coerceAtLeast(0)) }
+        if (row.isLaidOut && !row.isLayoutRequested) go() else row.addOnLayoutChangeListener(object : View.OnLayoutChangeListener {
+            override fun onLayoutChange(v: View, l: Int, t: Int, r: Int, b: Int, l0: Int, t0: Int, r0: Int, b0: Int) { v.removeOnLayoutChangeListener(this); go() }
+        })
+        return true
+    }
+
+    fun clearHighlights() {
+        (0 until list.childCount).map { list.getChildAt(it) }.filterIsInstance<Row>().forEach { it.tv.text = it.msg }
+    }
+
     // ───────── نوار نوشتن: کپسول، میکروفون توخالی، موج، متن، ارسال
     val wave = WaveBars(ctx, floatArrayOf(.12f, .3f, .5f, .7f, .4f, .85f, 1.0f, .65f, .9f, .5f, .35f, .2f, .1f), { 4.6f * S * k }, { 11f * S * k }).apply {
         colorTop = VeloraLook.color(accent, Color.rgb(255, 226, 140)); colorBottom = VeloraLook.color(accent, Color.rgb(206, 142, 32))

@@ -111,7 +111,11 @@ class StageTiming(private val now: () -> Long = { System.currentTimeMillis() }) 
 
     /** بوق/گوی/سلام: اولین بازخورد (یک بار برای هر بیدارباش) */
     fun feedback(what: String): String? { if (hitAt == 0L || feedbackLogged) return null; feedbackLogged = true; return "timing: hit→feedback ${since(hitAt)}ms ($what)" }
-    fun greetingAudio(): String? { if (hitAt == 0L || greetLogged) return null; greetLogged = true; return "timing: hit→greeting audio ${since(hitAt)}ms" }
+    /** ۲.۳۲.۱۶ §80 (GreetTiming): سلامِ اسمِ دوباره وسط گفت‌وگو از پایان همان حرف؛ فقط سلامِ خود بیدارباش از لحظه‌ی بیدارباش */
+    fun greetingAudio(midConversation: Boolean = false): String? {
+        if (midConversation && speechEndAt > 0L) return GreetTiming.line(hitAt, speechEndAt, now())
+        if (hitAt == 0L || greetLogged) return null; greetLogged = true; return GreetTiming.line(hitAt, 0L, now())
+    }
     fun listening(): String? { if (hitAt == 0L || listenLogged) return null; listenLogged = true; wakeListenMs = since(hitAt); return "timing: hit→listening ${wakeListenMs}ms" }
 
     /** ضبط با [silenceMs] سکوت تمام شد: پایان واقعی حرف [silenceMs] پیش از حالا بود */

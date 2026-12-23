@@ -578,3 +578,43 @@ concentricity, equal cells, one start edge, preview below header, and the home h
 After onset, «still speaking» uses noise × 1.6 (≥ 100) instead of the onset threshold (noise × 2.6); speech < 1 s ends only after 1 s of silence;
 a turn capture with < 300 ms voiced listens 1.5 s more and joins the new speech; platform NS only when the previous turn's noise floor ≥ 120 rms
 (quiet room ⇒ NS off). Voice security unchanged (same audio, same gate). Evidence: diag 343–351, 367–376; app-log-2 lines 19, 98.
+
+# 2.32.16 (vc106) — §77–§89
+
+Source: phone test of 2.32.15 (SM-A266B, 2026-12-21 13:10–13:38) — `docs/specs/evidence/device-2.32.15-full-diag.txt` ("diag N"),
+`device-2.32.15-app-log.txt` ("line N") — and owner requests 13:45–13:48. Pure decisions in `Policy23216.kt` (`Policy23216Test`) and `ChatHistory.kt`
+(`ChatHistoryTest`). Details, proven vs hypothesis and phone test: `docs/specs/device-2.32.15-fixes.md`; task list `docs/HANDOFF-2.32.16.md`.
+
+## 77. The §76 lowered hold only in a quiet room and only near real speech — `HoldBridge`
+Hold-level frames (noise × 1.6) count as «still speaking» only when the noise floor ≤ 200 rms and within 600 ms of the last onset-level frame.
+Evidence: diag 68 (noise 1000), 84 (noise 233) kept captures open 7.7 / 8.2 s.
+
+## 78. voicedMs = onset-level frames; the voice-check log prints the speech frames it saw — `VoicedCount`
+The speaker check itself is unchanged (SpeechSpan, thresholds, MIN_FRAMES). Evidence: diag 70/72 «voiced=6900ms» vs «frames=0».
+
+## 79. Name again mid-conversation → «جانم؟»/«بله؟» only — `MidName` (diag 61)
+## 80. Greeting timing for that case from the turn's end of speech — `GreetTiming` (diag 62)
+## 81. A listening window Velora opened (greeting / repeat) that hears nothing → «چیزی نشنیدم.»; a session that ends without a reply or cancelled is written to the short app log — `NothingHeard`
+## 82. Wake feedback label says when the beep waited for the owner voice check — `FeedbackLabel` (diag 30–32)
+## 83. Sustained background audio is not the owner speaking — `BackgroundAudio`, `BackgroundLine`
+After onset, a 3 s window with ≥ 80 % of frames above floor × 1.6 and level depth p90/p10 < 3 ⇒ capture ends, no STT, no voice check, no REPEAT;
+«صدای پس‌زمینه زیاده؛ نزدیک‌تر بگو.» once per conversation and listen again; the second time the conversation closes (logged). Evidence: diag 65–97 (song lyrics).
+## 84. STT vocabulary warmed at capture start when the 5-min cache is stale — `VocabWarm` (diag 355–361: STT started 3.5 s after capture end)
+## 85. Chat history like ChatGPT — `ChatThreads`, `ChatStore.history/openThread/renameThread/deleteThread`, `ChatHistoryActivity` (owner 13:45)
+New chat = empty thread; previous chats in the ≡ drawer row «گفت‌وگوهای قبلی» (newest first, auto title = first user line ≤ 40 chars, date);
+tap = open and continue (current chat archived first); long-press = rename / delete (one confirmation). Local, text only, ≤ 100 chats × 200 messages (§89). Recall (ChatArchive.search) spans all.
+## 86. Search like Telegram — `FaSearch`, `RecentSearches` (owner 13:47–13:48)
+⌕ in the history header → full bar (back, ×); instant results «گفت‌وگوها» then «پیام‌ها» with sender, date and highlighted snippet; Persian normalization
+(ی/ي، ک/ك، space = ZWNJ = none، اعراب، tatweel، آ/أ/إ، Persian/Arabic digits) with offsets mapped back for highlighting; a message hit opens the chat with an in-chat bar
+(↑ ↓, «۳ از ۱۲», ×) and the match highlighted in the bubble; 10 recent searches, clearable.
+## 87. One «دوباره بگو» per conversation — `RepeatOnce` (diag 59–96)
+The owner-lock REPEAT («صدات رو…، دوباره بگو») is said at most once per conversation; after it every unsure turn is IGNORE (GreetFlow keeps listening up to its
+limit, then closes). Root cause: `repeatAsked` was cleared after every gate decision, so REPEAT → IGNORE → REPEAT looped (diag 74 → 88). Security unchanged:
+an unsure turn never runs. Test `Policy23216Test.repeatOncePerConversation`.
+## 88. A chat reopened from history continues with its own context — `ReopenedContext`, `ChatStore.reopened()`
+While the visible chat was opened from history (until «گفت‌وگوی جدید»), the model's recent turns are that chat's last pairs with no age limit
+(before: memory turns since the reopen, or the last 20 min with memory off ⇒ no context). Long-term memory/archive recall is shared by all chats as before.
+## 89. History bounds and dates — `ChatArchive`, `ChatThreads.dateLabel`
+≤ 100 chats × 200 messages (the current chat has the same cap); a chat's date = its last message (reopening and leaving without a message keeps its
+place); date label: today → time, yesterday (day difference on the local calendar, safe across the new year), this Persian year → «۱۰ آذر», older → «۱۰ آذر ۱۴۰۴».
+

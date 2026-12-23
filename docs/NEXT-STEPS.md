@@ -5,7 +5,11 @@ State: main = 2.32.11 (vc101). **2.32.15 (vc105)** = PR #26 (`fix/v2.32.15`). **
 (evidence `docs/specs/evidence/device-2.32.13-full-diag.txt`, `device-2.32.13-app-log.txt`). NOT device-tested.
 Read first: docs/HANDOFF-NEXT.md, docs/specs/policy-rules.md (§1–§61), skills/README.md, docs/specs/device-2.32.13-fixes.md, docs/specs/evidence/.
 
-## Next (2.32.15)
+## Next (2.32.16)
+- main = 29e3365 (2.32.15 merged). **2.32.16 (vc106)** = PR #27 `fix/v2.32.16`: §77–§89 (CI green, signed APK artifact `Velora-2.32.16-apk`), task list `docs/HANDOFF-2.32.16.md` (issues #28–#47, label v2.32.16), details `docs/specs/device-2.32.15-fixes.md`. NOT device-tested.
+- Owner runs `device-2.32.15-fixes.md` §2 and sends the FULL diag. Open: in-chat ⌕ icon in the chat header (C4, owner decision), early voice check for non-owner speech (A12, proposal).
+
+## (previous) Next (2.32.15)
 - 2.32.15 (vc105) = PR #26 `fix/v2.32.15` (includes #25, #24, #23): §62–§76, see `docs/specs/device-2.32.14-fixes.md`. NOT device-tested.
 - Owner runs `device-2.32.14-fixes.md` §3 and sends the FULL diag + short app log. Watch: `turn stages:` lines, `(§65)`, `(§66)`, `(§76)` lines.
 - The four pending decisions of 2.32.14 are settled (§71–§74).

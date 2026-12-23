@@ -199,8 +199,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val continuing = pendingQ && !freshCall
         // چند نوبت آخر به‌صورت پیام‌های واقعی user/model ، نه فقط متنی ته دستورالعمل سیستم
         // hark-fixes: حافظه‌ی خاموش ⇒ چند نوبت تازه‌ی همین گفت‌وگو (ChatHistory)؛ قبلاً هیچ تاریخچه‌ای نمی‌رفت و دنباله‌ها گم می‌شد
-        val recent = if (continuing) emptyList() else if (memOn) try { mem.recentTurns() } catch (_: Exception) { emptyList() }
-            else try { ChatHistory.pairs(DastyarApp.app.chat.messages, System.currentTimeMillis(), request) } catch (_: Exception) { emptyList() }
+        // ۲.۳۲.۱۶ §88 (ReopenedContext): گفت‌وگوی بازشده از تاریخچه ⇒ نوبت‌های همان گفت‌وگو (بی مرز سنی)، مثل ادامه‌ی چت در ChatGPT
+        val reopened = !continuing && try { DastyarApp.app.chat.reopened() } catch (_: Exception) { false }
+        val recent = ReopenedContext.pick(continuing, memOn, reopened,
+            memRecent = { try { mem.recentTurns() } catch (_: Exception) { emptyList() } },
+            chatRecent = { anyAge -> try { ChatHistory.pairs(DastyarApp.app.chat.messages, System.currentTimeMillis(), request,
+                maxAgeMs = if (anyAge) Long.MAX_VALUE else ChatHistory.MAX_AGE_MS) } catch (_: Exception) { emptyList() } })
         // تاریخچه‌ی پایدار + زمینه + واقعیت‌های کاربر (با بودجه‌ی توکن)؛ نوبت‌هایی که جدا رفته‌اند این‌جا تکرار نمی‌شوند
         val memory = if (memOn) mem.systemBlock(skipRecent = if (continuing) MemoryStore.RECENT_TURNS else recent.size, includeStyle = prefs.naturalTalk) else ""
         val coref = if (memOn) mem.resolve(request) else null

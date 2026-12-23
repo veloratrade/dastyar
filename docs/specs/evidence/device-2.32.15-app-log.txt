@@ -1,0 +1,75 @@
+volume media=15/15, engine=live (now live, session=false), liveModel=gemini-4-live, voice=Leda, systemVoice=null, systemFa=false, lastError=null
+calls today (PT 2026-12-21): gemini-3.1-flash-lite=13, gemini-3.5-flash-lite=48, gemini-4-helium=5 (total 66)
+13:10:46 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+13:11:10 wake: arm=SKIP (inCall=false, session=false, task=false)
+13:11:21 wake: hit (final)
+13:11:21 timing: hit→feedback 535ms (beep + orb)
+13:11:21 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+13:11:23 latency: stt 1857ms (3500ms audio) path=gemini:gemini-3.5-flash-lite
+13:11:24 owner-lock: REPEAT (unsure → ask to repeat once) score=0.34 frames=163 audio=3500ms clean=yes lowBand=-11.7dB tiers: low≥0.45 sensitive≥0.59 learned=12/12
+13:11:24 owner-lock: turn ignored (unsure → ask to repeat once) speaker=UNSURE score=0.34 frames=163 replay=NONE replayScore=0.29
+13:11:27 latency: quick line local finished after 3608ms
+13:11:27 timing: hit→listening 6746ms
+13:11:27 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+13:11:28 live transcript ready in 674ms
+13:11:33 latency: stt 2935ms (2200ms audio) path=gemini:gemini-3.5-flash-lite
+13:11:33 timing: end-of-speech→stt 3978ms (end-of-speech wait 1000ms)
+13:11:34 wake: bare name (name again mid-conversation) → greeting «سلام، بفرمایید.» (cached), then listening 8000ms
+13:11:34 timing: hit→greeting audio 12946ms
+13:11:36 latency: quick line local finished after 1982ms
+13:11:36 latency: greeting done in 2029ms
+13:11:36 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+13:11:36 live transcript ready in 623ms
+13:11:45 latency: stt 1604ms (7740ms audio) path=gemini:gemini-3.5-flash-lite
+13:11:45 timing: end-of-speech→stt 2282ms (end-of-speech wait 620ms)
+13:11:45 owner-lock: IGNORE (no voiceprint (too little speech) again after asking to repeat) score=— frames=0 audio=7740ms clean=yes lowBand=-28.7dB tiers: low≥0.45 sensitive≥0.59 learned=12/12
+13:11:45 owner-lock: turn ignored (no voiceprint (too little speech) again after asking to repeat) speaker=UNSURE frames=0 replay=NONE
+13:11:46 owner-lock: first command after greeting not verified (no voiceprint (too little speech) again after asking to repeat) → still listening (1/2)
+13:11:46 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+13:11:46 live transcript ready in 670ms
+13:11:55 latency: stt 1398ms (8220ms audio) path=gemini:gemini-3.5-flash-lite
+13:11:55 timing: end-of-speech→stt 2332ms (end-of-speech wait 880ms)
+13:11:56 owner-lock: REPEAT (no voiceprint (too little speech) → ask to repeat once) score=— frames=0 audio=8220ms clean=yes lowBand=-20.7dB tiers: low≥0.45 sensitive≥0.59 learned=12/12
+13:11:56 owner-lock: turn ignored (no voiceprint (too little speech) → ask to repeat once) speaker=UNSURE frames=0 replay=NONE
+13:12:00 latency: quick line local finished after 4158ms
+13:12:00 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+13:12:01 live transcript ready in 641ms
+13:12:02 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+13:13:24 wake: arm=SKIP (inCall=false, session=false, task=false)
+13:13:34 call monitor: in call=true (line=RINGING, mode=0)
+13:14:14 call monitor: in call=false (line=IDLE, mode=0)
+13:14:14 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
+13:14:14 wake: arm=SKIP (inCall=false, session=false, task=false)
+13:31:47 wake: playback started (stage-1 sensitivity 100)
+13:32:16 wake: playback stopped (stage-1 sensitivity 100)
+13:32:37 wake: playback started (stage-1 sensitivity 100)
+13:33:11 wake: playback stopped (stage-1 sensitivity 100)
+13:33:15 wake: playback started (stage-1 sensitivity 100)
+13:33:44 wake: playback stopped (stage-1 sensitivity 100)
+13:33:46 wake: playback started (stage-1 sensitivity 100)
+13:33:47 wake: playback stopped (stage-1 sensitivity 100)
+13:33:48 wake: playback started (stage-1 sensitivity 100)
+13:33:50 wake: playback stopped (stage-1 sensitivity 100)
+13:33:52 wake: playback started (stage-1 sensitivity 100)
+13:33:53 wake: playback stopped (stage-1 sensitivity 100)
+13:33:56 wake: playback started (stage-1 sensitivity 100)
+13:34:05 wake: playback stopped (stage-1 sensitivity 100)
+13:34:10 wake: playback started (stage-1 sensitivity 100)
+13:34:11 wake: playback stopped (stage-1 sensitivity 100)
+13:34:54 wake: playback started (stage-1 sensitivity 100)
+13:35:01 wake: playback stopped (stage-1 sensitivity 100)
+13:35:03 wake: playback started (stage-1 sensitivity 100)
+13:35:04 wake: playback stopped (stage-1 sensitivity 100)
+13:35:09 wake: playback started (stage-1 sensitivity 100)
+13:35:20 wake: playback stopped (stage-1 sensitivity 100)
+13:35:50 wake: hit (final)
+13:35:51 timing: hit→feedback 52ms (orb, cached greeting next)
+13:35:51 owner-lock: engine=CAM++ lib=loaded campp-model=present vosk-spk=absent profile=v2/campplus-zh-en-v1/dim192/8+12 accept=0.45 reject=0.33 loo=0.80±0.04 health=ok
+13:35:51 wake: bare name (name only) → greeting «بله؟» (cached), then listening 8000ms
+13:35:51 timing: hit→greeting audio 521ms
+13:35:53 latency: quick line local finished after 2301ms
+13:35:53 latency: greeting done in 2334ms
+13:35:53 timing: hit→listening 2820ms
+13:35:53 capture: VOICE_RECOGNITION aec=true ns=true agc=false ownPlaying=false otherAudible=false
+13:35:54 live transcript ready in 769ms
+13:36:02 wake: listening (VOICE_RECOGNITION aec=true ns=false agc=false, playback=false, ownAec=false)
