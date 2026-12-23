@@ -1,15 +1,18 @@
 # Velora — next steps (handoff, 2026-12-23)
 
-**Latest: 2.32.37 (vc127) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§12** (execution core: §118 GoalGate,
-§119 CapabilityRegistry, §120 StepBudget; Phase 2: §121 persistent FileRef, §122 download_file/await_download, §123 play_file by FileRef URI). `fix/v2.32.17` is still at
-2.32.28 (vc118).
+**Latest: 2.32.38 (vc128) on branch `feat/execution-core` — start with `docs/HANDOFF-2.32.24.md` §11–§13** (execution core: §118 GoalGate,
+§119 CapabilityRegistry, §120 StepBudget; Phase 2: §121 persistent FileRef, §122 download_file/await_download, §123 play_file by FileRef URI;
+§124 STT main speaker when other voices are in the capture). `fix/v2.32.17` is still at 2.32.28 (vc118).
+CI run 51375181717 (f5a47dc): API 30 ✅ 34 ✅ 35 ✅ + release ✅ ⇒ tested APK Velora-2.32.38 (CN=Dastyar, cert 6d5936…2cb4). One green run only.
 
-## Next (2.32.38+, vc128+)
-- §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), final report from verified state.
+## Next (2.32.39+, vc129+)
+- Phone test of 2.32.38 (§122 download, §123 play_file, §117, §114, §124 in a room with other people); ask for «کپی گزارش صدا».
+- API 30 emulator audio damage is OPEN (≈ 24 % zero runs, ≈ 1.35× stretch; cushion refuted): try 3 emulator cores on API 30 like API 34, and
+  compare the wake STT dump zero runs. Until then API 30 audio checks stay intermittent.
+- §109 scene: the §102 second opinion still mixes the voices ⇒ ask_again; owner decision whether that is acceptable (the check passes).
+- §125 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), final report from verified state (planned as «§124»
+  before; §124 is now the STT main-speaker rule).
 - pick_file: persistable URI permission so a picked FileRef opens after a restart.
-- CI a77ac26 (run 51343892248): API 35 ✅, API 30/34 ❌ (§109 + one-off madahi_lock1 «silence»; see HANDOFF §12) — re-run before any APK.
-- CI: API 30/34/35 green on one commit → apksigner check (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
-- API 30 §109 text: owner decision. §91 own-TTS echo is a timing race (AEC delay lock), flaky on API 30/34.
 - Owner decision: should plain tasks (no enforced goal) honour a step setting > 15 (§120)?
 
 **Latest: 2.32.24 (vc114) on PR #48 — start with `docs/HANDOFF-2.32.24.md`** (2.32.23 §109–§112 from the phone test, §109 «gone» = not OWNER

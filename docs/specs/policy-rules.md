@@ -951,3 +951,34 @@ download with play_file + its id only when playback was asked. Tiers unchanged: 
 unlock (default UNLOCK tier). Tests: `Policy23237Test` (request table with «آهنگ X رو دانلود کن» / «دانلود کن و پخشش کن» /
 «دانلودش کن ولی پخشش نکن», check table, resolve after a restart, honest texts, GoalGate evidence table, wiring). Not device-tested.
 
+## 124. Other voices in the capture ⇒ the STT transcribes only the main speaker — `MainSpeaker.rule`
+2.32.38 (vc128). CI §109 owner_bg_lock1 (owner command + another synthetic voice from the same moment, −9 dB): §109 cut the capture to the
+owner's part and §113 dropped the previous turns, but the cloud STT still wrote the OTHER voice's sentence in runs 51325102015, 51339845384,
+51342840628 and 51343892248 (API 30: «لوت فان سورس رو به هم بریز…», «لوت هانس دروغسازه…», «لوکیشن رو باز», «روز هم ساختم … آخر هفته») while the
+live transcript of the same audio had the owner's «لطفاً ساعت رو بهم بگو. ساعت چند؟»; the §102 second opinion (plain prompt) also wrote the room.
+Neither prompt said which of two overlapping speakers is the user (phone 2026-12-22 20:16 is the same scene). Rule, one decision point
+`MainSpeaker.rule(otherVoices)`: when §109 found other voices (`AudioCapture.Result.otherVoices`), the context prompt (`SttContext.buildPrompt`,
+`Request.otherVoices`) and the §102 second opinion (`GeminiClient.transcribeSecond(…, otherVoices)`) both add: transcribe ONLY the main speaker
+(closest, loudest voice talking to the assistant), never the background voices' words, never a mix; unclear main speaker ⇒ empty text rather
+than the background speech. No other voices ⇒ prompts word for word as before. §100/§102/§110 and the voice check are unchanged.
+Log: «[stt] other voices in the clip (§109 cut) → STT prompt: main speaker only (§124)». Tests: `Policy23238Test`.
+CI evidence (one run, 51375181717 on f5a47dc): API 30 cloud «ساعت چند است؟» (3.1-flash-lite), API 34 PASS. Note: on API 30 the §102 second opinion
+still wrote a mix («لوس آنجلس ساعت چند…») against the live «…ساعت چند آخر هفته با تو» ⇒ ask_again — the user would be asked to repeat in that scene
+(the check passes on the cloud text + an audible turn). Baseline 251b40c (run 51372225870, no §124) also passed §109 once on API 30/34, so one
+green run does not prove §124 — more runs (or the phone) are needed.
+
+## Emulator CI audio path (2.32.38 harness — not a behaviour rule): `ci/emulator/emu_audio.py`
+- Constant-delay speaker→mic loopback (`LOOP_DELAY_S` 0.05 s after the mic frame's scheduled time; a pause in Velora's output = zeros, bursts
+  contiguous, resync only on a consumer jump > 40 ms; `loopback_stats` added to the §91 result, assertions unchanged). The old 150 ms «newest wins»
+  FIFO was full before the mic stream opened and dropped samples on every burst over the cap, so the echo delay jumped during each reply
+  (backlog 150 ms in every run; «resyncs=3 delay=0.0ms» 51325102015 API 30; «AEC delay locked at 205.2 ms … filter shifted» 51342840628 API 34)
+  and Velora's NLMS echo canceller never converged (ERLE 0.0 dB) before the barge-in VAD fired. A phone's echo path has a constant delay.
+  Run 51375181717: §91 PASS on API 30 and 34 (loopback_stats API 30: 1 resync, max backlog 178 ms). One run only.
+- Fresh mic stream cushion (`FRESH_CUSHION_S` 0.15 s). Finding: API 30 (Intel HDA, one fresh stream per capture) records ≈ 24 % zero runs of
+  ≈ 15 ms (wake STT dumps of 51325102015 / 51343892248 / 51372225870: 63–65 runs, 0.91–0.95 s of zeros in 3.9–4.0 s, «damaged inside»; API 34:
+  1 run) and every long clip arrives ≈ 1.35× stretched (speech_flat 17.5 s → 23–24 s voiced; API 34 ≈ 1.0×). This damage is the likely common
+  cause of the intermittent API 30 failures (eos «صدا چند» in 51372225870, madahi level depth over 3.0, garbled wake name). Hypothesis tested:
+  the emulator forwarder (`audio/audio_forwarder.c` `fwd_run_in`) takes min(elapsed, queued) per tick, so an empty queue loses time ⇒ a cushion
+  should help. REFUTED by 51375181717: zero runs unchanged (64, 0.94 s). The cushion stays (harmless); the damage is OPEN. Next suspects: API 30
+  runs 4 emulator cores on the 4-vCPU runner (API 34 runs 3 and is clean), or the HDA forwarder's tick pattern.
+

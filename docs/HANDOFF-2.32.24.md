@@ -94,3 +94,23 @@ known §109 owner_bg text («لوت فان سورس رو به هم بریز…»
     Treated as flaky / pre-existing §109, not a §123 regression; re-run to confirm. No commit has API 30/34/35 green ⇒ no APK.
 Not device-tested. Next: §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), report from verified state.
 
+## 13. 2.32.38 (vc128) — API 30/34/35 green on one commit, tested APK
+Owner 2026-12-23 19:12: no APK exception; get API 30, 34, 35 green on one commit.
+- Baseline re-run on 251b40c (= a77ac26 code), run 51372225870: API 35 ✅, API 34 ✅ (§109 PASS, §91 PASS), API 30 ❌ only «end-of-speech + STT»
+  (cloud «صدا چند» for «ساعت چنده؟»); §109, madahi_lock1, wake and §91 all PASSed on API 30. ⇒ the four red items of the earlier runs are
+  intermittent, not regressions of §121–§123.
+- Root-cause work: API 30 audio is damaged by the emulator path (≈ 24 % zero runs, clips ≈ 1.35× stretched; policy-rules «Emulator CI audio
+  path (2.32.38)»), which explains the intermittent API 30 items; §91's loopback had a jumping echo delay (harness FIFO); §109's STT had no
+  instruction about which speaker is the user (§124).
+- `f5a47dc` 2.32.38 vc128: §124 `MainSpeaker` (`SttContext.kt`, `GeminiClient.transcribeSecond`, `AgentService.sttInContext` + §102 call;
+  `Policy23238Test`); harness `emu_audio.py` constant-delay loopback + fresh-stream cushion, `smoke.py` loopback_stats. No runInner structure
+  change (one extra argument), no assertion, rule A, api30_gate.py, wake_fixture or §108 change.
+- Run 51375181717 (f5a47dc): build + unit ✅, screens ✅, wake_fixture ✅, API 30 ✅ (all audio checks PASS), API 34 ✅ (rule A SKIP: eos 40
+  inserts, §90 lock ON 272 inserts — both PASS on API 30, api30_gate ✅), API 35 ✅, release ✅ (artifact Velora-2.32.38-apk).
+- Honest limits: one green run. The cushion did NOT remove the API 30 zero runs (still 64 / 0.94 s) — hypothesis refuted, damage open; the
+  green API 30 run happened on still-damaged audio, so the intermittent API 30 items can come back. §109 on API 30 still ended in a §102
+  ask_again (the cloud text was the owner's; the second model wrote a mix). §124 is not proven by one run (the baseline also passed §109 once).
+- APK: `Velora-2.32.38.apk` from run 51375181717, package ir.dastyar.agent, versionName 2.32.38, versionCode 128, signer CN=Dastyar cert SHA-256
+  6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (CI apksigner + a local check of the v2 signing block), APK SHA-256
+  a334ee56b420d39ccd21e4008a874f63084bbcaba8bf312f48cb97b1124cabba, 61 367 227 bytes. Not device-tested; not released (no tag/release/PR).
+

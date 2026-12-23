@@ -184,11 +184,12 @@ class Mic:
 
     def _gen(self):
         first = True
-        # 2.32.38: a fresh stream starts with the same cushion as a re-armed one. Root cause (emulator source audio/audio_forwarder.c
-        # fwd_run_in): each guest tick takes min(elapsed, queued) and drops the rest of the elapsed time, so a queue that runs empty is
-        # NOT caught up later — the guest records zeros instead. API 30 (one fresh stream per capture, no cushion) recorded ≈ 24 % zero
-        # runs of ≈ 15 ms (wake STT dumps of runs 51325102015 / 51343892248: 63–65 runs, 0.91–0.95 s of zeros in 3.9–4.0 s; API 34 with
-        # its re-arm cushion: 1 run) and every long clip arrived ≈ 1.35× stretched (speech_flat 17.5 s → 23.5 s voiced).
+        # 2.32.38: a fresh stream starts with a cushion too. Hypothesis (emulator source audio/audio_forwarder.c fwd_run_in: each guest tick
+        # takes min(elapsed, queued) and drops the rest of the elapsed time): API 30 records ≈ 24 % zero runs of ≈ 15 ms (wake STT dumps,
+        # 63–65 runs / 0.91–0.95 s in 3.9–4.0 s; API 34: 1) and long clips arrive ≈ 1.35× stretched. REFUTED by run 51375181717: with this
+        # cushion the API 30 wake dump still had 64 zero runs / 0.94 s. Kept (harmless, < the ≈ 300 ms queue); the API 30 damage is open
+        # (next suspects: 4 emulator cores on the 4-vCPU runner starving the host audio threads — API 34 runs 3 cores — or the Intel HDA
+        # forwarder's tick pattern).
         t_next = time.monotonic() - FRESH_CUSHION_S
         while self.alive:
             if not self.armed.is_set():
