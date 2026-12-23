@@ -1,0 +1,204 @@
+package ir.dastyar.agent
+
+/**
+ * 2.32.29 — §118 GoalGate (docs/specs/policy-rules.md §118, table test Policy23229Test).
+ *
+ * A request is a goal, not a step (§116 said it only in the prompt). This is the code side: the goals are read from the user's own
+ * words, and a successful end of the task needs evidence for every goal that was asked for — opening a page or an app is never
+ * evidence for a download, a playback, a send or a save. One decision point: [decide].
+ *
+ *  - DOWNLOAD ⇒ a file whose modification time is inside this task, seen by find_file (no download tool exists yet: until one does,
+ *    the honest outcome without such a file is «not completed»).
+ *  - PLAY     ⇒ playback verified (play_media «[تأییدشده]», or AudioManager says music is playing now). A download alone is not playback.
+ *  - SEND     ⇒ an action that can send (send_message, share_file, schedule_task, or a tap/typing in the messenger); the on-screen
+ *    evidence of the send itself is still FinishGate's job.
+ *  - SAVE     ⇒ an action that can save (remember, schedule_task, a tap/typing, a screenshot, a new file).
+ *  - OPEN_ONLY («فقط صفحه رو باز کن») ⇒ nothing more is required.
+ * Negation («دانلودش نکن»، «فعلاً پخشش نکن»، «ارسال نکن») removes a goal; combined goals («دانلود کن و پخشش کن») add up.
+ */
+object GoalGate {
+    enum class Goal { DOWNLOAD, PLAY, SEND, SAVE, OPEN_ONLY }
+
+    data class Goals(val wanted: Set<Goal>, val negated: Set<Goal>) {
+        /** Goals a successful finish must have evidence for. OPEN_ONLY requires nothing beyond the opening. */
+        val required: Set<Goal> get() = if (Goal.OPEN_ONLY in wanted) emptySet() else wanted - negated - Goal.OPEN_ONLY
+    }
+
+    val NONE = Goals(emptySet(), emptySet())
+
+    /** Action goals (everything but OPEN_ONLY). */
+    private val ACTION = setOf(Goal.DOWNLOAD, Goal.PLAY, Goal.SEND, Goal.SAVE)
+
+    // ───── reading the request (normalized text: TurnIntent.norm — no ZWNJ, آ ⇒ ا, punctuation ⇒ space)
+    /** «و» joins two orders in one sentence («دانلودش کن و پخشش نکن»): each side keeps its own negation. */
+    private val andSplit = Regex(" و ")
+    private val dlTok = Regex("^(دانلود|download)(ش|شو|شون|شونو)?(کن|بکن|کنی|کنید|کنین|کنم|کنه)?$")
+    private val saveTok = Regex("^(ذخیره|ذخیرش|ذخیرهش|ذخیرهاش|سیو|save)(ش|شو)?(کن|بکن|کنی|کنید|کنین|کنم)?$")
+    private val sendTok = Regex("^((ب|می)?فرست(م|ی|ه|ین|ید|یم|ن|ند)?(ش|شو|شون|شونو)?|ارسال|ارسالش|ارسالشو|send|share|شیرش|شیرشو)$")
+    /** The word after a goal word that makes it a past/state («فایلی که دانلود کردم»، «فایل ذخیره شده») — not an order. */
+    private val pastNext = setOf("شد", "شده", "شدن", "شدند", "شدست", "شدهی", "کرده", "کردم", "کردی", "کرد", "کردیم", "کردید", "کردین", "کردن", "کردهام", "کردهای", "کردهاید")
+    /** The word before «دانلود» that makes it a place, not an order («صفحه‌ی دانلود»، «لینک دانلودش»، «پوشه‌ی دانلود»). */
+    private val placePrev = setOf("صفحه", "صفحهی", "لینک", "لینکه", "سایت", "دکمه", "دکمهی", "پوشه", "پوشهی", "فولدر", "بخش", "قسمت", "منو", "منوی",
+        "مدیر", "تاریخچه", "لیست", "فهرست", "سرعت", "حجم", "سابقه")
+    private val onlyTok = setOf("فقط", "صرفا", "only", "just")
+    /** «پیام بده»، «پیامک بزن»: a send order without the verb «فرستادن». */
+    private val msgNoun = setOf("پیام", "پیامک", "مسیج", "پیامی")
+    private val msgVerb = setOf("بده", "بدی", "بدین", "بدید", "بزن", "بزنی", "بدم")
+    /** A reminder/future note («یادم بنداز فایل رو دانلود کنم»): the goal words are the reminder's content, not this task's goals. */
+    private val reminder = Regex("(یادم (بنداز|بندازی|بندازین|بیار|بیاری|باشه)|یاداوری|یادت (باشه|بمونه)|ریمایندر)")
+    /** A how/why question about the goal («چطوری آهنگ دانلود کنم؟») asks for an answer, not for the action. */
+    private val wh = Regex("(^| )(چطوری|چطور|چگونه|چجوری|چه جوری|چرا|کجا|کجاست|چی|چیه|چیست|ایا|how|why|what|where)( |$)")
+    private val shareWords = setOf("اشتراک", "شیر", "share")
+
+    private fun hasOrder(words: List<String>, rx: Regex, checkPlace: Boolean): Boolean = words.indices.any { i ->
+        rx.matches(words[i]) && words.getOrNull(i + 1) !in pastNext && (!checkPlace || words.getOrNull(i - 1) !in placePrev)
+    }
+
+    private fun clauseGoals(c: String): Set<Goal> {
+        val w = c.split(' ').filter { it.isNotBlank() }
+        val out = LinkedHashSet<Goal>()
+        if (hasOrder(w, dlTok, checkPlace = true)) out.add(Goal.DOWNLOAD)
+        if (hasOrder(w, saveTok, checkPlace = false)) out.add(Goal.SAVE)
+        if (hasOrder(w, sendTok, checkPlace = false) || w.indices.any { w[it] in msgNoun && w.getOrNull(it + 1) in msgVerb } || (w.any { it in shareWords } && w.any { it == "بذار" || it == "بزار" || it == "کن" || it == "بذارش" })) out.add(Goal.SEND)
+        return out
+    }
+
+    /** PLAY is read by [TurnIntent] (one reading of play words for the whole app), kept only with a strong play word or a media noun,
+     *  and never from a soft verb in a send/save clause («به اشتراک بذار»، «بذارش تو گروه»). */
+    private fun clausePlay(c: String, others: Set<Goal>): TurnIntent.Read {
+        val r = TurnIntent.of(c)
+        val strong = TurnIntent.strongPlay(c) || TurnIntent.strongPlay(TurnIntent.positiveForm(c))
+        val keep = strong || (TurnIntent.mentionsMedia(c) && others.none { it == Goal.SEND || it == Goal.SAVE })
+        return if (keep) r else TurnIntent.Read(r.wanted - TurnIntent.I.PLAY, r.negated - TurnIntent.I.PLAY)
+    }
+
+    /** The goals of one request (and of the answer that continues it, when given together). */
+    fun of(text: String): Goals {
+        if (text.isBlank()) return NONE
+        val n = TurnIntent.norm(text)
+        if (reminder.containsMatchIn(n) || wh.containsMatchIn(n)) return NONE
+        val wanted = LinkedHashSet<Goal>(); val neg = LinkedHashSet<Goal>()
+        var openOnly = false
+        for (c0 in TurnIntent.clausesOf(text)) for (c in (" $c0 ").split(andSplit).map { it.trim() }.filter { it.isNotBlank() }) {
+            val negated = TurnIntent.negatedClause(c)
+            val g = clauseGoals(if (negated) TurnIntent.positiveForm(c) else c)
+            if (negated) neg.addAll(g) else wanted.addAll(g)
+            val p = clausePlay(c, g)
+            if (TurnIntent.I.PLAY in p.wanted) wanted.add(Goal.PLAY)
+            if (TurnIntent.I.PLAY in p.negated) neg.add(Goal.PLAY)
+            // «فقط صفحه رو باز کن»: an explicit «only» with an open order (not «فقط دانلودش کن», which is a download)
+            val words = c.split(' ')
+            if (!negated && g.isEmpty() && words.any { it in onlyTok } && TurnIntent.I.OPEN in TurnIntent.of(words.filterNot { dlTok.matches(it) }.joinToString(" ")).wanted) openOnly = true
+        }
+        // A goal both asked for and refused in one request: the refusal wins (never do what the user said not to).
+        wanted.removeAll(neg)
+        // OPEN_ONLY only when nothing else is asked for (a contradiction keeps the action goals, which are then checked).
+        if (openOnly && wanted.none { it in ACTION }) wanted.add(Goal.OPEN_ONLY)
+        return Goals(wanted, neg)
+    }
+
+    // ───── evidence (what this task's tools actually returned)
+    /** (tool, result) of this task, in order; [taskStartMs] when the task began; [playingNow] AudioManager says music plays now (null = not asked). */
+    data class Evidence(val tools: List<Pair<String, String>>, val taskStartMs: Long, val playingNow: Boolean? = null)
+
+    /** find_file lists files as «f3: «name» — 2026-12-23 14:05، 4.1MB، پوشه: Download» (FileActions.fmt, default time zone). */
+    private val fileLine = Regex("f\\d+: «.*?» — (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2})")
+    /** Minute precision in the listing + clock skew: a file modified up to this long before the task start still counts. */
+    const val FRESH_SLACK_MS = 60_000L
+
+    fun freshFile(findResult: String, sinceMs: Long, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean {
+        if (findResult.startsWith("NOT_FOUND") || findResult.startsWith("NEED_")) return false
+        val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US).apply { timeZone = tz; isLenient = false }
+        return fileLine.findAll(findResult).any { m ->
+            val t = try { df.parse(m.groupValues[1])?.time } catch (_: Exception) { null } ?: return@any false
+            t >= sinceMs - FRESH_SLACK_MS
+        }
+    }
+
+    private val sendTools = setOf("send_message", "share_file", "schedule_task", "tap", "tap_xy", "long_press", "type_text")
+    private val saveTools = setOf("remember", "schedule_task", "tap", "tap_xy", "long_press", "type_text")
+
+    private fun ok(res: String) = ToolOutcome.success(res)
+
+    /** A future task was registered (schedule_task «[تأییدشده]»): the goal words describe that task, which is not run now. */
+    private fun scheduled(ev: Evidence) = ev.tools.any { (t, r) -> t == "schedule_task" && r.startsWith(FinishGate.VERIFIED) }
+
+    fun satisfied(goal: Goal, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Boolean = scheduled(ev) || when (goal) {
+        Goal.DOWNLOAD -> ev.tools.any { (t, r) -> t == "find_file" && freshFile(r, ev.taskStartMs, tz) }
+        Goal.PLAY -> ev.playingNow == true || ev.tools.any { (t, r) -> (t == "play_media" || t == "media_control") && r.startsWith(FinishGate.VERIFIED) && r.contains("پخش") }
+        Goal.SEND -> ev.tools.any { (t, r) -> t in sendTools && ok(r) }
+        Goal.SAVE -> ev.tools.any { (t, r) -> (t in saveTools && ok(r)) || (t == "global_action" && r.startsWith(FinishGate.VERIFIED) && r.contains("اسکرین")) ||
+            (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
+        Goal.OPEN_ONLY -> true
+    }
+
+    fun unmet(goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Goal> =
+        goals.required.filter { !satisfied(it, ev, tz) }
+
+    data class Decision(val verdict: FinishGate.Verdict, val unmet: List<Goal>)
+
+    /**
+     * The only decision point. [claimedSuccess] the model's finish/answer says success; [rejectedBefore] how many times this task's
+     * finish was already held by this gate. First miss ⇒ RETRY (the model is told what is missing), second ⇒ DOWNGRADE (honest reply).
+     */
+    fun decide(goals: Goals, ev: Evidence, claimedSuccess: Boolean, rejectedBefore: Int, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): Decision {
+        if (!claimedSuccess) return Decision(FinishGate.Verdict.ACCEPT, emptyList())
+        val miss = unmet(goals, ev, tz)
+        if (miss.isEmpty()) return Decision(FinishGate.Verdict.ACCEPT, emptyList())
+        return Decision(if (rejectedBefore == 0) FinishGate.Verdict.RETRY else FinishGate.Verdict.DOWNGRADE, miss)
+    }
+
+    /** A text-only model answer that asks something («کدوم آهنگ؟») is a question, not a success claim. */
+    fun isQuestion(text: String): Boolean = text.trim().trimEnd('.', '!', ' ', '…').let { it.endsWith("؟") || it.endsWith("?") }
+
+    /** True when the quick route must not end on its local «done» line: a goal is still unmet after its single call. */
+    fun holdsQuickReply(goals: Goals, ev: Evidence): Boolean = unmet(goals, ev).isNotEmpty()
+
+    // ───── texts
+    private fun fa(g: Goal) = when (g) { Goal.DOWNLOAD -> "دانلود"; Goal.PLAY -> "پخش"; Goal.SEND -> "ارسال"; Goal.SAVE -> "ذخیره"; Goal.OPEN_ONLY -> "باز کردن" }
+
+    /** What the model is told when its finish is held (first time). */
+    fun feedback(goals: Goals, unmet: List<Goal>): String {
+        val sb = StringBuilder("finish پذیرفته نشد: کاربر «${goals.required.joinToString(" و ") { fa(it) }}» خواسته و هنوز شاهدِ «${unmet.joinToString(" و ") { fa(it) }}» در همین کار نیست. ")
+        sb.append("باز کردن صفحه یا اپ فقط یک قدم است. ")
+        if (Goal.DOWNLOAD in unmet) sb.append("برای دانلود: لینک/دکمه‌ی دانلود را پیدا کن و بزن، دانلود مرورگر را تأیید کن، wait بزن و بعد find_file (kind مناسب، days=1) بزن؛ فقط فایلی که زمانش در همین کار است دانلود حساب می‌شود. ")
+        if (Goal.PLAY in unmet) sb.append("برای پخش: play_media با اسم دقیق همان فایل/آهنگ بزن تا پخش تأیید شود. ")
+        if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
+        if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
+        if (goals.negated.isNotEmpty()) sb.append("کاربر این‌ها را نخواسته، انجامشان نده: ${goals.negated.joinToString("، ") { fa(it) }}. ")
+        sb.append("اگر ممکن نیست، finish با success=false و صادقانه بگو چه انجام نشد.")
+        return sb.toString()
+    }
+
+    /** The honest reply when the gate holds the finish a second time — never a success claim. */
+    fun honest(unmet: List<Goal>, goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+        val done = goals.required.filter { it !in unmet && satisfied(it, ev, tz) }
+        val opened = ev.tools.lastOrNull { (t, r) -> (t == "open_url" || t == "open_app") && r.startsWith(FinishGate.VERIFIED) }?.first
+        val lead = when {
+            Goal.DOWNLOAD in done -> "فایل دانلود شد"
+            done.isNotEmpty() -> done.joinToString(" و ") { fa(it) } + " انجام شد"
+            opened == "open_url" -> "صفحه رو باز کردم"
+            opened == "open_app" -> "برنامه رو باز کردم"
+            else -> null
+        }
+        val tail = if (Goal.DOWNLOAD in unmet) "؛ فایل تازه‌ای توی گوشی ندیدم." else "."
+        return (lead?.let { "$it ولی " } ?: "") + unmet.joinToString(" و ") { fa(it) } + " انجام نشد" + tail
+    }
+
+    /** One line for the model's first look: which goals the app checks, and which the user refused. Empty when there is nothing to say. */
+    fun note(goals: Goals): String {
+        val parts = ArrayList<String>()
+        if (Goal.OPEN_ONLY in goals.wanted) parts.add("کاربر فقط باز کردن خواسته؛ بعد از باز شدن finish کن و کار دیگری نکن")
+        if (goals.required.isNotEmpty()) parts.add("برنامه پایان موفق را فقط با شاهدِ این هدف‌ها می‌پذیرد: " + goals.required.joinToString("، ") { g ->
+            when (g) {
+                Goal.DOWNLOAD -> "دانلود (فایل تازه‌ای که find_file در همین کار ببیند)"
+                Goal.PLAY -> "پخش (پخش تأییدشده)"
+                Goal.SEND -> "ارسال"
+                Goal.SAVE -> "ذخیره"
+                Goal.OPEN_ONLY -> "باز کردن"
+            }
+        })
+        if (goals.negated.isNotEmpty()) parts.add("کاربر این‌ها را نخواسته، انجامشان نده: " + goals.negated.joinToString("، ") { fa(it) })
+        return if (parts.isEmpty()) "" else "(هدف‌های درخواست §118: ${parts.joinToString("؛ ")}.)"
+    }
+}

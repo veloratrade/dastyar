@@ -104,14 +104,26 @@ object TurnIntent {
         return w.any { negImp.matches(it) || it in negWords } || c.contains("لازم نیست") || c.contains("نیازی نیست")
     }
 
+    // ───── 2.32.29 §118 (GoalGate): the same clause/negation reading, shared — one decision point for «is this clause negated»
+    /** Clauses of [text], normalized ([norm]), split like [of] does. */
+    internal fun clausesOf(text: String): List<String> = clauses(text)
+    /** The clause is negated («دانلودش نکن»، «ارسال نکن»، «نفرست»، «لازم نیست …»). */
+    internal fun negatedClause(c: String): Boolean = clauseNegated(c)
+    /** A negated clause read in its positive form («نفرستش» ⇒ «بفرستش»، «نکن» ⇒ «کن») — same rewrite as [of]. */
+    internal fun positiveForm(c: String): String =
+        c.split(' ').joinToString(" ") { t -> if (negImp.matches(t)) (if (t.startsWith("نکن")) t.drop(1) else "ب" + t.drop(1)) else t }
+    /** The clause names a media item («آهنگ»، «ویدیو»، «پادکست»…), with the same suffix rule as the PLAY reading. */
+    internal fun mentionsMedia(c: String): Boolean = c.split(' ').any { it.isNotBlank() && isMediaNoun(it) }
+    /** The clause has a strong play word («پخش»، «پخشش»، «پلی»، «play»، «پخش‌کن»). */
+    internal fun strongPlay(c: String): Boolean = c.split(' ').any { it in playStrong || playJoinedRx.matches(it) }
+
     fun of(text: String): Read {
         if (text.isBlank()) return NONE
         val wanted = LinkedHashSet<I>(); val neg = LinkedHashSet<I>()
         for (c in clauses(text)) {
             if (clauseNegated(c)) {
                 // «آهنگ نذار» ⇒ نیتِ «آهنگ بذار» نفی شده (فعل منفی به شکل مثبتش خوانده می‌شود)
-                val pos = c.split(' ').joinToString(" ") { t -> if (negImp.matches(t)) (if (t.startsWith("نکن")) t.drop(1) else "ب" + t.drop(1)) else t }
-                neg.addAll(clauseIntents(pos))
+                neg.addAll(clauseIntents(positiveForm(c)))
             } else wanted.addAll(clauseIntents(c))
         }
         return Read(wanted, neg)
