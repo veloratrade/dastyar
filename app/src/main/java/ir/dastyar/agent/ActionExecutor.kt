@@ -63,7 +63,7 @@ class ActionExecutor(private val service: AgentService) {
     }
 
     /** درخواست تازه‌ی کاربر: تأییدهای قبلی باطل، فایل‌ها و وضعیت پخش از نو. */
-    fun newTask(id: Long, request: String = "") { scope.newTask(id); transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
+    fun newTask(id: Long, request: String = "") { scope.newTask(id); files.taskId = id; transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
 
     /** ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای همین کار (درخواست، کار نیمه‌کاره‌ی ادامه‌داده‌شده، جواب سؤال) — منبع قطعیت پیام */
     private val taskTexts = ArrayList<String>()

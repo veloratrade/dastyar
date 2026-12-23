@@ -588,6 +588,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     val facts: UserFacts = UserFacts.fromJson(kv.get(K_FACTS))
     /** ۲.۳۲.۴: سبک حرف زدن صاحب گوشی (فقط از نوبت‌های تمیز خودش؛ StyleMirror.mayLearn) */
     val style: StyleProfile = StyleProfile.fromJson(kv.get(K_STYLE))
+    /** 2.32.34 §121: persistent file references (FileRef) in the same encrypted store; ids «f<n>» survive a restart */
+    val files: FileRefStore = FileRefStore(kv, clock)
 
     @Synchronized fun observeStyle(text: String) { style.observe(text); kv.put(K_STYLE, style.toJson()) }
     /** آخرین استخراج خودکار حافظه (LearnCues.allow) */
@@ -631,7 +633,8 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
             }
             "tap", "tap_xy" -> if (ok && args.optString("risk") == "send_message" && !curTyped.isNullOrBlank())
                 context.lastMessage = Ent(curTyped!!, (context.contact?.value ?: "") + "|" + (context.app?.value ?: ""), now)
-            "share_file" -> if (ok) context.lastFile = Ent(args.optString("file"), args.optString("app"), now)
+            // 2.32.34 §121: the file's name, not its id («f1» alone meant nothing in a later turn)
+            "share_file" -> if (ok) context.lastFile = Ent(files.get(args.optString("file"))?.displayName ?: args.optString("file"), args.optString("app"), now)
             "find_file" -> { context.lastQuery = Ent(args.optString("query").ifBlank { args.optString("extension") }, ts = now); listFrom(result)?.let { context.lastList = Ent(it, ts = now) } }
             "play_media" -> context.lastQuery = Ent(args.optString("query"), ts = now)
         }
@@ -701,7 +704,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         val now = clock()
         val sum = if (sessionSummary.isNotBlank()) "خلاصه‌ی گفت‌وگوهای قبلی:\n$sessionSummary" else ""
         if (facts.purge(now)) save()
-        return listOf(facts.block(FACTS_BUDGET, now), if (includeStyle) style.promptLine() else "", context.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
+        return listOf(facts.block(FACTS_BUDGET, now), if (includeStyle) style.promptLine() else "", context.block(now), files.block(now), sum, history.build(now, HISTORY_BUDGET, skipRecent))
             .filter { it.isNotBlank() }.joinToString("\n\n")
     }
 
@@ -791,7 +794,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
     @Synchronized fun startThread() { threadStart = clock(); kv.put(K_THREAD, threadStart.toString()); context.clear(); save() }
     @Volatile private var threadStart: Long = try { kv.get(K_THREAD)?.toLongOrNull() ?: 0L } catch (_: Throwable) { 0L }
 
-    @Synchronized fun clearConversation() { history.clear(); context.clear(); sessionSummary = ""; curUser = null; curTools.clear(); clearStyle(); save() }
+    @Synchronized fun clearConversation() { history.clear(); context.clear(); files.clear(); sessionSummary = ""; curUser = null; curTools.clear(); clearStyle(); save() }
     /** ۲.۳۲.۴: فراموش کردن سبک حرف زدن (با پاک کردن گفت‌وگوها/همه‌ی حافظه) */
     @Synchronized fun clearStyle() { val f = StyleProfile(); style.turns = f.turns; style.colloquial = f.colloquial; style.words = 0.0; style.english = 0.0; style.polite = 0.0; style.slang.clear(); style.address.clear(); kv.put(K_STYLE, style.toJson()) }
 
