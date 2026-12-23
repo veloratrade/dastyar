@@ -94,8 +94,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         const val PENDING_MS = 10 * 60_000L
         /** سقف خروجی مسیر سریع */
         const val QUICK_MAX_TOKENS = 512
-        /** سقف قدم‌های کار (هر قدم یک فراخوانی API) */
-        const val MAX_TASK_STEPS = 15
+        /** سقف قدم‌های کار (هر قدم یک فراخوانی API) برای کار بی هدف اجرایی؛ ۲.۳۲.۳۳ §120: تصمیم بودجه فقط در [StepBudget.of] */
+        const val MAX_TASK_STEPS = StepBudget.BASE_CAP
         /** پیام‌های آخر تاریخچه‌ی کار و سقف متن مشاهده‌های قدیمی */
         const val HISTORY_TAIL = 6
         const val OLD_OBS_CHARS = 300
@@ -177,7 +177,6 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     private suspend fun runInner(request: String, fromApp: Boolean, hint: String, memOn: Boolean) {
-        val maxSteps = prefs.maxSteps.coerceIn(1, MAX_TASK_STEPS)
         // ۲.۲۸.۱: هر نوبتی که فعل تماس دارد یک خط [schedule] parse (فقط شناسه‌ی الگو و تصمیم؛ نه اسم، نه شماره)
         // ۲.۲۹: کار زمان‌دارِ غیرتماسی (پیامک/یادآور/آلارمِ روز دیگر/وای‌فای/هوا). یادآور و پیام ممکن است «زنگ» داشته باشند
         // («یادم بنداز فردا به علی زنگ بزنم»، «… پیام بده که بهم زنگ بزنه»): آن‌ها تماس زمان‌بندی‌شده نیستند.
@@ -257,6 +256,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (!continuing) taskRequest = request
         // ۲.۳۲.۲۹ §118 (GoalGate): هدف‌ها از متن خود کاربر
         firstUserText += goalsRead(continuing, pendingRequestSnap, request)
+        // ۲.۳۲.۳۳ §120 (StepBudget): تنظیم کاربر (تا ۲۵) برای کار دارای هدف اجرایی؛ بقیه مثل قبل تا ۱۵
+        val maxSteps = StepBudget.of(prefs.maxSteps, taskGoals)
         val agreementTask = service.takeAgreementTask()
         // ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای قطعیت پیام/اشتراک (کار ادامه‌داده‌شده، جواب سؤال همین کار)
         service.actions.noteTaskText(agreementTask)

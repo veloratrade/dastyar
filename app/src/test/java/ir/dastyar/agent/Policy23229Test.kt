@@ -168,6 +168,22 @@ class Policy23229Test {
         assertEquals(setOf(DOWNLOAD), GoalGate.of("دانلودش کن ولی پخشش نکن").required)
     }
 
+    /** 2.32.33 §120: one step budget — the user's setting up to 25 for enforced action goals, the old 15 otherwise */
+    @Test fun stepBudget() {
+        data class R(val setting: Int, val text: String, val want: Int)
+        listOf(
+            R(25, "آهنگ خداحافظ رو دانلود کن و پخشش کن", 25),
+            R(25, "عکس آخر رو برای دوستم بفرست", 25),
+            R(25, "سایت دیجی‌کالا رو باز کن", 15),
+            R(25, "هوای تهران چطوره؟", 15),
+            R(10, "آهنگ رو دانلود کن", 10),        // a lower setting always wins
+            R(40, "آهنگ رو دانلود کن", 25),        // never above the slider's top
+            R(0, "آهنگ رو دانلود کن", 1),
+            R(25, "دانلودش نکن، فقط صفحه رو باز کن", 15),
+        ).forEach { assertEquals(it.text, it.want, StepBudget.of(it.setting, GoalGate.of(it.text))) }
+        assertEquals(15, StepBudget.BASE_CAP)
+    }
+
     @Test fun quickReplyHeld() {
         val dl = GoalGate.of("آهنگ رو دانلود کن")
         assertTrue(GoalGate.holdsQuickReply(dl, GoalGate.Evidence(listOf("open_url" to "$V صفحه باز شد."), start)))

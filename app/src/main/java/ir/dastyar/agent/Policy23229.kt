@@ -202,3 +202,23 @@ object GoalGate {
         return if (parts.isEmpty()) "" else "(هدف‌های درخواست §118: ${parts.joinToString("؛ ")}.)"
     }
 }
+
+/**
+ * 2.32.33 — §120 StepBudget: the task's step budget, one decision point (AgentRunner used `prefs.maxSteps.coerceIn(1, 15)`, so the
+ * settings slider (1–25, default 25, label «۲۵ قدم») had no effect above 15).
+ *
+ *  - A task with an action goal that GoalGate §118 enforces (DOWNLOAD/PLAY/SEND/SAVE) gets the user's setting, up to [SETTING_MAX] —
+ *    those are the chains that need it (the download recipe alone is ≥ 9 model steps) and that §118 no longer lets end early.
+ *  - Every other task keeps the old ceiling [BASE_CAP] (no cost/latency change for chat, open-an-app, settings…).
+ * Loops stay bounded by the same guards as before: the ceiling itself, TriedLog («don't repeat»), FinishGate/GoalGate one retry then an
+ * honest end, and the user's own setting (a lower setting always wins). Whether plain tasks should also honour > 15 is the owner's call.
+ */
+object StepBudget {
+    /** the old MAX_TASK_STEPS — every task without an enforced action goal */
+    const val BASE_CAP = 15
+    /** the settings slider's top (Prefs.maxSteps coerceIn(1, 25)) — tasks with an enforced action goal */
+    const val SETTING_MAX = 25
+
+    fun of(userSetting: Int, goals: GoalGate.Goals): Int =
+        userSetting.coerceIn(1, if (goals.required.isNotEmpty()) SETTING_MAX else BASE_CAP)
+}
