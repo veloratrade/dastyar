@@ -232,8 +232,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 service.actions.approveFromQuestion(risk, q.args.optString("confirm_target"))
         }
         // درخواست تازه: هیچ تأییدی از کار قبلی به این کار منتقل نمی‌شود (جواب سؤال همان کار را ادامه می‌دهد)
-        if (!continuing) { service.actions.newTask(++taskSeq, request); phoneActions = false; finishRejects = 0; spoken.newTask(); tried = TriedLog()
-            goalRejects = 0; synchronized(taskTools) { taskTools.clear() }; taskStartedAt = System.currentTimeMillis() }
+        if (!continuing) { service.actions.newTask(++taskSeq, request); phoneActions = false; finishRejects = 0; spoken.newTask(); tried = TriedLog(); goalsNewTask() }
         narrator.newTask(System.currentTimeMillis())
         var lastShotFp: Int? = null
 
@@ -256,11 +255,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         val pendingQuestionSnap: String? = pendingCallSnap?.takeIf { it.name == "ask_user" }?.args?.optString("question")?.takeIf { it.isNotBlank() }
         val pendingRequestSnap: String? = if (continuing) taskRequest else null
         if (!continuing) taskRequest = request
-        // ۲.۳۲.۲۹ §118 (GoalGate): هدف‌ها از متن خود کاربر (درخواست اول + جواب سؤال همان کار)
-        taskGoals = try { GoalGate.of(if (continuing) listOfNotNull(pendingRequestSnap, request).joinToString("\n") else request) } catch (e: CancellationException) { throw e } catch (_: Exception) { GoalGate.NONE }
-        if (taskGoals.wanted.isNotEmpty() || taskGoals.negated.isNotEmpty())
-            AudioDiag.log("turn", "goals (§118): wanted=${taskGoals.wanted.joinToString("+") { it.name }.ifBlank { "-" }} refused=${taskGoals.negated.joinToString("+") { it.name }.ifBlank { "-" }}")
-        if (!continuing) GoalGate.note(taskGoals).takeIf { it.isNotBlank() }?.let { firstUserText += "\n$it" }
+        // ۲.۳۲.۲۹ §118 (GoalGate): هدف‌ها از متن خود کاربر
+        firstUserText += goalsRead(continuing, pendingRequestSnap, request)
         val agreementTask = service.takeAgreementTask()
         // ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای قطعیت پیام/اشتراک (کار ادامه‌داده‌شده، جواب سؤال همین کار)
         service.actions.noteTaskText(agreementTask)
@@ -773,21 +769,11 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             }
             val singleStep = calls.any { it.name == "finish" || it.name == "ask_user" }
             // §118: جواب متنی بی ابزار بعد از کار روی گوشی هم ادعای پایان است (مگر سؤال باشد)
-            if (calls.isEmpty() && turn.text.isNotBlank() && phoneActions && !GoalGate.isQuestion(turn.text)) {
-                val (goal, goalEv) = goalDecision(true)
-                if (goal.verdict == FinishGate.Verdict.RETRY) {
-                    goalRejects++
-                    firstUserText = GoalGate.feedback(taskGoals, goal.unmet).replaceFirst("finish پذیرفته نشد", "جوابت پذیرفته نشد")
-                    lastCalls = emptyList(); lastResult = ""
-                    continue
-                }
-                if (goal.verdict == FinishGate.Verdict.DOWNGRADE) {
-                    narrator.finalStarted()
-                    val t = GoalGate.honest(goal.unmet, taskGoals, goalEv)
-                    memEnd(memOn, t, success = false)
-                    service.onReply(t, success = false, userText = request)
-                    return
-                }
+            val goalFb = if (calls.isEmpty()) goalTextOnly(turn.text, memOn, request) else null
+            if (goalFb != null) {
+                if (goalFb.isEmpty()) return
+                firstUserText = goalFb; lastCalls = emptyList(); lastResult = ""
+                continue
             }
             if (calls.isEmpty()) {
                 narrator.finalStarted()
@@ -832,18 +818,9 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                         val verdict = FinishGate.check(claimed, evidence, state.description, recent, phoneActions, finishRejects, lastAct.startsWith(FinishGate.VERIFIED))
                         // ۲.۳۲.۲۹ §118 (GoalGate): پایان موفق فقط با شاهدِ هر هدفی که کاربر خواسته؛ باز کردن صفحه/اپ دانلود، پخش یا ارسال نیست.
                         // بار اول: به مدل گفته می‌شود چه مانده؛ بار دوم: جواب صادق «انجام نشد» (هرگز ادعای موفقیت)
-                        val (goal, goalEv) = goalDecision(claimed)
-                        when (goal.verdict) {
-                            FinishGate.Verdict.RETRY -> { goalRejects++; results.add(call to GoalGate.feedback(taskGoals, goal.unmet)); stopBatch = true; continue }
-                            FinishGate.Verdict.DOWNGRADE -> {
-                                if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
-                                val t = GoalGate.honest(goal.unmet, taskGoals, goalEv)
-                                memEnd(memOn, t, success = false, args = call.args)
-                                service.onReply(t, success = false, userText = request)
-                                return
-                            }
-                            FinishGate.Verdict.ACCEPT -> {}
-                        }
+                        val goalStep = goalFinish(call, claimed, results, memOn, request)
+                        if (goalStep == 2) return
+                        if (goalStep == 1) { stopBatch = true; continue }
                         // موزیک: «در حال پخش» فقط با isMusicActive()==true
                         val musicTried = service.actions.music.lastVerified != null
                         if (claimed && musicTried && service.actions.music.lastVerified != true && !service.actions.music.waitPlaying(1500)) {
@@ -979,14 +956,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
                 return
             }
             // مسیر سریع دقیقاً یک فراخوانی است: یا جواب محلی و پایان، یا رفتن به مسیر کار (QuickTurn)
-            // §118: جواب محلی مسیر سریع («صفحه باز شد») وقتی هدفی هنوز شاهد ندارد ⇒ ادامه در مسیر کار
-            val quickNext = if (!quick) null else QuickTurn.next(results.map { it.first.name to it.second }, quickHandoff).let { n ->
-                if (n == QuickTurn.Next.REPLY_LOCAL && GoalGate.holdsQuickReply(taskGoals, GoalGate.Evidence(synchronized(taskTools) { taskTools.toList() }, taskStartedAt))) {
-                    AudioDiag.log("turn", "goal gate (§118): quick reply held — ${taskGoals.required.joinToString("+") { it.name }} not done yet → task")
-                    QuickTurn.Next.TASK
-                } else n
-            }
-            if (quick) when (quickNext!!) {
+            // §118: جواب محلی مسیر سریع وقتی هدفی هنوز شاهد ندارد ⇒ ادامه در مسیر کار (quickNext)
+            if (quick) when (quickNext(results)) {
                 QuickTurn.Next.REPLY_LOCAL -> {
                     narrator.finalStarted()
                     val last = results.last().second
@@ -1369,22 +1340,78 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     private var phoneActions = false
     private var finishRejects = 0
-    // ۲.۳۲.۲۹ §118 (GoalGate): هدف‌های کار فعلی، ابزارهای اجراشده‌ی همین کار (نام، نتیجه) و شروع کار — شاهد پایان موفق
+    // ۲.۳۲.۲۹ §118 (GoalGate): هدف‌های کار فعلی، ابزارهای اجراشده‌ی همین کار (نام، نتیجه) و شروع کار — شاهد پایان موفق.
+    // همه‌ی منطق در همین تابع‌های کوچک است (نه داخل runInner: آن متد بزرگ است و هر try/catch یا synchronized تازه در آن،
+    // کامپایلر Kotlin را در تبدیل coroutine به StackOverflowError می‌برد — اجرای 51322664627).
     @Volatile private var taskGoals: GoalGate.Goals = GoalGate.NONE
-    private val taskTools = ArrayList<Pair<String, String>>()
+    private val taskTools = java.util.concurrent.CopyOnWriteArrayList<Pair<String, String>>()
     private var taskStartedAt = 0L
     private var goalRejects = 0
 
+    /** کار تازه: هدف‌ها، ابزارها و شمارنده پاک می‌شوند */
+    private fun goalsNewTask() { goalRejects = 0; taskTools.clear(); taskStartedAt = System.currentTimeMillis() }
+
+    /** هدف‌ها از متن خود کاربر (درخواست اول + جواب سؤال همان کار)؛ خروجی: یادداشت برای اولین نگاه مدل («» = چیزی نیست یا ادامه‌ی کار) */
+    private fun goalsRead(continuing: Boolean, taskText: String?, request: String): String {
+        taskGoals = try { GoalGate.of(if (continuing) listOfNotNull(taskText, request).joinToString("\n") else request) } catch (_: Exception) { GoalGate.NONE }
+        if (taskGoals.wanted.isNotEmpty() || taskGoals.negated.isNotEmpty())
+            AudioDiag.log("turn", "goals (§118): wanted=${taskGoals.wanted.joinToString("+") { it.name }.ifBlank { "-" }} refused=${taskGoals.negated.joinToString("+") { it.name }.ifBlank { "-" }}")
+        if (continuing) return ""
+        return GoalGate.note(taskGoals).let { if (it.isBlank()) "" else "\n$it" }
+    }
+
+    private fun noteTaskTool(name: String, res: String) { if (name != "say") taskTools.add(name to res) }
+
     /** §118: تصمیم GoalGate برای یک ادعای موفقیت (پخش فقط وقتی لازم است با AudioManager سنجیده می‌شود) */
     private suspend fun goalDecision(claimed: Boolean): Pair<GoalGate.Decision, GoalGate.Evidence> {
-        var ev = GoalGate.Evidence(synchronized(taskTools) { taskTools.toList() }, taskStartedAt)
+        var ev = GoalGate.Evidence(taskTools.toList(), taskStartedAt)
         if (claimed && GoalGate.Goal.PLAY in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.PLAY, ev))
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
         val d = GoalGate.decide(taskGoals, ev, claimed, goalRejects)
         if (d.verdict != FinishGate.Verdict.ACCEPT) AudioDiag.log("turn", "goal gate (§118): required=${taskGoals.required.joinToString("+") { it.name }} unmet=${d.unmet.joinToString("+") { it.name }} → ${d.verdict}")
         return d to ev
     }
-    private fun noteTaskTool(name: String, res: String) { if (name != "say") synchronized(taskTools) { taskTools.add(name to res) } }
+
+    /** finish مدل: 0 = پذیرفته؛ 1 = نگه داشته شد و متن کم‌بود به [results] اضافه شد؛ 2 = جواب صادق داده شد (نوبت تمام) */
+    private suspend fun goalFinish(call: FunctionCall, claimed: Boolean, results: MutableList<Pair<FunctionCall, String>>, memOn: Boolean, request: String): Int {
+        val (goal, ev) = goalDecision(claimed)
+        return when (goal.verdict) {
+            FinishGate.Verdict.ACCEPT -> 0
+            FinishGate.Verdict.RETRY -> { goalRejects++; results.add(call to GoalGate.feedback(taskGoals, goal.unmet)); 1 }
+            FinishGate.Verdict.DOWNGRADE -> {
+                if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
+                val t = GoalGate.honest(goal.unmet, taskGoals, ev)
+                memEnd(memOn, t, success = false, args = call.args)
+                service.onReply(t, success = false, userText = request)
+                2
+            }
+        }
+    }
+
+    /** جواب متنی بی ابزار بعد از کار روی گوشی: null = پذیرفته؛ «» = جواب صادق داده شد؛ وگرنه متن کم‌بود برای قدم بعد */
+    private suspend fun goalTextOnly(text: String, memOn: Boolean, request: String): String? {
+        if (text.isBlank() || !phoneActions || GoalGate.isQuestion(text)) return null
+        val (goal, ev) = goalDecision(true)
+        return when (goal.verdict) {
+            FinishGate.Verdict.ACCEPT -> null
+            FinishGate.Verdict.RETRY -> { goalRejects++; GoalGate.feedback(taskGoals, goal.unmet).replaceFirst("finish پذیرفته نشد", "جوابت پذیرفته نشد") }
+            FinishGate.Verdict.DOWNGRADE -> {
+                narrator.finalStarted()
+                val t = GoalGate.honest(goal.unmet, taskGoals, ev)
+                memEnd(memOn, t, success = false)
+                service.onReply(t, success = false, userText = request)
+                ""
+            }
+        }
+    }
+
+    /** مسیر سریع: جواب محلی («صفحه باز شد») وقتی هدفی هنوز شاهد ندارد ⇒ ادامه در مسیر کار */
+    private fun quickNext(results: List<Pair<FunctionCall, String>>): QuickTurn.Next {
+        val n = QuickTurn.next(results.map { it.first.name to it.second }, quickHandoff)
+        if (n != QuickTurn.Next.REPLY_LOCAL || !GoalGate.holdsQuickReply(taskGoals, GoalGate.Evidence(taskTools.toList(), taskStartedAt))) return n
+        AudioDiag.log("turn", "goal gate (§118): quick reply held — ${taskGoals.required.joinToString("+") { it.name }} not done yet → task")
+        return QuickTurn.Next.TASK
+    }
     /** «آنچه در همین کار امتحان شده» */
     private var tried = TriedLog()
 
