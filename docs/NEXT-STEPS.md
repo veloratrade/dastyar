@@ -7,6 +7,7 @@
 ## Next (2.32.38+, vc128+)
 - §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), final report from verified state.
 - pick_file: persistable URI permission so a picked FileRef opens after a restart.
+- CI a77ac26 (run 51343892248): API 35 ✅, API 30/34 ❌ (§109 + one-off madahi_lock1 «silence»; see HANDOFF §12) — re-run before any APK.
 - CI: API 30/34/35 green on one commit → apksigner check (CN=Dastyar, cert SHA-256 6d5936…2cb4), report path/size/SHA-256.
 - API 30 §109 text: owner decision. §91 own-TTS echo is a timing race (AEC delay lock), flaky on API 30/34.
 - Owner decision: should plain tasks (no enforced goal) honour a step setting > 15 (§120)?

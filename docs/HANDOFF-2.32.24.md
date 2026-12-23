@@ -83,6 +83,14 @@ known §109 owner_bg text («لوت فان سورس رو به هم بریز…»
 - CI run 51339845384 (a0e08cd): unit tests passed (job reached the Build step); see NEXT-STEPS for the final emulator result.
 - `a77ac26` 2.32.37 vc127 §123 play_file (`FilePlay.kt`, `MusicActions.playFile`, ActionExecutor branch, GoalGate PLAY evidence,
   ActionAgreement table, Tools + DOWNLOAD_RULE, CapabilityRegistry, `Policy23237Test`). No runInner change.
-- CI: run 51342840628 (1cc3f59 = a29825c code + docs): unit tests ✅. Run 51343892248 (a77ac26): attempt 1 failed before any test ran (Maven Central 429 on robolectric nativeruntime-dist-compat-1.0.16.jar, infra); attempt 2 unit tests ✅; emulator results in the agent report.
+- CI: run 51342840628 (1cc3f59 = a29825c code + docs): unit tests ✅. Run 51343892248 (a77ac26): attempt 1 failed before any test ran (Maven Central 429 on robolectric nativeruntime-dist-compat-1.0.16.jar, infra); attempt 2 unit tests ✅, apksigner ✅.
+- Emulator results (2026-12-23):
+  - 51339845384 (a0e08cd §121): API 35 ✅, API 34 ✅, API 30 ❌ = §109 (known) + wake «ولورا» not detected in 30 s (intermittent: also on
+    6ac2f68 API 30 before §121; passed on bd4bda4 and on 1cc3f59, which contains §121).
+  - 51342840628 (1cc3f59 = §121+§122+fix): API 35 ✅, API 30 ❌ = §109 only, API 34 ❌ = §91 own-TTS echo only (known timing race).
+  - 51343892248 (a77ac26 §123): API 35 ✅, API 30 ❌ = §109 + madahi_lock1 closed by «silence» instead of background (first time; passed
+    on every earlier run), API 34 ❌ = §109 judged on API 34 for once (no HAL skip) and the turn ended quietly after STT (§92). In both new
+    failures the session ended at stage=after-stt (turns=0): the capture/STT layer, before AgentRunner — no §123 code runs there.
+    Treated as flaky / pre-existing §109, not a §123 regression; re-run to confirm. No commit has API 30/34/35 green ⇒ no APK.
 Not device-tested. Next: §124 chain postconditions (DOWNLOAD → verified FileRef → PLAY → verified playback), report from verified state.
 
