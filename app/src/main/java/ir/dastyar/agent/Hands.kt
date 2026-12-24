@@ -87,12 +87,13 @@ object GesturePlan {
         val phases = ArrayList<Phase>()
         var movePts = points
         if (hs > 0) {
-            // A one-point stroke that continues completes at once (emulator API 35, run 51455229365: hold 500 ms → 31 ms; the press was
-            // 497 ms shorter than planned): the injector has no later point to wait for. A 1 px creep gives it points across the whole hold
-            // (well under any touch slop), and the move continues from where the creep ended.
-            val creep = creepFrom(points[0], points[1])
-            phases.add(Phase(listOf(Stroke(listOf(points[0], creep), 0, hs, willContinue = true))))
-            movePts = listOf(creep) + points.drop(1)
+            // The injector (MotionEventInjector, AOSP) rounds every sampled position to whole pixels and emits an event only when that
+            // position changes; a stroke that continues ends at its LAST event. So a still hold ended at once (run 51455229365: 500 ms →
+            // 31 ms) and a 1 px creep ended where its rounded position flipped (run 51465736903 API 30: 500 ms → 183 ms). The hold now
+            // wiggles 1 px back and forth every sample (≈ 16 ms, far under any touch slop), so an event lands up to the hold's end.
+            val hold = holdWiggle(points[0], points[1], hs)
+            phases.add(Phase(listOf(Stroke(hold, 0, hs, willContinue = true))))
+            movePts = listOf(hold.last()) + points.drop(1)
         }
         phases.add(Phase(listOf(Stroke(movePts, 0, move, willContinue = he > 0, continues = hs > 0))))
         if (he > 0) phases.add(Phase(listOf(Stroke(listOf(points.last()), 0, he, continues = true))))
@@ -125,11 +126,20 @@ object GesturePlan {
             note = "span ${(2 * r0).toInt()}→${(2 * r1).toInt()} px, rotate ${rotateDeg.toInt()}°")
     }
 
-    /** 1 px from [a] toward [b] (the hold's creep), never past [b]. */
-    fun creepFrom(a: Pt, b: Pt): Pt {
-        val d = hypot((b.x - a.x).toDouble(), (b.y - a.y).toDouble()).toFloat()
-        if (d < 2f) return a
-        return Pt(a.x + (b.x - a.x) / d, a.y + (b.y - a.y) / d)
+    /** The injector's sampling step (MotionEventInjector / GestureDescription, 16 ms). */
+    const val INJECT_SAMPLE_MS = 16L
+
+    /**
+     * A still finger the injector keeps pressing for [holdMs]: whole-pixel point P (the injector rounds), then P↔C (C = 1 px toward [b] on
+     * the main axis) once per sample, an odd number of legs so it ends on C and the last event falls within one sample of the end.
+     */
+    fun holdWiggle(a: Pt, b: Pt, holdMs: Long): List<Pt> {
+        val p = Pt(Math.round(a.x).toFloat(), Math.round(a.y).toFloat())
+        val dx = b.x - a.x; val dy = b.y - a.y
+        val c = if (abs(dx) >= abs(dy)) Pt(p.x + (if (dx < 0) -1f else 1f), p.y) else Pt(p.x, p.y + (if (dy < 0) -1f else 1f))
+        var legs = ((holdMs + INJECT_SAMPLE_MS - 1) / INJECT_SAMPLE_MS).toInt().coerceAtLeast(1)
+        if (legs % 2 == 0) legs++
+        return (0..legs).map { if (it % 2 == 0) p else c }
     }
 
     /** Every finger position of the plan (for SafetyGuard: what lies under the touch). */

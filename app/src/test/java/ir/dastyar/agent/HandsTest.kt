@@ -47,14 +47,18 @@ class HandsTest {
         val p = GesturePlan.drag(pts, speed = GesturePlan.Speed.SLOW, holdStartMs = 500, holdEndMs = 300)
         assertEquals(3, p.phases.size)
         val (hold, move, end) = p.phases.map { it.strokes.single() }
-        // the hold creeps 1 px toward the next point (a one-point continuing stroke completes at once — emulator API 35)
-        assertTrue(hold.willContinue && !hold.continues && hold.points.size == 2 && hold.points[0] == pts.first() && hold.durMs == 500L)
-        assertEquals(1f, hypot((hold.points[1].x - hold.points[0].x).toDouble(), (hold.points[1].y - hold.points[0].y).toDouble()).toFloat(), 0.001f)
-        assertTrue(move.continues && move.willContinue && move.points.drop(1) == pts.drop(1) && move.points[0] == hold.points[1])
+        // the hold wiggles 1 px every injector sample up to its end (the injector emits events only on a whole-pixel change)
+        assertTrue(hold.willContinue && !hold.continues && hold.points[0] == pts.first() && hold.durMs == 500L)
+        assertEquals(34, hold.points.size) // ceil(500/16) = 32 legs → 33 (odd) → 34 points
+        assertTrue(hold.points.zipWithNext().all { (u, v) -> hypot((v.x - u.x).toDouble(), (v.y - u.y).toDouble()) == 1.0 })
+        assertEquals(pt(100f, 101f), hold.points.last()) // 1 px toward (100,900), on the main axis
+        assertTrue(move.continues && move.willContinue && move.points.drop(1) == pts.drop(1) && move.points[0] == hold.points.last())
         assertTrue(end.continues && !end.willContinue && end.points == listOf(pts.last()) && end.durMs == 300L)
         // slow speed: 1600 px at 0.45 px/ms ≈ 3556 ms
         assertEquals(3556.0, move.durMs.toDouble(), 2.0)
-        assertEquals(pts[0], GesturePlan.creepFrom(pts[0], pts[0]))
+        // fractional start: snapped to whole pixels (the injector rounds), so every leg really changes the rounded position
+        val w = GesturePlan.holdWiggle(pt(100.6f, 200.4f), pt(50f, 199f), 80)
+        assertEquals(listOf(pt(101f, 200f), pt(100f, 200f), pt(101f, 200f), pt(100f, 200f), pt(101f, 200f), pt(100f, 200f)), w) // ceil(80/16) = 5 legs
         // each continued phase starts where the previous ended (continueStroke requirement)
         assertEquals(hold.points.last(), move.points.first()); assertEquals(move.points.last(), end.points.first())
     }
