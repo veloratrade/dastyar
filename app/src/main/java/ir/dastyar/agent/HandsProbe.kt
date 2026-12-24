@@ -251,14 +251,37 @@ class HandsProbeActivity : Activity() {
     }
 }
 
+/**
+ * 2.32.45 hands-e2e drag-path-holds: the end dwell was «time since the last step > 1.5 px», so §135's intentional end-hold wiggle (1 px back
+ * and forth every ≈ 16 ms, interpolated by the injector) read as motion (runs on 2.32.44: holdEnd 4 ms / 36 ms with a 300 ms hold). The end
+ * hold is now measured as displacement from the end point: the time from the first sample of the last unbroken run of samples within
+ * [END_TOL_PX] of the UP point to the UP. Pure (table test Policy23245Test).
+ */
+object PadHold {
+    const val END_TOL_PX = 2.0
+
+    /** [t]/[x]/[y] = the samples of one stroke (DOWN and MOVEs, in order); the UP at [upT] ([upX], [upY]). 0 when the finger never settled. */
+    fun endHold(t: LongArray, x: DoubleArray, y: DoubleArray, upT: Long, upX: Double, upY: Double, tol: Double = END_TOL_PX): Long {
+        val n = minOf(t.size, x.size, y.size)
+        var arrive = upT
+        for (i in n - 1 downTo 0) {
+            if (Math.hypot(x[i] - upX, y[i] - upY) > tol) break
+            arrive = t[i]
+        }
+        return (upT - arrive).coerceAtLeast(0L)
+    }
+}
+
 /** Records what really reached the screen: downs/ups, longest press, holds at start/end, the first finger's path, two-finger span and rotation. */
 class PadView(ctx: Context) : View(ctx) {
     class Rec {
         var downs = 0; var ups = 0; var maxPointers = 0; var longest = 0L; var pressStart = 0L
         var holdStart = 0L; var holdEnd = 0L; var firstMoveAt = 0L; var lastMoveAt = 0L; var lastX = Float.NaN; var lastY = Float.NaN
         val path = ArrayList<PointF>()
+        /** event time of each [path] point (2.32.45: the end hold is measured from the end point, [PadHold]) */
+        val pathT = ArrayList<Long>()
         var span0 = -1f; var span1 = -1f; var rotation = 0.0; private var prevAng = Double.NaN
-        fun reset() { downs = 0; ups = 0; maxPointers = 0; longest = 0; pressStart = 0; holdStart = 0; holdEnd = 0; firstMoveAt = 0; lastMoveAt = 0; lastX = Float.NaN; lastY = Float.NaN; path.clear(); span0 = -1f; span1 = -1f; rotation = 0.0; prevAng = Double.NaN }
+        fun reset() { downs = 0; ups = 0; maxPointers = 0; longest = 0; pressStart = 0; holdStart = 0; holdEnd = 0; firstMoveAt = 0; lastMoveAt = 0; lastX = Float.NaN; lastY = Float.NaN; path.clear(); pathT.clear(); span0 = -1f; span1 = -1f; rotation = 0.0; prevAng = Double.NaN }
         fun two(e: MotionEvent) {
             // getRawX(int) is API 29+; the difference of two pointers is the same in view coordinates
             val dx = (e.getX(1) - e.getX(0)).toDouble(); val dy = (e.getY(1) - e.getY(0)).toDouble()
@@ -280,17 +303,22 @@ class PadView(ctx: Context) : View(ctx) {
         val r = rec
         r.maxPointers = maxOf(r.maxPointers, e.pointerCount)
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> { r.downs++; r.pressStart = e.eventTime; r.path.add(PointF(e.rawX, e.rawY)); r.lastX = e.rawX; r.lastY = e.rawY; r.firstMoveAt = 0; r.lastMoveAt = 0 }
+            MotionEvent.ACTION_DOWN -> { r.downs++; r.pressStart = e.eventTime; r.path.add(PointF(e.rawX, e.rawY)); r.pathT.add(e.eventTime); r.lastX = e.rawX; r.lastY = e.rawY; r.firstMoveAt = 0; r.lastMoveAt = 0 }
             MotionEvent.ACTION_POINTER_DOWN -> if (e.pointerCount >= 2) r.two(e)
             MotionEvent.ACTION_MOVE -> {
                 if (e.pointerCount >= 2) r.two(e)
                 val moved = hypot((e.rawX - r.lastX).toDouble(), (e.rawY - r.lastY).toDouble()) > 1.5
                 if (moved) { if (r.firstMoveAt == 0L) r.firstMoveAt = e.eventTime; r.lastMoveAt = e.eventTime; r.lastX = e.rawX; r.lastY = e.rawY }
-                r.path.add(PointF(e.rawX, e.rawY))
+                r.path.add(PointF(e.rawX, e.rawY)); r.pathT.add(e.eventTime)
             }
             MotionEvent.ACTION_UP -> {
                 r.ups++; val press = e.eventTime - r.pressStart; r.longest = maxOf(r.longest, press)
-                if (r.firstMoveAt > 0) { r.holdStart = r.firstMoveAt - r.pressStart; r.holdEnd = e.eventTime - r.lastMoveAt }
+                if (r.firstMoveAt > 0) {
+                    r.holdStart = r.firstMoveAt - r.pressStart
+                    // 2.32.45: the end hold = time the finger stayed within PadHold.END_TOL_PX of the UP point (§135's 1 px / 16 ms wiggle is a hold)
+                    r.holdEnd = PadHold.endHold(r.pathT.toLongArray(), DoubleArray(r.path.size) { r.path[it].x.toDouble() }, DoubleArray(r.path.size) { r.path[it].y.toDouble() },
+                        e.eventTime, e.rawX.toDouble(), e.rawY.toDouble())
+                }
                 invalidate()
             }
         }

@@ -42,6 +42,9 @@ object AudioCapture {
         @Volatile var ownAudioMs: Long = 0L
         /** 2.32.24 §113: §109 cut this capture to the owner's part — other voices were in it (the kept part can still hold them under the owner) */
         @Volatile var otherVoices: Boolean = false
+        /** 2.32.45 §143: the STT input when it is narrower than [pcm] (the owner's part only); null = [pcm]. The voice check always uses [pcm]. */
+        @Volatile var sttPcm: ByteArray? = null
+        val forStt: ByteArray get() = sttPcm ?: pcm
         /** ۲.۳۲.۲: سکوت پایانی که ضبط برای تشخیص پایان حرف منتظر ماند (StageTiming) */
         @Volatile var endSilenceMs: Long = 0L
         /** ۲.۳۲.۸: پخش اپ دیگری (بی مرجع) در همین ضبط شنیدنی بود */
@@ -436,10 +439,20 @@ object AudioCapture {
             pcmAll.copyOfRange(from, to)
         } ?: pcmAll
         if (ownerKeep != null) { voicedMs = minOf(voicedMs, pcmOut.size / 32L); AudioDiag.log("turn", "owner part only (§109): ${pcmAll.size / 32}ms → ${pcmOut.size / 32}ms to STT and the voice check") }
+        // 2.32.45 §143: STT hears only the owner's part of the kept range — the A/U windows after the owner's last OWNER window are dropped
+        // from the STT audio (OwnerTrack.sttSpan); the voice check keeps pcmOut as before. Unsure ⇒ null (STT gets pcmOut).
+        val sttOut: ByteArray? = ownerKeep?.let { k ->
+            val (a, z) = OwnerTrack.sttSpan(marks, k)
+            if (a == k.first && z == k.second) null else {
+                val from = (a * 32).toInt().coerceIn(0, pcmAll.size) and 1.inv()
+                val to = (z * 32).toInt().coerceIn(from, pcmAll.size) and 1.inv()
+                pcmAll.copyOfRange(from, to).also { AudioDiag.log("turn", "STT input = owner's audio only (§143): kept ${k.first}–${k.second}ms → STT $a–${z}ms (voice check keeps ${k.first}–${k.second}ms)") }
+            }
+        }
         // 2.32.43 (owner 2026-12-24, §109 on API 30): emulator CI only (SttDump gate: emulator kernel AND debug.velora.sttdump=1) — what this
         // capture really heard (all), what went on (kept) and every CAM++ input of the owner track, with the windows' marks. No-op on a phone.
         try {
-            if (SttDump.on()) SttDump.saveFiles(DastyarApp.app, "turn", mapOf("all.wav" to wav(pcmAll), "kept.wav" to wav(pcmOut)),
+            if (SttDump.on()) SttDump.saveFiles(DastyarApp.app, "turn", mapOf("all.wav" to wav(pcmAll), "kept.wav" to wav(pcmOut)) + (sttOut?.let { mapOf("sttspan.wav" to wav(it)) } ?: emptyMap()),
                 "capture end: $endReason\nall=${pcmAll.size / 32}ms kept=${pcmOut.size / 32}ms keep=${ownerKeep?.let { "${it.first}-${it.second}" } ?: "whole"} " +
                     "speaking=$speaking voiced=${voicedMs}ms track=${track != null}\nmarks: ${OwnerTrack.trail(marks)}\n" +
                     "window = the last ${OwnerTrack.SEG_MS}ms of sound (all.wav without §140 gaps, §142) ending at each mark (ms); CAM++ inputs in cam.txt (kind whole = owner-track window " +
@@ -449,6 +462,7 @@ object AudioCapture {
             it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
             it.background = background
             it.otherVoices = ownerKeep != null
+            it.sttPcm = sttOut
             if (ownUntil > 0) AudioDiag.log("turn", "own playback audible in the first ${ownUntil / 32}ms of this turn (excluded from the voice check)")
         }, false)
     }

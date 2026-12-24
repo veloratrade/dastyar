@@ -837,9 +837,9 @@ class AgentService : AccessibilityService() {
                                 "wake turn: verifyWake=$verifyWake vosk=«$firstVosk» wake=«${prefs.wakePhrase}» pcm=${rawW.size / 32}ms\n" +
                                 "the same WAV goes to the §102 second opinion and the script re-ask of this turn\n") } catch (_: Throwable) {}
                         }
-                        val cloud = async { try { Result.success(if (verifyWake) gemini.transcribe(AudioCapture.wavForStt(heard.pcm), wake)
-                            else sttInContext(heard.pcm, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial, otherVoices = heard.otherVoices)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
-                        val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.pcm, 8000) } else null
+                        val cloud = async { try { Result.success(if (verifyWake) gemini.transcribe(AudioCapture.wavForStt(heard.forStt), wake)
+                            else sttInContext(heard.forStt, wake, replyQ ?: if (runner.hasPendingQuestion || sttConfirmPending != null) lastReplyText else null, contaminated = cmdClip.whole || cmdClip.partial, otherVoices = heard.otherVoices)) } catch (e: CancellationException) { throw e } catch (e: Exception) { Result.failure(e) } }
+                        val local = if (!verifyWake && OnDeviceStt.ready) async { OnDeviceStt.transcribe(this@AgentService, heard.forStt, 8000) } else null
                         // ۲.۳۲.۱۹ §100 (CloudWins، جای «لغو ابری» §95): رونویسی ابری هرگز برای متن زنده یا روی گوشی لغو نمی‌شود؛ ابری موفق ⇒ متن ابری
                         // (اگر با متن زنده فرق داشت هم ابری). فقط اگر ابری شکست خورد، متن نهایی، امن و نه کوتاه جایگزین می‌شود. درستی پیش از سرعت.
                         val liveS = if (queuedText == null && pre == null && !wakeTurn && local == null) liveTurnSession else null
@@ -901,7 +901,7 @@ class AgentService : AccessibilityService() {
                             AudioDiag.log("stt", "script fix: «$rawText» → «$fixed» ($why)")
                             rawText = fixed
                         } else if (SttScript.needsReask(rawText)) {
-                            val again = try { withTimeoutOrNull(4000) { gemini.transcribe(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+                            val again = try { withTimeoutOrNull(4000) { gemini.transcribe(AudioCapture.wavForStt(heard.forStt), if (fromWake && turns == 0) prefs.wakePhrase else null) } } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             val ok = again != null && again.isNotBlank() && SttScript.strayLatin(again).isEmpty()
                             AudioDiag.log("stt", "script fix: latin «$rawText», re-asked → ${if (ok) "«$again»" else "still latin/failed, kept"}")
                             if (ok) rawText = again!!
@@ -915,7 +915,7 @@ class AgentService : AccessibilityService() {
                         val others = listOf(voskAfterName, stt.live, stt.alt).filter { it.isNotBlank() }
                         if (SttSecondOpinion.needed(rawText, others, prefs.wakePhrase)) {
                             val t2 = System.currentTimeMillis()
-                            val second = try { gemini.transcribeSecond(AudioCapture.wavForStt(heard.pcm), if (fromWake && turns == 0) prefs.wakePhrase else null, stt.path, heard.otherVoices) }
+                            val second = try { gemini.transcribeSecond(AudioCapture.wavForStt(heard.forStt), if (fromWake && turns == 0) prefs.wakePhrase else null, stt.path, heard.otherVoices) }
                                 catch (e: CancellationException) { throw e } catch (_: Exception) { null }
                             val (sd, swhy) = SttSecondOpinion.choose(rawText, second, others, prefs.wakePhrase)
                             AudioDiag.log("stt", "second opinion (§102): first «${TurnText.clip(rawText)}» vs other «${TurnText.clip(others.joinToString(" | "))}» → second «${TurnText.clip(second ?: "")}» in ${System.currentTimeMillis() - t2}ms → ${sd.name.lowercase()} ($swhy)")

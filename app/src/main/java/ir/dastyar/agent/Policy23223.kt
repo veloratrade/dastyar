@@ -143,6 +143,33 @@ object OwnerTrack {
         return Decision(D.CONTINUE)
     }
 
+    /**
+     * 2.32.45 §143 the cloud STT hears the owner's part only. Run 51566923607 API 30 owner_bg_lock1 (SttDump): §109 kept 0–5500 ms
+     * (marks 1500:0.54O 2000:0.67O 2500:0.49O 3000:0.24A 3500:0.38U 4000:0.35U 4500:0.47O 5000:0.48O 5500:0.44U, then 3 «gone»), the owner's
+     * speech ended at 3.69 s, and the STT wrote the other voice that filled the rest of the kept part. The kept range is the voice check's
+     * input and stays as it is; the STT input ([sttSpan]) additionally drops the A/U windows after the owner's LAST OWNER window: it ends
+     * [STT_PAD_MS] after that window's end (or after [ownerEndMs] + pad when a later owner end is known), never later than the kept end and
+     * never earlier than the kept start. Unsure ⇒ the whole kept span: no OWNER window, no window after the last OWNER one, an unknown kept
+     * range, or a span shorter than [STT_MIN_MS]. It never cuts real command speech: an OWNER window ends after the owner's last word, and
+     * the pad is ≥ 300 ms after it. The gone tail is already outside the kept range (§109 [decide]).
+     */
+    const val STT_PAD_MS = 300L
+    const val STT_MIN_MS = 1000L
+
+    /** the part of the capture that goes to STT, inside [keep] (from, to) ms; [ownerEndMs] = a known end of the owner's speech (‑1 = unknown) */
+    fun sttSpan(marks: List<Mark>, keep: Pair<Long, Long>, ownerEndMs: Long = -1L): Pair<Long, Long> {
+        val (from, to) = keep
+        if (to <= from || from < 0) return keep
+        val inKeep = marks.filter { it.endMs in (from + 1)..to }
+        val lastOwner = inKeep.indexOfLast { it.seg == Seg.OWNER }
+        if (lastOwner < 0 || lastOwner == inKeep.size - 1) return keep
+        var end = inKeep[lastOwner].endMs + STT_PAD_MS
+        if (ownerEndMs >= 0) end = maxOf(end, ownerEndMs + STT_PAD_MS)
+        end = end.coerceAtMost(to)
+        if (end >= to || end - from < STT_MIN_MS) return keep
+        return from to end
+    }
+
     /** log text of the windows (newest last). 2.32.42: every window of a capture (≤ 59 in the 30 s maximum); the old last-24 cut hid the
      *  windows of the owner's own speech in a 16 s capture (run 51476800255: logged from 4000 ms, the decisive 1500–3500 ms were lost) */
     fun trail(marks: List<Mark>, n: Int = 60): String = marks.takeLast(n).joinToString(" ") { "${it.endMs}:${f2(it.score)}${it.seg.name.first()}/${db(it.level)}" }
