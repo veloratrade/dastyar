@@ -127,4 +127,23 @@ class ScrubTest {
         assertEquals(-270f, TimelineMath.calibrationDx(1080f, null, 3.0, 12.5), 0.01f)
         assertEquals(0.5, TimelineMath.tolerance(false), 1e-9); assertEquals(0.05, TimelineMath.tolerance(true), 1e-9)
     }
+
+    /** 2.32.43: the clock is taken only once two consecutive reads agree */
+    @Test fun clockSettleTable() {
+        data class Row(val name: String, val reads: List<Double?>, val done: Boolean, val value: Double?)
+        val rows = listOf(
+            Row("one read: not yet", listOf(3.0), false, 3.0),
+            Row("two equal", listOf(3.0, 3.0), true, 3.0),
+            Row("still moving", listOf(3.0, 4.2), false, 4.2),
+            Row("moving then settled", listOf(3.0, 4.2, 4.5, 4.5), true, 4.5),
+            Row("within 1 ms", listOf(4.5, 4.5004), true, 4.5004),
+            Row("clock lost once", listOf(4.5, null), false, 4.5),
+            Row("no clock twice", listOf(null, null), true, null),
+        )
+        for (r in rows) {
+            val st = TimelineMath.settled(r.reads)
+            assertEquals(r.name, r.done, st.done)
+            assertEquals(r.name, r.value, st.value)
+        }
+    }
 }

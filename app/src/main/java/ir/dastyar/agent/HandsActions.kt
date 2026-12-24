@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * 2.32.41 §134/§135/§138 — the phone side of the universal hands: runs [GesturePlan] plans with dispatchGesture (the ONE dispatcher;
@@ -170,12 +171,26 @@ class HandsActions(private val service: AgentService) {
         var cur = cur0
         var drags = 0
         var lostClock = false
+        // 2.32.43 §135: the clock is read only once it has settled (the same value twice, ≤ 1.5 s) — a read taken while the strip or the
+        // editor's clock is still updating gave the model a wrong (finger px, Δt) pair; every move is logged with what was read
+        suspend fun settledClock(): Double? {
+            val reads = ArrayList<Double?>()
+            val t0 = System.currentTimeMillis()
+            while (true) {
+                reads.add(TimeText.read(labels())?.first)
+                val st = TimelineMath.settled(reads)
+                if (st.done || System.currentTimeMillis() - t0 >= TimelineMath.SETTLE_MAX_MS) return st.value
+                delay(TimelineMath.SETTLE_STEP_MS)
+            }
+        }
         suspend fun move(f: Float): Boolean {
             drags++
             if (!drag(f)) return false
-            val c = TimeText.read(labels())?.first
+            val c = settledClock()
             if (c == null) { lostClock = true; return false }
+            val before = cur
             m = TimelineMath.observe(m, f, cur, c); cur = c
+            AudioDiag.log("hands", "timeline move $drags: finger ${f.roundToInt()}px clock ${fmt(before)} → ${fmt(c)} (want ${fmt(want)}) → ${TimelineMath.calibrationText(m.spp, m.bias)}")
             return true
         }
         if (m.spp == 0.0) {

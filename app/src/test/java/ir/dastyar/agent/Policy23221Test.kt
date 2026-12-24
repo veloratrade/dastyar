@@ -63,4 +63,14 @@ class Policy23221Test {
         )
         for (r in rows) assertEquals(r.name, r.want, SttDump.allowed(r.kq, r.bq, r.prop))
     }
+
+    /** 2.32.43: one CAM++ input's index line in cam.txt */
+    @Test fun camLineTable() {
+        data class Row(val kind: String, val pcm: Int, val vec: FloatArray?, val off: Int, val want: String)
+        val rows = listOf(
+            Row("whole", 3, floatArrayOf(0.5f, -0.25f), 0, "whole at=7 off=0 len=3 vec=0.50000,-0.25000"),
+            Row("voiced", 2, null, 3, "voiced at=7 off=3 len=2 vec=none"),
+        )
+        for (r in rows) assertEquals(r.want, SttDump.camLine(SttDump.Cam(r.kind, 7, ShortArray(r.pcm), r.vec), r.off))
+    }
 }

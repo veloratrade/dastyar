@@ -160,6 +160,21 @@ object TimelineMath {
         return Model(spp, m.bias, obs)
     }
 
+    /** 2.32.43: the clock is read until two consecutive reads agree (the view and the editor's clock have settled), at most [SETTLE_MAX_MS] */
+    const val SETTLE_STEP_MS = 150L
+    const val SETTLE_MAX_MS = 1500L
+    data class Settle(val done: Boolean, val value: Double?)
+
+    /** [reads] so far (null = no clock on screen): done with the value when the last two agree (±1 ms); else the last non-null read */
+    fun settled(reads: List<Double?>): Settle {
+        if (reads.size >= 2) {
+            val a = reads[reads.size - 2]; val b = reads[reads.size - 1]
+            if (a != null && b != null && abs(a - b) < 1e-3) return Settle(true, b)
+            if (a == null && b == null) return Settle(true, null)
+        }
+        return Settle(false, reads.lastOrNull { it != null })
+    }
+
     /** Finger dx (px) that should move the playhead from [cur] to [target] with [spp] seconds per pixel (no slop). */
     fun dxFor(cur: Double, target: Double, spp: Double): Float = if (spp == 0.0) 0f else ((target - cur) / spp).toFloat()
 

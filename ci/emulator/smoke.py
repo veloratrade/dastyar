@@ -1443,13 +1443,18 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     with open(f"{OUT}/audio/{args.api}_{name}.diag.txt", "w", encoding="utf-8") as f:
         f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
     stop_session()
+    # 2.32.43: what the app heard in this turn (SttDump, emulator only), next to its diag file
+    try:
+        dump_v = turn_dump_pull(name, clip)
+    except Exception as e:
+        dump_v = {"verdict": [f"pull failed: {e}"]}
     # 2.32.19: evidence for emulator_mic_silent() (run 50896822417 API 34 eos: stream open 45 s, 2274 packets, the app got exact zeros
     # from all three sources three times — a phone mic is never digital zero)
     LAST_TURN.clear()
     LAST_TURN.update({"mic_packets": sent, "all_sources_zero": len(all_of(lines, r"no microphone source delivered audio")), "capture_end_seen": bool(h)})
     assert h, f"{name}: no «capture end» line"
     reason = re.search(r"capture end: ([^,(]+)", h[1]).group(1).strip()
-    out = {"capture_end": reason, "line": h[1][:200]}
+    out = {"capture_end": reason, "line": h[1][:200], "dump": dump_v.get("verdict")}
     # 2.32.18: how often the guest audio HAL padded the mic with silence during this capture (run 50882550865 API 34 eos: 116 lines and
     # voiced=260ms of a clip with 720ms of speech, vs 8–13 lines in the captures that heard it whole)
     raw = logcat_since(pos)
@@ -1500,6 +1505,50 @@ def audio_turn(name, clip, expect_close, timeout=40, stt_expect=None, lock=False
     shown = all_of(lines, r"\[app\] (reply|say|speak|«)") + all_of(lines, r"§92|background line|صدای پس‌زمینه")
     out["never_silent"] = bool(after_end) or bool(shown)
     return out
+
+
+def turn_dump_pull(name, clip=None):
+    """2.32.43 (owner 2026-12-24 12:06, §109 on API 30): pulls EVERY file the app's SttDump saved since the last pull (the whole capture
+    `*_turn_all.wav`, the part that went on `*_turn_kept.wav`, each cloud-STT request `*_stt_sent.wav`, every CAM++ input with its vector
+    `*_cam.wav/.txt`, enrolment samples, the enrolled profile) into audio/stt-dump/<name>/ and clears the app's folder. The wake turn's
+    `*_wake_*` files are left for stt_dump_pull. With a clip: turn_dump_check.py compares the capture with what was injected."""
+    d = f"/data/data/{PKG}/files/stt-dump"
+    try:
+        names = [x.strip() for x in sh(f"su 0 ls {d}", quiet=True).split() if x.strip().endswith((".wav", ".txt")) and "_wake" not in x]
+    except Exception as e:
+        return {"verdict": [f"ls failed: {e}"]}
+    if not names:
+        return {"verdict": ["no dump files"]}
+    dst = f"{OUT}/audio/stt-dump/{name}"
+    os.makedirs(dst, exist_ok=True)
+    for n in names:
+        try:
+            r = subprocess.run(["adb", "exec-out", "su", "0", "cat", f"{d}/{n}"], capture_output=True, timeout=60)
+            open(f"{dst}/{n}", "wb").write(r.stdout)
+            sh(f"su 0 rm -f {d}/{n}", quiet=True)
+        except Exception as e:
+            log(f"turn dump {name}: {n} not pulled: {e}")
+    v = {"files": len(names)}
+    alls = sorted(n for n in names if n.endswith("_turn_all.wav"))
+    if clip and alls:
+        src = f"{OUT}/audio/_{clip}.wav"
+        if not os.path.exists(src):
+            speech_end_s(clip)
+        sent = sorted(n for n in names if n.endswith("_stt_sent.wav"))
+        try:
+            cmd = [sys.executable, os.path.join(os.path.dirname(os.path.abspath(__file__)), "turn_dump_check.py"), src, f"{dst}/{alls[-1]}"]
+            if sent:
+                cmd.append(f"{dst}/{sent[0]}")
+            o = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+            open(f"{dst}/check.json", "w", encoding="utf-8").write(o.stdout or o.stderr)
+            j = json.loads(o.stdout)
+            v["all"] = {k: j["all"].get(k) for k in ("capture_ms", "zero_runs", "zero_share", "run_ms_median", "period_ms_median", "corr_median",
+                                                      "inner_median", "gain_median", "splice_step_samples_median", "clip_from_s", "clip_to_s")}
+            v["verdict"] = j["all"]["verdict"] + (["stt: " + "; ".join(j["stt"]["verdict"])] if "stt" in j else [])
+        except Exception as e:
+            v["verdict"] = [f"turn_dump_check failed: {e}"]
+    log(f"turn dump {name}:", json.dumps(v, ensure_ascii=False)[:500])
+    return v
 
 
 def stt_dump_pull(clip):
@@ -1887,6 +1936,10 @@ def phase_audio():
         assert done >= 8, f"only {done} enrollment samples accepted"
         return f"{done} samples (synthetic voice «ganji»)"
     st = check("owner voice enrolled with a SYNTHETIC voice (8 sentences)", enroll, known_crash=translator_crash)
+    try:
+        turn_dump_pull("enroll")  # 2.32.43: enrolment samples, their CAM++ inputs and the profile (emulator only)
+    except Exception as e:
+        log("enroll dump not pulled:", e)
     if st != "PASS":
         for n in ("§90 lock ON: owner's level-flat continuous speech is NOT closed", "§83/§90 lock ON: music closes the capture with the background line (never silent)",
                   "§83/§90 lock ON: مداحی closes the capture with the background line", OWNER_BG_CHECK):

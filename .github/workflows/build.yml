@@ -35,6 +35,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # 2.32.43: Gradle caches + wrapper restored between runs (keyed on the Gradle files): fewer Maven Central downloads (run 51476800255
+          # attempt 1 and run 51531892552 «screens» failed on «Received status code 429 from server: Too Many Requests»)
+          cache: gradle
 
       - name: Prepare keystore
         env:
@@ -56,8 +59,10 @@ jobs:
 
       - name: Unit tests (must pass before the APK is built)
         run: |
-          chmod +x gradlew
-          ./gradlew testReleaseUnitTest --no-daemon
+          chmod +x gradlew ci/gradle_retry.sh
+          bash ci/gradle_retry.sh --selftest
+          # 2.32.43: a dependency-download flake (429/5xx/timeout, no test failure) runs the same command again; a failing test never does
+          ci/gradle_retry.sh testReleaseUnitTest --no-daemon
 
       - name: Build
         id: ver
@@ -70,7 +75,7 @@ jobs:
           VER=$(grep -oP 'VERSION_NAME"\) \?: "\K[0-9.]+' app/build.gradle.kts)
           echo "VER=$VER" >> $GITHUB_ENV
           echo "ver=$VER" >> $GITHUB_OUTPUT
-          ./gradlew assembleRelease --no-daemon
+          ci/gradle_retry.sh assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk Velora-$VER.apk
 
       - name: Signer check (apksigner)
@@ -91,11 +96,11 @@ jobs:
         run: |
           set -o pipefail  # a failing apk_same.py must fail the step even behind «| tee»
           # official sherpa-onnx 2.0.4 static-onnxruntime AAR: its arm64 library and classes.jar are byte-identical to app/libs/sherpa-onnx-static-2.0.4-arm64.aar
-          curl -sSL -o "$RUNNER_TEMP/sherpa.aar" https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
+          curl -sSL --retry 5 --retry-all-errors --retry-delay 10 -o "$RUNNER_TEMP/sherpa.aar" https://github.com/k2-fsa/sherpa-onnx/releases/download/v2.0.4/sherpa-onnx-static-link-onnxruntime-2.0.4.aar
           echo "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087  $RUNNER_TEMP/sherpa.aar" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/jni/x86_64"
           unzip -p "$RUNNER_TEMP/sherpa.aar" jni/x86_64/libsherpa-onnx-jni.so > "$RUNNER_TEMP/jni/x86_64/libsherpa-onnx-jni.so"
-          VELORA_EXTRA_ABIS=x86_64 VELORA_EXTRA_JNI="$RUNNER_TEMP/jni" ./gradlew assembleRelease --no-daemon
+          VELORA_EXTRA_ABIS=x86_64 VELORA_EXTRA_JNI="$RUNNER_TEMP/jni" ci/gradle_retry.sh assembleRelease --no-daemon
           mv app/build/outputs/apk/release/app-release.apk "Velora-$VER-emu-x86_64.apk"
           python3 ci/emulator/apk_same.py "Velora-$VER.apk" "Velora-$VER-emu-x86_64.apk" | tee emu-apk-diff.txt
           BT=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)
@@ -125,8 +130,8 @@ jobs:
       - uses: actions/checkout@v5
       - name: Tools (sox)
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq sox libsox-fmt-all >/dev/null
+          sudo apt-get -o Acquire::Retries=5 update -qq
+          sudo apt-get -o Acquire::Retries=5 install -y -qq sox libsox-fmt-all >/dev/null
       - name: Build the wake clip (name from WakeMatcher.DEFAULT_PHRASE + clips/manifest.json)
         run: |
           python3 ci/emulator/wake_clip.py --selftest
@@ -226,11 +231,11 @@ jobs:
           # 2.32.18: the emulator mic/speaker are driven through the emulator's own gRPC audio forwarder (ci/emulator/emu_audio.py).
           # PulseAudio was dropped: runs 50817615628 / 50823868427 showed «Could not init `pa' audio driver» on every API and the app
           # recorded digital silence from every source.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq sox libsox-fmt-all python3-grpcio python3-numpy >/dev/null
+          sudo apt-get -o Acquire::Retries=5 update -qq
+          sudo apt-get -o Acquire::Retries=5 install -y -qq sox libsox-fmt-all python3-grpcio python3-numpy >/dev/null
           python3 -c "import grpc; print('grpcio', grpc.__version__)"
           mkdir -p tools
-          curl -sSL -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
+          curl -sSL --retry 5 --retry-all-errors --retry-delay 10 -o tools/ADBKeyboard.apk https://github.com/senzhk/ADBKeyBoard/raw/master/ADBKeyboard.apk
           ls -l tools
       - name: Emulator tests (UI, upgrade, audio)
         uses: reactivecircus/android-emulator-runner@v2
@@ -339,12 +344,15 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+          # 2.32.43: Gradle caches + wrapper restored between runs (keyed on the Gradle files): fewer Maven Central downloads (run 51476800255
+          # attempt 1 and run 51531892552 «screens» failed on «Received status code 429 from server: Too Many Requests»)
+          cache: gradle
       - name: Render screens (Robolectric)
         env:
           VELORA_SHOT: "1"
         run: |
-          chmod +x gradlew
-          ./gradlew testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
+          chmod +x gradlew ci/gradle_retry.sh
+          ci/gradle_retry.sh testDebugUnitTest --tests 'ir.dastyar.agent.ScreenRenderTest' --no-daemon
           for f in out/main_screen.png out/chat_screen.png out/main_listening.png out/personalize.png out/chat_rose.png out/main_typing.png out/main_listening_orb.png out/settings_main.png out/settings_ai.png out/settings_voice.png out/settings_look.png out/settings_perm.png out/settings_call.png out/settings_bell.png out/settings_lock.png out/settings_info.png out/drawer_menu.png out/orb_picker_before.png out/orb_picker_after.png out/orb_picker_after_bottom.png out/settings_main_small.png out/settings_main_small_end.png out/drawer_menu_small_end.png; do
             [ -s "$f" ] || { echo "::error::$f was not rendered"; exit 1; }
           done

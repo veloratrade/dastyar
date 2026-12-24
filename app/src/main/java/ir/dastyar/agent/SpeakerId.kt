@@ -86,6 +86,7 @@ object SherpaSpeaker {
                 st.acceptWaveform(f, 16000); st.inputFinished()
                 if (!e.isReady(st)) SpeakerEmbedder.Emb(null, vo.frames, true, System.currentTimeMillis() - t0)
                 else SpeakerEmbedder.Emb(e.compute(st), vo.frames, true, System.currentTimeMillis() - t0)
+                    .also { r -> SttDump.cam("voiced", vo.pcm, r.vector) } // 2.32.43: emulator CI dump only (no-op on a phone)
             } finally { try { st.release() } catch (_: Throwable) {} }
         } catch (t: Throwable) {
             AudioDiag.log("security", "CAM++ embed failed: ${t.javaClass.simpleName}")
@@ -112,6 +113,7 @@ object SherpaSpeaker {
                 st.acceptWaveform(f, 16000); st.inputFinished()
                 if (!e.isReady(st)) SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
                 else SpeakerEmbedder.Emb(e.compute(st), frames, true, System.currentTimeMillis() - t0)
+                    .also { r -> SttDump.cam("whole", pcm, r.vector) } // 2.32.43: emulator CI dump only (no-op on a phone)
             } finally { try { st.release() } catch (_: Throwable) {} }
         } catch (t: Throwable) {
             AudioDiag.log("security", "CAM++ embed (whole window) failed: ${t.javaClass.simpleName}")

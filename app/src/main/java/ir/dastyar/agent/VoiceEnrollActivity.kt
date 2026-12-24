@@ -199,6 +199,9 @@ class VoiceEnrollActivity : AppCompatActivity() {
                     refresh("جمله خیلی کوتاه یا پرنویز بود؛ کامل و شمرده دوباره بگویید."); return@launch
                 }
                 AudioDiag.log("security", "enroll sample #${i + 1}: ${e.frames} speech frames, effects=$effects, ${e.ms}ms")
+                // 2.32.43: emulator CI only (SttDump gate) — the enrolment audio and its CAM++ input, to reproduce the profile offline
+                try { if (SttDump.on()) SttDump.saveFiles(this@VoiceEnrollActivity, "enroll${i + 1}", mapOf("raw.wav" to AudioCapture.wav(SttDump.pcmBytes(pcm))),
+                    "enrol sample ${i + 1}: sources=${src.joinToString("/") { MicPolicy.name(it) }} effects=$effects frames=${e.frames}\n", withCams = true) } catch (_: Throwable) {}
                 samples.add(v)
                 if (samples.size < SpeakerVerify.ENROLL_SAMPLES) { refresh("✓ ثبت شد."); return@launch }
                 val bad = SpeakerVerify.badEnrollSample(samples)
@@ -211,6 +214,7 @@ class VoiceEnrollActivity : AppCompatActivity() {
                 val p = SpeakerVerify.Profile(samples.toList(), engine = engine)
                 prefs.voiceprint = SpeakerVerify.encode(p)
                 prefs.speakerVerify = true
+                try { if (SttDump.on()) SttDump.saveFiles(this@VoiceEnrollActivity, "voiceprint", mapOf("profile.txt" to prefs.voiceprint.toByteArray()), "enrolled profile (synthetic CI voice, emulator only)\n") } catch (_: Throwable) {}
                 val pw = SpeakerVerify.pairwise(samples)
                 val cal = SpeakerVerify.calibrate(p)
                 fun f(x: Double) = "%.2f".format(java.util.Locale.US, x)

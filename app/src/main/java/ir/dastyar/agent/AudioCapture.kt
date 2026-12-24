@@ -432,6 +432,15 @@ object AudioCapture {
             pcmAll.copyOfRange(from, to)
         } ?: pcmAll
         if (ownerKeep != null) { voicedMs = minOf(voicedMs, pcmOut.size / 32L); AudioDiag.log("turn", "owner part only (§109): ${pcmAll.size / 32}ms → ${pcmOut.size / 32}ms to STT and the voice check") }
+        // 2.32.43 (owner 2026-12-24, §109 on API 30): emulator CI only (SttDump gate: emulator kernel AND debug.velora.sttdump=1) — what this
+        // capture really heard (all), what went on (kept) and every CAM++ input of the owner track, with the windows' marks. No-op on a phone.
+        try {
+            if (SttDump.on()) SttDump.saveFiles(DastyarApp.app, "turn", mapOf("all.wav" to wav(pcmAll), "kept.wav" to wav(pcmOut)),
+                "capture end: $endReason\nall=${pcmAll.size / 32}ms kept=${pcmOut.size / 32}ms keep=${ownerKeep?.let { "${it.first}-${it.second}" } ?: "whole"} " +
+                    "speaking=$speaking voiced=${voicedMs}ms track=${track != null}\nmarks: ${OwnerTrack.trail(marks)}\n" +
+                    "window = the last ${OwnerTrack.SEG_MS}ms of all.wav ending at each mark (ms); CAM++ inputs in cam.txt (kind whole = owner-track window " +
+                    "after §140, voiced = SpeechSpan.voiced turn/enrol check)\n", withCams = true)
+        } catch (_: Throwable) {}
         Attempt(if (!speaking || pcmOut.size < RATE / 2) null else Result(pcmOut, voicedMs, snr, erle, rawSnr).also {
             it.ownAudioMs = ownUntil / 32L; it.endSilenceMs = endWait; it.backgroundWhy = bgWhy
             it.background = background
@@ -765,7 +774,10 @@ object AudioCapture {
         } catch (_: Throwable) { pcm }
         val (out, r) = SoftAgc.processBytes(clean)
         if (log && r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
-        return wav(out, rate)
+        val w = wav(out, rate)
+        // 2.32.43: emulator CI only — the exact bytes sent to the cloud STT (every request, not only the wake turn's); no-op on a phone
+        if (log) try { if (SttDump.on()) SttDump.saveFiles(DastyarApp.app, "stt", mapOf("sent.wav" to w), "cloud STT input: in=${pcm0.size / 32}ms trimmed=${pcm.size / 32}ms gaps-removed=${clean.size / 32}ms gain=${"%.1f".format(java.util.Locale.US, r.gainDb)}dB\n") } catch (_: Throwable) {}
+        return w
     }
 
     fun wav(pcm: ByteArray, rate: Int = RATE): ByteArray {

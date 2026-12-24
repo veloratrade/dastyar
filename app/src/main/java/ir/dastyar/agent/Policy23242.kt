@@ -1,8 +1,9 @@
 package ir.dastyar.agent
 
 /**
- * 2.32.42 — root cause of the intermittent §109 failure on the API 30 emulator (runs 51465736903 and 51476800255).
- * docs/specs/policy-rules.md §140, table test Policy23242Test.
+ * 2.32.42 — transport dropouts measured on the API 30 emulator microphone (runs 51465736903 and 51476800255), owner-approved rule.
+ * NOT the root cause of the §109 failure on API 30: CI run 51531892552 (this rule active, every run removed) still failed §109 — see
+ * docs/specs/policy-rules.md §140 (2.32.43 correction) and §141. Table test Policy23242Test.
  *
  *  §140 [DigitalGap.strip]  transport dropouts (short runs of exact digital zeros) are not sound: they are removed before every
  *                           voiceprint (CAM++) and before the cloud transcription audio.
@@ -18,7 +19,12 @@ package ir.dastyar.agent
  * stretch). API 34's HAL inserts 16 ms of digital zeros the same way when «pcm_readi was late delivering frames». An acoustic microphone
  * never gives ≥ 3 ms of exact zeros (its own noise floor is ≥ 1 LSB), so such a run is a gap in the transport, not a pause.
  *
- * Root cause: these runs went straight into the voiceprint model — [SherpaSpeaker.embedWhole] (§109 owner-track windows, §90) uses no
+ * 2.32.43 correction: the 2.32.42 text below called this «the root cause»; the CI check of that prediction refuted it for §109 (run
+ * 51531892552: owner windows 0.10–0.48 with every run removed). The API 30 wake dump of run 51531892552 (ci/emulator/turn_dump_check.py) also shows that at each run the emulator REPEATS
+ * ≈ 1.4 ms of the clip (the next segment starts ≈ 23 samples before the previous one ended), so removing the run leaves a small splice.
+ * The rule stays (owner-approved): exact-zero runs are not sound, and a phone microphone never produces them (same array returned).
+ *
+ * Original 2.32.42 hypothesis: these runs went straight into the voiceprint model — [SherpaSpeaker.embedWhole] (§109 owner-track windows, §90) uses no
  * frame selection, and [SpeechSpan.voiced] keeps them (its ±3-frame hang around the 10 ms speech frames covers a 14.5 ms gap) — and into
  * the cloud STT audio ([AudioCapture.wavForStt]). A 16 Hz chopping pattern is shared by every voice that passed through the same channel
  * (the enrolment too), so CAM++ scores every voice toward the middle: offline, with the app's model file and the CI clips (scripts

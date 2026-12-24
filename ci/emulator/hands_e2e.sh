@@ -36,8 +36,8 @@ for i in $(seq 1 60); do
   adb logcat -d -s VeloraHands:I > "$OUT/hands-logcat.txt" 2>/dev/null
   if grep -q "HANDS_CHECK DONE" "$OUT/hands-logcat.txt"; then DONE=1; break; fi
 done
-grep "HANDS_CHECK" "$OUT/hands-logcat.txt" >> "$LOG" 2>/dev/null
-adb logcat -d -s VeloraDiag:* AndroidRuntime:E 2>/dev/null | grep -E "hands|FATAL|Exception" | tail -60 > "$OUT/hands-diag.txt"
+grep -E "HANDS_CHECK|HANDS_TRACE" "$OUT/hands-logcat.txt" >> "$LOG" 2>/dev/null  # 2.32.43: + timeline stroke traces
+adb logcat -d -s VeloraDiag:* AndroidRuntime:E 2>/dev/null | grep -E "hands|FATAL|Exception" | tail -400 > "$OUT/hands-diag.txt"
 adb exec-out screencap -p > "$OUT/hands-probe.png" 2>/dev/null
 [ -n "$DONE" ] || finish "FAIL: the probe did not finish in 180 s (see hands-logcat.txt)"
 LINE=$(grep "HANDS_CHECK DONE" "$OUT/hands-logcat.txt" | tail -1)

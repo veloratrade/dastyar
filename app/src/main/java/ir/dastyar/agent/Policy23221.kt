@@ -47,7 +47,8 @@ object LiveEvidence {
 object SttDump {
     const val PROP = "debug.velora.sttdump"
     const val DIR = "stt-dump"
-    const val MAX_FILES = 12
+    /** 2.32.43: every turn is dumped now (not only the wake turn), the harness pulls and clears the folder after each turn */
+    const val MAX_FILES = 120
 
     fun allowed(kernelQemu: String?, bootQemu: String?, dumpProp: String?): Boolean =
         (kernelQemu?.trim() == "1" || bootQemu?.trim() == "1") && dumpProp?.trim() == "1"
@@ -65,6 +66,73 @@ object SttDump {
         val q = qemuCache ?: (getprop("ro.kernel.qemu") == "1" || getprop("ro.boot.qemu") == "1").also { qemuCache = it }
         if (!q) return false
         return allowed("1", null, getprop(PROP))
+    }
+
+    @Volatile private var onAt = 0L
+    @Volatile private var onVal = false
+
+    /** [enabled], re-read at most every 3 s (the CAM++ hook runs every 500 ms during a capture) */
+    fun on(): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - onAt > 3000) { onVal = enabled(); onAt = now }
+        return onVal
+    }
+
+    /** one CAM++ model input (2.32.43 §109 diagnosis): what the voiceprint model really got and the vector it returned */
+    class Cam(val kind: String, val at: Long, val pcm: ShortArray, val vec: FloatArray?)
+
+    private val cams = ArrayDeque<Cam>()
+    const val MAX_CAMS = 80
+
+    /** records a CAM++ input; nothing at all unless [on] (emulator kernel + debug property) */
+    fun cam(kind: String, pcm: ShortArray, vec: FloatArray?) {
+        if (!on()) return
+        synchronized(cams) { cams.addLast(Cam(kind, System.currentTimeMillis(), pcm.copyOf(), vec?.copyOf())); while (cams.size > MAX_CAMS) cams.removeFirst() }
+    }
+
+    /** the recorded CAM++ inputs since the last call (and clears them) */
+    fun takeCams(): List<Cam> = synchronized(cams) { cams.toList().also { cams.clear() } }
+
+    /** pure: the index line of one CAM++ input inside the concatenated `cam.wav` (table test) */
+    fun camLine(c: Cam, offset: Int): String =
+        "${c.kind} at=${c.at} off=$offset len=${c.pcm.size} vec=" + (c.vec?.joinToString(",") { "%.5f".format(java.util.Locale.US, it) } ?: "none")
+
+    fun pcmBytes(s: ShortArray): ByteArray {
+        val b = ByteArray(s.size * 2)
+        for (k in s.indices) { b[2 * k] = (s[k].toInt() and 0xff).toByte(); b[2 * k + 1] = (s[k].toInt() shr 8).toByte() }
+        return b
+    }
+
+    /**
+     * 2.32.43 (owner 2026-12-24 12:06, §109 on API 30): saves named files `<n>_<tag>_<name>` (WAV bytes or text) on its own thread, plus
+     * the CAM++ inputs recorded since the last save (`cam.wav` + `cam.txt`, model input samples + vector per call) when [withCams].
+     * Same gate as [save]: emulator kernel AND the debug property; on a phone nothing runs (checked again inside the thread).
+     */
+    fun saveFiles(ctx: android.content.Context, tag: String, files: Map<String, ByteArray>, note: String, withCams: Boolean = false) {
+        if (!on()) return
+        val cs = if (withCams) takeCams() else emptyList()
+        Thread {
+            try {
+                if (!enabled()) return@Thread
+                val dir = java.io.File(ctx.filesDir, DIR).apply { mkdirs() }
+                val old = dir.listFiles()?.sortedBy { it.name }.orEmpty()
+                if (old.size >= MAX_FILES) old.take(old.size - MAX_FILES + files.size + 3).forEach { it.delete() }
+                val base = "${System.currentTimeMillis()}_${"%04d".format((System.currentTimeMillis() / 1000) % 10000)}_$tag"
+                for ((n, b) in files) java.io.File(dir, "${base}_$n").writeBytes(b)
+                val idx = StringBuilder()
+                if (cs.isNotEmpty()) {
+                    var off = 0
+                    val all = java.io.ByteArrayOutputStream()
+                    for (c in cs) { idx.append(camLine(c, off)).append('\n'); all.write(pcmBytes(c.pcm)); off += c.pcm.size }
+                    java.io.File(dir, "${base}_cam.wav").writeBytes(AudioCapture.wav(all.toByteArray()))
+                    java.io.File(dir, "${base}_cam.txt").writeText(idx.toString())
+                }
+                java.io.File(dir, "$base.txt").writeText(note)
+                AudioDiag.log("stt-dump", "saved $base (${files.keys.joinToString(",")}${if (cs.isNotEmpty()) ", ${cs.size} CAM++ inputs" else ""}) — emulator test build only")
+            } catch (e: Throwable) {
+                try { AudioDiag.log("stt-dump", "failed: ${e.javaClass.simpleName} ${e.message?.take(60)}") } catch (_: Throwable) {}
+            }
+        }.apply { name = "stt-dump" }.start()
     }
 
     /**

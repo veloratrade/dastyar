@@ -76,6 +76,21 @@ class HandsProbeActivity : Activity() {
         clock = TextView(this).apply { text = "00:00.00 / 00:20.00"; textSize = 18f; gravity = Gravity.CENTER; setTextColor(Color.BLACK) }
         strip = object : HorizontalScrollView(this) {
             override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) { super.onScrollChanged(l, t, oldl, oldt); clock.text = clockText(l / pps) }
+            // 2.32.43: every finger stroke on the timeline strip is traced (what arrived vs what set_value asked, API 30 timeline failure)
+            private var downX = 0f; private var lastX = 0f; private var downAt = 0L; private var moves = 0; private var scroll0 = 0
+            override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+                when (ev.actionMasked) {
+                    android.view.MotionEvent.ACTION_DOWN -> { downX = ev.x; lastX = ev.x; downAt = ev.eventTime; moves = 0; scroll0 = scrollX }
+                    android.view.MotionEvent.ACTION_MOVE -> { moves += ev.historySize + 1; lastX = ev.x }
+                    android.view.MotionEvent.ACTION_UP, android.view.MotionEvent.ACTION_CANCEL -> {
+                        val up = ev.x; val s0 = scroll0; val atUp = scrollX; val dur = ev.eventTime - downAt; val n = moves
+                        val kind = if (ev.actionMasked == android.view.MotionEvent.ACTION_UP) "up" else "cancel"
+                        postDelayed({ Log.i(HandsProbe.TAG, "HANDS_TRACE strip finger ${(up - downX).toInt()}px ($kind after ${dur}ms, $n moves, last move x=${lastX.toInt()}) " +
+                            "scroll $s0→$atUp at up→$scrollX after 700ms (Δ${scrollX - s0}px, fling ${scrollX - atUp}px)") }, 700)
+                    }
+                }
+                return super.dispatchTouchEvent(ev)
+            }
         }.apply {
             contentDescription = "probe-strip"; isHorizontalScrollBarEnabled = false
             val w = resources.displayMetrics.widthPixels
