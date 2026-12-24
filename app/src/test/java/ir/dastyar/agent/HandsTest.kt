@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.abs
 import kotlin.math.hypot
 
 /** 2.32.41 §134 / §139: universal gesture planning (pure) — table tests. */
@@ -53,7 +54,9 @@ class HandsTest {
         assertTrue(hold.points.zipWithNext().all { (u, v) -> hypot((v.x - u.x).toDouble(), (v.y - u.y).toDouble()) == 1.0 })
         assertEquals(pt(100f, 101f), hold.points.last()) // 1 px toward (100,900), on the main axis
         assertTrue(move.continues && move.willContinue && move.points.drop(1) == pts.drop(1) && move.points[0] == hold.points.last())
-        assertTrue(end.continues && !end.willContinue && end.points == listOf(pts.last()) && end.durMs == 300L)
+        // §135 (2.32.44): the end hold is a still finger the injector keeps reporting (1 px legs back toward the path), never a single silent point
+        assertTrue(end.continues && !end.willContinue && end.points.first() == pts.last() && end.durMs == 300L)
+        assertTrue(end.points.size >= 300 / GesturePlan.INJECT_SAMPLE_MS.toInt() && end.points.all { abs(it.x - pts.last().x) + abs(it.y - pts.last().y) <= 1f })
         // slow speed: 1600 px at 0.45 px/ms ≈ 3556 ms
         assertEquals(3556.0, move.durMs.toDouble(), 2.0)
         // fractional start: snapped to whole pixels (the injector rounds), so every leg really changes the rounded position

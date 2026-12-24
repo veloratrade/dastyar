@@ -90,4 +90,26 @@ class Policy23242Test {
         assertTrue(t.startsWith("1500:"))
         assertTrue(t.contains("15500:"))
     }
+
+    /** §142: the owner-track window is the last 1.5 s of SOUND — transport gaps (§140) do not count; a gap-free source gets the old window */
+    @Test fun ownerTrackWindowIsSoundNotCaptureTime() {
+        val n = OwnerTrack.SEG_MS * 16
+        // gap-free (phones, API 34/35): exactly the last SEG_MS of the look-back
+        val clean = ShortArray(OwnerTrack.LOOKBACK_MS * 16) { (1000 + it % 97).toShort() }
+        val w0 = OwnerTrack.window(clean)
+        assertEquals(n, w0.size)
+        assertTrue(w0.contentEquals(clean.copyOfRange(clean.size - n, clean.size)))
+        // API 30 pattern: 14.5 ms of exact zeros every 61 ms (232 of 976 samples) — the window still holds 1.5 s of sound, no zero run
+        val gappy = ShortArray(OwnerTrack.LOOKBACK_MS * 16) { if (it % 976 < 232) 0 else (500 + it % 89).toShort() }
+        val w1 = OwnerTrack.window(gappy)
+        assertEquals(n, w1.size)
+        assertEquals(0, DigitalGap.stats(w1).runs)
+        // the old capture-time window of the same audio carried only ≈ 76 % sound
+        val old = DigitalGap.strip(gappy.copyOfRange(gappy.size - n, gappy.size))
+        assertTrue("old window ${old.size} samples of sound", old.size < n * 0.8)
+        // short input (start of a capture): everything there is, stripped
+        assertEquals(DigitalGap.strip(gappy.copyOfRange(0, n)).size, OwnerTrack.window(gappy.copyOfRange(0, n)).size)
+        // the capture loop takes its window through window() over the look-back
+        assertTrue(src("AudioCapture.kt").contains("OwnerTrack.window(ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.LOOKBACK_MS * 32)"))
+    }
 }

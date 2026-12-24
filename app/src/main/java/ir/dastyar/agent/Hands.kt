@@ -95,8 +95,15 @@ object GesturePlan {
             phases.add(Phase(listOf(Stroke(hold, 0, hs, willContinue = true))))
             movePts = listOf(hold.last()) + points.drop(1)
         }
+        val endHold = if (he > 0) holdWiggle(points.last(), points[points.size - 2], he) else null
+        // continueStroke needs the next phase to start exactly where this one ends: the end hold starts on the whole-pixel end point
+        if (endHold != null) movePts = movePts.dropLast(1) + endHold.first()
         phases.add(Phase(listOf(Stroke(movePts, 0, move, willContinue = he > 0, continues = hs > 0))))
-        if (he > 0) phases.add(Phase(listOf(Stroke(listOf(points.last()), 0, he, continues = true))))
+        // 2.32.44 §135: the end hold wiggles too. A still end point gives the injector nothing to emit, so the platform's VelocityTracker
+        // (API ≤ 32 judges the velocity from the last MOVE events, not from the UP's time) saw the move's full speed at the UP: every
+        // timeline drag on API 30 flung the strip ≈ 170 px further after a 200 ms «hold» (run 51549762376 HANDS_TRACE: finger 150 px →
+        // strip 300 px, 8 drags oscillating ±1.9 s around 12.5 s). With 1 px legs every sample the last 100 ms read as a still finger.
+        if (endHold != null) phases.add(Phase(listOf(Stroke(endHold, 0, he, continues = true))))
         return Plan(phases)
     }
 

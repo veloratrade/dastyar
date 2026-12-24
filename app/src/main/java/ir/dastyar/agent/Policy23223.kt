@@ -56,6 +56,26 @@ object OwnerTrack {
     /** one scored window: it ends [endMs] after the start of the captured audio; [level] = p75 of its 20 ms frame RMS ([level]) */
     data class Mark(val endMs: Long, val score: Double, val seg: Seg, val level: Double = Double.NaN)
 
+    /**
+     * 2.32.44 §142 root cause of the intermittent §109 failure on API 30 (runs 51476800255, 51531892552 red; 51549762376 green by margin):
+     * the window was the last [SEG_MS] of CAPTURE time. The API 30 emulator delivers the injected audio ≈ 1.43× slower than real time and
+     * fills the shortfall with digital-zero runs (§140; 24 % of owner_bg_lock1's 6.58 s, which held only 4.6 s of the clip), and §140 strips
+     * them before CAM++ — so every «1.5 s» window carried only 1.05–1.17 s of speech (SttDump cam.txt, run 51549762376). CAM++ on ≈ 1.1 s
+     * of the owner mixed with the −9 dB other voice is unstable: the owner's own windows fell to 0.15/0.22/0.18 («absent») in the middle of
+     * his sentence (app vectors = python CAM++ on the same inputs, cos 0.9999; the same clip ranges as clean 1.5 s windows score 0.45–0.66),
+     * which is the «owner windows 0.10–0.48, turn 0.31, STT = other voice» of the red runs. Offline with the app's model on the dumped
+     * capture, a window of the last 1.5 s of sound keeps the owner present to his end (…0.60O 0.44U 0.53O 0.48O, then 0.03/0.05/0.07 once
+     * he stops) instead of 0.15A/0.22A/0.18A mid-sentence. [window] = the last [SEG_MS] of [pcm] after [DigitalGap.strip]; a source with
+     * no transport gap (every phone, API 34/35) gets exactly the old window. Accept/reject, levels, hop and the decision are unchanged.
+     */
+    const val LOOKBACK_MS = 3 * SEG_MS
+
+    fun window(pcm: ShortArray): ShortArray {
+        val s = DigitalGap.strip(pcm)
+        val n = SEG_MS * 16
+        return if (s.size <= n) s else s.copyOfRange(s.size - n, s.size)
+    }
+
     /** p75 of the 20 ms frame RMS of a 16 kHz window */
     fun level(pcm: ShortArray): Double {
         val n = pcm.size / 320
