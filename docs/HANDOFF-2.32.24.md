@@ -237,3 +237,51 @@ Owner 2026-12-24 10:12: find the root cause of the §109 failure on API 30 befor
   capture (the existing SttDump, emulator kernel + debug.velora.sttdump=1) pulled by smoke.py after owner_bg — one CI run then shows exactly
   what the app heard. §140 itself: keep (no-op on a phone, better background separation in CI) or revert — owner decision.
 
+## 18. 2.32.43–2.32.44 (vc133–vc134) — diagnostics, false wakes (§141), §109 root cause on API 30 (§142), timeline fling (§135)
+Owner 2026-12-24 12:06 / 12:21: run every improvement and diagnostic, fix the false wakes («turns on by itself»), fix every error found,
+deliver the APK at the end.
+- `1dcaa7b` 2.32.43 vc133 diagnostics: SttDump (emulator kernel + debug.velora.sttdump=1 only) saves every turn (whole capture, §109-kept
+  part, every cloud-STT request, every CAM++ input with its vector, enrolment samples, enrolled profile); `turn_dump_check.py`; §135 clock
+  read only once settled + per-move log + probe stroke traces; Gradle cache + `ci/gradle_retry.sh`. Run 51549762376: build ✅ screens ✅
+  wake_fixture ✅ API 30 ✅ (§109 PASS by margin: best 0.54, STT «لوت هانسون ساعت چنده») 34 ✅ 35 ✅ release ✅ — first all-green run since
+  2.32.40, but without the §141 fix (not delivered as the final APK; kept as `velora-apk/` fallback only if the final gate fails — see below).
+- `f5c3c62` §141 false wakes (policy-rules §141). Run 51554892505: build + unit ✅ (Policy23243Test ran in testReleaseUnitTest), API 35 ✅,
+  API 30 ❌ §109 TEXT only (owner track and end right, turn VERIFIED 0.73, cloud STT wrote the other voice's overlapping sentence), API 34 ❌
+  §109 «stayed silent» (heavy HAL damage in that run: 3407 «pcm_readi was late» inserts, turn_dump_check could not even align the capture
+  with the clip; turn check 0.29 ⇒ IGNORE). §141 wake negatives (informational) on API 30 and 34: 84 s, 1 stage-1 hit, 0 trusted (no
+  beep/orb/greeting at the hit) — the hit was «و لورا رفت» in the OWNER's synthetic voice (the negatives use all three CI voices), which the
+  cloud also wrote «ولورا رفت» ⇒ name confirmed ⇒ owner-lock UNSURE ⇒ «ask to repeat once» ⇒ the session then took the next TV lines (owner
+  voice, VERIFIED). That is the documented §141 residual (the same sounds as the name); on a phone a TV voice is not the owner's, so the lock
+  ignores it (stranger 0.12 in the same runs).
+- §142 root cause of the API 30 §109 flake, from the app's own input (policy-rules §142, `docs/specs/evidence/sim142/`): API 30 plays the
+  injected audio ≈ 1.43× slow and fills the gap with zero runs (24 %); §140 strips them, so a «1.5 s» owner-track window gave CAM++ only
+  1.05–1.17 s of speech ⇒ owner windows 0.15–0.28 mid-sentence. Fix `b4b0400` + `620af1c`: CAM++ scores the last 1.5 s of SOUND; level,
+  gone test, kept range and every bar unchanged; phones identical.
+  Correction to the `620af1c` commit message: it says the simulated end and kept range equal the old ones (6500/0–5000, 7000/0–5500 on
+  API 30); in the offline simulation the end-of-capture did NOT land within the recorded audio (`sim142/sim_decide.out.txt` «content end at
+  None») — see policy-rules §142. §140 corrected too: the zero runs are inserted time (≈ 1.43× slow delivery), not replaced audio.
+- §135 timeline on API 30 (HANDS_TRACE run 51549762376): the drag's end hold was one silent still point, so API ≤ 32's VelocityTracker saw
+  the move's full speed at the UP and the strip flung ≈ 170 px after every drag (app finger 150 px → clock ±1.92 s; 8 drags oscillating
+  11.54 ↔ 13.46 around 12.5). Fix `b4b0400`: the end hold wiggles 1 px every injector sample like the start hold.
+- CI: `22b23b4` Robolectric android-all cached between runs + gradle_retry retries a run whose every failed test failed in
+  MavenArtifactFetcher (620af1c's build: 27 such, none real).
+- Gate run 51566923607 on `22b23b4` (2 attempts; attempt 2 = rerun of the failed job only, once):
+  build + unit ✅ · wake_fixture ✅ · screens ✅ · API 34 ✅ · API 35 ✅ · API 30 ❌ (both attempts) · release skipped.
+  - Attempt 1 API 30 (PASS 34 / FAIL 2): §109 owner_bg_lock1 **PASS** (owner finished, best 0.68, kept 0–5000); FAILs were §91 own-TTS echo
+    (Velora's loopback voice confirmed as barge-in, ERLE 0 dB — the known API 30 echo flake, also in 51465736903) and the wake turn
+    («wake turn: no transcript (تشخیص گفتار: خطای 503: This model is currently experiencing …)» = cloud STT 503, external; the same dump
+    gave «ساعت» 2/2 in the offline STT A/B). Neither touches §141/§142/§135 code ⇒ one rerun of the failed job.
+  - Attempt 2 API 30 (PASS 35 / FAIL 1): wake ✅, §91 ✅, §109 owner_bg_lock1 ❌ on the TEXT only: owner track right («owner finished
+    (§109: owner heard (best 0.67), then 3 windows without the owner at ≤ -27 …; kept 0–5500ms)», turn check VERIFIED 0.68), cloud STT
+    (gemini-3.5-flash-lite) wrote the other voice: «روزنامه سایز بزرگ و مهم، درباره برنامه‌ها، فقط برای آخر هفته». This is the second,
+    separate failure mode recorded in §142 (red run 51554892505): the cloud STT on the two-voice mixture, not the owner track.
+  - Hands e2e: attempt 1 API 30 17/17 (timeline 12.5 s and 4 s PASS — §135 fling fixed on API 30), API 34 17/17, API 35 16/17; attempt 2
+    API 30 16/17. The one FAIL each time is `drag-path-holds` with holdEnd 4 ms (API 35) / 36 ms (API 30 attempt 2) instead of ≥ 200
+    (holdStart 517/519 ms, press 4936 ms, points 295 vs 277 before = the end-hold events arrive). Introduced by the §135 end wiggle
+    (before it: holdEnd 298 ms on API 35, run 51549762376). Likely the probe's own «moved» test (> 1.5 px from the last moved point) seeing
+    a 1 px wiggle plus input resampling as a move — unproven; the timeline checks the wiggle exists for pass on all three APIs.
+  - §141 wake negatives (informational): API 34 — 84 s, 1 stage-1 hit, 0 trusted («WAKE untrusted (speech 0ms before (< 1500ms))»);
+    API 30 attempt 2 — 84 s, 1 stage-1 hit, 0 trusted («WAKE untrusted (name in guess #2, not #1)»); no beep/orb at either hit.
+- **No APK for 2.32.44**: the gate needs API 30 + 34 + 35 + release green on one commit; API 30 failed twice (different causes), the
+  allowed rerun is used. Run 51549762376 (1dcaa7b, 2.32.43 vc133) is all-green with artifact `Velora-2.32.43-apk` (14-day retention) but
+  has neither §141 (false wakes) nor §142 — owner decision whether to take it.

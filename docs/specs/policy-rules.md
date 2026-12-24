@@ -1155,6 +1155,13 @@ user's goal, so it never lets a finish pass without on-screen evidence (FinishGa
   clock 0.5 s. The fitted «spp=…;b=…» is remembered per app + version (§136, source auto) and re-checked by every later run.
 Tests: `ScrubTest` (time parse / clock read / target / thumb x / calibration text tables; a simulated slop-eating strip converges for LTR,
 RTL-like, zoomed-in one-frame and zoomed-out cases ≤ 8 drags; remembered calibration ≤ 3 drags; a stale or wrong-sign calibration is corrected).
+2.32.44 addition (§135, run 51549762376 HANDS_TRACE): the 200 ms end hold of every timeline drag did not stop the strip on API 30 — the
+hold was one still point, the injector emits nothing while a continued stroke stays still, and API ≤ 32's VelocityTracker takes the
+velocity from the last MOVE events (not from the UP's time), so it saw the move's full speed and the strip flung ≈ 170 px after each drag
+(app finger 150 px → clock ±1.92 s; 8 drags oscillating 11.54 ↔ 13.46 s around 12.5; 3.03 ↔ 5.0 around 4). API 34/35 flung ≤ 120 px only
+on long fast strokes. `GesturePlan.drag` now wiggles the end hold 1 px every injector sample (16 ms) exactly like the start hold, ending
+1 px back toward the path; the move's last point is the whole-pixel start of the hold (continueStroke). The model (`TimelineMath`), its
+bars and tolerances are unchanged. `HandsTest.dragWithHoldsIsOneFingerThatNeverLifts` checks the new end hold.
 
 ## 136. Self-learning app knowledge — `AppKnowledge` (pure), `AppKnowledgeFile`, `AppKnowledgeHub`, tool `app_memory`
 2.32.41 (vc131). Owner: every run records what it learned about an app's screens, controls and working recipes (per package + version),
@@ -1250,4 +1257,73 @@ separation, as predicted); API 34 §109 PASSed (best 0.63, 54 HAL inserts stripp
 profile re-enrolled through the same path). On a phone (no exact-zero runs) the code is a no-op by construction (same array). Open: what
 else the API 30 path does to a two-voice mixture — the CI artifacts have no copy of the owner_bg capture audio; next step is a debug-only
 dump of that capture (SttDump already exists for the wake turn) so the app's own input can be compared with the clip.
+Correction (2.32.44, §142, from the SttDump of runs 51549762376 / 51554892505): the zero runs are INSERTED time, not audio replaced by
+zeros. The API 30 emulator delivers the injected audio ≈ 1.43× slower than real time and fills the shortfall with the zero runs (109 runs, median
+13.9 ms, every 60.8 ms, 24 %); between them the samples are the whole clip (correlation 0.976, gain 0.97, best stretch factor 1.000), so nothing
+of the clip is missing. «≈ 14.5 ms every ≈ 61 ms» describes the run pattern correctly; any reading of it as lost or overwritten sound is wrong.
+Consequence that §140 missed: after the strip, a «1.5 s of capture» window holds only ≈ 1.05–1.17 s of sound on API 30 — that, not the zeros
+themselves, kept the owner's mixed windows on the bar (§142).
 
+## 141. A wake hit acts before the cloud name check only when it cannot be everyday speech — `WakeTrust.decide`
+2.32.43 (vc133). Owner 2026-12-24 12:21: «it turns on by itself without being called» (phone 2.32.39/2.32.40, wake sensitivity 100). No phone
+log of such a wake exists yet (hamzad-reports held only CI self-test files), so the cause was measured offline with the app's wake model
+(`docs/specs/evidence/wake141/`): vosk-model-small-fa-0.42 has no word «ولورا» and writes the real name as everyday words («و لورا», «و نورا»,
+«ولی او را»); stage 1 joins up to 4 tokens into an accepted spelling, so ordinary speech hits too — «و لورا رفت» (guess #1), «ولی و را
+ندیده‌ام» (guess #2), a TV monologue «… و لورا با دوستانش …» (guess #2): 8 of 156 negative clips at sensitivity 60 and 100. A guess-#1 final
+was «confident» (2.32.1): beep + orb at the hit (§26), the bare name greeted with no cloud check (2.32.2 FastWake), and when the cloud text
+lacked the name the hit still greeted (`GreetFlow.afterReject(strong)`) or ran a matching Vosk command (`WakeVerify.decideWithVosk`, ≥ 2 shared
+words). Root cause: «the name is in the best guess» is not evidence of a call for a model whose best guess for the name is everyday words;
+the context that separates a call from speech was not used.
+Rule (one decision point `WakeTrust.decide`): a hit is TRUSTED only when it is a final result (not partial, not energy-forced), the name is in
+guess #1 (not a fuzzy/variant match), nothing is playing, the name opens the utterance (no word before it), nothing was recognised in the
+1500 ms before the utterance, and the matched name is not made only of everyday function words (`WakeTrust.EVERYDAY`: «ولی و را»). Only a
+trusted hit is «strong» (beep/orb at the hit, bare-name greeting without the cloud check, the §26 greeting after a failed name check, the
+«Vosk command matches» acceptance). And when the cloud transcript writes a similar everyday word where the name would be («similar word»,
+or the name split with «لورا»/«ولی»/«نورا» in it — the CI fixture shows the cloud writes the real name as one word, «ولورا ساعت چنده؟»), even a
+trusted hit is not confident (`WakeTrust.cloudHeardSimilar`). Untrusted hits keep the capture, the pause of music to hear the command and the
+cloud name check; they are silent until the cloud transcript has the name, as every weak hit since 2.32.10. Nothing about stage 1 (model,
+sensitivity, accepted spellings) changed, so no real wake is newly missed; the cost is the instant beep/greeting for a name said right after
+other speech or over playback (then it answers after the cloud check, ≈ 1–1.5 s).
+Every hit logs one line without the words heard (`WakeTrust.line`): «[wake] WAKE trusted|untrusted (why) · final guess #k/n form=… before=…
+quiet=…ms playback=… sens=… owner=lock-on|off → beep/orb now | silent until the cloud name check confirms» (voice log, «کپی گزارش صدا», app log
+of the problem reports); a trusted wake the cloud did not confirm sends a problem report `wake.unconfirmed` with the reason class only.
+Residual (proven, not fixable at stage 1): «و لورا …» said alone after silence is the same Vosk output as «ولورا …» — beep/orb, then a quiet close.
+Tests: `Policy23243Test` (tables: trust, form, span/index, quiet gap, cloud similar, no words in the log line; the recorded Vosk corpus: 0 of
+156 negatives greet or act at sensitivity 60/100, every positive stage 1 hears still wakes). Emulator: «§141 wake negatives» plays 84 s of
+TV speech, similar words and music at the home screen (`ci/emulator/clips/wake_negatives.flac`, informational). Phone: leave a song / TV on
+10 minutes and count wakes (each one has its «WAKE …» line).
+
+## 142. The owner track scores the voice on 1.5 s of SOUND, not 1.5 s of capture time — `OwnerTrack.window` (`Policy23223.kt`)
+2.32.44 (vc134). Root cause of the intermittent §109 `owner_bg_lock1` failure on the API 30 emulator, found from the app's own input
+(SttDump of 2.32.43, emulator kernel + debug.velora.sttdump=1 only; scripts and outputs in `docs/specs/evidence/sim142/`).
+- What the app really heard (run 51549762376, API 30, `turn_dump_check` vs the injected clip): 6.58 s of capture held only 4.6 s of the
+  clip (0.63 → 5.25 s): the API 30 emulator delivers the injected audio ≈ 1.43× slower than real time and fills the shortfall with runs of
+  exact zeros (109 runs, median 13.9 ms, every 60.8 ms, 24 % of the samples). Between the runs the audio is the clip itself (segment
+  correlation 0.976, gain 0.97, no resampling: best stretch factor 1.000). So the zero runs are INSERTED time, not lost audio — the §140
+  reading «≈ 14.5 ms replaced every 61 ms» was wrong in that detail.
+- The §109 window was «the last 1500 ms of the capture». §140 strips the zero runs before CAM++, so on API 30 each window gave CAM++ only
+  1.05–1.17 s of speech (cam.txt lengths 17 519–18 802 samples). The app's CAM++ is right (its vectors = python CAM++ on the same inputs,
+  cos 0.9999); the input was short: on ≈ 1.1 s of the owner mixed with the −9 dB other voice the owner's own windows fell to 0.15 / 0.22 /
+  0.18 («absent») in the middle of his sentence (green run 51549762376) and 0.40 / 0.28 (red run 51554892505) — the «owner windows
+  0.10–0.48, turn 0.31, STT = other voice» of red run 51531892552. API 34 (no stretch) on the same clip: 0.54–0.59 all through.
+- Offline with the app's model on the dumped captures (same profile, same fused score): the same marks with the window taken as the last
+  1.5 s of sound — green run: 0.34U 0.41U 0.27A 0.18A **0.60O 0.44U 0.53O 0.48O**, then 0.03 / 0.05 / 0.07 once the owner stops (was
+  0.15A/0.22A/0.18A mid-sentence and 0.16A at the end of his sentence); red run: 0.51O 0.58O 0.68O 0.22A 0.59O 0.51O 0.53O 0.56O, then
+  0.04 / 0.07 / 0.08; API 34: unchanged decision (owner finished at 5500, kept 0–4000).
+- Rule: each window's CAM++ input is `OwnerTrack.window(last LOOKBACK_MS = 4.5 s)` = the last `SEG_MS` (1500 ms) of the capture after
+  `DigitalGap.strip`. A capture without transport gaps (every phone; API 35) gets exactly the old window. The window's LEVEL (`OwnerTrack.level`,
+  the «gone» test, the kept range), accept 0.45 / reject 0.33, hop 500 ms, `GONE_WINDOWS` and `decide` are unchanged and still use the
+  capture-time window: a sound-time level was measured too and ends the capture ≈ 0.6 s later on API 30, keeping that much more of the
+  other voice alone for the STT (both dumps).
+- Correction to the `620af1c` commit message («same end and kept range as before — 6500/0–5000 and 7000/0–5500 on API 30»): in the offline
+  simulation of §142 (score on the sound window, level on the capture window) the end-of-capture decision did NOT land within the recorded
+  audio of the API 30 dumps (green run 51549762376: no end up to 6500 ms, the dump's last mark — the owner's windows are O up to 5000 and
+  the three A windows after it do not drop the level below 0.71× the owner's; `evidence/sim142/sim_decide.out.txt` «content end at None»).
+  The old end/kept range is therefore not shown by the simulation; on the device the capture continues past the dump and ends at the next
+  qualifying windows or by the existing silence/max rules. The API 34 decision is unchanged (owner finished at 5500, kept 0–4000). No threshold, owner-lock, rule A, api30_gate, wake_fixture or §108 change.
+- Second, separate failure mode (not this rule): red run 51554892505 (f5c3c62, no §142) had the owner track and the end RIGHT (owner
+  windows O, «owner finished», kept 0–5500, turn VERIFIED 0.73) and failed only on the text: the cloud STT (gemini-3.5-flash-lite) wrote the
+  other voice's overlapping sentence («لوت-هان سانزور، می‌خواهم درباره برنامه سفر آخر هفته»). The cloud STT on this two-voice mixture is a
+  coin flip on every API (API 34 1dcaa7b: «روزهای هفته», SKIPped there by owner rule 2.32.21 because of HAL inserts); only API 30 judges it.
+Tests: `Policy23242Test.ownerTrackWindowIsSoundNotCaptureTime` (gap-free input = old window byte for byte; API 30 pattern ⇒ 1.5 s of sound,
+no zero run, the old window held < 80 % sound; short input; wiring: score on the sound window, level on the capture window).

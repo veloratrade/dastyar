@@ -1,3 +1,17 @@
+**Latest: 2.32.44 (vc134) on `feat/execution-core` — §141 false wakes, §142 owner-track window on 1.5 s of sound, §135 timeline end hold**
+(`docs/HANDOFF-2.32.24.md` §18, `docs/specs/policy-rules.md` §140 correction, §141, §142, §135 addition; evidence `docs/specs/evidence/sim142/`,
+`wake141/`). Gate run 51566923607 (22b23b4): build ✅ screens ✅ wake_fixture ✅ API 34 ✅ API 35 ✅, API 30 ❌ twice — attempt 1 §91 echo +
+cloud STT 503 (§109 PASS), attempt 2 (rerun) §109 TEXT only (owner track and end right, VERIFIED 0.68; cloud STT wrote the other voice)
+⇒ release skipped, **no tested APK**. Next rule number §143.
+Next (owner decides):
+1. §109 text on API 30 = the cloud STT on a two-voice mixture (a coin flip on every API; only API 30 judges it). Options: judge §109 on the
+   capture end + kept range + owner track only and keep the text as informational, or send the STT only the owner's sound (kept range
+   cut tighter / a per-window owner mask). No blind reruns.
+2. Hands probe `drag-path-holds` holdEnd 4–36 ms since the §135 end wiggle (API 35, API 30 attempt 2): check the probe's > 1.5 px «moved»
+   test against a 1 px wiggle (likely a probe artifact; the timeline checks pass on 30/34/35).
+3. 2.32.43 (1dcaa7b) has a green run (51549762376) and a tested artifact, without §141/§142 — deliver it or wait for a green 2.32.44+.
+Phone: after installing, leave TV / a song on 10 min and count wakes (each has its «WAKE …» line).
+
 **Latest: 2.32.42 (vc132) on `feat/execution-core` — §140 DigitalGap (transport dropouts removed before voiceprints and cloud STT)**
 (`docs/HANDOFF-2.32.24.md` §17, `docs/specs/policy-rules.md` §140, evidence `docs/specs/evidence/sim109/`). Built as the root cause of the
 API 30 §109 flake; CI run 51531892552 (e2d8d60): API 34 ✅ (§109 PASS) 35 ✅, API 30 ❌ §109 again (end right, owner windows on the bar,

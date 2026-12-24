@@ -1,0 +1,12 @@
+owner speaks clip 0.60-3.69 s
+mark 1500: clip 0.60-1.58 (0.98s content)  app=0.34  clean_same=0.60  clean_1.5s_ending_same=0.54
+mark 2000: clip 0.85-1.94 (1.09s content)  app=0.54  clean_same=0.69  clean_1.5s_ending_same=0.65
+mark 2500: clip 1.26-2.31 (1.04s content)  app=0.16  clean_same=0.58  clean_1.5s_ending_same=0.66
+mark 3000: clip 1.58-2.66 (1.08s content)  app=0.23  clean_same=0.40  clean_1.5s_ending_same=0.48
+mark 3500: clip 1.94-3.02 (1.08s content)  app=0.19  clean_same=0.16  clean_1.5s_ending_same=0.52
+mark 4000: clip 2.31-3.38 (1.07s content)  app=0.40  clean_same=0.39  clean_1.5s_ending_same=0.45
+mark 4500: clip 2.66-3.74 (1.08s content)  app=0.45  clean_same=0.52  clean_1.5s_ending_same=0.47
+mark 5000: clip 3.02-4.09 (1.07s content)  app=0.16  clean_same=0.51  clean_1.5s_ending_same=0.53
+mark 5500: clip 3.38-4.46 (1.08s content)  app=0.06  clean_same=-0.03  clean_1.5s_ending_same=0.46
+mark 6000: clip 3.74-4.83 (1.09s content)  app=0.08  clean_same=0.02  clean_1.5s_ending_same=-0.01
+mark 6500: clip 4.09-5.19 (1.10s content)  app=0.16  clean_same=0.07  clean_1.5s_ending_same=0.02
