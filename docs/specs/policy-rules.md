@@ -1110,3 +1110,103 @@ Tests: `ProblemReportTest.capsTable`, `capsCountSummaryAndRoundTrip`, `summaryMe
   the missing Contents write); no token ⇒ «skipped: no token».
 - `ci/reports/app_e2e.sh` (API 34 emulator, after every smoke check, never changes the job result): setprop on, one synthetic
   `Reporter.problem("ci-selftest")`, waits for the app's own WorkManager PUT, checks the fields and that no Persian text is left, deletes it.
+
+
+## 134. Universal hands: one gesture planner for every app — `GesturePlan` (`Hands.kt`), `HandsActions.run`
+2.32.41 (vc131). Owner 2026-12-24: «the agent has the brain, it lacks the tools; no per-app tools — one small universal set, like a person's
+hands and feet». Map before the change: the model already had tap / long_press (element), tap_xy, type_text, scroll, swipe (two points,
+fixed duration), global_action, wait (1–10 s), read_page, find_file / pick_file / share_file; gestures were one straight stroke built inline
+in `ActionExecutor.gesture` (+ a separate tap in `TelegramScheduler`, a scheduled path left untouched). Extended, not duplicated:
+- One planner (pure, `GesturePlan`): `tap(p, count 1–3, hold)`, `drag(points ≤ 40, duration | speed slow/normal/fast, holdStart, holdEnd)`,
+  `pinch(centre, startSpan, scale, rotateDeg)`; px from the 0–1000 model scale kept 1 px inside the screen; move time = explicit duration or
+  path length / speed (0.45 / 1.4 / 3.5 px/ms), 60 ms–20 s; total ≤ 55 s (platform 60 s); holds ≤ 10 s. A drag with holds is 3 phases joined
+  by `StrokeDescription.continueStroke` (API 26 = minSdk) so the finger never lifts; a hold cannot live in one path (Android spreads a stroke's
+  time evenly over its length). The start hold is not a still point: Android's injector (MotionEventInjector) rounds each 16 ms sample to
+  whole pixels and emits an event only when that changes, and a continuing stroke ends at its LAST event — a still hold ended at once (31 ms
+  of 500) and a 1 px creep ended at its rounding flip (183–272 ms of 500, run 51465736903). So the hold wiggles 1 px between two whole-pixel
+  points once per sample (odd legs, ends 1 px toward the path, under any touch slop); the end hold is fine as is (its UP comes at the end).
+  Pinch: two strokes, 16 steps when rotating, both fingers on screen and ≥ 48 px apart (the spans actually used
+  are in the result).
+- One dispatcher (`HandsActions.run`): every phase in order, the orb never takes the touch (overlay not touchable during the gesture);
+  `ActionExecutor.gesture` (tap_xy, scroll, swipe, element fallbacks) now goes through it.
+- Model tools: `tap_xy` + `count`, `hold_ms`; `long_press` + `hold_ms` (a touch of that length, e.g. pick up a clip, «hold to record»);
+  `swipe` + `path`, `from_index`/`to_index`, `speed`, `hold_start_ms`, `hold_end_ms` (x1..y2 no longer required: one of the three forms);
+  new `pinch`. SafetyGuard on a swipe now reads the labels under up to 8 path points (was start + end); pinch / set_value check the label
+  under the centre / the element. Owner lock, guest DENY (screen tools), LockTier UNLOCK, ConfirmPolicy unchanged for all of them.
+Tests: `HandsTest` (px clamp, path parsing, tap table, drag holds = continued finger, timing table, platform limit, pinch table incl. edge
+and finger gap, rotation axis, declarations). Emulator: `ci/emulator/hands_e2e.sh` (below).
+
+## 135. Exact values on sliders and timelines — `TimeText`, `SliderMath`, `TimelineMath` (`Scrub.kt`), `HandsActions.setValue`
+2.32.41 (vc131). Tool `set_value(index | x1,y1,x2,y2, target «35%» / «0.4» / «7» / «0:07.5», kind auto|slider|timeline)`. One closed loop: read
+→ move → read again → correct; the result starts with `OK:` only when the value read back is within tolerance, else the honest reading
+(`UNVERIFIED` / `UNREADABLE` / «reached X, target Y»). `OK:` is deliberately NOT FinishGate's «[تأییدشده]»: one exact slider move is not the
+user's goal, so it never lets a finish pass without on-screen evidence (FinishGate / GoalGate unchanged).
+- RangeInfo slider: `ACTION_SET_PROGRESS` with the exact value, read back; if the app ignores it, press-at-fraction drags with the RangeInfo
+  as the reader (direction flipped once when a move goes the wrong way — RTL tracks are not guessed). Tolerance 1 % of the range (≥ half a
+  step on integer ranges). ScreenReader now lists RangeInfo nodes even when neither clickable nor labelled (SeekBar) with `{range a..b=v}`
+  and `box(l,t,r,b)` for sliders and scrollables (0–1000).
+- No RangeInfo, no readable value: one press at the target fraction ⇒ `UNVERIFIED` (check on the screenshot).
+- Timeline (strip moving under a fixed playhead): the clock is read from labels («a / b» current/total wins, else a bare clock; Persian
+  digits). Model: a finger move f moves the strip f − sign(f)·b px (b = the touch slop a ScrollView eats at the start of a drag; 0 for many
+  custom timelines) and the clock spp s per strip px. One calibration drag (¼ strip) when nothing is remembered, then corrections from
+  `fingerFor`, each move added to `observe`, which refits spp and b by least squares on [f, −sign f] once two different-size moves exist; a
+  move that changed nothing raises b. Moves fit the strip (start on the side opposite the move, 8 % margins), hold 80 ms at the start and
+  200 ms at the end (no fling), slow speed for ≤ 100 px. ≤ 8 drags (≈ 1–1.5 s each). Tolerance: clock with a fraction 0.05 s, whole-second
+  clock 0.5 s. The fitted «spp=…;b=…» is remembered per app + version (§136, source auto) and re-checked by every later run.
+Tests: `ScrubTest` (time parse / clock read / target / thumb x / calibration text tables; a simulated slop-eating strip converges for LTR,
+RTL-like, zoomed-in one-frame and zoomed-out cases ≤ 8 drags; remembered calibration ≤ 3 drags; a stale or wrong-sign calibration is corrected).
+
+## 136. Self-learning app knowledge — `AppKnowledge` (pure), `AppKnowledgeFile`, `AppKnowledgeHub`, tool `app_memory`
+2.32.41 (vc131). Owner: every run records what it learned about an app's screens, controls and working recipes (per package + version),
+reuses it next time, corrects it on failure and keeps adding. On-device file `files/app_knowledge.json` (app-private, temp + rename).
+- Entry = (kind screen|control|recipe|calibration, key) → one text (≤ 240), version code last confirmed on, ✓/✗, first/last day, source
+  model|auto. learn: same text ⇒ CONFIRMED; different text ⇒ CORRECTED (text replaced, counts reset).
+- Outcome: entries the model learned/corrected in a task get ✓ on a finish that passed FinishGate/GoalGate, ✗ on a failed one (hook in
+  AgentRunner.memEnd, independent of the memory switch since nothing personal is stored; a question asked is no outcome). `app_memory
+  op=wrong` (the model saw a remembered entry fail) gives ✗, with `text` it replaces the entry. ✗ ≥ 2 and ✗ > ✓ ⇒ dropped.
+- Reuse: while an app with entries is on screen, every task step carries a block «what you learned about this app (name, version) — a hint,
+  not truth: match it with the screen; op=wrong if it fails» (best first, ≤ 1200 chars; on every step because AgentRunner.trimmed cuts older
+  observations to 300 chars; zero cost for an app with no entries). Entries from an older version are marked «from the previous version —
+  check first» and scored ×0.6 until a verified task confirms them on the new version.
+- Bounded: ≤ 40 apps (least recently used go), ≤ 48 entries per app, ≤ 64 KB; score = (✓+1)/(✗+1) × 0.5^(age/60 days) × version factor
+  × kind weight (recipe 1.2, calibration 1.1).
+- Privacy (one decision point `AppKnowledge.Privacy.refuse`, before anything is stored): no `@` (e-mail/handle), no URL path, no digit run
+  ≥ 5 (spaces/dashes between digits ignored: phones, cards, codes), no 16-letter piece of the user's own words in this task (message texts,
+  names they said); calibration texts must parse. The model is told to write UI knowledge only. Not guaranteed: a contact name the user never
+  said that the model copies off the screen (the instruction forbids it; no filter can know every name).
+- Inspectable: «چی درباره‌ی CapCut یاد گرفتی؟» → `app_memory op=show`; `op=forget` (one key, one app, or all); diag lines `[hands] app
+  knowledge (§136)` for every learn/wrong/outcome and once per task when a block is used.
+Tests: `AppKnowledgeTest` (merge table, correction resets counts, wrong-knowledge drop table, failed-task outcome, version marking, privacy
+table, entry/app/byte caps, block bound and order, forget table, JSON round trip, broken file, temp-file save).
+
+## 137. Music beats — `BeatFind` (pure), `BeatDecode` (MediaCodec), tool `find_beats`
+2.32.41 (vc131). The «ear» for «cut on the beat» (reference reel: 14 s CapCut edit, 0.5–1.5 s clips cut on beats of extracted music).
+`find_beats(file id, from_s, to_s, max)`: MediaExtractor + MediaCodec decode of the audio (or a video's audio track) — first 180 s from
+from_s, 16-bit or float PCM, mono, integer decimation to ≈ 11 kHz; 512-point FFT, hop 256 (≈ 23 ms); onset envelope = 0.6 × low band
+(≤ 250 Hz) + 0.4 × full band positive log-spectral flux, each detrended (≈ 0.5 s) and normalized (full band alone locked onto off-beat
+hi-hats in the test); tempo by autocorrelation (60–200 BPM, log-normal prior at 120, parabolic refinement); beats by dynamic programming
+(Ellis 2007, tightness 100); strong beats = loudest third. Text: tempo, confidence (< 1.5 = no clear pulse), beat times in seconds.
+Tests: `BeatFindTest` (FFT of a sine; clicks 120, kick + pad 90, kick + off-beat hats + pad 128, kick 100, clicks + pad 150 BPM: tempo ±3 %,
+every beat within 35 ms, ≥ all but 2 beats found, confidence > 1.5; silence; text window).
+
+## 138. Waiting like a person — `HandsActions.waitFor`, tool `wait`
+2.32.41 (vc131). `wait(seconds, until_text, until_gone, until=settled)`: until a text appears / disappears (accessibility text polled ≈ 300 ms,
+≤ 30 s; «Exported», «در حال پردازش»), or until the screen is quiet (700 ms with no event, returns early — was: wait for an event then 600 ms,
+or the full time when nothing happened), or the old plain wait. Results say the real elapsed time; a seen text is `OK:` (not «[تأییدشده]»).
+
+## 139. Several files in one share — `FileShareMany`, `FileActions.shareMany`
+2.32.41 (vc131). `share_file(file «f1,f2,f3», app)`: one ACTION_SEND_MULTIPLE with a read grant per file (≤ 30), MIME = the common type, the
+family wildcard (video/*), or */*; direct to the named app when it accepts it, else the chooser. Same single-question rule as one file
+(target app + files certain + voice ok ⇒ no question). Use: importing several clips into an editor, several photos into a chat.
+Tests: `HandsTest.multiShareIdsAndMime`.
+
+## CI hands check (2.32.41 — not a behaviour rule)
+`ci/emulator/hands_e2e.sh` (every API, after smoke, never changes the job result, like the report e2e): `setprop debug.velora.hands 1`
+opens `HandsProbeActivity` (exported only for `am start`; closes at once unless ro.kernel.qemu/ro.boot.qemu and the shell-only prop), which
+drives the SAME tools through `ActionExecutor.execute` on a test screen: tap, double tap, 1200 ms hold, long_press 900 ms, an L-shaped path
+with holds (one finger, through the corner), pinch spread / close / rotate 90°, set_value on a SeekBar (73 %, 25) and on an editor-like
+HorizontalScrollView timeline (60 dp/s, clock «00:03.0 / 00:20.0»: 3 s → 12.5 s, then 4 s with the remembered calibration, ±0.06 s),
+wait until_text, type_text; plus `BeatDecode` + `BeatFind` on a synthetic 120 BPM WAV and the knowledge file round trip on a fake package.
+Logs `HANDS_CHECK <name> PASS|FAIL` (tag VeloraHands) → `emu-out/api*/hands-e2e.txt`, job summary, warning annotation on FAIL. While it runs
+(`HandsProbe.active`) ScreenReader also reads Velora's own test window (WindowOrder `includeOwn`); never otherwise.
+Not proven by it: any real editor (no CapCut/InShot on CI), custom timelines without accessibility text, a real phone's touch stack.

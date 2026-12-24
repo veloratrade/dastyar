@@ -1,5 +1,14 @@
 # Velora — next steps (handoff, 2026-12-24)
 
+**Latest: 2.32.41 (vc131) on `feat/execution-core` — §134–§139 universal hands + self-learning app knowledge** (`docs/HANDOFF-2.32.24.md`
+§16, `docs/specs/policy-rules.md` §134–§139). One gesture planner/dispatcher for every app (tap/double/hold, drag along a path with speed and
+holds, pinch/rotate), set_value (exact slider/timeline value, read back), wait until text/settled, find_beats, multi-file share, app_memory
+(per package + version, learn / wrong / outcome / evict, privacy filter). CI: run 51476800255 (d5c21fe) API 34 ✅ 35 ✅, API 30 ❌ §109 (second time in a row, emulator audio) ⇒ no tested APK yet; hands probe 17/17 on
+API 34/35, 15/17 on API 30 (timeline set_value) — HANDOFF §16. Next rule number §140.
+Phone check (owner): «با CapCut از این ۵ کلیپ یک ویدیوی ۱۵ ثانیه‌ای روی ضرب آهنگ بساز» and the other steps in HANDOFF §16; then
+«چی درباره‌ی CapCut یاد گرفتی؟». Open: real editors' timelines may draw the clock only as pixels (then set_value says UNREADABLE and the
+model scrubs from the screenshot); CapCut's import via share intent is unverified (the in-app Import path is the default in the prompt).
+
 **Latest: 2.32.40 (vc130) on `feat/execution-core` — §131–§133 automatic problem reports** (`docs/crash-reports.md`, `docs/HANDOFF-2.32.24.md`
 §15). Run 51438520436 (21206af): API 30 ✅ 34 ✅ 35 ✅ + release ✅, CI self-test PASS and app e2e PASS on API 34 ⇒ tested APK Velora-2.32.40.
 Next rule number §134. Phone check: after a day of use look in veloratrade/hamzad-reports `reports/dastyar/`; to force one, the owner can

@@ -164,3 +164,44 @@ Owner spec 2026-12-24 (`docs/crash-reports.md`): every problem, with no user act
 - Not proven yet (phone): a real crash / ANR / native crash / kill report from a phone, exit reasons on Samsung/Xiaomi, WorkManager delivery
   under «بهینه» battery mode and Doze, skin strings on a real device, the log section (empty on the e2e: the app had just started).
 - Next rule number §134 (§131 report text, §132 exit filter, §133 caps; §125 still reserved).
+
+
+## 16. 2.32.41 (vc131) — universal hands + self-learning app knowledge (§134–§139)
+Owner 2026-12-24 (Job 2): «the agent already has the brain; it lacks the tools» — one small universal action set for any app (no per-app
+tools) and a knowledge layer that learns each app's screens/controls/recipes per package + version. First test case: video editing
+(CapCut, InShot or any installed editor); reference reel: 14 s beat-synced CapCut edit (0.5–1.5 s muted clips, extracted music, Halo Blur /
+Butterfly / Jitter Flash on beats, Tropical Hues filter, no text).
+- Map first (what existed): tap/long_press (element), tap_xy, type_text, scroll, swipe (2 points, fixed time), global_action, wait 1–10 s,
+  read_page, find_file / pick_file / share_file, screenshot + element list every step; gestures were one straight stroke in
+  `ActionExecutor.gesture`. Extended, not duplicated: one planner `GesturePlan` + one dispatcher `HandsActions.run` (ActionExecutor's taps,
+  scrolls and swipes now use it). `TelegramScheduler` keeps its own tap (scheduled path, untouched).
+- `9b0e9b1` code: `Hands.kt` (§134), `Scrub.kt` (§135), `AppKnowledge.kt` + `AppKnowledgeHub.kt` (§136), `BeatFind.kt` + `BeatDecode.kt`
+  (§137), `HandsActions.kt` (dispatcher, set_value loop, wait-until §138), `FileShareMany` + `FileActions.shareMany` (§139), `HandsProbe.kt`
+  (emulator-only test screen); `Tools` (tap_xy count/hold_ms, long_press hold_ms, swipe path/from→to/speed/holds, new pinch, set_value,
+  find_beats, app_memory, wait until_*, share_file several ids, HANDS_RULE in the task prompt), `CapabilityRegistry` (+ Verify.READ_BACK),
+  `ScreenReader` (RangeInfo nodes listed with `{range a..b=v}`, `box()` for sliders/scrollables), `AgentRunner` (tool sets; knowledge block
+  in the step observation via `appNotes()` outside runInner; outcome hook in `memEnd`), tool sets in BackgroundPolicy / FastPath / Memory /
+  Policy23210 / TaskInterrupt / ScreenPolicy, manifest (HandsProbeActivity), `ci/emulator/hands_e2e.sh` + `run.sh`.
+- Security/limits unchanged: owner lock gate, guest DENY for screen tools, LockTier UNLOCK, ConfirmPolicy on every new touch tool
+  (SafetyGuard reads labels under up to 8 swipe points now), FinishGate/GoalGate untouched (hand results say `OK:`, never «[تأییدشده]»).
+  No assertion, rule A, api30_gate, wake_fixture or §108 change; open owner decisions untouched.
+- Tests (local): 1232 unit tests ✅ (new: HandsTest, ScrubTest, AppKnowledgeTest, BeatFindTest), icu_regex_check 421 + 222 ✅.
+- Latency (honest): no change on the voice path. Task prompt +≈ 1.3 K chars (HANDS_RULE); each step +≤ 1.2 K chars only while an app with
+  learned entries is on screen; ScreenReader reads RangeInfo (a field, no IPC). set_value on a timeline costs ≈ 1–1.5 s per drag (≤ 8);
+  wait until=settled returns as soon as the screen is quiet (was: the full time when no event came).
+- CI (2026-12-24, Tehran time):
+  - Run 51455229365 (9b0e9b1): API 30/34/35 + release ✅, but the hands probe found 3 FAILs on API 30 + 35 (drag start hold 31 ms of
+    500; probe strip without width; clock in 0.1 s steps) → `5142dbe` (1 px creep in the hold + test-screen fixes).
+  - Run 51465736903 (5142dbe): build ✅ screens ✅ wake_fixture ✅, API 34 ✅, API 35 ✅, API 30 ❌ = §91 own-TTS echo + §109 owner_bg_lock1
+    (STT «لوفتانزا», the other voice) — the known intermittent API 30 emulator audio (5142dbe touches no audio code); release skipped.
+    Hands probe: drag-path-holds FAIL on 30/34/35 (holdStart 183 / 270 / 272 ms of 500), timeline 12.5 s FAIL on API 30.
+  - Root cause of the short hold: `MotionEventInjector` rounds each 16 ms sample to whole pixels and emits an event only on a change, and a
+    continuing stroke ends at its last event; the 1 px creep ended at its rounding flip. `d5c21fe`: the hold wiggles 1 px every sample
+    (`GesturePlan.holdWiggle`, policy-rules §134); HandsTest ✅ locally.
+  - Run 51476800255 (d5c21fe): attempt 1 build/screens ❌ = Maven Central download of robolectric nativeruntime-dist-compat-1.0.16 (infra,
+    same as run 51343892248); attempt 2 (re-run of failed jobs): build + unit ✅, screens ✅, wake_fixture ✅, API 34 ✅, API 35 ✅, API 30 ❌ =
+    §109 owner_bg_lock1 again (this time capture ended by «silence», not by the owner's end; §91 PASS); release skipped ⇒ **no APK**.
+    Hands probe: API 34 17/17, API 35 17/17 (drag holdStart 529 / 521 ms ✅), API 30 15/17 (drag ✅ 517 ms; set_value timeline 12.5 s → 11.50
+    and 4 s → 3.02 FAIL, bias never learned — API 30 only, open).
+  - Second API 30 §109 failure in a row ⇒ stopped per the rerun rule (no further re-run, no APK). Decision for the owner: re-run API 30 as
+    the known emulator-audio flake (precedent: §13 baseline re-run) or root-cause §109 on API 30 first.
