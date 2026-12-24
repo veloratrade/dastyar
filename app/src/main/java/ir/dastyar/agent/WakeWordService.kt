@@ -406,6 +406,8 @@ class WakeWordService : Service() {
                             val segLevel = seg.describe(voskGainDb)
                             if (hit || forced || words || frame % 5 == 0) AudioDiag.log("wake", "final${if (forced) " (energy-gated)" else ""}: ${AudioDiag.lastWake}${if (music) " (playback)" else ""}${if (tap.used) " aec ERLE≈${"%.0f".format(AudioDiag.erleDb)}dB" else ""}" +
                                 (if (words) " [$segLevel]" else "") + (if (!hit && words) " guesses ${WakeLevel.guesses(altsF)}" else ""))
+                            // 2.32.43 §141: when words were last recognised that were NOT the name (a call starts after a pause; TV does not)
+                            if (words && !hit) lastWordsAt = System.currentTimeMillis()
                             if (words) {
                                 recentVoiced.addLast(seg.voicedDbfs()); if (recentVoiced.size > 8) recentVoiced.removeFirst()
                                 val g = WakeLevel.gainDb(recentVoiced.toList())
@@ -472,6 +474,22 @@ class WakeWordService : Service() {
                             val alts = WakeMatcher.parseAlternatives(json)
                             // ۲.۳۲.۱: اسم در «بهترین» حدس نتیجه‌ی نهایی Vosk بود (مرحله‌ی ۱ مطمئن) → رد مرحله‌ی ۲ دیگر بی‌صدا بسته نمی‌شود (BareWake)
                             hitStrong = WakeMatcher.strongHit(final, alts, prefs.wakePhrase)
+                            // 2.32.43 §141 (WakeTrust): «confident» only when the hit cannot be everyday speech; every wake logs why it fired
+                            try {
+                                val sensNow = WakeArm.sensitivity(prefs.wakeSensitivity, music)
+                                val gi = if (final) WakeMatcher.spotIndex(alts, prefs.wakePhrase, sensNow) else -1
+                                val gtxt = if (gi >= 0) alts[gi].first else (if (final) alts.firstOrNull()?.first.orEmpty() else WakeMatcher.parsePartial(r.partialResult))
+                                val trustIn = WakeTrust.In(final, gi, WakeTrust.form(WakeMatcher.nameTokens(gtxt, prefs.wakePhrase)),
+                                    WakeMatcher.nameSpan(gtxt, prefs.wakePhrase)?.first ?: 0, music,
+                                    WakeTrust.quietBefore(System.currentTimeMillis(), utterFrames * 100L, lastWordsAt), forced)
+                                val trust = WakeTrust.decide(trustIn)
+                                hitStrong = hitStrong && trust.trusted
+                                hitTrustWhy = trust.why
+                                val lockOn = try { AgentService.instance?.security?.lockOn() == true } catch (_: Throwable) { false }
+                                val wl = WakeTrust.line(trustIn, trust, alts.size, sensNow, if (lockOn) "lock-on" else "lock-off")
+                                AudioDiag.log("wake", wl)
+                                wlog("wake: $wl")
+                            } catch (_: Throwable) { hitStrong = false; hitTrustWhy = "trust check failed" }
                             hitVariant = lastSpotVariant && !hitStrong
                             wakeText = alts.firstOrNull { WakeMatcher.containsJoined(it.first, WakeMatcher.spotTargets(prefs.wakePhrase)) }?.first ?: alts.firstOrNull()?.first ?: ""
                             wakeAltTexts = listOf(wakeText) + alts.map { it.first }.filter { it.isNotBlank() && it != wakeText }
@@ -606,6 +624,10 @@ class WakeWordService : Service() {
             }
         }
     }
+
+    /** 2.32.43 §141: last time a final result had words that were not the name; why the last hit was (not) trusted */
+    @Volatile private var lastWordsAt = 0L
+    @Volatile private var hitTrustWhy = ""
 
     /** ۲.۲۵.۲: نمونه‌های داده‌شده به Vosk (ساعت زمان کلمه‌ها؛ کل عمر تشخیص‌گر و از آخرین reset) */
     @Volatile private var voskFed = 0L

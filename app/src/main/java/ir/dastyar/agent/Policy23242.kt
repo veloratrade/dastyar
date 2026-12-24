@@ -3,7 +3,7 @@ package ir.dastyar.agent
 /**
  * 2.32.42 — transport dropouts measured on the API 30 emulator microphone (runs 51465736903 and 51476800255), owner-approved rule.
  * NOT the root cause of the §109 failure on API 30: CI run 51531892552 (this rule active, every run removed) still failed §109 — see
- * docs/specs/policy-rules.md §140 (2.32.43 correction) and §141. Table test Policy23242Test.
+ * docs/specs/policy-rules.md §140 (2.32.43 correction) and §142. Table test Policy23242Test.
  *
  *  §140 [DigitalGap.strip]  transport dropouts (short runs of exact digital zeros) are not sound: they are removed before every
  *                           voiceprint (CAM++) and before the cloud transcription audio.

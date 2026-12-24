@@ -1049,10 +1049,16 @@ class AgentService : AccessibilityService() {
                     val verifyWhy = if (variantD?.first == VariantWake.D.VARIANT_BOTH) null else verifyWhy0
                     if (verifyWake) AudioDiag.log("wake", "second-stage ${if (verifyWhy == null) "ok" else "failed: $verifyWhy"} (${rawText.length} chars, ${heard.pcm.size / 32}ms audio) text=«$rawText» vosk=«$firstVosk»")
                     if (verifyWake && verifyWhy != null) {
+                        // 2.32.43 §141: the cloud wrote a similar word where the name would be («لورا», «ولی») ⇒ stage 1 heard everyday speech:
+                        // no «confident» shortcut (no Vosk-command acceptance, no greeting). A trusted wake the cloud did not confirm is reported
+                        // (reason class only, never the words) so the problem reports show why it woke.
+                        val similarWord = WakeTrust.cloudHeardSimilar(verifyWhy, rawText)
+                        if (wakeStrong) try { Reporter.problem("wake.unconfirmed", "trusted stage-1 wake, cloud name check: ${verifyWhy.substringBefore(" (")}${if (similarWord) " → treated as not confident" else ""}") } catch (_: Throwable) {}
+                        val wakeStrongNow = wakeStrong && !similarWord
                         val voskAfter = WakeMatcher.textAfterWake(firstVosk, prefs.wakePhrase).orEmpty()
                         // ۲.۳۲.۱۱ §26: «روی موزیک اسم لازم نیست» فقط برای مرحله‌ی ۱ مطمئن؛ بیدارباش ضعیف بی اسمِ تأییدشده هرگز اجرا نمی‌شود
-                        val musicRule = VariantWake.musicRule(wakeMusic, wakeVariant) && wakeStrong
-                        val wv = if (!wakeStrong && prefs.wakeVerify) WakeVerify.Decision.REJECT else WakeVerify.decideWithVosk(musicRule, rawText, voskAfter)
+                        val musicRule = VariantWake.musicRule(wakeMusic, wakeVariant) && wakeStrongNow
+                        val wv = if (!wakeStrongNow && prefs.wakeVerify) WakeVerify.Decision.REJECT else WakeVerify.decideWithVosk(musicRule, rawText, voskAfter)
                         if (!musicRule && wv != WakeVerify.Decision.REJECT) AudioDiag.log("wake", "second-stage: name missing but transcript matches vosk command «$voskAfter» → ${wv.name.lowercase()}")
                         when (wv) {
                             // وسط موزیک رونویسی اسم را اغلب نمی‌نویسد (آهنگ روی صدا): دیگر بی‌صدا دور ریخته نمی‌شود؛ دستور اجرا می‌شود
@@ -1091,8 +1097,8 @@ class AgentService : AccessibilityService() {
                             WakeVerify.Decision.REJECT -> {
                                 // ۲.۳۲.۱: متن خالی یا ۱–۲ کلمه (اسمِ بد نوشته‌شده) یا مرحله‌ی ۱ مطمئن → سلام و گوش دادن (متن بی‌اسم اجرا نمی‌شود);
                                 // فقط جمله‌ی بلندِ بی‌اسم با مرحله‌ی ۱ نامطمئن (مثلاً تلویزیون) مثل قبل بسته می‌شود. متن همیشه در لاگ.
-                                val step = GreetFlow.afterReject(rawText, wakeStrong)
-                                speaker.log("wake: second-stage rejected ($verifyWhy) text=«${rawText.take(60)}» strong=$wakeStrong → ${step.name.lowercase()}")
+                                val step = GreetFlow.afterReject(rawText, wakeStrongNow)
+                                speaker.log("wake: second-stage rejected ($verifyWhy) text=«${rawText.take(60)}» strong=$wakeStrongNow → ${step.name.lowercase()}")
                                 if (step == GreetFlow.Step.GREET_THEN_LISTEN) {
                                     if (security.lockOn() && sessionSpeaker == null) namePcmForGate = heard.pcm
                                     if (turns == 0 && offerPending()) { turns++; misses = 0; firstHeardOnlyName = true; lastActive = System.currentTimeMillis(); continue }

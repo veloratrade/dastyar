@@ -80,6 +80,37 @@ object WakeMatcher {
         return alternatives.take(k).any { (text, score) -> score >= top - margin && containsJoined(text, targets) }
     }
 
+    /** 2.32.43 §141: which guess (0-based) [spot] accepted, -1 when none — same k / margin / match as [spot] */
+    fun spotIndex(alternatives: List<Pair<String, Double>>, phrase: String, sensitivity: Int): Int {
+        if (alternatives.isEmpty()) return -1
+        val targets = spotTargets(phrase)
+        val s = sensitivity.coerceIn(0, 100)
+        val k = 2 + s / 20
+        val margin = 1.0 + s / 60.0
+        val top = alternatives.first().second
+        return alternatives.take(k).indexOfFirst { (text, score) -> score >= top - margin && containsJoined(text, targets) }
+    }
+
+    /** 2.32.43 §141: token span [first, last] of the first name match in [text] (the join rule of [containsJoined]), null if none */
+    fun nameSpan(text: String, phrase: String): Pair<Int, Int>? {
+        val targets = spotTargets(phrase)
+        if (targets.isEmpty()) return null
+        val t = tokens(text)
+        val maxLen = targets.maxOf { it.length }
+        for (i in t.indices) {
+            val sb = StringBuilder()
+            for (j in i until minOf(t.size, i + 4)) {
+                sb.append(t[j])
+                if (sb.length > maxLen + 2) break
+                if (isTarget(sb.toString(), targets)) return i to j
+            }
+        }
+        return null
+    }
+
+    /** 2.32.43 §141: the matched tokens of [nameSpan] */
+    fun nameTokens(text: String, phrase: String): List<String> = nameSpan(text, phrase)?.let { (a, b) -> tokens(text).subList(a, b + 1) } ?: emptyList()
+
     /** کلید آوایی: حروف هم‌صدای فارسی یکی (ص/ث→س، ذ/ض/ظ→ز، ط→ت، ح→ه، ع→ا، ق→غ)، حرف تکراری یکی */
     fun phonetic(w: String): String {
         val m = normWord(w).map { c -> when (c) { 'ص', 'ث' -> 'س'; 'ذ', 'ض', 'ظ' -> 'ز'; 'ط' -> 'ت'; 'ح' -> 'ه'; 'ع' -> 'ا'; 'ق' -> 'غ'; else -> c } }

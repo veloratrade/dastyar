@@ -1979,6 +1979,36 @@ def phase_audio():
         check("owner lock: a different synthetic voice is not run as the owner",
               lambda: (_ for _ in ()).throw(Skip(f"needs the wake word (wake: {ws}) and an enrolled synthetic owner (enroll: {st})")),
               known_crash=translator_crash)
+    def wake_negative():
+        """2.32.43 §141 (owner 2026-12-24 12:21 «it turns on by itself»): ~60 s of TV speech, similar-sounding words («و لورا رفت», «ولی او
+        را ندیدم», «فلورا», «دلارا» …) and music played at the home screen while the wake listener runs. Must NOT wake: no greeting, no
+        reply, no trusted wake (beep/orb). Informational on the emulator (the deterministic gate is Policy23243Test on the recorded Vosk
+        corpus); every stage-1 hit is listed with its «WAKE …» reason line."""
+        pos = logcat_pos()
+        sh("input keyevent 3")
+        time.sleep(2)
+        if not os.path.exists(clip_path("wake_negatives")):
+            raise Info("clip wake_negatives missing")
+        play("wake_negatives")
+        _, dur = speech_end_s("wake_negatives")
+        time.sleep(dur + 12)
+        lines = diag_between(pos)
+        with open(f"{OUT}/audio/{args.api}_wake_negatives.diag.txt", "w", encoding="utf-8") as f:
+            f.write("\n".join(f"{t:.3f} {l}" for t, l in lines))
+        mic_close()
+        stop_session()
+        hits = all_of(lines, r"\[wake\] HIT")
+        why = [l[:220] for _, l in all_of(lines, r"\[wake\] WAKE ")]
+        trusted = [w for w in why if "WAKE trusted" in w]
+        spoke = all_of(lines, r"\[app\] speak:|greeting|\[turn\] reply «")
+        res["wake_negatives"] = {"seconds": round(dur), "stage1_hits": len(hits), "trusted": len(trusted), "answered": len(spoke), "why": why[:8]}
+        msg = json.dumps(res["wake_negatives"], ensure_ascii=False)
+        if spoke or trusted:
+            raise Info("NEGATIVE WOKE (informational, see why): " + msg)
+        return msg
+
+    if ws == "PASS":
+        check("§141 wake negatives: TV speech, similar words and music do not wake (informational)", wake_negative)
     # 2.32.22 (owner task 2): the A/B diagnostic only now — after the last app turn of this phase, API 30 only
     for ab_out, ab_args in PENDING_AB:
         try:
