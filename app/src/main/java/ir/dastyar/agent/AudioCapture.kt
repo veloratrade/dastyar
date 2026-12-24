@@ -439,10 +439,11 @@ object AudioCapture {
             pcmAll.copyOfRange(from, to)
         } ?: pcmAll
         if (ownerKeep != null) { voicedMs = minOf(voicedMs, pcmOut.size / 32L); AudioDiag.log("turn", "owner part only (§109): ${pcmAll.size / 32}ms → ${pcmOut.size / 32}ms to STT and the voice check") }
-        // 2.32.45 §143: STT hears only the owner's part of the kept range — the A/U windows after the owner's last OWNER window are dropped
+        // 2.32.45 §143: STT hears only the owner's part of the kept range — the A/U windows after the owner's last OWNER window (and the quiet tail after
+        // the owner's last loud frame, 0.35 × owner level + 300 ms) are dropped
         // from the STT audio (OwnerTrack.sttSpan); the voice check keeps pcmOut as before. Unsure ⇒ null (STT gets pcmOut).
         val sttOut: ByteArray? = ownerKeep?.let { k ->
-            val (a, z) = OwnerTrack.sttSpan(marks, k)
+            val (a, z) = OwnerTrack.sttSpan(marks, k, pcm = ReplayGuard.pcm16(pcmAll))
             if (a == k.first && z == k.second) null else {
                 val from = (a * 32).toInt().coerceIn(0, pcmAll.size) and 1.inv()
                 val to = (z * 32).toInt().coerceIn(from, pcmAll.size) and 1.inv()

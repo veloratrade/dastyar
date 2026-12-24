@@ -156,10 +156,52 @@ object OwnerTrack {
     const val STT_PAD_MS = 300L
     const val STT_MIN_MS = 1000L
 
-    /** the part of the capture that goes to STT, inside [keep] (from, to) ms; [ownerEndMs] = a known end of the owner's speech (‑1 = unknown) */
-    fun sttSpan(marks: List<Mark>, keep: Pair<Long, Long>, ownerEndMs: Long = -1L): Pair<Long, Long> {
+    /**
+     * 2.32.45 §143 end rule from the owner's energy (offline: /workspace/work/gemclips an3.py, results_rules.json, rule «E0.35/300»):
+     * end = min([sttSpan]'s window end, max(last OWNER window end − [STT_O_BACK_MS], [energyEnd] + [STT_E_TAIL_MS])), where [energyEnd]
+     * is the end of the last 20 ms frame inside the kept range whose RMS ≥ [STT_E_FRAC] × the owner's level ([ownerLevel], the median
+     * OWNER window level). The start is never moved. Missing inputs (no pcm, no OWNER window in the kept range, unknown owner level, no
+     * frame that loud) ⇒ the window end alone (as an3.py); a span shorter than [STT_MIN_MS] ⇒ the whole kept span.
+     */
+    const val STT_E_FRAC = 0.35
+    const val STT_E_TAIL_MS = 300L
+    /** last OWNER window end − 1000 ms = the last OWNER window's start + 500 ms: the owner spoke at least that far */
+    const val STT_O_BACK_MS = 1000L
+
+    /** end (ms) of the last 20 ms frame of 16 kHz [pcm] (capture start = 0) inside [keep] whose RMS ≥ [frac] × [ownerLevel]; ‑1 = none */
+    fun energyEnd(pcm: ShortArray, keep: Pair<Long, Long>, ownerLevel: Double, frac: Double = STT_E_FRAC): Long {
+        if (ownerLevel.isNaN() || ownerLevel <= 0.0) return -1L
+        val n = pcm.size / 320
+        val lo = (keep.first / 20).toInt().coerceAtLeast(0)
+        val hi = minOf(n.toLong(), keep.second / 20).toInt()
+        val bar = frac * ownerLevel
+        for (f in hi - 1 downTo lo) {
+            var e = 0.0
+            for (i in 0 until 320) { val v = pcm[f * 320 + i].toDouble(); e += v * v }
+            if (Math.sqrt(e / 320) >= bar) return (f + 1) * 20L
+        }
+        return -1L
+    }
+
+    /** the part of the capture that goes to STT, inside [keep] (from, to) ms; [ownerEndMs] = a known end of the owner's speech (‑1 = unknown);
+     *  [pcm] = the whole capture (16 kHz, from capture start) for the energy end rule (null ⇒ window rule only) */
+    fun sttSpan(marks: List<Mark>, keep: Pair<Long, Long>, ownerEndMs: Long = -1L, pcm: ShortArray? = null): Pair<Long, Long> {
         val (from, to) = keep
         if (to <= from || from < 0) return keep
+        val cur = windowSpan(marks, keep, ownerEndMs)
+        if (pcm == null) return cur
+        val lastOwner = marks.lastOrNull { it.endMs in (from + 1)..to && it.seg == Seg.OWNER } ?: return cur
+        val e = energyEnd(pcm, keep, ownerLevel(marks))
+        if (e < 0) return cur
+        var end = minOf(cur.second, maxOf(lastOwner.endMs - STT_O_BACK_MS, e + STT_E_TAIL_MS))
+        if (ownerEndMs >= 0) end = maxOf(end, minOf(ownerEndMs + STT_PAD_MS, cur.second))
+        if (end - from < STT_MIN_MS) return keep
+        return from to end
+    }
+
+    /** the window rule: [STT_PAD_MS] after the last OWNER window in [keep] (or after [ownerEndMs]); unsure ⇒ [keep] */
+    private fun windowSpan(marks: List<Mark>, keep: Pair<Long, Long>, ownerEndMs: Long): Pair<Long, Long> {
+        val (from, to) = keep
         val inKeep = marks.filter { it.endMs in (from + 1)..to }
         val lastOwner = inKeep.indexOfLast { it.seg == Seg.OWNER }
         if (lastOwner < 0 || lastOwner == inKeep.size - 1) return keep
