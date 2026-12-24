@@ -120,8 +120,9 @@ object OwnerTrack {
         return Decision(D.CONTINUE)
     }
 
-    /** short log text of the windows (newest last) */
-    fun trail(marks: List<Mark>, n: Int = 24): String = marks.takeLast(n).joinToString(" ") { "${it.endMs}:${f2(it.score)}${it.seg.name.first()}/${db(it.level)}" }
+    /** log text of the windows (newest last). 2.32.42: every window of a capture (≤ 59 in the 30 s maximum); the old last-24 cut hid the
+     *  windows of the owner's own speech in a 16 s capture (run 51476800255: logged from 4000 ms, the decisive 1500–3500 ms were lost) */
+    fun trail(marks: List<Mark>, n: Int = 60): String = marks.takeLast(n).joinToString(" ") { "${it.endMs}:${f2(it.score)}${it.seg.name.first()}/${db(it.level)}" }
 
     private fun f2(x: Double) = if (x.isNaN()) "—" else "%.2f".format(java.util.Locale.US, x)
     /** dBFS of a 16-bit RMS */

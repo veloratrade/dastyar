@@ -759,7 +759,11 @@ object AudioCapture {
                 pcm0.copyOfRange(b.first * 2, (b.last + 1) * 2)
             } ?: pcm0
         } catch (_: Throwable) { pcm0 }
-        val (out, r) = SoftAgc.processBytes(pcm)
+        // 2.32.42 §140: transport dropouts (3–40 ms of exact digital zeros) are taken out of the STT audio; none ⇒ the same bytes
+        val clean = try {
+            DigitalGap.stripBytes(pcm).also { if (log && it !== pcm) AudioDiag.log("stt", "transport gaps removed (§140): ${pcm.size / 32}ms → ${it.size / 32}ms") }
+        } catch (_: Throwable) { pcm }
+        val (out, r) = SoftAgc.processBytes(clean)
         if (log && r.gainDb > 0.5) try { AudioDiag.log("gain", "stt gain +${"%.1f".format(r.gainDb)}dB (voiced ${"%.1f".format(r.inDbfs)} → ${"%.1f".format(r.outDbfs)} dBFS)") } catch (_: Throwable) {}
         return wav(out, rate)
     }

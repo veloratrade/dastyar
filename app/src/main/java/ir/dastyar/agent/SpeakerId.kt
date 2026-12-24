@@ -76,7 +76,8 @@ object SherpaSpeaker {
         val t0 = System.currentTimeMillis()
         val e = extractor(ctx) ?: return SpeakerEmbedder.Emb(null, 0, false, 0)
         // ۲.۳۲.۲: فقط قاب‌های گفتار (SpeechSpan.voiced)، نه کل بازه با مکث‌ها و صداهای بینش
-        val vo = SpeechSpan.voiced(pcm)
+        // 2.32.42 §140: transport dropouts (3–40 ms of exact zeros) are taken out first; the voiced hang would keep them
+        val vo = SpeechSpan.voiced(DigitalGap.strip(pcm))
         if (vo.frames < MIN_SPEECH_FRAMES || vo.pcm.size < 16000 / 4) return SpeakerEmbedder.Emb(null, vo.frames, true, System.currentTimeMillis() - t0)
         val f = FloatArray(vo.pcm.size) { vo.pcm[it] / 32768f }
         return try {
@@ -96,8 +97,11 @@ object SherpaSpeaker {
      * ۲.۳۲.۱۷ §90: بردار صدای کل یک پنجره (بی انتخاب قاب گفتار با [SpeechSpan]) — برای «این صدای پیوسته مال صاحب گوشی است؟»
      * روی پنجره‌ای که سطحش پیوسته است (حرف پیوسته یا آهنگ) قاب‌گزینی چیزی نمی‌ماند. frames = کل قاب‌های ۱۰ms.
      */
-    @Synchronized fun embedWhole(ctx: Context, pcm: ShortArray): SpeakerEmbedder.Emb {
+    @Synchronized fun embedWhole(ctx: Context, pcm0: ShortArray): SpeakerEmbedder.Emb {
         val t0 = System.currentTimeMillis()
+        // 2.32.42 §140: transport dropouts (3–40 ms of exact zeros, API 30 emulator: 23 % of the samples) are not voice; the same array
+        // comes back when there are none (a phone microphone), so nothing changes there
+        val pcm = DigitalGap.strip(pcm0)
         val e = extractor(ctx) ?: return SpeakerEmbedder.Emb(null, 0, false, 0)
         val frames = pcm.size / SpeechSpan.FRAME
         if (pcm.size < 16000) return SpeakerEmbedder.Emb(null, frames, true, System.currentTimeMillis() - t0)
