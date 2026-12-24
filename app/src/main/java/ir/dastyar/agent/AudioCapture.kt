@@ -337,13 +337,15 @@ object AudioCapture {
                         if (OwnerTrack.due(audioMs, trackAskedEnd, trackBusy.get())) {
                             trackAskedEnd = audioMs
                             val all = out.toByteArray()
-                            // 2.32.44 §142: the window is the last SEG_MS of SOUND, not of capture time — a transport gap (§140) is not audio, so
-                            // on a source that inserts them a capture-time window held only ≈ 1.1 s of speech (see OwnerTrack.window)
-                            val win = OwnerTrack.window(ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.LOOKBACK_MS * 32), all.size)))
+                            val win = ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.SEG_MS * 32), all.size))
+                            // 2.32.44 §142: the voice is scored on the last SEG_MS of SOUND, not of capture time — a transport gap (§140) is not
+                            // audio, so on a source that inserts them a capture-time window held only ≈ 1.1 s of speech (see OwnerTrack.window).
+                            // The window's level (the «gone» test and the kept range) stays the capture-time window's, as before.
+                            val voiceWin = OwnerTrack.window(ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.LOOKBACK_MS * 32), all.size)))
                             val endMs = audioMs
                             trackBusy.set(true)
                             Thread {
-                                val sc = try { track.score(win) } catch (_: Throwable) { Double.NaN }
+                                val sc = try { track.score(voiceWin) } catch (_: Throwable) { Double.NaN }
                                 OwnerTrack.classify(sc, track.accept, track.reject)?.let { markQueue.add(OwnerTrack.Mark(endMs, sc, it, OwnerTrack.level(win))) }
                                 trackBusy.set(false)
                             }.apply { name = "owner-track" }.start()

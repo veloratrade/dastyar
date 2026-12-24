@@ -109,7 +109,9 @@ class Policy23242Test {
         assertTrue("old window ${old.size} samples of sound", old.size < n * 0.8)
         // short input (start of a capture): everything there is, stripped
         assertEquals(DigitalGap.strip(gappy.copyOfRange(0, n)).size, OwnerTrack.window(gappy.copyOfRange(0, n)).size)
-        // the capture loop takes its window through window() over the look-back
-        assertTrue(src("AudioCapture.kt").contains("OwnerTrack.window(ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.LOOKBACK_MS * 32)"))
+        // the capture loop scores the voice on window() over the look-back; the level stays on the capture-time window
+        val ac = src("AudioCapture.kt")
+        assertTrue(ac.contains("val voiceWin = OwnerTrack.window(ReplayGuard.pcm16(all.copyOfRange(maxOf(0, all.size - OwnerTrack.LOOKBACK_MS * 32)"))
+        assertTrue(ac.contains("track.score(voiceWin)") && ac.contains("OwnerTrack.level(win)"))
     }
 }

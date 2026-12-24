@@ -65,8 +65,11 @@ object OwnerTrack {
      * his sentence (app vectors = python CAM++ on the same inputs, cos 0.9999; the same clip ranges as clean 1.5 s windows score 0.45–0.66),
      * which is the «owner windows 0.10–0.48, turn 0.31, STT = other voice» of the red runs. Offline with the app's model on the dumped
      * capture, a window of the last 1.5 s of sound keeps the owner present to his end (…0.60O 0.44U 0.53O 0.48O, then 0.03/0.05/0.07 once
-     * he stops) instead of 0.15A/0.22A/0.18A mid-sentence. [window] = the last [SEG_MS] of [pcm] after [DigitalGap.strip]; a source with
-     * no transport gap (every phone, API 34/35) gets exactly the old window. Accept/reject, levels, hop and the decision are unchanged.
+     * he stops) instead of 0.15A/0.22A/0.18A mid-sentence; red run 51554892505 the same (3000:0.40U 3500:0.28A → 0.68O 0.22A 0.59O…).
+     * [window] = the last [SEG_MS] of [pcm] after [DigitalGap.strip] = the CAM++ input of each window; a source with no transport gap (every
+     * phone, API 34/35) gets exactly the old window. The window's level ([level], the «gone» test, the kept range), accept/reject, hop and
+     * the decision are unchanged: they still use the capture-time window (a sound-time level ends the capture ≈ 0.6 s later on API 30 and
+     * keeps that much more of the other voice alone — offline on both dumps).
      */
     const val LOOKBACK_MS = 3 * SEG_MS
 
