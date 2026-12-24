@@ -39,6 +39,14 @@ jobs:
           # attempt 1 and run 51531892552 «screens» failed on «Received status code 429 from server: Too Many Requests»)
           cache: gradle
 
+      # 2.32.44: Robolectric's android-all jars (≈ 150 MB, fetched from Maven Central by MavenArtifactFetcher at test time, outside Gradle's
+      # cache) are kept between runs: run 51566101699 failed 27 Robolectric tests at MavenArtifactFetcher.java:129 (download, not a test)
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-android-all-
+
       - name: Prepare keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -347,6 +355,11 @@ jobs:
           # 2.32.43: Gradle caches + wrapper restored between runs (keyed on the Gradle files): fewer Maven Central downloads (run 51476800255
           # attempt 1 and run 51531892552 «screens» failed on «Received status code 429 from server: Too Many Requests»)
           cache: gradle
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-all-${{ hashFiles('app/build.gradle.kts') }}
+          restore-keys: robolectric-android-all-
       - name: Render screens (Robolectric)
         env:
           VELORA_SHOT: "1"

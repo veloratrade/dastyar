@@ -8,8 +8,15 @@
 set -u
 NET='Received status code (429|5[0-9][0-9])|Could not GET |Could not HEAD |Could not download |Connection reset|Connect timed out|Read timed out|connect timed out|Remote host terminated the handshake|Network is unreachable|Temporary failure in name resolution|Could not get resource|SSLHandshakeException|Premature end of Content-Length|Connection refused'
 TESTFAIL='tests completed, [0-9]+ failed|There were failing tests|Test.*FAILED$|Compilation error|e: file:|Execution failed for task .*compile'
+COMPILE='Compilation error|e: file:|Execution failed for task .*compile'
+robo_fetch_only() {  # 2.32.44: every failed test failed in Robolectric's MavenArtifactFetcher (its android-all download), none ran an assertion
+  local f m
+  f=$(grep -Ec '^[^>].* > .* FAILED$' "$1")
+  m=$(grep -E -A1 '^[^>].* > .* FAILED$' "$1" | grep -c 'at MavenArtifactFetcher')
+  [ "$f" -gt 0 ] && [ "$f" = "$m" ] && ! grep -Eq "$COMPILE" "$1"
+}
 is_net_only() {  # $1 = log file; 0 when the failure is a network/dependency flake only
-  grep -Eq "$NET" "$1" && ! grep -Eq "$TESTFAIL" "$1"
+  { grep -Eq "$NET" "$1" && ! grep -Eq "$TESTFAIL" "$1"; } || robo_fetch_only "$1"
 }
 if [ "${1:-}" = "--selftest" ]; then
   t=$(mktemp)
@@ -19,6 +26,8 @@ if [ "${1:-}" = "--selftest" ]; then
   printf '1232 tests completed, 1 failed\nCould not GET x\n' > "$t"; is_net_only "$t" && { echo "FAIL test+net must not retry"; ok=0; }
   printf "e: file:///a.kt:3:1 Unresolved reference\n" > "$t"; is_net_only "$t" && { echo "FAIL compile"; ok=0; }
   printf 'BUILD FAILED\n' > "$t"; is_net_only "$t" && { echo "FAIL plain"; ok=0; }
+  printf 'ir.x.ClickTargetsTest > a FAILED\n    java.lang.AssertionError at MavenArtifactFetcher.java:129\nir.x.B > b FAILED\n    java.lang.AssertionError at MavenArtifactFetcher.java:129\n2 tests completed, 2 failed\n> Task :app:testReleaseUnitTest FAILED\n' > "$t"; is_net_only "$t" || { echo "FAIL robolectric fetch"; ok=0; }
+  printf 'ir.x.A > a FAILED\n    java.lang.AssertionError at MavenArtifactFetcher.java:129\nir.x.B > b FAILED\n    java.lang.AssertionError at BTest.kt:12\n2 tests completed, 2 failed\n' > "$t"; is_net_only "$t" && { echo "FAIL fetch+real test must not retry"; ok=0; }
   rm -f "$t"; [ $ok = 1 ] && echo "gradle_retry selftest OK" && exit 0; exit 1
 fi
 MAX=3
