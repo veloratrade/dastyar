@@ -1,0 +1,80 @@
+{
+ "clean": {
+  "other_voice_windows": {
+   "max": 0.302,
+   "p95": 0.256,
+   "median": 0.14,
+   "n": 156
+  },
+  "music_windows": {
+   "max": 0.18,
+   "p95": 0.162,
+   "median": 0.142,
+   "n": 336
+  },
+  "madahi_windows": {
+   "max": 0.207,
+   "p95": 0.163,
+   "median": 0.101,
+   "n": 240
+  },
+  "stranger_wake_turn": {
+   "max": 0.136,
+   "p95": 0.135,
+   "median": 0.117,
+   "n": 12
+  }
+ },
+ "api30": {
+  "other_voice_windows": {
+   "max": 0.406,
+   "p95": 0.34,
+   "median": 0.211,
+   "n": 216
+  },
+  "music_windows": {
+   "max": 0.19,
+   "p95": 0.16,
+   "median": 0.12,
+   "n": 468
+  },
+  "madahi_windows": {
+   "max": 0.335,
+   "p95": 0.274,
+   "median": 0.153,
+   "n": 313
+  },
+  "stranger_wake_turn": {
+   "max": 0.251,
+   "p95": 0.234,
+   "median": 0.209,
+   "n": 12
+  }
+ },
+ "strip": {
+  "other_voice_windows": {
+   "max": 0.332,
+   "p95": 0.262,
+   "median": 0.133,
+   "n": 216
+  },
+  "music_windows": {
+   "max": 0.187,
+   "p95": 0.154,
+   "median": 0.126,
+   "n": 468
+  },
+  "madahi_windows": {
+   "max": 0.207,
+   "p95": 0.156,
+   "median": 0.072,
+   "n": 313
+  },
+  "stranger_wake_turn": {
+   "max": 0.083,
+   "p95": 0.082,
+   "median": 0.069,
+   "n": 12
+  }
+ }
+}

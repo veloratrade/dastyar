@@ -1,3 +1,9 @@
+**Latest: 2.32.42 (vc132) on `feat/execution-core` — §140 DigitalGap (transport dropouts removed before voiceprints and cloud STT)**
+(`docs/HANDOFF-2.32.24.md` §17, `docs/specs/policy-rules.md` §140, evidence `docs/specs/evidence/sim109/`). Built as the root cause of the
+API 30 §109 flake; CI run 51531892552 (e2d8d60): API 34 ✅ (§109 PASS) 35 ✅, API 30 ❌ §109 again (end right, owner windows on the bar,
+STT wrote the other voice) ⇒ hypothesis refuted as the §109 fix, no APK. Next: debug-only dump of the owner_bg capture on API 30 (SttDump)
+to see the app's real input; owner decides keep/revert §140. Next rule number §141.
+
 # Velora — next steps (handoff, 2026-12-24)
 
 **Latest: 2.32.41 (vc131) on `feat/execution-core` — §134–§139 universal hands + self-learning app knowledge** (`docs/HANDOFF-2.32.24.md`

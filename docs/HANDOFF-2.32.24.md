@@ -205,3 +205,35 @@ Butterfly / Jitter Flash on beats, Tropical Hues filter, no text).
     and 4 s → 3.02 FAIL, bias never learned — API 30 only, open).
   - Second API 30 §109 failure in a row ⇒ stopped per the rerun rule (no further re-run, no APK). Decision for the owner: re-run API 30 as
     the known emulator-audio flake (precedent: §13 baseline re-run) or root-cause §109 on API 30 first.
+
+## 17. 2.32.42 (vc132) — root cause of the API 30 §109 flake (§140)
+Owner 2026-12-24 10:12: find the root cause of the §109 failure on API 30 before any re-run.
+- Two different red results, one cause. Run 51465736903 (5142dbe): §109 ended right (kept 0–5000) but the cloud STT wrote «لوفتانزا»;
+  run 51476800255 (d5c21fe): the owner track never saw an OWNER window, so the capture ran to «silence» 13.4 s after the owner.
+- Evidence (policy-rules §140, `docs/specs/evidence/sim109/RESULTS.md`): the API 30 emulator mic inserts one run of exact digital zeros of
+  ≈ 14.5 ms every ≈ 61 ms (23–24 % of the samples) — the same in all 5 API 30 runs compared (3 green, 2 red), so the damage level does not
+  decide pass/fail; the content between the runs is the clip itself (delayed, not lost). These runs went into CAM++ (embedWhole no frame
+  selection; SpeechSpan.voiced's hang keeps them) and into the cloud STT audio. Offline with the app's model and the CI clips: the owner's
+  best mixed §109 window min 0.66 clean → 0.50 with the gaps (accept 0.45), other voices up (0.30 → 0.41), stranger 0.14 → 0.25; gaps removed:
+  owner 0.65, other 0.33, stranger 0.08. CI's owner windows 0.47–0.59 (green) / < 0.45 (red) = on the bar ⇒ chance. The «text» failures
+  (here and since 2.32.24) are the OWNER's «لطفاً ساعت…» misheard through the gaps, not the other voice (offline ASR reproduces it and
+  recovers once the runs are removed) — this corrects the §124 reading of those runs.
+- First classification (before CI): trigger = emulator (API 30 audio transport); defect = app (voiceprint and STT input took transport
+  dropouts as sound). Not the test fixture (clip identical in all runs, md5 09f961ba…). **Refuted by CI — see below.**
+- `e2d8d60` code: `Policy23242.kt` `DigitalGap` (3–40 ms runs of exact zeros removed; same array when none), `SherpaSpeaker.embed` /
+  `embedWhole`, `AudioCapture.wavForStt`; §109 trail logs every window (the last-24 cut hid the owner's windows in 51476800255);
+  version 2.32.42 / vc132. Tests `Policy23242Test`. No threshold, owner-lock, rule A, api30_gate, wake_fixture, §108 or open owner decision
+  touched.
+- Run 51531892552 (e2d8d60): build + unit ✅ (Policy23242Test), wake_fixture ✅, screens ❌ = Robolectric MavenArtifactFetcher download
+  (infra, same as 51476800255 attempt 1), API 34 ✅ (§109 PASS: owner finished, best 0.63, kept 0–4000, 54 HAL inserts), API 35 ✅ (audio SKIP
+  by owner rule 2.32.21), API 30 ❌ = §109 owner_bg_lock1 again: §140 active («transport gaps removed (§140): 5500ms → 4175ms»), end right
+  (owner finished, kept 0–5500), but owner windows 1500:0.48O then 0.10–0.44 while the owner spoke, turn check 0.31 REJECTED ⇒ IGNORE, cloud
+  STT «روزانه روزهای هفته آخر هفته» (the other voice). Release skipped ⇒ **no APK**. Hands probe: API 34 17/17, API 35 17/17, API 30 15/17
+  (same 2 timeline set_value FAILs as before, API 30 only).
+- Conclusion: the digital-zero runs are real and §140 removes them (wake STT dump 63 → 0 runs; مداحی windows lower), but they are NOT what
+  puts the owner's mixed windows on the accept bar on API 30 — the offline model with the measured damage cannot reproduce CI's low
+  mixture scores (owner-only audio matches). The remaining cause is unknown; the CI artifacts carry no copy of the owner_bg capture audio.
+  Stopped per the owner's rule (no blind re-run, no second guess-fix). Proposed next step (owner decision): a debug-only dump of the §109
+  capture (the existing SttDump, emulator kernel + debug.velora.sttdump=1) pulled by smoke.py after owner_bg — one CI run then shows exactly
+  what the app heard. §140 itself: keep (no-op on a phone, better background separation in CI) or revert — owner decision.
+

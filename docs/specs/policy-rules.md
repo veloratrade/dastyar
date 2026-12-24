@@ -1210,3 +1210,44 @@ wait until_text, type_text; plus `BeatDecode` + `BeatFind` on a synthetic 120 BP
 Logs `HANDS_CHECK <name> PASS|FAIL` (tag VeloraHands) → `emu-out/api*/hands-e2e.txt`, job summary, warning annotation on FAIL. While it runs
 (`HandsProbe.active`) ScreenReader also reads Velora's own test window (WindowOrder `includeOwn`); never otherwise.
 Not proven by it: any real editor (no CapCut/InShot on CI), custom timelines without accessibility text, a real phone's touch stack.
+
+## 140. Transport dropouts are not sound — `DigitalGap.strip` (`Policy23242.kt`)
+2.32.42 (vc132). Built as the root cause of the intermittent §109 owner_bg_lock1 failure on the API 30 emulator (runs 51465736903 text «لوفتانزا»,
+51476800255 capture closed by «silence» 13.4 s after the owner). **CI REFUTED it as the §109 fix — see «CI result» at the end of this rule.** Evidence (CI artifacts of 5 API 30 runs, green 51375181717 / 51400856659 / 51438520436 and
+red 51465736903 / 51476800255; scripts and results in `docs/specs/evidence/sim109/`):
+- Every API 30 wake STT dump, green or red, has 63–64 runs of EXACT digital zeros of 13.7–14.9 ms, one every ≈ 61 ms (23–24 % of the samples).
+  Between the runs the samples are the injected clip itself (block correlation 0.95–0.999 with the run removed, constant offset): the content is
+  delayed, not lost (≈ 1.35× stretch — the «damaged API 30 audio» of 2.32.38). The damage level does not differ between green and red runs.
+- These runs reached the voiceprint model unfiltered: `SherpaSpeaker.embedWhole` (§109 windows, §90, §111) has no frame selection, and
+  `SpeechSpan.voiced` keeps them (its ±3-frame hang around 10 ms speech frames covers a 14.5 ms gap). The same chopping is in the enrolment,
+  so every voice that passed through the channel shares it and CAM++ scores all voices toward the middle.
+- Offline reproduction with the app's model file (SHA-256 53cab20b…574b), sherpa-onnx 2.0.4, the CI clips, the app's profile/fused score/calibration
+  and the measured gap pattern (60 seeds each): owner's best mixed §109 window (owner + other voice at −9 dB) min 0.66 clean → **0.50** with the
+  API 30 gaps (median 0.63; accept 0.45) → 0.65 with the gaps removed (median 0.71); other-voice windows max 0.30 → 0.41 → 0.33; a stranger's
+  turn 0.14 → 0.25 → 0.08; مداحی windows max 0.21 → 0.34 → 0.21. CI measured the owner's best window at 0.47–0.59 in the green runs and below
+  0.45 in 51476800255 (§111 windows there 0.39/0.30/0.37): the gaps put the owner exactly on the accept bar, so whether one window crossed it
+  was chance. Owner-only audio is hardly touched (long speech 0.87 CI = 0.88 sim), which is why only the mixed scene flipped.
+- The cloud STT got the same gaps (`wavForStt`): every §109 text failure on API 30 since 2.32.24 («لوت فان سورس رو به هم بریز», «لوت هانس…»,
+  «لوکیشن…», «روز هم…», «لوفتانزا») is the OWNER's «لطفاً ساعت رو بهم بگو» misheard, not the other voice (correction to the §124 reading). An
+  offline recogniser (faster-whisper small, fa) on the same audio: clean «لطفاً سات رو بهن بگو، سات چنده», with the gaps «دوز فن ساد…»,
+  «لفن ساد…», «لوز هم ساد…», gaps removed «لطفاً سات رو به هم بگو سات چنده».
+Rule, one decision point: a run of exact zeros of `MIN_RUN` 48 … `MAX_RUN` 640 samples (3–40 ms at 16 kHz) is removed before every CAM++
+voiceprint (`SherpaSpeaker.embed`, `embedWhole`) and from the cloud STT audio (`AudioCapture.wavForStt`, log «transport gaps removed (§140)»).
+An acoustic microphone never gives ≥ 3 ms of exact zeros (noise floor ≥ 1 LSB); API 34's HAL inserts 16 ms zero runs the same way («pcm_readi was
+late delivering frames»). Longer digital silence (muted source, a noise gate between words) is kept — a real pause. Audio without such runs is
+returned as the same array: a normal phone capture is unchanged. No threshold, accept/reject bar, owner-lock, §109 decision, rule A,
+api30_gate, wake_fixture or §108 change; the Vosk fallback voiceprint (32-bit phones) is not touched. Also: the §109 trail logs every window
+(was the last 24; in 51476800255 the owner's windows 1500–3500 ms were cut from the log).
+Tests: `Policy23242Test` (gap table, same-array on clean audio, API 30 pattern, bytes, wiring, trail).
+CI result (run 51531892552 on e2d8d60, 2026-12-24): §140 was active on API 30 («transport gaps removed (§140): 5500ms → 4175ms»; the wake STT
+dump went from 63 zero runs to 0) and §109 owner_bg_lock1 still FAILED on API 30: the end was right (owner finished, kept 0–5500) but the
+owner's windows stayed on the bar (1500:0.48O, then 0.34/0.17/0.24/0.10/0.24/0.38/0.44 while the owner still spoke), the turn check scored
+0.31 (REJECTED ⇒ IGNORE), and the cloud STT wrote the OTHER voice («روزانه روزهای هفته آخر هفته»; second opinion «لوفت‌هانزا… برنامه‌ی سفر آخر
+هفته»). The offline model predicted owner windows ≥ 0.65 with the gaps removed, so the zero runs are NOT the (main) cause: CI's API 30
+mixture scores stay 0.1–0.25 below any offline reproduction with the measured damage, while owner-only audio matches (long speech 0.87 CI vs
+0.88 sim before §140; 0.78 in this run). What §140 did change in CI: مداحی windows 0.11–0.27 → 0.05–0.15 and music similar (better background
+separation, as predicted); API 34 §109 PASSed (best 0.63, 54 HAL inserts stripped); owner-only long speech 0.87 → 0.78 on API 30 (one run,
+profile re-enrolled through the same path). On a phone (no exact-zero runs) the code is a no-op by construction (same array). Open: what
+else the API 30 path does to a two-voice mixture — the CI artifacts have no copy of the owner_bg capture audio; next step is a debug-only
+dump of that capture (SttDump already exists for the wake turn) so the app's own input can be compared with the clip.
+
