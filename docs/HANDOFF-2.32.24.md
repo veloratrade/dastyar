@@ -285,3 +285,24 @@ deliver the APK at the end.
 - **No APK for 2.32.44**: the gate needs API 30 + 34 + 35 + release green on one commit; API 30 failed twice (different causes), the
   allowed rerun is used. Run 51549762376 (1dcaa7b, 2.32.43 vc133) is all-green with artifact `Velora-2.32.43-apk` (14-day retention) but
   has neither §141 (false wakes) nor §142 — owner decision whether to take it.
+
+## 19. 2.32.45 (vc135) — STT hears only the owner's part (§143)
+(Written in 2.32.46 from the commit messages and the CI record; 2.32.45 shipped without a docs commit.) Code `9cfd2db` + `83d4b14`:
+`OwnerTrack.sttSpan` cuts the STT input after the last OWNER window (energy end rule), hands-e2e end hold measured from the UP point.
+Gate run 51690176981 on `83d4b14`: API 30 ✅ 34 ✅ 35 ✅ + release ✅. Tested APK `Velora-2.32.45.apk` (ir.dastyar.agent 2.32.45 / 135,
+cert SHA-256 6d5936…2cb4, SHA-256 f6d2f92e8046d244cfaac13ff64389481330353deb034257a3c14ee4f8693e79, 61 676 152 bytes). Not phone-tested.
+
+## 20. 2.32.46 (vc136) — edit director (§144) + tutorial → learned workflow (§145)
+Owner 2026-12-25 13:16–13:20: users may know nothing about editing — Velora proposes the most professional edit, says it in one short
+sentence, asks only real decisions; and if it has seen a tutorial it learns the steps and does that edit itself. No per-app tools.
+- Code `e3e30bc`: `EditDirector` (pure) + tool `edit_plan`; `Tutorial` (pure) + `app_memory op=tutorial|step`; `AppKnowledge.Kind.WORKFLOW`
+  (≤ 720 chars), `AppKnowledgeHub.used/workflow`, `GeminiClient.mediaText` (YouTube fileData / inline video / text), `FileActions.recent`,
+  HANDS_RULE lines, CapabilityRegistry, read-only lists. Rules: policy-rules §144, §145 (and §143 back-filled).
+- Tests: `EditDirectorTest` (12), `TutorialTest` (8); ran locally on JVM before the push (pure classes) and in CI.
+- Gate run 51767519351 on `e3e30bc` (workflow_dispatch, one attempt): build + unit ✅ · screens ✅ · wake_fixture ✅ · API 30 ✅ · API 34 ✅ ·
+  API 35 ✅ · release ✅. Hands e2e 18/18 PASS on each API (informational).
+- APK `Velora-2.32.46.apk` (artifact of that run): ir.dastyar.agent 2.32.46 / 136, v2 signer cert SHA-256
+  6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (checked again outside CI), SHA-256
+  6dc2c43257040c64326d3f06d5b5a6c9ff20e97396b19283a9324012b4b26e9a, 61 713 016 bytes.
+- Not proven: no CapCut/InShot flow on a real phone (CI has no editor); no real tutorial extraction (network + model) run; speech in clips
+  is not detected (asked or told); recordings > 14 MB refused (no Files API upload); no share-into-Velora entry (paste the link in the chat).

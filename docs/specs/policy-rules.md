@@ -1327,3 +1327,76 @@ TV speech, similar words and music at the home screen (`ci/emulator/clips/wake_n
   coin flip on every API (API 34 1dcaa7b: «روزهای هفته», SKIPped there by owner rule 2.32.21 because of HAL inserts); only API 30 judges it.
 Tests: `Policy23242Test.ownerTrackWindowIsSoundNotCaptureTime` (gap-free input = old window byte for byte; API 30 pattern ⇒ 1.5 s of sound,
 no zero run, the old window held < 80 % sound; short input; wiring: score on the sound window, level on the capture window).
+
+## 143. The STT hears only the owner's part of the §109 kept range — `OwnerTrack.sttSpan` (`Policy23223.kt`)
+2.32.45 (vc135), code `9cfd2db` + `83d4b14` (this entry is written from those commit messages; it was not added to this file in 2.32.45).
+The cloud/local STT gets the kept range cut after the last OWNER window: end = min(window end, max(last OWNER end − 1000, energyEnd(0.35 ×
+owner level) + 300)), start untouched; a span < 1 s ⇒ the whole kept range; missing inputs ⇒ the window rule (last O end + 300 ms, never
+past the kept end). Voice check, owner lock, thresholds and `decide()` unchanged. Same release: hands-e2e drag-path-holds measures the end
+hold as displacement from the UP point (≤ 2 px = hold), so §135's 1 px end wiggle is not motion. Gate run 51690176981 on `83d4b14`: API 30,
+34, 35 + release green; tested APK Velora-2.32.45. Tests: `Policy23245Test`.
+
+## 144. The edit director: Velora proposes the edit, says it in one sentence, asks only real decisions — `EditDirector` (pure), tool `edit_plan`
+2.32.46 (vc136), code `e3e30bc`. Owner 2026-12-25 13:16: the user may know nothing about editing; Velora itself must offer the most
+professional suggestion, say «I'll do it this way» in one short sentence, and ask the user only where a choice could need correcting.
+Map before the change: the hands (§134), set_value timeline (§135), app knowledge (§136), find_beats (§137), wait (§138), share several
+files (§139) and the HANDS_RULE editing workflow existed; nothing chose a style or decided what to ask. Added (no per-app code):
+- `edit_plan(clips?, music?, request, platform?, talking?, answers?)`: clips = given ids or the newest videos/photos of the last 3 days (≤ 30,
+  `FileActions.recent`); each clip's duration, size, rotation, audio track (MediaMetadataRetriever; a photo = 3 s still); music = a file id,
+  decoded once with §137 (bpm, confidence, beats, strong beats) and its length.
+- Style: the user's words win («ریتمی/بیت/ضرب» BEAT, «سینمایی/آروم» CINEMATIC, «ولاگ/حرف می‌زنم» VLOG); talking=yes ⇒ VLOG; music with a
+  clear pulse (confidence ≥ 1.5) ⇒ BEAT at ≥ 85 BPM, CINEMATIC below; music without a pulse ⇒ CINEMATIC; no music ⇒ BEAT for ≥ 3 clips or
+  short clips, else CINEMATIC.
+- Length: the user's seconds («۳۰ ثانیه», «یه دقیقه»), else 15 / 20 / 45 s; never more than 90 % of the material (vlog: all of it) nor the music.
+- Cuts: BEAT = from the first beat, each piece 0.5–1.5 s ending on a beat, a strong beat preferred, the one nearest 1.0 s otherwise; a gap
+  in the beats steps 1.0 s; no beat data ⇒ 1.0 s grid and «snap to the editor's beat marks». CINEMATIC = 2.0–3.5 s on beats (2.5 s grid).
+  VLOG = whole clips up to 8 s, speech kept, music at 20 %. Pieces take a fresh part of the clips in turn (first 0.3 s skipped, never the
+  same part twice, a clip too short for a piece skipped).
+- Audio/look: BEAT and CINEMATIC mute the clips (unless the answer keeps speech); effects/filter are generic (flash/shake on ≤ 4 strong
+  beats + warm/vivid filter; cross-fade + film filter; light filter) — the model maps them to the app's own menus and its knowledge (§136/§145).
+- Aspect: platform words (Instagram/Reels/TikTok/Shorts/story 9:16, YouTube 16:9, square 1:1), else all-portrait 9:16, all-landscape 16:9.
+- Questions (only these, in this order, ONE per call, ≤ 2 per edit, each with its own default so «باشه/آره/اوکی/هرچی خودت» accepts it):
+  auto-picked clips > 8 («۸ تای آخر رو بذارم؟»); no music and not a vlog («آهنگ خاصی مدنظرته، یا خودم یه آهنگ … از کتابخونه‌ی خود ویرایشگر
+  بذارم؟»); style mutes, talking unknown and a clip ≥ 8 s has audio («صداشون رو قطع کنم که فقط آهنگ باشه؟»); no platform and mixed/unknown
+  orientation («عمودی نُه به شونزده بسازم؟»). Anything the user said is never asked (listed as «user fixed»). After 2 answers the rest take
+  their defaults.
+- Answer to the model: `SAY:` the one sentence «این کار رو می‌کنم: …» (numbers in words, one full stop) to say with `say` while starting;
+  or `ASK:` the plan + the one question for `ask_user`, then `edit_plan` again with `answers «key=reply»`; or `START:` (already announced).
+  Then the plan line (style, length, aspect, clips, clip audio, music, level), the cut times, the pieces (clip from+length), effects/filter
+  and the generic steps (import, ratio, mute, music, set_value timeline + Split per cut, trim, effects, Export, wait until saved).
+- Prompt (`Tools.HANDS_RULE`, task route only): for any video request call edit_plan first, never wait for detailed commands, ask nothing
+  the director decided. `edit_plan` is read-only (AgentRunner readOnly, Memory notActions); CapabilityRegistry entry with MEDIA_READ.
+Not proven: no real editor run on a phone (CapCut/InShot not on CI); whether a clip holds speech is not detected (asked or told); the
+model's mapping of generic effect names to an app's menus.
+Tests: `EditDirectorTest` (vague detection; user-fixed style/length/aspect; yes table; beat cuts at 90/120/128/150/174 BPM all on beats
+within 0.5–1.5 s; strong-beat preference; grid and gap fallback; piece assignment; vague + music ⇒ BEAT 15 s 9:16 muted, no question, one
+spoken sentence; no music ⇒ one question, «باشه» ⇒ library default, song name ⇒ find_file; question order and the cap of 2; speech
+keep/mute; style and length from the material; declarations and prompt).
+
+## 145. A tutorial becomes a learned workflow of the app, replayed with the same hands — `Tutorial` (pure), `app_memory op=tutorial|step`
+2.32.46 (vc136), code `e3e30bc`. Owner 2026-12-25 13:20: if Velora has seen a tutorial (a video/link the user shares, a screen recording, a
+web how-to) it learns the steps and then does that edit itself; a step it cannot match on screen ⇒ one short question. No per-app tool.
+Map before the change: no video/transcript tool existed in the app (GeminiClient only sent audio for STT); web reading = open_url +
+read_page (screen text); app knowledge (§136) stored ≤ 240-char recipes. Reused and extended:
+- Sources (`Tutorial.sourceOf`): YouTube link (watch/shorts/live/youtu.be) → Gemini `fileData.fileUri` (the model watches it); other
+  http(s) page → fetched (OkHttp) and `Tutorial.htmlText` (scripts/styles/tags removed, ≤ 20 000 chars); a file id (find_file/pick_file:
+  screen recording, downloaded tutorial video, screenshot) → `inlineData` up to 14 MB (`TOO_BIG` above — honest, asks for a link or a
+  shorter recording); `page` → the read_page text of the screen (password screens refused as before). A link pasted in Velora's chat
+  reaches the model as text.
+- Extraction: one `GeminiClient.mediaText` call (quick/lite chain, 150 s cap) with `Tutorial.prompt`: JSON steps {do: tap|long_press|swipe|
+  drag|pinch|set_value|type|choose|wait|other, target = the control's label as written in the app, value}, ≤ 20, UI only. `Tutorial.parse`
+  is lenient (code fences, prose, unknown act ⇒ other) and `clean` drops any part with an e-mail/handle, a link or a digit run ≥ 5.
+- Storage: the app is the one the tutorial names (or the user said), resolved to an INSTALLED package (`APP_NOT_INSTALLED` ⇒ steps shown,
+  nothing stored); ONE `AppKnowledge.Kind.WORKFLOW` entry «goal» → «1) tap «New project» | 2) … | n) …» (≤ 720 chars, cut at a whole step;
+  weight 1.3; source «tutorial»), through the same §136 privacy check, caps, version marking and JSON file. It appears in the app's
+  knowledge block like any entry.
+- Replay: `app_memory op=step key=<goal> n=k` matches step k's target against the current screen's labels (exact → prefix → contains →
+  ≥ 60 % word overlap) and answers «[index] label — do it with the hands, then n=k+1», or `NOT_ON_SCREEN` ⇒ one scroll/screenshot, then
+  ONE `ask_user` «تو آموزش این‌جا «X» رو می‌زد، ولی رو صفحه پیداش نمی‌کنم؛ کجاست، یا ازش بگذرم؟» (the answer's way is saved with op=wrong +
+  fix; «skip» ⇒ next step), or `DONE` (finish only with on-screen evidence). A replayed workflow gets the task's ✓/✗ (`AppKnowledgeHub.used`)
+  and is dropped after 2 failed tasks like any wrong knowledge (§136).
+Not proven: a real YouTube/web/screen-recording extraction on a phone (needs the network and the model; not on CI), a tutorial in a
+different app language than the installed app's UI, recordings larger than 14 MB (Files API upload not built), sharing a link INTO Velora
+from another app (no share target; paste it in the chat).
+Tests: `TutorialTest` (source kinds; HTML text; prompt; lenient parse + privacy clean + 20-step cap; stored round trip ≤ 720 and cut at a
+whole step; WORKFLOW stored/JSON/block/dropped after 2 failures, recipe still cut at 240; on-screen match table; replay text and the question).

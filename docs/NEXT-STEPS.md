@@ -1,3 +1,13 @@
+**Latest: 2.32.46 (vc136) on `feat/execution-core` — §144 edit director + §145 tutorial → learned workflow** (`docs/HANDOFF-2.32.24.md` §20,
+`docs/specs/policy-rules.md` §143–§145). Gate run 51767519351 (e3e30bc): API 30 ✅ 34 ✅ 35 ✅ + release ✅ ⇒ tested APK Velora-2.32.46
+(sha256 6dc2c432…6e9a). 2.32.45 (§143, run 51690176981, all green) is in HANDOFF §19. Next rule number §146.
+Next (phone):
+1. «یه ویدیوی خوب بساز» with 5–10 fresh clips and a song file: one plan sentence, ≤ 1 question, then CapCut/InShot driven to Export; check
+   the cut times against the beats and that nothing it decided itself was asked.
+2. Paste a YouTube CapCut tutorial link in the chat + «یاد بگیر»: steps stored (`app_memory op=show`), then «همونو انجام بده» replays it;
+   note every NOT_ON_SCREEN question.
+3. Open items: share-target into Velora for links/videos; Files API upload for recordings > 14 MB; speech detection in clips.
+
 **Latest: 2.32.44 (vc134) on `feat/execution-core` — §141 false wakes, §142 owner-track window on 1.5 s of sound, §135 timeline end hold**
 (`docs/HANDOFF-2.32.24.md` §18, `docs/specs/policy-rules.md` §140 correction, §141, §142, §135 addition; evidence `docs/specs/evidence/sim142/`,
 `wake141/`). Gate run 51566923607 (22b23b4): build ✅ screens ✅ wake_fixture ✅ API 34 ✅ API 35 ✅, API 30 ❌ twice — attempt 1 §91 echo +
