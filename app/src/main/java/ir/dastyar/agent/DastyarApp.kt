@@ -23,6 +23,8 @@ class DastyarApp : Application() {
         try { ModelQuota.resetOnUpgrade(prefs.memKV(), BuildConfig.VERSION_CODE) } catch (_: Throwable) {}
         // ۲.۲۸: کارهای زمان‌بندی‌شده: بعد از مرگ فرایند / force-stop / به‌روزرسانی، اجرای یتیم بسته و آلارم‌ها دوباره ثبت می‌شوند
         try { ir.dastyar.agent.schedule.run.ScheduleBootstrap.onAppStart(this) } catch (_: Throwable) {}
+        // 2.32.47 §146 e: mute survives a restart only when the owner chose so
+        try { MicMuteControl.onAppStart(this) } catch (_: Throwable) {}
     }
 
     private fun device() = "${android.os.Build.MANUFACTURER} ${android.os.Build.MODEL}, Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})"

@@ -124,14 +124,21 @@ class WakeWordService : Service() {
         }
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, WakeWordService::class.java).setAction(ACTION_STOP), PendingIntent.FLAG_IMMUTABLE)
+        val muted = prefs.micMuted
         return NotificationCompat.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_notif_velora)
-            .setContentTitle("ولورا آماده است")
-            .setContentText(text)
+            .setContentTitle(if (muted) MicMute.NOTIF_TITLE else "ولورا آماده است")
+            .setContentText(if (muted) MicMute.NOTIF_TEXT else text)
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .setOngoing(true).setSilent(true)
             .setContentIntent(open)
-            .addAction(0, "صحبت با ولورا", PendingIntent.getActivity(this, 2, VoiceLaunchActivity.talkIntent(this), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+            .apply {
+                if (muted) addAction(0, MicMute.ACTION_ON, MicMuteControl.pending(this@WakeWordService, false))
+                else {
+                    addAction(0, "صحبت با ولورا", PendingIntent.getActivity(this@WakeWordService, 2, VoiceLaunchActivity.talkIntent(this@WakeWordService), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
+                    addAction(0, MicMute.ACTION_OFF, MicMuteControl.pending(this@WakeWordService, true))
+                }
+            }
             .addAction(0, "خاموش کردن", stop)
             .build()
     }
@@ -184,8 +191,19 @@ class WakeWordService : Service() {
 
     private fun screenOn() = getSystemService(PowerManager::class.java).isInteractive
 
+    /** 2.32.47 §146 e: the muted notification is already shown (the 5 s watchdog does not redraw it) */
+    private var mutedShown = false
+
     private fun resumeListening() {
         hitInProgress = false
+        // 2.32.47 §146 e: mute mode — the mic stays released, the notification says so
+        if (!MicMute.micAllowed(prefs.micMuted)) {
+            if (listening || lastArm != null) { lastArm = null; AudioDiag.log("wake", "not listening: microphone muted by the owner (§146)") }
+            if (listening) pauseListening()
+            if (!mutedShown) { mutedShown = true; notifyText(MicMute.NOTIF_TEXT) }
+            return
+        }
+        mutedShown = false
         val r = rec ?: return
         // ۲.۲۷.۱: صفحه‌ی ثبت صدا باز است (EnrollGuard): جمله‌های ثبت با اسم بیدارباش‌اند و نباید گفت‌وگو شروع کنند
         if (EnrollGuard.active()) { if (lastArm != null) { lastArm = null; AudioDiag.log("wake", "not listening: voice enrollment in progress") }; return }
@@ -795,6 +813,9 @@ class WakeWordService : Service() {
         fun resume(ctx: Context) { running?.let { s -> s.main.postDelayed({ s.resumeListening() }, 600) } }
 
         fun pause() { running?.let { s -> s.main.post { s.pauseListening() } } }
+
+        /** 2.32.47 §146 e: mute changed — stop or resume listening and redraw the notification */
+        fun muteChanged() { running?.let { s -> s.main.post { s.mutedShown = false; if (s.prefs.micMuted) s.resumeListening() else { s.notifyText("بگویید «${s.prefs.wakePhrase}»"); s.resumeListening() } } } }
 
         fun restart(ctx: Context) {
             val s = running

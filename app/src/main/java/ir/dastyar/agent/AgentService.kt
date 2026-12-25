@@ -393,6 +393,13 @@ class AgentService : AccessibilityService() {
                           wakeFullPcm: ByteArray? = null, wakeVariant: Boolean = false, wakeVoskNbest: List<String> = emptyList()): Boolean {
         if (sessionActive) return true
         if (EnrollGuard.active()) { speaker.log("session: refused (voice enrollment screen is open)"); MediaFocus.release(this); return false }
+        // 2.32.47 §146 e: mute mode — no voice conversation opens the mic (typing still works)
+        if (!MicMute.micAllowed(prefs.micMuted)) {
+            speaker.log("session: refused (microphone muted by the owner, §146)")
+            if (!fromWake && showOverlay()) runOnMain { overlay.showError(MicMute.REFUSED) }
+            MediaFocus.release(this)
+            return false
+        }
         // ۲.۲۷.۱: لاگ ۲.۲۷.۰: درخواستِ صف‌شده‌ی ۱۷:۰۷:۵۲ (گفت‌وگوی قبلی) ساعت ۱۷:۰۹:۵۶ وسط گفت‌وگوی تازه‌ی «آهنگ بذار» اجرا شد
         // و سؤال بله/نه روی آهنگ پرسید. صف مال همان گفت‌وگویی است که در آن گفته شد؛ گفت‌وگوی تازه با صف خالی شروع می‌شود.
         QueuePolicy.onSessionStart(turnQueue).takeIf { it > 0 }?.let { speaker.log("queue: dropped $it request(s) left from the previous conversation") }
@@ -660,6 +667,16 @@ class AgentService : AccessibilityService() {
                     // ۲.۳۲.۱۶ §83 (BackgroundAudio): صدای پیوسته‌ی پس‌زمینه (آهنگ/تلویزیون) — نه رونویسی، نه سنجش صدا، نه حلقه‌ی «دوباره بگو»
                     if (heard.background && pre == null && queuedText == null) {
                         backgroundTimes++
+                        // 2.32.47 §146 d: the voice check says the background is other people talking ⇒ no «صدای پس‌زمینه زیاده» line
+                        val bq = BystanderQuiet.background(BystanderQuiet.othersTalking(heard.backgroundWhy), backgroundTimes)
+                        if (bq == BystanderQuiet.Bg.LISTEN_SILENT) {
+                            AudioDiag.log("turn", "background = other voices (${heard.backgroundWhy.take(80)}) → no line, listening once more (§146)")
+                            greetListen = true; turns++; lastActive = System.currentTimeMillis(); continue
+                        }
+                        if (bq == BystanderQuiet.Bg.CLOSE_SILENT) {
+                            AudioDiag.log("turn", "background = other voices again → closing quietly (§146)")
+                            quietEnd = true; break
+                        }
                         if (BackgroundLine.decide(backgroundTimes) == BackgroundLine.D.SAY_AND_LISTEN) {
                             speaker.log("capture: background audio kept the mic open (${heard.pcm.size / 32}ms, voiced=${heard.voicedMs}ms; voice ${heard.backgroundWhy.ifBlank { "—" }}) → «${BackgroundLine.SHOWN}» and listening again (§83/§90)")
                             sayFallback(BackgroundLine.SHOWN, BackgroundLine.SPOKEN, TurnFallback.Drop.NOISE)
@@ -988,7 +1005,15 @@ class AgentService : AccessibilityService() {
                     // ۲.۲۷ (#10 #12): صدای کس دیگری یا پخش دوباره‌ی یک ضبط → جوابی داده نمی‌شود
                     if (!wakeBare && !nameOnlyMid && secDropped(rawText.isNotBlank() || sttError != null, rawText)) {
                         // ۲.۳۲.۷: قفل نامطمئن ⇒ فقط یک بار «صدات رو نشناختم…» و گوش دادن (هیچ اجرا/جوابی)
-                        if (lastGate?.repeat == true) { sayRepeat(blank = rawText.isBlank() && sttError == null); turns++; continue }
+                        if (lastGate?.repeat == true) {
+                            // 2.32.47 §146 d (owner 2026-12-25 22:36): «صدات رو نشناختم» only to a turn addressed to Velora (the wake turn, the opening
+                            // command of a conversation the name or a button opened, or words starting with the name) and at most once per 90 s; bystanders talking get silence
+                            val addressed = BystanderQuiet.addressed(wakeTurn, sessionSpeaker == null && turns <= 1, rawText, prefs.wakePhrase)
+                            val nowR = System.currentTimeMillis()
+                            if (BystanderQuiet.mayRepeat(addressed, nowR, repeatLineAt)) { repeatLineAt = nowR; sayRepeat(blank = rawText.isBlank() && sttError == null); turns++; continue }
+                            repeatAsked = false
+                            AudioDiag.log("owner-lock", "repeat line suppressed (§146): addressed=$addressed last=${if (repeatLineAt > 0) "${(nowR - repeatLineAt) / 1000}s ago" else "never"} → silent (${lastGate?.reason})")
+                        }
                         // ۲.۳۲: با قفل، نوبت نادیده هیچ صدایی ندارد: گفت‌وگوی تازه بی صدای پایان بسته می‌شود؛ وسط گفت‌وگو فقط ادامه
                         if (security.lockOn()) {
                             if (!wakeTurn && sessionSpeaker == null &&
@@ -1241,6 +1266,15 @@ class AgentService : AccessibilityService() {
                         val (shown, spoken) = guestCommandReply(gcmd, lastGate)
                         onReply(shown, spoken)
                         awaitSpeechEnd(); turns++; lastActive = System.currentTimeMillis(); continue
+                    }
+                    // 2.32.47 §146 e: «میکروفون رو خاموش کن» — local, owner-gated like every turn; the mic is released and no voice turns it back on
+                    if (queuedText == null && lastGate?.guest != true && MicMute.isMuteCommand(text)) {
+                        AudioDiag.log("mic", "mute by voice (§146) by ${lastGate?.who ?: "lock off"}")
+                        addUser(text)
+                        onReply(MicMute.SHOWN_OFF, MicMute.SPOKEN_OFF)
+                        awaitSpeechEnd()
+                        MicMuteControl.set(this@AgentService, true, "voice")
+                        quietEnd = true; break
                     }
                     if (queuedText == null) security.accept(secAwait(), guestTurn = lastGate?.guest == true, ownerAccepted = lastGate?.who == OwnerGate.Who.OWNER)
                     if (security.takeReenrollSuggestion() && System.currentTimeMillis() - reenrollSaidAt > 6 * 3600_000L) { reenrollSaidAt = System.currentTimeMillis(); try { notifyReenroll() } catch (_: Throwable) {} }
@@ -1606,6 +1640,8 @@ class AgentService : AccessibilityService() {
             if (prefs.speakReplies) speaker.speak(GuestCommand.SAY_EXPIRED)
         }
     }
+    /** 2.32.47 §146 d: last «صدات رو درست نشناختم…» (any conversation) — at most one per [BystanderQuiet.REPEAT_GAP_MS] */
+    @Volatile private var repeatLineAt = 0L
     /** ۲.۲۷: آخرین باری که «صدات رو نشناختم» گفته شد */
     @Volatile private var spkRejectSaidAt = 0L
     @Volatile private var reenrollSaidAt = 0L
@@ -2565,6 +2601,9 @@ class AgentService : AccessibilityService() {
         listeners.toList().forEach { it.onVoiceState("idle", "") }
         resumeWakeWhenFree()
     }
+
+    /** 2.32.47 §146 e: mute from the notification/tile/settings closes an open voice conversation (its capture releases the mic) */
+    fun endSessionForMute() = runOnMain { if (sessionActive) { AudioDiag.log("mic", "mute → open voice conversation closed (§146)"); endVoiceSession(userStopped = false) } }
 
     /** پایان گفت‌وگو (✕، «پایان گفت‌وگو» در اعلان یا بستن حالت صوتی). */
     fun endVoiceSession(userStopped: Boolean = false) {

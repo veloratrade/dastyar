@@ -186,6 +186,16 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("call_aware_mic", true)
         set(v) = sp.edit().putBoolean("call_aware_mic", v).apply()
 
+    /** 2.32.47 §146 e: microphone mute mode — Velora does not listen at all (no wake listening, no voice conversation) */
+    var micMuted: Boolean
+        get() = sp.getBoolean("mic_muted", false)
+        set(v) = sp.edit().putBoolean("mic_muted", v).apply()
+
+    /** 2.32.47 §146 e: the owner chose «keep the microphone off after a restart» */
+    var micMuteKeep: Boolean
+        get() = sp.getBoolean("mic_mute_keep", false)
+        set(v) = sp.edit().putBoolean("mic_mute_keep", v).apply()
+
     /** ۲.۲۸.۱: نام‌های مستعار یادگرفته‌ی مخاطب («مامانم» ⇒ LOOKUP_KEY)؛ JSON ([ContactAliases]) */
     var contactAliases: String
         get() = sp.getString("contact_aliases", "[]") ?: "[]"

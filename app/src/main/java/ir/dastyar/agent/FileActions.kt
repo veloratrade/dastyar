@@ -239,6 +239,14 @@ class FileActions(private val service: AgentService) {
                 return try { service.startActivity(direct); "فایل «${f.name}» با اشتراک‌گذاری مستقیم به اپ ${service.apps.label(targetPkg)} داده شد." to targetPkg }
                 catch (e: Exception) { "خطا: اپ مقصد فایل را نپذیرفت (${e.message})." to null }
             }
+            // 2.32.47 §146 a: an app that takes no SEND of this type may still open it to edit/view (general Android intents, no per-app code)
+            for (act in EditOpen.actions(f.mime)) {
+                val open = Intent(act).setDataAndType(uri, f.mime).setPackage(targetPkg)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (open.resolveActivity(service.packageManager) == null) continue
+                try { service.grantUriPermission(targetPkg, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION) } catch (_: Exception) {}
+                try { service.startActivity(open); return "فایل «${f.name}» با ${act.substringAfterLast('.')} در اپ ${service.apps.label(targetPkg)} باز شد." to targetPkg } catch (_: Exception) {}
+            }
         }
         val chooser = Intent.createChooser(send, "فرستادن «${f.name}» با…").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
         return try {
@@ -246,6 +254,12 @@ class FileActions(private val service: AgentService) {
             (if (targetPkg != null) "اپ مقصد اشتراک مستقیم این نوع فایل را قبول نکرد؛ " else "") + "انتخابگر اشتراک باز شد؛ اپ مقصد را در فهرست تپ کن." to null
         } catch (e: Exception) { "خطا: انتخابگر اشتراک باز نشد (${e.message})." to null }
     }
+}
+
+/** 2.32.47 §146 a (pure, test Policy23247Test): the general intents that open a media file in a named app when SEND is not taken */
+object EditOpen {
+    fun actions(mime: String): List<String> =
+        if (mime.startsWith("video/") || mime.startsWith("image/") || mime.startsWith("audio/")) listOf(Intent.ACTION_EDIT, Intent.ACTION_VIEW) else emptyList()
 }
 
 /** 2.32.41 §139 (pure, test HandsTest): the ids of a multi-file share and the one MIME type that covers them. */

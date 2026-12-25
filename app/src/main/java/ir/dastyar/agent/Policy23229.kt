@@ -18,7 +18,8 @@ package ir.dastyar.agent
  * Negation («دانلودش نکن»، «فعلاً پخشش نکن»، «ارسال نکن») removes a goal; combined goals («دانلود کن و پخشش کن») add up.
  */
 object GoalGate {
-    enum class Goal { DOWNLOAD, PLAY, SEND, SAVE, OPEN_ONLY }
+    /** 2.32.47 §146: EDIT = a video edit order; done only with a saved video that is not the source again ([EditCheck.output]) */
+    enum class Goal { DOWNLOAD, PLAY, SEND, SAVE, OPEN_ONLY, EDIT }
 
     data class Goals(val wanted: Set<Goal>, val negated: Set<Goal>) {
         /** Goals a successful finish must have evidence for. OPEN_ONLY requires nothing beyond the opening. */
@@ -28,7 +29,7 @@ object GoalGate {
     val NONE = Goals(emptySet(), emptySet())
 
     /** Action goals (everything but OPEN_ONLY). */
-    private val ACTION = setOf(Goal.DOWNLOAD, Goal.PLAY, Goal.SEND, Goal.SAVE)
+    private val ACTION = setOf(Goal.DOWNLOAD, Goal.PLAY, Goal.SEND, Goal.SAVE, Goal.EDIT)
 
     // ───── reading the request (normalized text: TurnIntent.norm — no ZWNJ, آ ⇒ ا, punctuation ⇒ space)
     /** «و» joins two orders in one sentence («دانلودش کن و پخشش نکن»): each side keeps its own negation. */
@@ -94,6 +95,8 @@ object GoalGate {
         // A goal both asked for and refused in one request: the refusal wins (never do what the user said not to).
         wanted.removeAll(neg)
         // OPEN_ONLY only when nothing else is asked for (a contradiction keeps the action goals, which are then checked).
+        // 2.32.47 §146: a video edit order — «ذخیره» inside it is the edit's own last step, the edit itself is what is checked
+        if (EditCheck.isEditRequest(text) && Goal.EDIT !in neg) { wanted.add(Goal.EDIT); wanted.remove(Goal.SAVE); wanted.remove(Goal.SEND) }
         if (openOnly && wanted.none { it in ACTION }) wanted.add(Goal.OPEN_ONLY)
         return Goals(wanted, neg)
     }
@@ -123,6 +126,8 @@ object GoalGate {
 
     /** 2.32.35 §122: download_file / await_download answer «[تأییدشده]» only for a checked file (DownloadPolicy.verify) */
     private val downloadTools = setOf("download_file", "await_download")
+    /** 2.32.47 §146: the app's own look at the saved video (AgentRunner records it before a finish is judged) */
+    const val EDIT_TOOL = "edit_output"
 
     /** A future task was registered (schedule_task «[تأییدشده]»): the goal words describe that task, which is not run now. */
     private fun scheduled(ev: Evidence) = ev.tools.any { (t, r) -> t == "schedule_task" && r.startsWith(FinishGate.VERIFIED) }
@@ -134,6 +139,7 @@ object GoalGate {
         Goal.SAVE -> ev.tools.any { (t, r) -> (t in saveTools && ok(r)) || (t == "global_action" && r.startsWith(FinishGate.VERIFIED) && r.contains("اسکرین")) ||
             (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
         Goal.OPEN_ONLY -> true
+        Goal.EDIT -> ev.tools.any { (t, r) -> t == EDIT_TOOL && r.startsWith(FinishGate.VERIFIED) }
     }
 
     fun unmet(goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Goal> =
@@ -159,7 +165,7 @@ object GoalGate {
     fun holdsQuickReply(goals: Goals, ev: Evidence): Boolean = unmet(goals, ev).isNotEmpty()
 
     // ───── texts
-    private fun fa(g: Goal) = when (g) { Goal.DOWNLOAD -> "دانلود"; Goal.PLAY -> "پخش"; Goal.SEND -> "ارسال"; Goal.SAVE -> "ذخیره"; Goal.OPEN_ONLY -> "باز کردن" }
+    private fun fa(g: Goal) = when (g) { Goal.DOWNLOAD -> "دانلود"; Goal.PLAY -> "پخش"; Goal.SEND -> "ارسال"; Goal.SAVE -> "ذخیره"; Goal.OPEN_ONLY -> "باز کردن"; Goal.EDIT -> "ویرایش ویدیو" }
 
     /** What the model is told when its finish is held (first time). */
     fun feedback(goals: Goals, unmet: List<Goal>): String {
@@ -169,6 +175,7 @@ object GoalGate {
         if (Goal.PLAY in unmet) sb.append("برای پخش: فایل دانلودشده یا پیداشده را با play_file و شناسه‌اش (مثل f7) پخش کن؛ آهنگ بی فایل را با play_media و اسم دقیقش. فقط نتیجه‌ی [تأییدشده] پخش حساب می‌شود. ")
         if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
         if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
+        if (Goal.EDIT in unmet) sb.append("برای ویرایش ویدیو: ویدیوی ذخیره‌شده‌ی تازه‌ای که با ویدیوی اصلی فرق کند دیده نشد (همان ویدیو دوباره ذخیره شده یا خروجی نیامده). برنامه‌ی edit_plan را واقعاً انجام بده (برش‌ها با set_value + Split، آهنگ، فیلتر)، بعد Export و wait تا ذخیره. اگر نمی‌شود، finish با success=false و صادقانه بگو. ")
         if (goals.negated.isNotEmpty()) sb.append("کاربر این‌ها را نخواسته، انجامشان نده: ${goals.negated.joinToString("، ") { fa(it) }}. ")
         sb.append("اگر ممکن نیست، finish با success=false و صادقانه بگو چه انجام نشد.")
         return sb.toString()
@@ -186,6 +193,10 @@ object GoalGate {
             else -> null
         }
         val tail = if (Goal.DOWNLOAD in unmet) "؛ فایل تازه‌ای توی گوشی ندیدم." else "."
+        if (Goal.EDIT in unmet) {
+            val r = ev.tools.lastOrNull { it.first == EDIT_TOOL }?.second.orEmpty()
+            return if (r.startsWith(EditCheck.Out.SAME_AS_SOURCE.name)) EditCheck.NOT_EDITED_HONEST else EditCheck.NO_OUTPUT_HONEST
+        }
         return (lead?.let { "$it ولی " } ?: "") + unmet.joinToString(" و ") { fa(it) } + " انجام نشد" + tail
     }
 
@@ -200,6 +211,7 @@ object GoalGate {
                 Goal.SEND -> "ارسال"
                 Goal.SAVE -> "ذخیره"
                 Goal.OPEN_ONLY -> "باز کردن"
+                Goal.EDIT -> "ویرایش ویدیو (ویدیوی تازه‌ی ذخیره‌شده که همان ویدیوی اصلی نباشد؛ برنامه خودش می‌سنجد)"
             }
         })
         if (goals.negated.isNotEmpty()) parts.add("کاربر این‌ها را نخواسته، انجامشان نده: " + goals.negated.joinToString("، ") { fa(it) })

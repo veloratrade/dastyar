@@ -149,6 +149,8 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "voice.speak" -> prefs.speakReplies = b
             "voice.wake" -> toggleWake(b)
             "voice.off" -> prefs.wakeScreenOff = b
+            "voice.mute" -> { MicMuteControl.set(this, b, "settings"); refresh() }
+            "voice.mutekeep" -> { prefs.micMuteKeep = b; AudioDiag.log("settings", "micMuteKeep=$b") }
             "voice.verify" -> prefs.wakeVerify = b
             "voice.sound" -> { prefs.wakeVibrate = b; prefs.wakeSound = if (b) (if (prefs.wakeSound == "none") Earcon.SIGNATURE else prefs.wakeSound) else "none"; if (b) Sounds.wake(this, prefs.wakeSound) }
             "voice.duplex" -> { prefs.fullDuplex = b; AudioDiag.log("settings", "fullDuplex=$b") }
@@ -487,7 +489,7 @@ object SettingsEnvReader {
         return SettingsEnv(
             hasKey = p.apiKey.isNotBlank(), model = p.model, quickModel = p.quickModel, thinking = p.thinking,
             proxy = if (p.baseUrl == Prefs.DEFAULT_BASE_URL) "" else p.baseUrl,
-            turnLog = p.logTurnText,
+            turnLog = p.logTurnText, micMuted = p.micMuted, micMuteKeep = p.micMuteKeep,
             backgroundTasks = p.backgroundTasks, screenshot = p.sendScreenshot, narrate = p.narrateWork, maxSteps = p.maxSteps, natural = p.naturalTalk,
             orbId = p.orbStyle, speak = p.speakReplies, femaleVoice = Prefs.isFemale(p.ttsVoice), diacritics = p.diacritics,
             wakeOn = p.wakeEnabled, wakePhrase = p.wakePhrase, wakeScreenOff = p.wakeScreenOff, wakeSens = p.wakeSensitivity, wakeVerify = p.wakeVerify,

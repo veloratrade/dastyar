@@ -37,13 +37,16 @@ object SettingsCatalog {
             i("voice.wake", "گوش دادن به کلمه‌ی بیدارباش", "صدا زدن ولورا بی‌لمس، آفلاین"),
             i("voice.phrase", "کلمه‌ی بیدارباش", "اسمی که با آن صدا می‌زنید"),
             i("voice.off", "صفحه خاموش هم گوش بده", "مصرف باتری بیشتر"),
+            i("voice.mute", "میکروفون خاموش", "ولورا اصلاً گوش نمی‌دهد؛ روشن کردن از همین‌جا، اعلان یا کاشی"),
+            i("voice.mutekeep", "بعد از راه‌اندازی هم خاموش بماند", "وگرنه با باز شدن دوباره‌ی اپ روشن می‌شود"),
             i("voice.sens", "حساسیت", "کمتر یا بیشتر بیدار شدن"),
             i("voice.verify", "تأیید دوم کلمه (آنلاین)", "کمتر بیدار شدن بی‌جا"),
             i("voice.sound", "صدای بیدار شدن و لرزش", "بازخورد لحظه‌ی بیدار شدن"),
             i("voice.duplex", "گفت‌وگوی هم‌زمان", "وسط حرف ولورا هم می‌شنود"),
             i("voice.barge", "قطع حرف ولورا", "همیشه، فقط با هدفون یا خاموش"),
         ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.duplex", "voice.barge")),
-            Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")))),
+            Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")),
+            Group("میکروفون", listOf("voice.mute", "voice.mutekeep")))),
         Section("look", "look", "ظاهر و شخصی‌سازی", "پس‌زمینه‌ی گفتگو، رنگ اصلی، شیشه‌ی حباب‌ها", listOf(
             i("look.bg", "پس‌زمینه‌ی گفتگو", "طرح پیش‌فرض، شش رنگ تیره یا عکس خودتان"),
             i("look.photo", "محو و تیرگی عکس", "فقط وقتی عکس خودتان انتخاب شده"),
@@ -134,6 +137,8 @@ data class SettingsEnv(
     val versionName: String, val versionCode: Int, val crash: Boolean,
     /** ۲.۳۲.۱۴ §58 */
     val turnLog: Boolean = false,
+    /** 2.32.47 §146 e */
+    val micMuted: Boolean = false, val micMuteKeep: Boolean = false,
 ) {
     companion object {
         /** داده‌ی نمونه‌ی پیش‌نمایش تأییدشده (settings_preview.py → CTRL) برای رندر CI و مقایسه‌ی پیکسلی */
@@ -178,6 +183,8 @@ object SettingsState {
         "voice.wake" -> if (!e.micNotif) Ctrl.Need else Ctrl.Sw(e.wakeOn)
         "voice.phrase" -> Ctrl.Value(e.wakePhrase.ifBlank { "ولورا" }, dim = !e.wakeOn)
         "voice.off" -> Ctrl.Sw(e.wakeScreenOff, dim = !e.wakeOn)
+        "voice.mute" -> Ctrl.Sw(e.micMuted)
+        "voice.mutekeep" -> Ctrl.Sw(e.micMuteKeep, dim = !e.micMuted)
         "voice.sens" -> Ctrl.Slider(e.wakeSens, sensLabel(e.wakeSens), dim = !e.wakeOn)
         "voice.verify" -> Ctrl.Sw(e.wakeVerify, dim = !e.wakeOn)
         "voice.sound" -> Ctrl.Sw(e.wakeFeedback, dim = !e.wakeOn)

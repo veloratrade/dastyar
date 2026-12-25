@@ -263,6 +263,25 @@
             android:name=".LocalPlayerReceiver"
             android:exported="false" />
 
+        <!-- 2.32.47 §146 e: microphone mute mode (notification buttons + quick-settings tile) -->
+        <receiver
+            android:name=".MicMuteReceiver"
+            android:exported="false" />
+
+        <service
+            android:name=".MicTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_mic"
+            android:label="میکروفون ولورا"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.service.quicksettings.TOGGLEABLE_TILE"
+                android:value="true" />
+        </service>
+
         <!-- 2.28: کارهای زمان‌بندی‌شده -->
         <activity
             android:name=".schedule.ui.ScheduledTasksActivity"

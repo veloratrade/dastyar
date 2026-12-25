@@ -1379,6 +1379,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (claimed && GoalGate.Goal.DOWNLOAD in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.DOWNLOAD, ev)) ev = goalBrowserLook(ev)
         if (claimed && GoalGate.Goal.PLAY in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.PLAY, ev))
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
+        if (claimed && GoalGate.Goal.EDIT in taskGoals.required) ev = goalEditLook(ev)
         val d = GoalGate.decide(taskGoals, ev, claimed, goalRejects)
         if (d.verdict != FinishGate.Verdict.ACCEPT) AudioDiag.log("turn", "goal gate (§118): required=${taskGoals.required.joinToString("+") { it.name }} unmet=${d.unmet.joinToString("+") { it.name }} → ${d.verdict}")
         if (d.verdict == FinishGate.Verdict.DOWNGRADE) Reporter.problem("goalgate", "unmet ${d.unmet.joinToString("+") { it.name }}")
@@ -1395,6 +1396,19 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
             ?: return ev
         AudioDiag.log("turn", "goal gate (§127): app looked for this task's browser download → ${r.take(90)}")
         noteTaskTool("await_download", r)
+        return ev.copy(tools = taskTools.toList())
+    }
+
+    /**
+     * 2.32.47 §146 c: before a video-edit success is judged, the app itself looks at the newest video saved since the task began and
+     * compares it with the edit's source clips (length, size, sha256). «[تأییدشده]» only for a new video that is not the source again.
+     */
+    private suspend fun goalEditLook(ev: GoalGate.Evidence): GoalGate.Evidence {
+        val r = try { service.actions.editOutputProbe(taskStartedAt) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            ?: "${EditCheck.Out.UNKNOWN.name}: output check failed"
+        AudioDiag.log("turn", "goal gate (§146): app looked at the saved video → ${r.take(120)}")
+        if (!r.startsWith(FinishGate.VERIFIED)) Reporter.problem("edit", "output ${r.substringBefore(':').take(20)}")
+        noteTaskTool(GoalGate.EDIT_TOOL, r)
         return ev.copy(tools = taskTools.toList())
     }
 

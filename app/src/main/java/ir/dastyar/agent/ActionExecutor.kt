@@ -68,7 +68,82 @@ class ActionExecutor(private val service: AgentService) {
     @Volatile var taskStartedMs = 0L
         private set
 
-    fun newTask(id: Long, request: String = "") { taskStartedMs = System.currentTimeMillis(); scope.newTask(id); files.taskId = id; transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
+    // ───── 2.32.47 §146: the video edit of this task (plan → what the hands did → the saved file)
+    @Volatile private var edit: EditCheck.Progress? = null
+    @Volatile private var editSources: List<FileActions.Found> = emptyList()
+    @Volatile private var editAt = 0L
+    /** a plan older than this belongs to an earlier edit (a continued task keeps a fresh one) */
+    private val EDIT_KEEP_MS = 20 * 60_000L
+
+    /** 2.32.47 §146 b: count the editor control the hands just used (Split, Audio/Music, Filter/Effect, Delete) */
+    private fun noteEditTap(label: String) {
+        val p = edit ?: return
+        edit = when {
+            EditCheck.isSplit(label) -> p.copy(splits = p.splits + 1)
+            EditCheck.isMusic(label) -> p.copy(musicTaps = p.musicTaps + 1)
+            EditCheck.isLook(label) -> p.copy(lookTaps = p.lookTaps + 1)
+            EditCheck.isDelete(label) -> p.copy(deletes = p.deletes + 1)
+            else -> p
+        }
+    }
+
+    /** 2.32.47 §146 b: an Export/Save tap while the planned edit is not on the project ⇒ not pressed (null = go ahead) */
+    private fun exportBlocked(label: String, state: ScreenState): String? {
+        val p = edit ?: return null
+        if (!EditCheck.isExport(label)) return null
+        val g = EditCheck.beforeExport(p, state.elements.take(120).map { it.label })
+        AudioDiag.log("hands", "export gate (§146): «${label.take(30)}» → ${if (g.ok) "ok" else "BLOCKED missing=${g.missing}"} (${g.why})")
+        if (g.ok) return null
+        val txt = EditCheck.blockedText(g, p.blockedExports)
+        edit = p.copy(blockedExports = p.blockedExports + 1)
+        Reporter.problem("edit", "export blocked: missing ${g.missing.joinToString("+")}")
+        return txt
+    }
+
+    /**
+     * 2.32.47 §146 c: the newest video saved since [sinceMs] compared with this edit's source clips. null = no edit plan in this task
+     * (nothing to compare: the gate then has no edit evidence and holds an edit claim). Waits up to 8 s for the editor to finish writing.
+     */
+    suspend fun editOutputProbe(sinceMs: Long): String? {
+        val srcs = editSources
+        if (edit == null || srcs.isEmpty()) return "${EditCheck.Out.UNKNOWN.name}: no edit_plan in this task (sources unknown)"
+        val srcUris = srcs.map { it.uri.toString() }.toSet()
+        var out: FileActions.Found? = null
+        val t0 = System.currentTimeMillis()
+        while (out == null && System.currentTimeMillis() - t0 < 8000) {
+            out = files.recent("video", 1, 10)?.firstOrNull { it.modified >= sinceMs - 60_000L && it.uri.toString() !in srcUris && it.size > 0 }
+            if (out == null) delay(1000)
+        }
+        val o = out ?: return EditCheck.evidence(EditCheck.Out.NO_OUTPUT, "no new video saved since the task began").also { AudioDiag.log("hands", "edit output (§146): none") }
+        return withContext(Dispatchers.IO) {
+            val om = mediaOf(o, null)
+            val sm = srcs.map { mediaOf(it, null) }
+            // bytes only when a size matches (cheap otherwise)
+            val same = sm.any { it.size == om.size }
+            val om2 = if (same) mediaOf(o, sha(o)) else om
+            val sm2 = if (same) srcs.map { mediaOf(it, sha(it)) } else sm
+            val (v, why) = EditCheck.output(om2, sm2, edit?.planSeconds ?: 0.0)
+            AudioDiag.log("hands", "edit output (§146): «${o.name.take(40)}» → ${v.name} ($why)")
+            EditCheck.evidence(v, why)
+        }
+    }
+
+    private fun mediaOf(f: FileActions.Found, sha: String?): EditCheck.Media {
+        val r = android.media.MediaMetadataRetriever()
+        val d = try { r.setDataSource(service, f.uri); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } catch (_: Exception) { 0L }
+            finally { try { r.release() } catch (_: Exception) {} }
+        return EditCheck.Media(d, f.size, sha, f.name)
+    }
+
+    private fun sha(f: FileActions.Found): String? = try {
+        if (f.size > 400L * 1024 * 1024) null else service.contentResolver.openInputStream(f.uri)?.use { ins ->
+            val md = java.security.MessageDigest.getInstance("SHA-256"); val buf = ByteArray(1 shl 16)
+            while (true) { val n = ins.read(buf); if (n <= 0) break; md.update(buf, 0, n) }
+            md.digest().joinToString("") { "%02x".format(it) }
+        }
+    } catch (_: Exception) { null }
+
+    fun newTask(id: Long, request: String = "") { if (System.currentTimeMillis() - editAt > EDIT_KEEP_MS) { edit = null; editSources = emptyList() }; taskStartedMs = System.currentTimeMillis(); scope.newTask(id); files.taskId = id; transferName = null; transferConfirmed = false; transferDeclined = false; refusal = null; music.lastVerified = null; calls.newTask(request); comm.nextUncertain = false; synchronized(taskTexts) { taskTexts.clear(); if (request.isNotBlank()) taskTexts.add(request) } }
 
     /** ۲.۳۲.۱۲ §28: متن‌های خود کاربر برای همین کار (درخواست، کار نیمه‌کاره‌ی ادامه‌داده‌شده، جواب سؤال) — منبع قطعیت پیام */
     private val taskTexts = ArrayList<String>()
@@ -162,6 +237,8 @@ class ActionExecutor(private val service: AgentService) {
                     else if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget("") else elTarget(e)
                 if (!confirm(risk, state.packageName, target, desc, draft ?: e.label, screen = screenText(state), labels = labelsOf(state), tapLabel = e.label)) return takeRefusal()
                 val holdMs = a.optLong("hold_ms", 0)
+                exportBlocked(e.label, state)?.let { return it }
+                noteEditTap(e.label)
                 if (call.name == "tap") tap(e, afterChange)
                 // 2.32.41 §134: a press of a chosen length (drag-to-reorder, «hold to record») is a touch, not ACTION_LONG_CLICK
                 else if (holdMs > 0) pressAt(e, afterChange, holdMs)
@@ -179,6 +256,8 @@ class ActionExecutor(private val service: AgentService) {
                 val draft = if (risk == SafetyGuard.Risk.SEND_MESSAGE) draftOf(state) else null
                 val target = if (risk == SafetyGuard.Risk.SEND_MESSAGE) ConfirmScope.draftTarget(draft) else "xy:${a.optInt("x")},${a.optInt("y")}|$under"
                 if (!confirm(risk, state.packageName, target, desc, draft ?: under, screen = screenText(state), labels = labelsOf(state), tapLabel = under)) return takeRefusal()
+                exportBlocked(under, state)?.let { return it }
+                noteEditTap(under)
                 // 2.32.41 §134: count 2–3 = double/triple tap, hold_ms = long press of that length at the point
                 val count = a.optInt("count", 1).coerceIn(1, 3); val hold = a.optLong("hold_ms", 0).coerceIn(0, GesturePlan.MAX_HOLD_MS)
                 val what = if (hold > 0) "لمس ${hold}ms" else if (count > 1) "$count تپ" else "تپ"
@@ -245,7 +324,9 @@ class ActionExecutor(private val service: AgentService) {
                 val label = e?.label ?: track?.let { labelUnder(state, (it.first.x + it.second.x) / 2, it.first.y) }.orEmpty()
                 val risk = if (modelRisk != SafetyGuard.Risk.NONE) modelRisk else SafetyGuard.detect(label + " " + (e?.node?.viewIdResourceName ?: ""), state.packageName)
                 if (!confirm(risk, state.packageName, "value:$label|${a.optString("target")}", desc, label, screen = screenText(state), labels = labelsOf(state), tapLabel = label)) return takeRefusal()
-                hands.setValue(e, track, a.optString("target"), a.optString("kind", "auto"), state.packageName, state.screenW, state.screenH)
+                hands.setValue(e, track, a.optString("target"), a.optString("kind", "auto"), state.packageName, state.screenW, state.screenH).also { r ->
+                    if (a.optString("kind") == "timeline" && !r.startsWith("خطا")) edit?.let { p -> edit = p.copy(timelineSets = p.timelineSets + 1) }
+                }
             }
             "global_action" -> {
                 val act = when (a.optString("action")) {
@@ -277,7 +358,10 @@ class ActionExecutor(private val service: AgentService) {
             "camera" -> camera(a.optString("mode", "photo"))
             "read_page" -> readPage(state)
             "find_file" -> files.findFile(a.optString("query"), a.optString("extension"), a.optString("kind"), a.optInt("days", 0), a.optInt("limit", 5))
-            "pick_file" -> files.pickFile(a.optString("mime", "*/*"))
+            "pick_file" -> files.pickFile(a.optString("mime", "*/*")).let { r ->
+                // 2.32.47 §146 a: a clip picked for an edit goes to the edit director, not straight to a share (phone 2026-12-25: picked → re-saved)
+                if (EditCheck.isEditRequest(service.currentRequest) && r.contains("(شناسه "))
+                    r.substringBefore(" حالا share_file") + " این فایل برای ویرایش است: حالا edit_plan با clips=${Regex("شناسه (\\S+?)\\)").find(r)?.groupValues?.get(1) ?: "<شناسه>"} بزن، بعد کلیپ را با share_file (app = ویرایشگر) وارد کن و قدم‌های برنامه را انجام بده؛ پیش از انجام برش/آهنگ Export نزن." else r }
             "share_file" -> shareFile(a.optString("file"), a.optString("app"), a.optString("message"), desc)
             "download_file" -> downloads.download(a.optString("url"), a.optString("file_name"), files.taskId, synchronized(taskTexts) { taskTexts.toList() })
             "await_download" -> downloads.await(a.optString("file"), a.optInt("seconds", DownloadPolicy.AWAIT_DEFAULT_S), files.taskId, taskStartedMs)
@@ -347,6 +431,10 @@ class ActionExecutor(private val service: AgentService) {
         if (res.startsWith("خطا")) return res
         service.waitForUiIdle(500, 4000, needEvent = true)
         val fg = service.foregroundPackage()
+        // 2.32.47 §146 a: a clip handed to an editor for this task's edit is an import, not a message
+        if (edit != null && f.mime.startsWith("video/"))
+            return "$res اپ جلو: ${fg ?: "?"}. کلیپ «${f.name}» به ویرایشگر داده شد (Import). صفحه را ببین که کلیپ روی تایم‌لاین/پیش‌نمایش است (اگر اپ صفحه‌ی «New project/پروژه‌ی تازه» یا انتخاب نشان داد، همین کلیپ را که بالای فهرست/تازه‌ترین است انتخاب کن). " +
+                "بعد قدم‌های edit_plan را انجام بده (برش‌ها، آهنگ، فیلتر). Export فقط بعد از آن؛ برنامه خودش پیش از Export و بعد از ذخیره می‌سنجد. اگر اپ فایل را نپذیرفت، دکمه‌ی + / New project / Import خود اپ را بزن."
         return "$res اپ جلو: ${fg ?: "?"}. حالا صفحه را ببین: باید پیش‌نمایش/چیپ فایل «${f.name}» دیده شود. اگر متن پیام لازم است در فیلد بنویس و دکمه‌ی ارسال را با risk=send_message بزن (تأیید کاربر قبلاً گرفته شده). " +
             "فقط وقتی پیام با فایل در گفت‌وگو دیده شد finish کن و evidence را اسم فایل بگذار. اگر اپ فایل را نپذیرفت، دکمه‌ی پیوست (📎/+) داخل اپ را بزن و در انتخابگر سراغ Downloads/Documents برو."
     }
@@ -658,13 +746,22 @@ class ActionExecutor(private val service: AgentService) {
         } catch (_: Exception) { EditDirector.Clip(f.id, 0.0) } finally { try { r.release() } catch (_: Exception) {} }
     }
 
+    /** 2.32.47 §146 a: the newest videos — 3 days, then 30, then any age (until 2.32.46 only 3 days ⇒ an older video was «not found») */
+    private suspend fun recentVideos(): List<FileActions.Found>? {
+        for (d in EditCheck.RECENT_DAYS) {
+            val r = files.recent("video", d, 30) ?: return null
+            if (r.isNotEmpty()) return if (d == EditCheck.RECENT_DAYS.first()) r else r.take(1)
+        }
+        return emptyList()
+    }
+
     /** 2.32.46 §144: read the material (clips: given ids or the newest videos; music + its beats) and hand it to [EditDirector]. */
     private suspend fun editPlan(a: org.json.JSONObject): String {
         val ids = FileShareMany.ids(a.optString("clips"))
         val auto = ids.isEmpty()
         val found = if (!auto) ids.map { files.get(it) ?: return "خطا: کلیپ «$it» در نتایج find_file/pick_file نیست. اول find_file (kind=video) بزن." }
-            else files.recent("video", 3, 30) ?: return "NEED_PERMISSION: اجازه‌ی دسترسی به ویدیوها داده نشد. با ask_user کوتاه بپرس اجازه بدهد یا pick_file."
-        if (found.isEmpty()) return "NOT_FOUND: ویدیوی تازه‌ای (سه روز اخیر) روی گوشی نیست. با ask_user کوتاه بپرس کدوم کلیپ‌ها، یا find_file kind=video با days بیشتر / pick_file."
+            else recentVideos() ?: return "NEED_PERMISSION: اجازه‌ی دسترسی به ویدیوها داده نشد. با ask_user کوتاه بپرس اجازه بدهد یا pick_file (mime=video/*)."
+        if (found.isEmpty()) return "NOT_FOUND: هیچ ویدیویی روی گوشی پیدا نشد. با ask_user کوتاه بپرس کدوم ویدیو، یا pick_file (mime=video/*)."
         val clips = withContext(Dispatchers.IO) { found.filter { it.mime.startsWith("video/") || it.mime.startsWith("image/") }.map { clipInfo(it) } }
         if (clips.isEmpty()) return "خطا: هیچ‌کدام ویدیو یا عکس نیست."
         val music = a.optString("music").takeIf { it.isNotBlank() }?.let { ref ->
@@ -681,10 +778,18 @@ class ActionExecutor(private val service: AgentService) {
         val m = EditDirector.Material(clips, auto, music, a.optString("request").ifBlank { service.currentRequest }, a.optString("platform"),
             a.optString("talking", "unknown").ifBlank { "unknown" }, answers)
         val p = EditDirector.plan(m)
+        // 2.32.47 §146 b/c: what the export gate and the output check compare against
+        val used = found.filter { f -> f.id in p.clipsUsed }.ifEmpty { found }
+        val usedSecs = clips.filter { it.id in used.map { u -> u.id } }.sumOf { it.seconds }
+        val noMusic = Regex("(بی|بدون) ?(آهنگ|اهنگ|موزیک|موسیقی)|no music").containsMatchIn(FaText.norm(m.request).lowercase())
+        edit = EditCheck.Progress(p.segments.size.coerceAtLeast(p.cuts.size - 1), p.seconds, usedSecs, musicPlanned = !noMusic)
+        editSources = used; editAt = System.currentTimeMillis()
         AudioDiag.log("hands", "edit_plan (§144): ${clips.size} clips${if (auto) " (newest)" else ""}, music ${music?.let { "${it.bpm.toInt()} bpm conf ${"%.2f".format(it.confidence)}" } ?: "none"} → " +
             "${p.style.name.lowercase()} ${p.seconds}s ${p.aspect}, ${p.cuts.size - 1} pieces, question ${p.question?.q?.key ?: "none"}, answers ${answers.keys}")
-        return "${clips.size} کلیپ${if (auto) " (تازه‌ترین‌ها)" else ""}: ${clips.joinToString(", ") { "${it.id} ${"%.1f".format(java.util.Locale.US, it.seconds)}s" }}\n" +
-            EditDirector.text(p, announced = answers.isNotEmpty())
+        val df = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.US)
+        return "${clips.size} کلیپ${if (auto) " (تازه‌ترین‌ها، خودم انتخاب کردم)" else ""}: ${clips.joinToString(", ") { c -> "${c.id} ${"%.1f".format(java.util.Locale.US, c.seconds)}s" +
+            (found.firstOrNull { it.id == c.id }?.let { f -> " «${f.name}» ${df.format(java.util.Date(f.modified))}" } ?: "") }}\n" +
+            EditDirector.text(p, announced = answers.isNotEmpty()) + "\n" + EditCheck.IMPORT_AND_GATE
     }
 
     /** 2.32.46 §145: the model watches/reads a tutorial once; its steps become one WORKFLOW entry of the app (§136). */
