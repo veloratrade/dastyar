@@ -107,6 +107,12 @@ class FileActions(private val service: AgentService) {
             "\nبرای فرستادن، share_file با شناسه (مثلاً ${top[0].id}) بزن. اگر کاربر دقیقاً نگفته کدام و بیش از یکی مناسب است، اول با ask_user بپرس."
     }
 
+    /** 2.32.46 §144: the newest files of a kind (registered ids), or null when access was refused. */
+    suspend fun recent(kind: String, days: Int, limit: Int): List<Found>? {
+        if (!ensureAccess(kind, "")) return null
+        return withContext(Dispatchers.IO) { queryStore(emptyList(), "", kind, days) }.take(limit)
+    }
+
     private fun fmt(list: List<Found>): String {
         val df = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
         return list.joinToString("\n") { "${it.id}: «${it.name}» — ${df.format(Date(it.modified))}، ${human(it.size)}، پوشه: ${it.folder}" }

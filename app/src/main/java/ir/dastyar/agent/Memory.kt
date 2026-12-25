@@ -580,7 +580,7 @@ class MemoryStore(private val kv: MemKV, private val clock: () -> Long = { Syste
         const val SUMMARIZE_AT = 20
         const val FACTS_BUDGET = 450
         /** ابزارهایی که «آخرین اقدام» حساب نمی‌شوند */
-        private val notActions = setOf("say", "finish", "ask_user", "read_page", "wait", "remember", "forget", "scroll", "find_file", "find_beats", "app_memory")
+        private val notActions = setOf("say", "finish", "ask_user", "read_page", "wait", "remember", "forget", "scroll", "find_file", "find_beats", "app_memory", "edit_plan")
     }
 
     val history: ConversationHistory = ConversationHistory.fromJson(kv.get(K_HISTORY))

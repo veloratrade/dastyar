@@ -23,7 +23,9 @@ import kotlin.math.pow
  */
 object AppKnowledge {
     enum class Kind(val id: String, val fa: String) {
-        SCREEN("screen", "صفحه"), CONTROL("control", "کنترل"), RECIPE("recipe", "دستورالعمل"), CALIBRATION("calibration", "اندازه‌گیری");
+        SCREEN("screen", "صفحه"), CONTROL("control", "کنترل"), RECIPE("recipe", "دستورالعمل"), CALIBRATION("calibration", "اندازه‌گیری"),
+        /** 2.32.46 §145: the ordered steps of a workflow learned from a tutorial (video, screen recording, web how-to) */
+        WORKFLOW("workflow", "روال آموخته");
         companion object { fun of(s: String?): Kind? = values().firstOrNull { it.id == s?.trim()?.lowercase() } }
     }
 
@@ -40,6 +42,9 @@ object AppKnowledge {
     const val MAX_BYTES = 64 * 1024
     const val MAX_KEY = 48
     const val MAX_TEXT = 240
+    /** 2.32.46 §145: a tutorial workflow holds up to 20 steps in one entry */
+    const val MAX_WORKFLOW = 720
+    fun maxText(kind: Kind): Int = if (kind == Kind.WORKFLOW) MAX_WORKFLOW else MAX_TEXT
     const val HALF_LIFE_DAYS = 60.0
     const val OLD_VERSION_FACTOR = 0.6
     /** Prompt block size per app (chars): a few recipes, not the whole store — every step's prompt pays for it. */
@@ -92,7 +97,7 @@ object AppKnowledge {
         const val USER_CHUNK = 16
     }
 
-    private fun weight(e: Entry): Double = when (e.kind) { Kind.RECIPE -> 1.2; Kind.CALIBRATION -> 1.1; else -> 1.0 }
+    private fun weight(e: Entry): Double = when (e.kind) { Kind.RECIPE -> 1.2; Kind.WORKFLOW -> 1.3; Kind.CALIBRATION -> 1.1; else -> 1.0 }
 
     fun score(e: Entry, day: Int, appVc: Long): Double {
         val age = (day - e.lastDay).coerceAtLeast(0)
@@ -107,7 +112,7 @@ object AppKnowledge {
 
     fun learn(s: Store, pkg: String, label: String, versionName: String, vc: Long, kind: Kind, key: String, text: String, day: Int,
               userTexts: List<String> = emptyList(), source: String = "model"): Result {
-        val k = normKey(key); val t = normText(text).take(MAX_TEXT)
+        val k = normKey(key); val t = normText(text).take(maxText(kind))
         if (pkg.isBlank() || k.isEmpty() || t.isEmpty()) return Result(s, Outcome.REFUSED, "empty package/key/text")
         Privacy.refuse(kind, k, t, userTexts)?.let { return Result(s, Outcome.REFUSED, it) }
         val a = app(s, pkg, label, versionName, vc, day)
@@ -219,7 +224,7 @@ object AppKnowledge {
                     val kind = Kind.of(e.optString("k")) ?: return@mapNotNull null
                     val key = e.optString("key"); val t = e.optString("t")
                     if (key.isBlank() || t.isBlank()) null
-                    else Entry(kind, key.take(MAX_KEY), t.take(MAX_TEXT), e.optLong("vc"), e.optInt("ok"), e.optInt("fail"), e.optInt("d0"), e.optInt("d1"), e.optString("src", "model"))
+                    else Entry(kind, key.take(MAX_KEY), t.take(maxText(kind)), e.optLong("vc"), e.optInt("ok"), e.optInt("fail"), e.optInt("d0"), e.optInt("d1"), e.optString("src", "model"))
                 }
                 out[pkg] = App(pkg, o.optString("label"), o.optString("ver"), o.optLong("vc"), o.optInt("last"), entries)
             }

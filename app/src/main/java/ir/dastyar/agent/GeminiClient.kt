@@ -825,6 +825,35 @@ class GeminiClient(private val prefs: Prefs) : ContextTranscriber {
         return QuickResult.Fail
     }
 
+    /**
+     * 2.32.46 §145: one call with a media part (a YouTube link as fileData, a video as inlineData, or nothing for text) + [prompt]: the
+     * model watches/reads a tutorial once and returns its steps. Lite chain like [quickText]; longer timeouts (a video takes a while).
+     * null = no key / every model failed.
+     */
+    suspend fun mediaText(prompt: String, media: JSONObject?, maxTokens: Int = 2048, timeoutMs: Long = 150_000L): String? = withTimeoutOrNull(timeoutMs) {
+        withContext(Dispatchers.IO) {
+            val key = prefs.apiKey
+            if (key.isBlank()) return@withContext null
+            val parts = JSONArray().apply { if (media != null) put(media); put(JSONObject().put("text", prompt)) }
+            val body = JSONObject().put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", JSONObject().put("temperature", 0.0).put("maxOutputTokens", maxTokens)).toString()
+            val client = http.newBuilder().readTimeout(140, TimeUnit.SECONDS).writeTimeout(60, TimeUnit.SECONDS).callTimeout(150, TimeUnit.SECONDS).build()
+            for (model in usable(ModelQuota.quickChain(prefs.quickModel))) {
+                val req = Request.Builder().url("${base()}/models/$model:generateContent").header("x-goog-api-key", key).post(body.toRequestBody(json)).build()
+                countCall(model)
+                try {
+                    client.newCall(req).await().use { resp ->
+                        val raw = resp.body?.string().orEmpty()
+                        if (ModelQuota.isQuotaError(resp.code, raw) || resp.code >= 500) { skip(model, resp.code, raw, false, "media ${resp.code}"); null }
+                        else if (!resp.isSuccessful) { logThinking("media: http ${resp.code} on $model"); null }
+                        else answerText(raw)
+                    }?.let { if (it.isNotBlank()) return@withContext it }
+                } catch (e: kotlinx.coroutines.CancellationException) { throw e } catch (_: Exception) {}
+            }
+            null
+        }
+    }
+
     /** فهرست مدل‌هایی که generateContent دارند، برای دکمه‌ی «تست اتصال». */
     suspend fun listModels(): List<String> = withContext(Dispatchers.IO) {
         val key = prefs.apiKey

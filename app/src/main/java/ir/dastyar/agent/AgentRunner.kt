@@ -78,7 +78,7 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     /** اقدام‌هایی که صفحه را عوض می‌کنند؛ finish هم‌نوبت با این‌ها پذیرفته نمی‌شود تا نتیجه اول دیده شود. */
     private val screenChanging = setOf("tap", "long_press", "tap_xy", "swipe", "type_text", "scroll", "pinch", "set_value")
     /** اقدام‌هایی که فقط می‌خوانند و مدرک پایان لازم ندارند */
-    private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget", "find_beats", "app_memory")
+    private val readOnly = setOf("read_page", "say", "wait", "find_file", "remember", "forget", "find_beats", "app_memory", "edit_plan")
     /** tools after which the rest of the model's batch is not run (the next choice needs this result); 2.32.35 §122: + download_file, await_download; 2.32.37 §123: + play_file */
     private val batchEnders = setOf("open_app", "global_action", "wait", "play_media", "open_url", "camera", "share_file", "place_call", "smart_call",
         "send_message", "pick_file", "download_file", "await_download", "play_file")

@@ -311,6 +311,8 @@ class ActionExecutor(private val service: AgentService) {
             "find_beats" -> findBeats(a.optString("file"), a.optDouble("from_s", 0.0), a.optDouble("to_s", 0.0), a.optInt("max", 40))
             // 2.32.41 §136: the app-knowledge layer (learn / wrong / forget / show) for the app on screen
             "app_memory" -> appMemory(a, state)
+            // 2.32.46 §144: the edit director — plan (style, length, cuts, audio, look) from the material, one sentence, ≤ 2 questions
+            "edit_plan" -> editPlan(a)
             else -> "خطا: تابع ناشناخته ${call.name}"
         }
     }
@@ -641,8 +643,105 @@ class ActionExecutor(private val service: AgentService) {
         return "«${f.name}»: " + BeatFind.text(shifted, shift, if (toS > shift) toS else Double.MAX_VALUE, max.coerceIn(1, 120))
     }
 
+    /** 2.32.46 §144: duration, size, rotation and audio track of a clip (photos count as 3 s stills). */
+    private fun clipInfo(f: FileActions.Found): EditDirector.Clip {
+        if (f.mime.startsWith("image/")) return EditDirector.Clip(f.id, 3.0, hasAudio = false)
+        val r = android.media.MediaMetadataRetriever()
+        return try {
+            r.setDataSource(service, f.uri)
+            fun k(key: Int) = r.extractMetadata(key)
+            EditDirector.Clip(f.id, (k(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L) / 1000.0,
+                k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)?.toIntOrNull() ?: 0,
+                k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)?.toIntOrNull() ?: 0,
+                k(android.media.MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)?.toIntOrNull() ?: 0,
+                k(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO) == "yes")
+        } catch (_: Exception) { EditDirector.Clip(f.id, 0.0) } finally { try { r.release() } catch (_: Exception) {} }
+    }
+
+    /** 2.32.46 §144: read the material (clips: given ids or the newest videos; music + its beats) and hand it to [EditDirector]. */
+    private suspend fun editPlan(a: org.json.JSONObject): String {
+        val ids = FileShareMany.ids(a.optString("clips"))
+        val auto = ids.isEmpty()
+        val found = if (!auto) ids.map { files.get(it) ?: return "خطا: کلیپ «$it» در نتایج find_file/pick_file نیست. اول find_file (kind=video) بزن." }
+            else files.recent("video", 3, 30) ?: return "NEED_PERMISSION: اجازه‌ی دسترسی به ویدیوها داده نشد. با ask_user کوتاه بپرس اجازه بدهد یا pick_file."
+        if (found.isEmpty()) return "NOT_FOUND: ویدیوی تازه‌ای (سه روز اخیر) روی گوشی نیست. با ask_user کوتاه بپرس کدوم کلیپ‌ها، یا find_file kind=video با days بیشتر / pick_file."
+        val clips = withContext(Dispatchers.IO) { found.filter { it.mime.startsWith("video/") || it.mime.startsWith("image/") }.map { clipInfo(it) } }
+        if (clips.isEmpty()) return "خطا: هیچ‌کدام ویدیو یا عکس نیست."
+        val music = a.optString("music").takeIf { it.isNotBlank() }?.let { ref ->
+            val f = files.get(ref) ?: return "خطا: آهنگ «$ref» در نتایج find_file نیست. اول find_file kind=audio بزن."
+            withContext(Dispatchers.Default) {
+                val len = clipInfo(f).seconds
+                val pcm = BeatDecode.decode(service, f.uri, 0.0, 180.0)
+                val r = pcm?.let { BeatFind.find(it.samples, it.rate) }
+                EditDirector.Music(f.id, "«${f.name}»", if (len > 0) len else (pcm?.let { it.samples.size.toDouble() / it.rate } ?: 0.0),
+                    r?.bpm ?: 0.0, r?.confidence ?: 0.0, r?.beats.orEmpty(), r?.strong.orEmpty())
+            }
+        }
+        val answers = EditDirector.parseAnswers(a.optString("answers"))
+        val m = EditDirector.Material(clips, auto, music, a.optString("request").ifBlank { service.currentRequest }, a.optString("platform"),
+            a.optString("talking", "unknown").ifBlank { "unknown" }, answers)
+        val p = EditDirector.plan(m)
+        AudioDiag.log("hands", "edit_plan (§144): ${clips.size} clips${if (auto) " (newest)" else ""}, music ${music?.let { "${it.bpm.toInt()} bpm conf ${"%.2f".format(it.confidence)}" } ?: "none"} → " +
+            "${p.style.name.lowercase()} ${p.seconds}s ${p.aspect}, ${p.cuts.size - 1} pieces, question ${p.question?.q?.key ?: "none"}, answers ${answers.keys}")
+        return "${clips.size} کلیپ${if (auto) " (تازه‌ترین‌ها)" else ""}: ${clips.joinToString(", ") { "${it.id} ${"%.1f".format(java.util.Locale.US, it.seconds)}s" }}\n" +
+            EditDirector.text(p, announced = answers.isNotEmpty())
+    }
+
+    /** 2.32.46 §145: the model watches/reads a tutorial once; its steps become one WORKFLOW entry of the app (§136). */
+    private suspend fun learnTutorial(a: org.json.JSONObject, state: ScreenState, texts: List<String>): String {
+        val source = a.optString("source").trim()
+        val kind = Tutorial.sourceOf(source) ?: return "خطا: source یک لینک http(s)، شناسه‌ی فایل (f3) یا page (صفحه‌ی فعلی) است."
+        val appHint = a.optString("app"); val goal = a.optString("goal")
+        val prompt = Tutorial.prompt(appHint, goal)
+        var media: org.json.JSONObject? = null
+        var text = ""
+        when (kind) {
+            Tutorial.Source.YOUTUBE -> media = org.json.JSONObject().put("fileData", org.json.JSONObject().put("fileUri", source))
+            Tutorial.Source.WEB -> text = withContext(Dispatchers.IO) {
+                try {
+                    val req = okhttp3.Request.Builder().url(source).header("User-Agent", "Mozilla/5.0 (Linux; Android) Velora").build()
+                    GeminiClient.SHARED_HTTP.newCall(req).execute().use { r -> if (r.isSuccessful) Tutorial.htmlText(r.body?.string().orEmpty()) else "" }
+                } catch (_: Exception) { "" }
+            }.ifBlank { return "خطا: صفحه‌ی آموزش باز نشد. با open_url بازش کن و بعد op=tutorial با source=page بزن." }
+            Tutorial.Source.PAGE -> text = readPage(state).takeIf { !it.startsWith("خطا") && !it.startsWith("رد شد") } ?: return "خطا: متن صفحه خوانده نشد."
+            Tutorial.Source.FILE -> {
+                val f = files.get(source) ?: return "خطا: فایل «$source» در نتایج find_file نیست. اول find_file (kind=video) بزن."
+                if (!(f.mime.startsWith("video/") || f.mime.startsWith("image/"))) return "خطا: «${f.name}» ویدیو یا عکس نیست."
+                if (f.size > Tutorial.MAX_INLINE_BYTES) return "TOO_BIG: «${f.name}» برای یک‌بار دیدن بزرگ است (بیش از ۱۴ مگابایت). صادقانه بگو و لینک آموزش یا یک ضبط کوتاه‌تر بخواه."
+                val bytes = withContext(Dispatchers.IO) { try { service.contentResolver.openInputStream(f.uri)?.use { it.readBytes() } } catch (_: Exception) { null } }
+                    ?: return "خطا: «${f.name}» خوانده نشد."
+                media = org.json.JSONObject().put("inlineData", org.json.JSONObject().put("mimeType", f.mime).put("data", android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP)))
+            }
+        }
+        val t0 = System.currentTimeMillis()
+        val answer = GeminiClient(service.prefs).mediaText(if (text.isBlank()) prompt else "$prompt\n\nTUTORIAL TEXT:\n$text", media)
+        val learned = Tutorial.parse(answer)
+        AudioDiag.log("hands", "tutorial (§145): ${kind.name.lowercase()} → ${learned?.steps?.size ?: 0} steps, ${System.currentTimeMillis() - t0} ms")
+        learned ?: return if (answer == null) "خطا: مدل به آموزش جواب نداد (شبکه/سهمیه). صادقانه بگو." else "NOT_A_TUTORIAL: قدم‌های قابل‌اجرایی در این منبع پیدا نشد. صادقانه بگو."
+        val appName = appHint.ifBlank { learned.app }
+        val pkg = (service.apps.match(appName) as? AppMatcher.Result.Found)?.pkg
+            ?: state.packageName.takeIf { appName.isBlank() && it != service.packageName && it.contains('.') }
+        val stepsText = Tutorial.format(learned.steps)
+        if (pkg == null) return "APP_NOT_INSTALLED: قدم‌ها برای «$appName» درآمد ولی این اپ روی گوشی نیست؛ ذخیره نشد. قدم‌ها: $stepsText"
+        val key = goal.ifBlank { learned.goal }.ifBlank { "tutorial" }
+        val r = AppKnowledgeHub.learn(service, pkg, AppKnowledge.Kind.WORKFLOW, key, stepsText, texts, source = "tutorial")
+        if (r.outcome == AppKnowledge.Outcome.REFUSED) return "ذخیره نشد (${r.why}). قدم‌ها: $stepsText"
+        return "LEARNED: روال «${AppKnowledge.normKey(key)}» برای ${service.apps.label(pkg)} با ${Tutorial.stored(stepsText).size} قدم ثبت شد: $stepsText\n" +
+            "برای انجامش: اپ را باز کن و app_memory op=step با key همین روال و n=1؛ هر قدم را با دست‌ها انجام بده و بعد n بعدی."
+    }
+
+    /** 2.32.46 §145: step n of a learned workflow, matched against the controls on the current screen. */
+    private fun tutorialStep(a: org.json.JSONObject, state: ScreenState, pkg: String?): String {
+        if (pkg == null) return "خطا: اپی روی صفحه نیست؛ اول اپ را باز کن یا app را بده."
+        val e = AppKnowledgeHub.workflow(service, pkg, a.optString("key")) ?: return "NO_WORKFLOW: روالی برای این اپ ثبت نشده؛ اول op=tutorial با منبع آموزش."
+        val n = a.optInt("n", 1).coerceAtLeast(1)
+        if (n == 1) AppKnowledgeHub.used(pkg, AppKnowledge.Kind.WORKFLOW, e.key)
+        val labels = state.elements.map { it.label }
+        return Tutorial.stepText(e.key, Tutorial.stored(e.text), n, labels) { state.elements[it].index }
+    }
+
     /** 2.32.41 §136: learn / wrong / forget / show for the app on screen (or the app named in [app]). */
-    private fun appMemory(a: org.json.JSONObject, state: ScreenState): String {
+    private suspend fun appMemory(a: org.json.JSONObject, state: ScreenState): String {
         val op = a.optString("op", "show")
         val named = a.optString("app").takeIf { it.isNotBlank() }?.let { (service.apps.match(it) as? AppMatcher.Result.Found)?.pkg }
         val pkg = named ?: state.packageName.takeIf { it != service.packageName && it.contains('.') }
@@ -668,7 +767,10 @@ class ActionExecutor(private val service: AgentService) {
                 val r = AppKnowledgeHub.wrong(service, pkg, kind, a.optString("key"), a.optString("text").ifBlank { null }, texts)
                 if (r.outcome == AppKnowledge.Outcome.REFUSED) "ثبت نشد (${r.why})." else "ثبت شد که «${AppKnowledge.normKey(a.optString("key"))}» درست کار نکرد" + if (a.optString("text").isNotBlank()) "؛ راه تازه جایش نشست." else "."
             }
-            else -> "خطا: op یکی از learn، wrong، forget، show."
+            // 2.32.46 §145: learn a workflow from a tutorial (YouTube link, web how-to, screen recording, the page on screen) / replay it
+            "tutorial" -> learnTutorial(a, state, texts)
+            "step" -> tutorialStep(a, state, pkg)
+            else -> "خطا: op یکی از learn، wrong، forget، show، tutorial، step."
         }
     }
 

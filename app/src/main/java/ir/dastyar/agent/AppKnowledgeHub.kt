@@ -70,6 +70,16 @@ object AppKnowledgeHub {
         return r
     }
 
+    /** 2.32.46 §145: a stored entry (a tutorial workflow) was replayed in this task ⇒ it gets this task's ✓/✗ like a learned one. */
+    fun used(pkg: String, kind: AppKnowledge.Kind, key: String) = synchronized(lock) { learnedThisTask.getOrPut(pkg) { HashSet() }.add("${kind.id}:${AppKnowledge.normKey(key)}") }
+
+    /** 2.32.46 §145: the workflow entry [key] (or the best-matching one) of [pkg], or null. */
+    fun workflow(ctx: Context, pkg: String, key: String): AppKnowledge.Entry? {
+        val list = store(ctx).apps[pkg]?.entries?.filter { it.kind == AppKnowledge.Kind.WORKFLOW }.orEmpty()
+        val k = AppKnowledge.normKey(key)
+        return list.firstOrNull { it.key == k } ?: list.firstOrNull { k.isNotEmpty() && (it.key.contains(k) || k.contains(it.key)) } ?: list.singleOrNull()
+    }
+
     fun wrong(ctx: Context, pkg: String, kind: AppKnowledge.Kind?, key: String, fix: String?, userTexts: List<String>): AppKnowledge.Result {
         val r = AppKnowledge.wrong(store(ctx), pkg, kind, key, fix, day(), userTexts)
         if (r.outcome != AppKnowledge.Outcome.REFUSED) put(ctx, r.store)
