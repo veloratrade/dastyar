@@ -1,3 +1,16 @@
+**Latest: 2.32.47 (vc137) on `feat/execution-core` — §146 video edit done only when the edit exists, bystanders get silence, microphone mute
+mode** (`docs/HANDOFF-2.32.24.md` §21, `docs/specs/policy-rules.md` §146). Code f49575b + 91d10e5. Gate run 51836064078 (91d10e5): API 30 ✅ 35 ✅,
+API 34 ✅ on the one rerun of failed jobs (attempt 1 = emulator mic gave only digital zeros, infra) + release ✅ ⇒ tested APK Velora-2.32.47
+(sha256 407bc5f2…74db).
+2.32.46 (§144/§145, run 51767519351, all green) is in HANDOFF §20. Next rule number §147.
+Next (phone):
+1. «این ویدیو رو با CapCut ادیت کن» without picking a file: Velora finds the newest video itself and imports it (share / EDIT intent or the
+   editor's New project); Export must be refused until a Split/Music step was used; the saved file must differ from the source, else the
+   honest «ویدیو رو ویرایش نکردم…» line and a hamzad-reports `edit` problem report.
+2. Bystanders: leave a conversation / TV running 10 min near the phone — no «صداتو نشناختم» unless the name was said (≤ 1 per 90 s).
+3. Mute: quick-settings tile «میکروفون ولورا», notification button, Settings › حریم خصوصی و امنیت › «میکروفون خاموش», voice «میکروفون رو
+   خاموش کن»; while muted no mic indicator, typing still works; restart clears it unless «خاموش ماندن پس از راه‌اندازی» is on.
+
 **Latest: 2.32.46 (vc136) on `feat/execution-core` — §144 edit director + §145 tutorial → learned workflow** (`docs/HANDOFF-2.32.24.md` §20,
 `docs/specs/policy-rules.md` §143–§145). Gate run 51767519351 (e3e30bc): API 30 ✅ 34 ✅ 35 ✅ + release ✅ ⇒ tested APK Velora-2.32.46
 (sha256 6dc2c432…6e9a). 2.32.45 (§143, run 51690176981, all green) is in HANDOFF §19. Next rule number §146.

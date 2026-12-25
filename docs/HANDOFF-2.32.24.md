@@ -306,3 +306,25 @@ sentence, asks only real decisions; and if it has seen a tutorial it learns the 
   6dc2c43257040c64326d3f06d5b5a6c9ff20e97396b19283a9324012b4b26e9a, 61 713 016 bytes.
 - Not proven: no CapCut/InShot flow on a real phone (CI has no editor); no real tutorial extraction (network + model) run; speech in clips
   is not detected (asked or told); recordings > 14 MB refused (no Files API upload); no share-into-Velora entry (paste the link in the chat).
+
+## 21. 2.32.47 (vc137) — video edit done only when the edit exists, bystanders get silence, microphone mute (§146)
+Owner phone report 2026-12-25 22:34 (SM-A266B, 2.32.46): it could not pick the video by itself and, after the owner picked it, only saved
+the same video again; 22:36: «صداتو نشناختم» while only bystanders talk; and a mute mode. No hamzad-reports file for the edit run (newest
+2026-12-25T125550Z, STT exception); edit root causes from code, bystander evidence from the four reports' last-128-line logs (§146).
+- Code `f49575b` (+ `91d10e5`: the two mute rows moved from the voice page, which overflowed, to Settings › privacy & security):
+  `Policy23247.kt` (EditCheck, BystanderQuiet, MicMute), `MicMuteControl.kt` (receiver + quick-settings tile), GoalGate EDIT
+  (`EDIT_TOOL` evidence from `AgentRunner.goalEditLook` → `ActionExecutor.editOutputProbe`), export gate + editor-tap counting in
+  ActionExecutor, edit_plan recency 3 → 30 → any days, pick_file/share_file edit texts, `EditOpen` (ACTION_EDIT/VIEW with the named package),
+  AgentService (repeat line only to addressed turns, ≤ 1 per 90 s; «other» background silent; voice mute; sessions refused while muted),
+  WakeWordService (muted ⇒ no listening, notification state + buttons), Prefs, Settings rows, manifest (receiver, tile). Rule: policy-rules §146.
+- Tests: `Policy23247Test` (14), `SettingsModelTest` inventory 56 → 58.
+- Gate: run 51835151006 on f49575b — build/unit ❌ (SettingsModelTest inventory) and screens ❌ (voice page overflow), Policy23247Test passed;
+  fixed in 91d10e5. Gate run 51836064078 on `91d10e5` (workflow_dispatch): attempt 1 — build + unit ✅ · screens ✅ · wake_fixture ✅ · API 30 ✅ ·
+  API 35 ✅ · API 34 ❌ (9 audio checks: «emulator mic (gRPC injectAudio) delivers the clip» — no capture end, app logcat «no microphone source
+  delivered audio», emulator mic gave digital zeros = infra; every UI/upgrade/app-e2e/hands check passed) ⇒ release skipped; attempt 2
+  (rerun-failed-jobs, once) — API 34 ✅ (36 PASS incl. §109 and owner lock, hands e2e 17/17) · release ✅.
+- APK `Velora-2.32.47.apk` (artifact of that run): ir.dastyar.agent 2.32.47 / 137, v2 signer cert SHA-256
+  6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (checked again outside CI), SHA-256
+  407bc5f2e6fc68151e943a48c74d56edce3e36e2104ae0874d6be8cd038a74db, 61 733 692 bytes.
+- Not proven: CapCut/InShot taking the share/EDIT intent, their Export label and «a / b» clock, the saved file reaching MediaStore within
+  8 s, the tile/notification buttons on One UI, how often a bystander false wake still gets one line per 90 s.

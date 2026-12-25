@@ -1400,3 +1400,63 @@ different app language than the installed app's UI, recordings larger than 14 MB
 from another app (no share target; paste it in the chat).
 Tests: `TutorialTest` (source kinds; HTML text; prompt; lenient parse + privacy clean + 20-step cap; stored round trip ≤ 720 and cut at a
 whole step; WORKFLOW stored/JSON/block/dropped after 2 failures, recipe still cut at 240; on-screen match table; replay text and the question).
+
+## 146. A video edit is done only when the edit exists; bystanders get silence; microphone mute mode — `EditCheck`, `BystanderQuiet`, `MicMute` (pure, `Policy23247.kt`)
+2.32.47 (vc137), code `f49575b` + `91d10e5` (Settings rows moved). Owner phone report 2026-12-25 22:34 (SM-A266B, 2.32.46): «I asked it to edit my video. It could not pick
+the video itself; I selected it. The only thing it did was save the same video again.» + 22:36: Velora reacts to bystanders («صداتو
+نشناختم» while only other people talk) and needs a mute mode. No hamzad-reports file exists for the edit run (newest report
+2026-12-25T125550Z, an STT exception; reports are written only for exceptions / `Reporter.problem`, and 2.32.46 had no problem call on the
+edit path), so the edit root causes are from the code:
+- (a) `edit_plan` without clips read only `files.recent("video", 3 days, 30)`; an older video ⇒ `NOT_FOUND … pick_file`.
+- (b) `pick_file`'s answer ended «حالا share_file با همین شناسه بزن», and `share_file`'s single-file answer is the messaging text («press send,
+  finish when the message is in the chat»). A video edit had no goal in GoalGate §118; «ذخیره» in the request made it SAVE, which any OK
+  tap satisfies. So pick → share into the editor → tap Export/Save → «ساخته شد» was accepted with no Split, no music, the unchanged video.
+
+**a — the clips without the user.** `edit_plan` with no clips: newest videos of 3 days (up to 30, the §144 «which clips?» rule), else the
+newest of 30 days, else the newest of any age (`EditCheck.RECENT_DAYS`). The answer lists id, length, name and date and ends with
+`EditCheck.IMPORT_AND_GATE`: import with `share_file` (ids, app = the named or an installed editor), never ask the user to pick; if the app
+takes no share: its New project / + / Import and the newest item. `share_file` of a video while this task has an edit plan answers as an
+import (no «send» text). `FileActions.share`: when the named app takes no ACTION_SEND of the type, ACTION_EDIT then ACTION_VIEW with that
+package (`EditOpen`, general intents, no per-app code). `pick_file` in an edit task points to `edit_plan clips=<id>`.
+
+**b — export gate (before the tap).** While this task has an edit plan, a tap / tap_xy whose label is Export / Save / خروجی / ذخیره /
+اکسپورت (`EditCheck.isExport`, whole label) is pressed only if `EditCheck.beforeExport` passes: a plan of ≥ 2 pieces needs ≥ 1 Split tap,
+or the screen's «a / b» clock shows a total that differs from the source by > 0.6 s (the app's own trim/auto-cut); planned music needs an
+Audio / Music / Sounds / آهنگ control used. Filters/effects are counted but not enforced (names differ per app). Blocked ⇒
+`BLOCKED_EXPORT` naming the missing step; the second block tells the model to ask ONE short question and never claim a made video.
+Split / Music / Filter / Delete taps and `set_value kind=timeline` results are counted from the controls actually used.
+
+**c — the saved file is not the source.** GoalGate gets `EDIT` for an edit order (ادیت/تدوین/ویرایش/مونتاژ + ویدیو/کلیپ/فیلم/ریلز,
+«ویدیو بساز», «ادیتش کن»; not a how-to question); it replaces SAVE/SEND. A success claim is judged after `AgentRunner.goalEditLook` →
+`ActionExecutor.editOutputProbe`: the newest video saved since the task began (≤ 8 s wait), not one of the sources, vs. the sources:
+same sha256 (computed only when a size matches), or same size + length, or same length (± 250 ms) as a source or their sum while the plan
+asked for ≥ 1 s different ⇒ `SAME_AS_SOURCE`; none ⇒ `NO_OUTPUT`; only `EDITED` is «[تأییدشده]». First miss ⇒ the model is told to really
+run the plan; second ⇒ honest «ویدیو رو ویرایش نکردم؛ فقط همون ویدیوی قبلی دوباره ذخیره شد.» / «ویدیوی ویرایش‌شده‌ای ذخیره نشد.».
+Every block and every non-edited output writes `Reporter.problem("edit", …)` so the next phone run leaves a report.
+
+**d — bystanders.** Evidence (reports 2026-12-24T140434Z, 171241Z, 212550Z, 2026-12-25T125550Z, last 128 log lines each): the wake
+listener decoded 56–77 sentences of other speech per 128 lines; wake hits at owner score 0.25 / 26 frames, 0.44 / 109, — / 0 frames all
+«continue» (the wake check drops only «clearly other» with ≥ 200 voiced frames; a 1.4–2.1 s name clip has 26–109); 20:42:13 a
+conversation captured 4.0 s and 9.6 s of others (owner track §109: no owner window, scores 0.03–0.40) and said the §83 background line.
+Root cause: a false wake (or an open follow-up window) gives any voice a full turn; OwnerGate then says UNSURE/SHORT ⇒ REPEAT, once per
+conversation (§87), and every new false wake is a new conversation. Rule now: the REPEAT line «صدات رو درست نشناختم…» is said only to an
+addressed turn — the wake turn, the opening command of a conversation the name or a button opened (no turn accepted yet), or words that
+start with the wake name (`BystanderQuiet.addressed`) — and at most once per 90 s across conversations (`REPEAT_GAP_MS`); any other
+failing turn is silent (the existing silent-ignore path). Background audio that the voice check calls «other» (owner track §109 / §101
+probe) gets no line: listen once more, then close quietly. OwnerGate, the wake-hit rule and the §109/§143 thresholds are unchanged (the
+0.25 wake hit closed quietly already; changing the 200-frame rule would need more owner name clips than the reports hold).
+
+**e — microphone mute mode.** `Prefs.micMuted` / `micMuteKeep`. Ways in: Settings › حریم خصوصی و امنیت › «میکروفون خاموش» (+ «خاموش ماندن
+پس از راه‌اندازی»; ids lock.mute / lock.mutekeep — on the voice page they overflowed the screen), the notification buttons, the quick-settings tile «میکروفون ولورا» (`MicTileService`), and the voice order «میکروفون رو
+خاموش کن» / «مایک رو ببند» / «دیگه گوش نده» (`MicMute.isMuteCommand`, local, after the owner gate, not for a guest). While muted: the wake loop
+releases the mic and does not arm (`WakeWordService.resumeListening`), `startVoiceSession` refuses (overlay: «میکروفون ولورا خاموش است…»),
+an open conversation is closed when muted from outside; typing still works. State: the wake notification reads «میکروفون ولورا خاموش
+است» with «روشن کردن میکروفون» (else a separate low notification), the tile is inactive with subtitle «خاموش». Turning it on: button,
+tile or Settings only (never voice). Process start clears the mute unless «keep» is on (`MicMute.onStart`).
+
+Not proven on a phone: CapCut/InShot accepting the share/EDIT intent, the export label and the «a / b» clock in each editor, the saved
+file landing in MediaStore within 8 s, the Samsung quick-settings tile and notification buttons, how often the 90 s rule still lets a
+bystander false wake speak once.
+Tests: `Policy23247Test` (edit requests and the EDIT goal; gate verdicts and honest lines; recency windows and EditOpen; labels; screen
+clock; export gate table; output vs source table; addressed / rate limit; others' background; OwnerGate unchanged; mute command table;
+mute state and the Settings rows).
