@@ -153,7 +153,7 @@ class Policy23247Test {
         assertTrue(MicMute.onStart(muted = true, keep = true))
         assertFalse(MicMute.onStart(muted = true, keep = false))
         assertFalse(MicMute.onStart(muted = false, keep = true))
-        assertEquals(Ctrl.Sw(true), SettingsState.ctrl("voice.mute", SettingsEnv.SAMPLE.copy(micMuted = true)))
-        assertEquals(Ctrl.Sw(false, dim = true), SettingsState.ctrl("voice.mutekeep", SettingsEnv.SAMPLE))
+        assertEquals(Ctrl.Sw(true), SettingsState.ctrl("lock.mute", SettingsEnv.SAMPLE.copy(micMuted = true)))
+        assertEquals(Ctrl.Sw(false, dim = true), SettingsState.ctrl("lock.mutekeep", SettingsEnv.SAMPLE))
     }
 }

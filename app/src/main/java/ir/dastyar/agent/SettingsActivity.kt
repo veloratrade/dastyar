@@ -149,8 +149,8 @@ class SettingsActivity : AppCompatActivity(), SettingsActions {
             "voice.speak" -> prefs.speakReplies = b
             "voice.wake" -> toggleWake(b)
             "voice.off" -> prefs.wakeScreenOff = b
-            "voice.mute" -> { MicMuteControl.set(this, b, "settings"); refresh() }
-            "voice.mutekeep" -> { prefs.micMuteKeep = b; AudioDiag.log("settings", "micMuteKeep=$b") }
+            "lock.mute" -> { MicMuteControl.set(this, b, "settings"); refresh() }
+            "lock.mutekeep" -> { prefs.micMuteKeep = b; AudioDiag.log("settings", "micMuteKeep=$b") }
             "voice.verify" -> prefs.wakeVerify = b
             "voice.sound" -> { prefs.wakeVibrate = b; prefs.wakeSound = if (b) (if (prefs.wakeSound == "none") Earcon.SIGNATURE else prefs.wakeSound) else "none"; if (b) Sounds.wake(this, prefs.wakeSound) }
             "voice.duplex" -> { prefs.fullDuplex = b; AudioDiag.log("settings", "fullDuplex=$b") }

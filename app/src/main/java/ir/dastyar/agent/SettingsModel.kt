@@ -37,16 +37,13 @@ object SettingsCatalog {
             i("voice.wake", "گوش دادن به کلمه‌ی بیدارباش", "صدا زدن ولورا بی‌لمس، آفلاین"),
             i("voice.phrase", "کلمه‌ی بیدارباش", "اسمی که با آن صدا می‌زنید"),
             i("voice.off", "صفحه خاموش هم گوش بده", "مصرف باتری بیشتر"),
-            i("voice.mute", "میکروفون خاموش", "ولورا اصلاً گوش نمی‌دهد؛ روشن کردن از همین‌جا، اعلان یا کاشی"),
-            i("voice.mutekeep", "بعد از راه‌اندازی هم خاموش بماند", "وگرنه با باز شدن دوباره‌ی اپ روشن می‌شود"),
             i("voice.sens", "حساسیت", "کمتر یا بیشتر بیدار شدن"),
             i("voice.verify", "تأیید دوم کلمه (آنلاین)", "کمتر بیدار شدن بی‌جا"),
             i("voice.sound", "صدای بیدار شدن و لرزش", "بازخورد لحظه‌ی بیدار شدن"),
             i("voice.duplex", "گفت‌وگوی هم‌زمان", "وسط حرف ولورا هم می‌شنود"),
             i("voice.barge", "قطع حرف ولورا", "همیشه، فقط با هدفون یا خاموش"),
         ), listOf(Group("گوی، گوینده و گفت‌وگو", listOf("voice.orb", "voice.speak", "voice.voice", "voice.duplex", "voice.barge")),
-            Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")),
-            Group("میکروفون", listOf("voice.mute", "voice.mutekeep")))),
+            Group("بیدارباش", listOf("voice.wake", "voice.phrase", "voice.off", "voice.sens", "voice.verify", "voice.sound")))),
         Section("look", "look", "ظاهر و شخصی‌سازی", "پس‌زمینه‌ی گفتگو، رنگ اصلی، شیشه‌ی حباب‌ها", listOf(
             i("look.bg", "پس‌زمینه‌ی گفتگو", "طرح پیش‌فرض، شش رنگ تیره یا عکس خودتان"),
             i("look.photo", "محو و تیرگی عکس", "فقط وقتی عکس خودتان انتخاب شده"),
@@ -77,6 +74,8 @@ object SettingsCatalog {
             i("bell.notif", "اجازه‌ی اعلان", "پیوند کوتاه به همان مجوز"),
         ), listOf(Group("", listOf("bell.tasks", "bell.exact", "bell.done", "bell.notif")))),
         Section("lock", "lock", "حریم خصوصی و امنیت", "صدای من، ضد پخش ضبط، قفل صفحه، حافظه", listOf(
+            i("lock.mute", "میکروفون خاموش", "ولورا اصلاً گوش نمی‌دهد"),
+            i("lock.mutekeep", "خاموش ماندن پس از راه‌اندازی", "وگرنه دوباره روشن می‌شود"),
             i("lock.speaker", "فقط به صدای من جواب بده", "تا ثبت صدای شما خاموش است"),
             i("lock.enroll", "ثبت یا آزمایش صدای من", "چند جمله برای شناختن صدای شما"),
             i("lock.replay", "ضد پخش صدای ضبط‌شده", "صدای پخش‌شده از بلندگو دستور نیست"),
@@ -86,7 +85,7 @@ object SettingsCatalog {
             i("lock.memview", "دیدن و ویرایش حافظه", "حذف تکی، افزودن و زمینه"),
             i("lock.memclear", "پاک کردن همه‌ی حافظه", "همه‌ی چیزهای ذخیره‌شده پاک شود"),
             i("lock.log", "گزارش اقدام‌ها", "آنچه ولورا انجام داد، بی‌محتوا"),
-        ), listOf(Group("صدا و قفل", listOf("lock.speaker", "lock.enroll", "lock.replay", "lock.strict")), Group("حافظه و گزارش", listOf("lock.mem", "lock.memview", "lock.memclear", "lock.log")))),
+        ), listOf(Group("میکروفون", listOf("lock.mute", "lock.mutekeep")), Group("صدا و قفل", listOf("lock.speaker", "lock.enroll", "lock.replay", "lock.strict")), Group("حافظه و گزارش", listOf("lock.mem", "lock.memview", "lock.memclear", "lock.log")))),
         Section("info", "info", "درباره و عیب‌یابی", "نسخه، عیب‌یابی صدا و گزارش خطا", listOf(
             i("info.version", "نسخه‌ی ولورا", "نسخه‌ی شخصی"),
             i("info.diag", "عیب‌یابی صدا", "میکروفون فعال، سطح صدا و رخدادها"),
@@ -183,8 +182,8 @@ object SettingsState {
         "voice.wake" -> if (!e.micNotif) Ctrl.Need else Ctrl.Sw(e.wakeOn)
         "voice.phrase" -> Ctrl.Value(e.wakePhrase.ifBlank { "ولورا" }, dim = !e.wakeOn)
         "voice.off" -> Ctrl.Sw(e.wakeScreenOff, dim = !e.wakeOn)
-        "voice.mute" -> Ctrl.Sw(e.micMuted)
-        "voice.mutekeep" -> Ctrl.Sw(e.micMuteKeep, dim = !e.micMuted)
+        "lock.mute" -> Ctrl.Sw(e.micMuted)
+        "lock.mutekeep" -> Ctrl.Sw(e.micMuteKeep, dim = !e.micMuted)
         "voice.sens" -> Ctrl.Slider(e.wakeSens, sensLabel(e.wakeSens), dim = !e.wakeOn)
         "voice.verify" -> Ctrl.Sw(e.wakeVerify, dim = !e.wakeOn)
         "voice.sound" -> Ctrl.Sw(e.wakeFeedback, dim = !e.wakeOn)
