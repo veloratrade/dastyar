@@ -1460,3 +1460,59 @@ bystander false wake speak once.
 Tests: `Policy23247Test` (edit requests and the EDIT goal; gate verdicts and honest lines; recency windows and EditOpen; labels; screen
 clock; export gate table; output vs source table; addressed / rate limit; others' background; OwnerGate unchanged; mute command table;
 mute state and the Settings rows).
+
+## 147. Making a video goes through the edit director; every media «done» needs a new file (ARTIFACT_NEW) — `MakeVideo`, `ArtifactCheck` (pure, `Policy23248.kt`)
+2.32.48 (vc138), code `a52f018` (a–d) + `a7e07bf` (e). Owner phone report 2026-12-26 14:28 (SM-A266B): «When I ask it to MAKE a video it just
+saves a video and says it made it» — the request was «یک ویدیو تبلیغاتی بساز». hamzad-reports: the newest report,
+`nonfatal/31b85e319477/2026-12-26T103323Z` (14:03 Tehran, a music turn ending in model.chain 503s), says app 2.32.46 (136) ⇒ the 14:28
+turn most likely ran 2.32.46, before §146; there is no report of the 14:28 turn itself (2.32.46 had no problem call on this path).
+Root causes from the code (2.32.46 and 2.32.47 alike):
+- The §146 make pattern was `(ویدیو|کلیپ|…)\S*\s+(بساز|درست کن…)` — the verb had to follow the noun directly. «ویدیو تبلیغاتی بساز»,
+  «یه ویدیوی کوتاه برای کافه بساز», «یه تیزر بساز» did not match ⇒ no EDIT goal; with no download/play/send/save word GoalGate §118 required
+  nothing ⇒ any finish or text «ساختم» was accepted (on 2.32.46 there was no EDIT goal at all).
+- RequestRoute: 4 words, no in-app verb ⇒ QUICK; the quick tools have no `edit_plan` (camera / global_action / open_app), and the
+  quick rules had no «make a video» line.
+- A reply «ویدیو رو ساختم» was compared with an output only when the request's words gave EDIT.
+
+**a — make orders.** `MakeVideo.isMakeRequest`: a make verb anywhere (بساز / بسازی / بسازم / درست کن / تولید کن / آماده کن / make / create /
+produce / generate) and a video word (ویدیو، کلیپ، ریلز، فیلم، استوری، موشن، اسلایدشو…), or a promo piece (تیزر، تبلیغ، پرومو، promo, ad) that
+is not text or a picture (متن، کپشن، پوستر، بنر، عکس…); containers (پوشه، پلی‌لیست، یادآور، کانال…) and how / can-you questions are not.
+`EditCheck.isEditRequest` includes it ⇒ GoalGate EDIT (SAVE/SEND dropped; PLAY dropped unless a strong play word), `edit_plan`, the §146
+export gate and output check; `RequestRoute.classify` ⇒ TASK («video make/edit (§147)»).
+
+**b — promo style.** `EditDirector.Style.PROMO` (تبلیغ، تیزر، پرومو، promo، معرفی محصول، کمپین، فروش، حراج، تخفیف، برند، محصول): 15 s; the hook
+shot first with a headline 0–2 s; 0.8–2 s cuts (on beats when a song with a clear pulse is given, else every 1.5 s); the editor's
+energetic library track (no music question); captions optional; the last 2.5 s piece is a call-to-action end card. Text: «برای X» in the
+request names X and nothing is asked; otherwise ONE question with its own default — «روی ویدیو اسم چه برند یا محصولی رو بنویسم؟ اگه بگی
+«باشه»، یه متن کلی می‌ذارم: «پیشنهاد ویژه» و آخرش «همین حالا سفارش بده».» (answers key `text`). The plan's `text:` line names each overlay;
+the export gate also needs a Text control used for a promo (`Progress.textPlanned/textTaps`, `EditCheck.isText`: Text / متن / Caption /
+عنوان / Title…), else BLOCKED_EXPORT «متن (دکمه‌ی Text/متن خود اپ…)».
+
+**c / e — one general check: ARTIFACT_NEW (roadmap review 2026-12-26 14:40).** Not a goal per media type: `ArtifactCheck.need(text)` gives
+a kind (VIDEO / IMAGE / AUDIO — only which MediaStore collection to read) and a verb (MAKE / EDIT / SAVE) for any make / create / design /
+edit / save order with a video, image or audio word. Not media-producing: an in-app save without the phone named («این پست رو تو اینستا
+ذخیره کن» = a bookmark; «… تو گالری ذخیره کن» is a file), a past state («ویدیویی که ذخیره شد»), contacts / notes / containers, how-questions,
+«عکس بگیر» / «اسکرین شات بگیر» (capture, not make/save). GoalGate adds `ARTIFACT` (with the need) to the request's goals. A success finish
+or text needs proof: `ActionExecutor.artifactProbe` (newest file of the kind modified since the task began − 60 s, size > 0, ≤ 6 s wait)
+compared with the task's files that existed before it (`FileActions.known()` + edit sources): same sha256 (only when a size matches), or
+same size and length (± 250 ms) ⇒ `ARTIFACT_SAME`; none ⇒ `ARTIFACT_NONE`; no media access ⇒ `ARTIFACT_UNKNOWN`; only `ARTIFACT_NEW`
+proves it. Other proofs of a new file count too: §146 `edit_output` «[تأییدشده]», a checked `download_file`/`await_download`, the app's own
+screenshot (`global_action` «[تأییدشده]» اسکرین…). A reply that claims a made / edited / saved file («ویدیو رو ساختم»، «عکس ذخیره شد») in a task
+without that need gets the same ARTIFACT check with the claimed kind (`GoalGate.withClaim`); a text-only reply with no phone action is
+checked only when it claims a file (an honest «نمی‌تونم…» passes). The first blocked claim of a task sends `Reporter.problem("claim_blocked",
+"unmet … kind=… verb=… evidence=…")`.
+
+**d — the honest sentence replaces the success sentence.** First block: the model is told what is missing (ARTIFACT_NEW / the edit). Second:
+make-video ⇒ «ویدیو رو نساختم؛ <فقط یه ویدیو ذخیره شد و هیچ برش و ویرایشی روش انجام نشد | فقط همون ویدیوی قبلی دوباره ذخیره شد | ویدیوی
+تازه‌ای ذخیره نشد | هنوز ویرایشی انجام ندادم>. با تازه‌ترین کلیپ‌هات یه ویدیوی (تبلیغاتی) کوتاه با برش، آهنگ و متن توی ویرایشگر بسازم؟»; other media
+⇒ «<عکس|ویدیو|فایل صوتی> ذخیره نشد؛ فایل تازه‌ای توی گوشی ندیدم. دوباره امتحان کنم؟» / «… رو نساختم؛ …» / «… رو ویرایش نکردم؛ …» / «فقط همون …
+قبلی دوباره ذخیره شد»; an edit order keeps the §146 lines. Prompts: task rule «ساختن ویدیو (§147)» (+ the same for image/audio), quick rule
+«ساختن یا ادیت ویدیو … فقط escalate؛ هرگز با ذخیره/ضبط ویدیو نگو «ساختم»».
+
+Behaviour change to know: «این عکس رو ذخیره کن و بعد بفرست» now also needs a new image file (Policy23229Test table updated); an in-app
+«Save» that writes no file ends with the honest line instead of «ذخیره شد».
+Not proven on a phone: a real promo in CapCut/InShot (Text tool label, end card), MediaStore seeing the new file within 6–8 s on One UI,
+how often an app's own save writes to a folder MediaStore indexes late; whether the owner answers the closing question in the same conversation.
+Tests: `Policy23248Test` (make-request table; EDIT goal + TASK route; saved-video-is-not-made gate and honest lines; claim guard; ARTIFACT
+need table incl. exclusions; compare table; gate blocks success wording + screenshot proof; claimed kinds; promo style / one question /
+overlays / end card; subject and answers; export needs text).

@@ -328,3 +328,23 @@ the same video again; 22:36: «صداتو نشناختم» while only bystanders
   407bc5f2e6fc68151e943a48c74d56edce3e36e2104ae0874d6be8cd038a74db, 61 733 692 bytes.
 - Not proven: CapCut/InShot taking the share/EDIT intent, their Export label and «a / b» clock, the saved file reaching MediaStore within
   8 s, the tile/notification buttons on One UI, how often a bystander false wake still gets one line per 90 s.
+
+## 22. 2.32.48 (vc138) — making a video goes through the edit director; every media «done» needs a new file (§147)
+Owner phone report 2026-12-26 14:28 (SM-A266B): «یک ویدیو تبلیغاتی بساز» → Velora saved a video and said it made it. hamzad-reports:
+newest `nonfatal/31b85e319477/2026-12-26T103323Z` (14:03) is app 2.32.46 ⇒ the 14:28 turn most likely ran 2.32.46 (before §146); no report
+of that turn. Root causes from code (both versions): the make pattern needed the verb right after the noun (no EDIT goal ⇒ GoalGate
+required nothing), the 4-word request went to the QUICK path (no edit_plan), a «ساختم» reply was not compared with an output (§147).
+Roadmap review 14:40: §147 as ONE general check (ARTIFACT_NEW) for all media-producing requests + claim_blocked report — done in a7e07bf.
+- Code `a52f018` (a–d: `Policy23248.kt` MakeVideo; EditCheck.isEditRequest + text tool/gate; EditDirector Style.PROMO, TEXT question,
+  overlays, end card; GoalGate claim guard + honest make line; RequestRoute ⇒ TASK; AgentRunner claim text; prompts) and `a7e07bf`
+  (e: ArtifactCheck, GoalGate ARTIFACT with its need, `ActionExecutor.artifactProbe`, `FileActions.known`, `AgentRunner.goalArtifactLook`,
+  `Reporter.problem("claim_blocked", …)`). Rule: policy-rules §147.
+- Tests: `Policy23248Test` (12); `Policy23229Test` table: «این عکس رو ذخیره کن و بعد بفرست» also requires ARTIFACT.
+- Gate: run 51938976771 on a52f018 cancelled as superseded by a7e07bf (its unit tests had passed). Gate run 51939940458 on `a7e07bf`
+  (workflow_dispatch): attempt 1 — build + unit ✅ · screens ✅ · wake_fixture ✅ · API 35 ✅ · API 30 ❌ (§109 owner_bg_lock1 STT text = the other
+  voice + synthetic wake «ولورا» not detected in 30 s = the known API 30 emulator audio flake) · API 34 ❌ (§91 echo loopback: no capture end +
+  synthetic wake delivery lag 8.9 s = emulator audio infra; every UI/upgrade/app-e2e check passed on both) ⇒ release skipped; attempt 2
+  (rerun-failed-jobs, once) — API 30 ✅ (38 PASS) · API 34 ✅ (37 PASS) · release ✅.
+- APK `Velora-2.32.48.apk` (artifact of that run): ir.dastyar.agent 2.32.48 / 138, v2 signer cert SHA-256
+  6d59360321e62ec3795f7a647f38983d214ab694bbcff3d1ee1729f8b75d2cb4 (checked again outside CI), SHA-256
+  0bf5fc08bb13d42f254d3b2a5789b3cb928e20422160139cdf821a78710d07e3, 61 745 976 bytes.

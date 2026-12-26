@@ -1,3 +1,15 @@
+**Latest: 2.32.48 (vc138) on `feat/execution-core` — §147 making a video goes through the edit director; every media «done» needs a new file
+(ARTIFACT_NEW)** (`docs/HANDOFF-2.32.24.md` §22, `docs/specs/policy-rules.md` §147). Code a52f018 + a7e07bf. Gate run 51939940458 (a7e07bf): API 35 ✅,
+API 30 ✅ + API 34 ✅ on the one rerun of failed jobs (attempt 1 = emulator audio flakes §109 / §91 + wake lag, infra) + release ✅ ⇒ tested APK
+Velora-2.32.48 (sha256 0bf5fc08…07e3). 2.32.47 (§146, run 51836064078) is in HANDOFF §21. Next rule number §148.
+Next (phone):
+1. «یک ویدیو تبلیغاتی بساز» with fresh clips: one plan sentence + only the brand/product question («باشه» = generic text), CapCut/InShot
+   driven with cuts, music, Text headline and end card; Export refused until Split/Music/Text were used; the saved file differs from the
+   clips. Without a real edit: «ویدیو رو نساختم؛ …؟» and a hamzad-reports `claim_blocked` report.
+2. «این عکس رو تو گالری ذخیره کن» / «این ویدیو رو ذخیره کن» from a chat or browser: «ذخیره شد» only when a new file appears; Instagram's own
+   «Save» (bookmark) must not be blocked when the phone is not named.
+3. Check that ordinary turns (music, calls, screenshots) are unchanged; any `claim_blocked` report on them is a false positive to fix.
+
 **Latest: 2.32.47 (vc137) on `feat/execution-core` — §146 video edit done only when the edit exists, bystanders get silence, microphone mute
 mode** (`docs/HANDOFF-2.32.24.md` §21, `docs/specs/policy-rules.md` §146). Code f49575b + 91d10e5. Gate run 51836064078 (91d10e5): API 30 ✅ 35 ✅,
 API 34 ✅ on the one rerun of failed jobs (attempt 1 = emulator mic gave only digital zeros, infra) + release ✅ ⇒ tested APK Velora-2.32.47
