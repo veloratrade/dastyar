@@ -17,8 +17,9 @@ import kotlin.math.roundToInt
  * own menu (app knowledge §136 / tutorial workflows §145).
  */
 object EditDirector {
-    enum class Style(val fa: String) { BEAT("ریتمیک روی ضرب"), CINEMATIC("سینمایی"), VLOG("ولاگ") }
-    enum class Q(val key: String) { CLIPS("clips"), MUSIC("music"), SPEECH("speech"), ASPECT("aspect") }
+    /** 2.32.48 §147: PROMO = an advertising piece (hook shot + headline, quick cuts on an energetic track, captions, call-to-action end card) */
+    enum class Style(val fa: String) { BEAT("ریتمیک روی ضرب"), CINEMATIC("سینمایی"), VLOG("ولاگ"), PROMO("تبلیغاتی") }
+    enum class Q(val key: String) { CLIPS("clips"), MUSIC("music"), SPEECH("speech"), ASPECT("aspect"), TEXT("text") }
 
     data class Clip(val id: String, val seconds: Double, val width: Int = 0, val height: Int = 0, val rotation: Int = 0, val hasAudio: Boolean = true) {
         /** null = unknown */
@@ -36,6 +37,8 @@ object EditDirector {
         val style: Style, val seconds: Double, val aspect: String, val muteClips: Boolean, val musicLevel: Int,
         val music: String, val musicStart: Double, val cuts: List<Double>, val segments: List<Segment>, val onBeat: Boolean,
         val effects: String, val filter: String, val clipsUsed: List<String>, val question: Question?, val sentence: String, val explicit: Set<String>,
+        /** 2.32.48 §147: text on the video (time range → words); empty for styles without text */
+        val overlays: List<String> = emptyList(),
     )
 
     const val MAX_QUESTIONS = 2
@@ -56,6 +59,7 @@ object EditDirector {
     fun styleIn(request: String): Style? {
         val t = norm(request)
         return when {
+            MakeVideo.isPromo(request) -> Style.PROMO
             Regex("ولاگ|vlog|مصاحبه|حرف (می ?زنم|زدم|میزنم)|توضیح می ?دم|صحبت").containsMatchIn(t) -> Style.VLOG
             Regex("سینمایی|cinematic|آروم|اروم|احساسی|اسلو|slow|عاشقانه").containsMatchIn(t) -> Style.CINEMATIC
             Regex("ریتم|بیت|ضرب|beat|تند|پرانرژی|انرژی|edit ?sync|ترند").containsMatchIn(t) -> Style.BEAT
@@ -113,7 +117,34 @@ object EditDirector {
         return if (m.clips.size >= 3 || avg < 10) Style.BEAT else Style.CINEMATIC
     }
 
-    fun defaultSeconds(style: Style): Double = when (style) { Style.BEAT -> 15.0; Style.CINEMATIC -> 20.0; Style.VLOG -> 45.0 }
+    fun defaultSeconds(style: Style): Double = when (style) { Style.BEAT -> 15.0; Style.CINEMATIC -> 20.0; Style.VLOG -> 45.0; Style.PROMO -> 15.0 }
+
+    // ---------------- 2.32.48 §147: promo text ----------------
+    /** the end card's length (s) and the headline's (s) */
+    const val END_CARD_S = 2.5
+    const val HOOK_S = 2.0
+    const val GENERIC_HEADLINE = "پیشنهاد ویژه"
+    const val GENERIC_CTA = "همین حالا سفارش بده"
+
+    /** «… برای کافه‌م …» / «… محصول جدیدم رو معرفی کن» → the subject to name on the video; null = not said */
+    fun subjectIn(request: String): String? {
+        val t = FaText.base(request).replace(Regex("[.،,!؟?«»\"]"), " ").replace(Regex("\\s+"), " ").trim()
+        val m = Regex("(?:برای|واسه|درباره|درباره ی|از) (.+?) (?:بساز|بسازی|بسازید|درست کن|تولید کن|آماده کن|یه|یک|ویدیو|ویدئو|کلیپ|تیزر|تبلیغ)").find("$t ")
+            ?: Regex("(?:for|about) (.+?)(?: video| clip| promo| ad|$)").find(t.lowercase())
+        val s = m?.groupValues?.get(1)?.trim()?.takeIf { it.length in 2..40 } ?: return null
+        if (Regex("^(من|خودم|اینستا|اینستاگرام|یوتیوب|تیک ?تاک)$").matches(s) || Regex("(عکس|تصویر|فیلم|کلیپ|ویدیو|ویدئو|گالری|photo|clip|video)").containsMatchIn(s.lowercase())) return null
+        return s
+    }
+
+    /** headline + call to action: the user's answer to the TEXT question, the subject from the request, or a generic line */
+    fun promoTexts(m: Material): Pair<String, String> {
+        val ans = m.answers[Q.TEXT.key]
+        val subject = when {
+            ans != null && !accepts(ans) -> ans.trim().take(60)
+            else -> subjectIn(m.request)
+        }
+        return (subject ?: GENERIC_HEADLINE) to GENERIC_CTA
+    }
 
     /** Cut times (seconds on the music) from [start], every segment 0.5–1.5 s on a beat, strong beats preferred, until [length]. */
     fun beatCuts(beats: List<Double>, strong: List<Double>, start: Double, length: Double,
@@ -169,11 +200,15 @@ object EditDirector {
 
     fun questions(m: Material, style: Style): List<Question> {
         val out = ArrayList<Question>()
+        // 2.32.48 §147: a promo names something — the one thing the director cannot know by itself
+        if (style == Style.PROMO && subjectIn(m.request) == null)
+            out.add(Question(Q.TEXT, "روی ویدیو اسم چه برند یا محصولی رو بنویسم؟ اگه بگی «باشه»، یه متن کلی می‌ذارم: «$GENERIC_HEADLINE» و آخرش «$GENERIC_CTA».",
+                "headline «$GENERIC_HEADLINE», end card «$GENERIC_CTA»"))
         if (m.autoPicked && m.clips.size > MANY_CLIPS)
             out.add(Question(Q.CLIPS, "${spoken(m.clips.size)} تا کلیپ تازه داری؛ ${spoken(USE_CLIPS)} تای آخر رو بذارم؟", "the newest $USE_CLIPS"))
-        if (m.music == null && style != Style.VLOG)
-            out.add(Question(Q.MUSIC, "آهنگ خاصی مدنظرته، یا خودم یه آهنگ ${if (style == Style.BEAT) "ریتمیک" else "آروم"} از کتابخونه‌ی خود ویرایشگر بذارم؟",
-                "editor library ${if (style == Style.BEAT) "upbeat" else "calm"} track"))
+        if (m.music == null && style != Style.VLOG && style != Style.PROMO)   // §147: a promo takes the editor's upbeat track by itself
+            out.add(Question(Q.MUSIC, "آهنگ خاصی مدنظرته، یا خودم یه آهنگ ${if (style == Style.BEAT || style == Style.PROMO) "ریتمیک" else "آروم"} از کتابخونه‌ی خود ویرایشگر بذارم؟",
+                "editor library ${if (style == Style.BEAT || style == Style.PROMO) "upbeat" else "calm"} track"))
         if (style != Style.VLOG && m.talking == "unknown" && m.clips.any { it.hasAudio && it.seconds >= SPEECH_CLIP_S })
             out.add(Question(Q.SPEECH, "اگه تو کلیپ‌ها حرف زدی، صداشون رو قطع کنم که فقط آهنگ باشه؟", "mute clip audio"))
         if (aspectFor(m.platform) == null && aspectFor(m.request) == null) {
@@ -228,6 +263,9 @@ object EditDirector {
             Style.BEAT -> if (beats.isNotEmpty()) beatCuts(beats, strong, musicStart, length) else gridCuts(0.0, length, 1.0)
             Style.CINEMATIC -> if (beats.isNotEmpty()) beatCuts(beats, strong, musicStart, length, 2.0, 3.5, 2.6) else gridCuts(0.0, length, 2.5)
             Style.VLOG -> vlogCuts(m.clips, length)
+            // promo: quick 0.8–2 s shots on the beat (hook first), the end card is the last piece
+            Style.PROMO -> promoCuts(if (beats.isNotEmpty()) beatCuts(beats, strong, musicStart, (length - END_CARD_S).coerceAtLeast(1.0), 0.8, 2.0, 1.3)
+                else gridCuts(0.0, (length - END_CARD_S).coerceAtLeast(1.0), 1.5), length)
         }
         val segs = if (style == Style.VLOG) vlogSegments(m.clips, length) else assign(cuts, m.clips)
         val onBeat = beats.isNotEmpty() && style != Style.VLOG
@@ -235,20 +273,38 @@ object EditDirector {
             music?.id != null -> music.name
             m.answers[Q.MUSIC.key]?.let { !accepts(it) } == true -> "«${m.answers[Q.MUSIC.key]}» (find_file kind=audio, then find_beats and edit_plan again)"
             style == Style.VLOG -> "editor library calm track, under the speech"
+            style == Style.PROMO -> "editor library energetic/upbeat commercial track"
             else -> "editor library ${if (style == Style.BEAT) "upbeat" else "calm"} track"
         }
         val effects = when (style) {
             Style.BEAT -> "short flash/shake (or zoom-punch) on up to 4 strong beats" + (if (onBeat) " at ${strongIn(strong, musicStart, length).joinToString(", ") { fmt(it) }} s" else "") + "; no slow transitions"
             Style.CINEMATIC -> "soft cross-fade between shots, optional slight slow motion (0.8×); no busy effects"
             Style.VLOG -> "jump-cut the pauses; no effects"
+            Style.PROMO -> "zoom-punch on the hook shot, quick flash/slide transitions on up to 3 strong beats, text pop-in animation"
         }
-        val filter = when (style) { Style.BEAT -> "a vivid/warm colour filter at ~60 %"; Style.CINEMATIC -> "a film/teal-orange filter at ~50 %"; Style.VLOG -> "a light natural filter at ~30 %" }
+        val filter = when (style) { Style.BEAT -> "a vivid/warm colour filter at ~60 %"; Style.CINEMATIC -> "a film/teal-orange filter at ~50 %"; Style.VLOG -> "a light natural filter at ~30 %"; Style.PROMO -> "a bright/vivid commercial filter at ~50 %" }
         val asked = m.answers.size
         val qs = questions(m0, style).filter { it.q.key !in m.answers }
         val q = if (asked >= MAX_QUESTIONS) null else qs.firstOrNull()
         val p = Plan(style, r2(length), aspectOf(m), mute, if (style == Style.VLOG) 20 else 100, musicName, r2(musicStart), cuts.map(::r2), segs, onBeat,
-            effects, filter, segs.map { it.clipId }.distinct().ifEmpty { m.clips.map { it.id } }, q, "", explicit)
+            effects, filter, segs.map { it.clipId }.distinct().ifEmpty { m.clips.map { it.id } }, q, "", explicit,
+            if (style == Style.PROMO) promoOverlays(promoTexts(m), length) else emptyList())
         return p.copy(sentence = sentence(p, m.clips.size))
+    }
+
+    /** the promo's cuts + the end card as the last piece */
+    private fun promoCuts(body: List<Double>, length: Double): List<Double> {
+        val start = body.firstOrNull() ?: 0.0
+        val endBody = start + (length - END_CARD_S).coerceAtLeast(1.0)
+        val b = body.filter { it < endBody - 0.6 } + endBody
+        return (b + (start + length)).distinct()
+    }
+
+    fun promoOverlays(texts: Pair<String, String>, length: Double): List<String> {
+        val endAt = (length - END_CARD_S).coerceAtLeast(HOOK_S)
+        return listOf("0.00–${fmt(HOOK_S)} s headline (big, centre): «${texts.first}»",
+            "${fmt(HOOK_S)}–${fmt(endAt)} s one short caption on the best shot (optional)",
+            "${fmt(endAt)}–${fmt(length)} s end card (call to action): «${texts.second}»${if (texts.first != GENERIC_HEADLINE) " + «${texts.first}»" else ""}")
     }
 
     private fun strongIn(strong: List<Double>, start: Double, length: Double) = strong.filter { it >= start && it <= start + length }.take(4).map { r2(it - start) }
@@ -274,9 +330,10 @@ object EditDirector {
             Style.BEAT -> "یه ویدیوی ریتمیک $secs ثانیه‌ای از ${spoken(clipCount.coerceAtMost(p.clipsUsed.size.coerceAtLeast(1)))} تا کلیپ می‌سازم، برش‌ها ${if (p.onBeat) "روی ضرب آهنگ" else "تند و یکی‌یه‌ثانیه‌ای"}"
             Style.CINEMATIC -> "یه ویدیوی سینمایی $secs ثانیه‌ای با شات‌های آروم ${if (p.onBeat) "روی ضرب‌های قوی آهنگ" else "و محو شدن نرم"} می‌سازم"
             Style.VLOG -> "یه ولاگ $secs ثانیه‌ای می‌سازم، مکث‌ها رو می‌برم و صدای حرفت می‌مونه با یه آهنگ ملایم زیرش"
+            Style.PROMO -> "یه ویدیوی تبلیغاتی $secs ثانیه‌ای می‌سازم: اول یه شات گیرا با تیتر، بعد برش‌های تند ${if (p.onBeat) "روی ضرب" else "روی یه آهنگ پرانرژی"} و آخرش کارت دعوت"
         }
-        val audio = if (p.style == Style.VLOG) "" else if (p.muteClips) "، صدای کلیپ‌ها قطع" else "، صدای کلیپ‌ها می‌مونه"
-        val look = when (p.style) { Style.BEAT -> "، با فیلتر گرم و فلش روی ضرب‌های قوی"; Style.CINEMATIC -> "، با فیلتر سینمایی"; Style.VLOG -> "" }
+        val audio = if (p.style == Style.VLOG || p.style == Style.PROMO) "" else if (p.muteClips) "، صدای کلیپ‌ها قطع" else "، صدای کلیپ‌ها می‌مونه"
+        val look = when (p.style) { Style.BEAT -> "، با فیلتر گرم و فلش روی ضرب‌های قوی"; Style.CINEMATIC -> "، با فیلتر سینمایی"; Style.VLOG -> ""; Style.PROMO -> "" }
         val shape = when (p.aspect) { "9:16" -> "، عمودی"; "16:9" -> "، افقی"; else -> "، مربعی" }
         return "این کار رو می‌کنم: $what$audio$look$shape."
     }
@@ -294,9 +351,10 @@ object EditDirector {
         append("cuts (video time, s): ${p.cuts.map { it - p.cuts.firstOrNull().orZero() }.joinToString(" ") { fmt(it) }}${if (p.onBeat) " — on the music's beats" else " — no beat data: if the editor has beat marks/Auto beat, snap to them"}\n")
         if (p.segments.isNotEmpty()) append("pieces: " + p.segments.take(40).joinToString(" | ") { "${it.clipId} ${fmt(it.from)}+${fmt(it.length)}" } + "\n")
         append("effects: ${p.effects}; filter: ${p.filter}\n")
+        if (p.overlays.isNotEmpty()) append("text: " + p.overlays.joinToString(" | ") + " — with the app's Text tool (the export is held until a Text control was used)\n")
         append("steps: new project → import ${p.clipsUsed.joinToString(",")} in this order (the app's Import/picker, or share_file) → ratio ${p.aspect} → ")
         append(if (p.muteClips) "mute clip audio → " else "")
-        append("add the music → for each cut: set_value kind=timeline to the time, then Split; trim each piece to its length, delete the rest → effects/filter from the app's menus → Export (1080p) → wait until_text until saved. ")
+        append("add the music → for each cut: set_value kind=timeline to the time, then Split; trim each piece to its length, delete the rest → ${if (p.overlays.isNotEmpty()) "Text: headline on the first shot, end card text on the last piece → " else ""}effects/filter from the app's menus → Export (1080p) → wait until_text until saved. ")
         append("If a recipe/workflow for this app is in «دانسته‌های خودت», follow it. Ask nothing else unless a step is impossible.")
     }
 

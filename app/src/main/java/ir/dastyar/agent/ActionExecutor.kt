@@ -83,6 +83,7 @@ class ActionExecutor(private val service: AgentService) {
             EditCheck.isMusic(label) -> p.copy(musicTaps = p.musicTaps + 1)
             EditCheck.isLook(label) -> p.copy(lookTaps = p.lookTaps + 1)
             EditCheck.isDelete(label) -> p.copy(deletes = p.deletes + 1)
+            EditCheck.isText(label) -> p.copy(textTaps = p.textTaps + 1)   // 2.32.48 §147 b
             else -> p
         }
     }
@@ -782,7 +783,8 @@ class ActionExecutor(private val service: AgentService) {
         val used = found.filter { f -> f.id in p.clipsUsed }.ifEmpty { found }
         val usedSecs = clips.filter { it.id in used.map { u -> u.id } }.sumOf { it.seconds }
         val noMusic = Regex("(بی|بدون) ?(آهنگ|اهنگ|موزیک|موسیقی)|no music").containsMatchIn(FaText.norm(m.request).lowercase())
-        edit = EditCheck.Progress(p.segments.size.coerceAtLeast(p.cuts.size - 1), p.seconds, usedSecs, musicPlanned = !noMusic)
+        edit = EditCheck.Progress(p.segments.size.coerceAtLeast(p.cuts.size - 1), p.seconds, usedSecs, musicPlanned = !noMusic,
+            textPlanned = p.style == EditDirector.Style.PROMO)   // 2.32.48 §147 b: a promo is not done without its text
         editSources = used; editAt = System.currentTimeMillis()
         AudioDiag.log("hands", "edit_plan (§144): ${clips.size} clips${if (auto) " (newest)" else ""}, music ${music?.let { "${it.bpm.toInt()} bpm conf ${"%.2f".format(it.confidence)}" } ?: "none"} → " +
             "${p.style.name.lowercase()} ${p.seconds}s ${p.aspect}, ${p.cuts.size - 1} pieces, question ${p.question?.q?.key ?: "none"}, answers ${answers.keys}")

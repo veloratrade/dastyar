@@ -1374,8 +1374,12 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     private fun noteTaskTool(name: String, res: String) { if (name != "say") taskTools.add(name to res) }
 
     /** §118: تصمیم GoalGate برای یک ادعای موفقیت (پخش فقط وقتی لازم است با AudioManager سنجیده می‌شود) */
-    private suspend fun goalDecision(claimed: Boolean): Pair<GoalGate.Decision, GoalGate.Evidence> {
+    private suspend fun goalDecision(claimed: Boolean, claimText: String = ""): Pair<GoalGate.Decision, GoalGate.Evidence> {
         var ev = GoalGate.Evidence(taskTools.toList(), taskStartedAt)
+        // 2.32.48 §147 c: «ویدیو رو ساختم» needs the EDIT evidence even when the request's words did not give the EDIT goal
+        val taskGoals = if (claimed) GoalGate.withClaim(this.taskGoals, claimText, goalRequestText()).also {
+            if (it !== this.taskGoals) AudioDiag.log("turn", "goal gate (§147): reply claims a made video → EDIT evidence required")
+        } else this.taskGoals
         if (claimed && GoalGate.Goal.DOWNLOAD in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.DOWNLOAD, ev)) ev = goalBrowserLook(ev)
         if (claimed && GoalGate.Goal.PLAY in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.PLAY, ev))
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
@@ -1413,14 +1417,19 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
     }
 
     /** finish مدل: 0 = پذیرفته؛ 1 = نگه داشته شد و متن کم‌بود به [results] اضافه شد؛ 2 = جواب صادق داده شد (نوبت تمام) */
+    /** 2.32.48 §147: the task's own words (first request + the answers that continue it) for the claim check and the honest reply */
+    private fun goalRequestText(): String = listOfNotNull(taskRequest, service.currentRequest).filter { it.isNotBlank() }.distinct().joinToString("\n")
+
     private suspend fun goalFinish(call: FunctionCall, claimed: Boolean, results: MutableList<Pair<FunctionCall, String>>, memOn: Boolean, request: String): Int {
-        val (goal, ev) = goalDecision(claimed)
+        val claimText = call.args.optString("message") + " " + call.args.optString("speech")
+        val (goal, ev) = goalDecision(claimed, claimText)
+        val taskGoals = if (claimed) GoalGate.withClaim(this.taskGoals, claimText, goalRequestText()) else this.taskGoals
         return when (goal.verdict) {
             FinishGate.Verdict.ACCEPT -> 0
             FinishGate.Verdict.RETRY -> { goalRejects++; results.add(call to GoalGate.feedback(taskGoals, goal.unmet)); 1 }
             FinishGate.Verdict.DOWNGRADE -> {
                 if (call.args.optBoolean("end_conversation", false)) service.requestSessionEnd()
-                val t = GoalGate.honest(goal.unmet, taskGoals, ev)
+                val t = GoalGate.honest(goal.unmet, taskGoals, ev, request = goalRequestText())
                 memEnd(memOn, t, success = false, args = call.args)
                 service.onReply(t, success = false, userText = request)
                 2
@@ -1430,14 +1439,17 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
 
     /** جواب متنی بی ابزار بعد از کار روی گوشی: null = پذیرفته؛ «» = جواب صادق داده شد؛ وگرنه متن کم‌بود برای قدم بعد */
     private suspend fun goalTextOnly(text: String, memOn: Boolean, request: String): String? {
-        if (text.isBlank() || !phoneActions || GoalGate.isQuestion(text)) return null
-        val (goal, ev) = goalDecision(true)
+        if (text.isBlank() || GoalGate.isQuestion(text)) return null
+        val taskGoals = GoalGate.withClaim(this.taskGoals, text, goalRequestText())
+        // 2.32.48 §147 c: a text-only «ساختم» counts as a claim even with no phone action (QUICK path / chat answer)
+        if (!phoneActions && GoalGate.Goal.EDIT !in taskGoals.required) return null
+        val (goal, ev) = goalDecision(true, text)
         return when (goal.verdict) {
             FinishGate.Verdict.ACCEPT -> null
             FinishGate.Verdict.RETRY -> { goalRejects++; GoalGate.feedback(taskGoals, goal.unmet).replaceFirst("finish پذیرفته نشد", "جوابت پذیرفته نشد") }
             FinishGate.Verdict.DOWNGRADE -> {
                 narrator.finalStarted()
-                val t = GoalGate.honest(goal.unmet, taskGoals, ev)
+                val t = GoalGate.honest(goal.unmet, taskGoals, ev, request = goalRequestText())
                 memEnd(memOn, t, success = false)
                 service.onReply(t, success = false, userText = request)
                 ""

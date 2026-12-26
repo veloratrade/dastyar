@@ -26,7 +26,9 @@ object EditCheck {
         val t = n(text)
         if (t.isBlank() || question.containsMatchIn(t)) return false
         return (editVerb.containsMatchIn(t) && videoNoun.containsMatchIn(t)) || makeVideo.containsMatchIn(t) ||
-            Regex("(ادیتش|تدوینش|مونتاژش) ?(کن|بکن)").containsMatchIn(t)
+            Regex("(ادیتش|تدوینش|مونتاژش) ?(کن|بکن)").containsMatchIn(t) ||
+            // 2.32.48 §147 a: «یک ویدیو تبلیغاتی بساز» — the make verb anywhere, promo pieces («تیزر بساز») too
+            MakeVideo.isMakeRequest(text)
     }
 
     // ── what a tapped control is (label = text or content description, any language the editor uses)
@@ -35,17 +37,22 @@ object EditCheck {
     private val musicRx = Regex("(^|\\s)(audio|music|sounds?|add audio|add music|موسیقی|آهنگ|صدا|افزودن صدا|افزودن موسیقی|beat|beats)(\\s|$)")
     private val lookRx = Regex("(^|\\s)(filters?|effects?|فیلتر|فیلترها|افکت|افکت ها|افکتها|جلوه|جلوه ها)(\\s|$)")
     private val deleteRx = Regex("(^|\\s)(delete|حذف|پاک کردن|remove)(\\s|$)")
+    /** 2.32.48 §147 b: the editor's text tool (headline / caption / end card) */
+    private val textRx = Regex("(^|\\s)(text|add text|texts|متن|افزودن متن|نوشته|نوشتن|caption|captions|کپشن|زیرنویس|عنوان|title|titles|تایتل)(\\s|$)")
     fun isExport(label: String) = exportRx.matches(n(label).trim(' ', '.', '…'))
     fun isSplit(label: String) = splitRx.containsMatchIn(n(label))
     fun isMusic(label: String) = musicRx.containsMatchIn(n(label))
     fun isLook(label: String) = lookRx.containsMatchIn(n(label))
     fun isDelete(label: String) = deleteRx.containsMatchIn(n(label))
+    fun isText(label: String) = textRx.containsMatchIn(n(label))
 
     /** what this task's hands did in the editor (counted by [ActionExecutor] from the controls actually tapped) */
     data class Progress(
         val plannedPieces: Int, val planSeconds: Double, val sourceSeconds: Double,
         val musicPlanned: Boolean, val splits: Int = 0, val timelineSets: Int = 0, val deletes: Int = 0,
         val musicTaps: Int = 0, val lookTaps: Int = 0, val blockedExports: Int = 0,
+        /** 2.32.48 §147 b: a promo plan puts text on the video (headline + call-to-action card) */
+        val textPlanned: Boolean = false, val textTaps: Int = 0,
     )
 
     /** «00:15», «0:15.3», «1:02», «00:03 / 00:42» on screen → seconds; «a / b» ⇒ b is the project's total */
@@ -85,8 +92,9 @@ object EditCheck {
         val cutsOk = p.plannedPieces < 2 || p.splits >= 1 || changed == true
         if (!cutsOk) miss.add("cuts")
         if (p.musicPlanned && p.musicTaps == 0) miss.add("music")
+        if (p.textPlanned && p.textTaps == 0) miss.add("text")
         val why = "pieces=${p.plannedPieces} splits=${p.splits} timeline=${p.timelineSets} deletes=${p.deletes} music=${p.musicTaps}/${if (p.musicPlanned) "planned" else "-"} " +
-            "look=${p.lookTaps} screenTotal=${screenTotal(screenTexts)?.let { "%.1f".format(java.util.Locale.US, it) } ?: "?"} source=${"%.1f".format(java.util.Locale.US, p.sourceSeconds)}"
+            "look=${p.lookTaps} text=${p.textTaps}/${if (p.textPlanned) "planned" else "-"} screenTotal=${screenTotal(screenTexts)?.let { "%.1f".format(java.util.Locale.US, it) } ?: "?"} source=${"%.1f".format(java.util.Locale.US, p.sourceSeconds)}"
         return Gate(miss.isEmpty(), miss, why)
     }
 
@@ -94,7 +102,7 @@ object EditCheck {
     const val MAX_BLOCKED_EXPORTS = 2
 
     fun blockedText(g: Gate, blockedBefore: Int): String {
-        val what = g.missing.joinToString("، ") { when (it) { "cuts" -> "برش‌ها (set_value kind=timeline روی هر زمان برش، بعد Split)"; "music" -> "آهنگ (دکمه‌ی Audio/Music/Sounds خود اپ)"; else -> it } }
+        val what = g.missing.joinToString("، ") { when (it) { "cuts" -> "برش‌ها (set_value kind=timeline روی هر زمان برش، بعد Split)"; "music" -> "آهنگ (دکمه‌ی Audio/Music/Sounds خود اپ)"; "text" -> "متن (دکمه‌ی Text/متن خود اپ: تیتر اول و کارت دعوت آخر)"; else -> it } }
         return if (blockedBefore + 1 >= MAX_BLOCKED_EXPORTS)
             "BLOCKED_EXPORT: هنوز ویرایشی روی پروژه دیده نمی‌شود ($what انجام نشده)؛ خروجی گرفته نشد. دوباره امتحان نکن: با ask_user یک سؤال کوتاه بپرس " +
                 "(«نتونستم برش‌ها رو توی این اپ بزنم؛ همین‌طوری ذخیره کنم یا یه اپ دیگه امتحان کنم؟») و هرگز نگو ویدیو ساخته شد."

@@ -96,10 +96,22 @@ object GoalGate {
         wanted.removeAll(neg)
         // OPEN_ONLY only when nothing else is asked for (a contradiction keeps the action goals, which are then checked).
         // 2.32.47 §146: a video edit order — «ذخیره» inside it is the edit's own last step, the edit itself is what is checked
-        if (EditCheck.isEditRequest(text) && Goal.EDIT !in neg) { wanted.add(Goal.EDIT); wanted.remove(Goal.SAVE); wanted.remove(Goal.SEND) }
+        if (EditCheck.isEditRequest(text) && Goal.EDIT !in neg) {
+            wanted.add(Goal.EDIT); wanted.remove(Goal.SAVE); wanted.remove(Goal.SEND)
+            // 2.32.48 §147: «ویدیو» in a make/edit order is the material, not something to play («… بساز و پخشش کن» keeps PLAY)
+            if (!TurnIntent.strongPlay(n)) wanted.remove(Goal.PLAY)
+        }
         if (openOnly && wanted.none { it in ACTION }) wanted.add(Goal.OPEN_ONLY)
         return Goals(wanted, neg)
     }
+
+    /**
+     * 2.32.48 §147 c: a reply that says a video was made/edited («ویدیو رو ساختم»، «کلیپ آماده شد» for a make request) needs the EDIT
+     * evidence even when the request's words did not give the EDIT goal — the claim itself is checked. A refused EDIT stays refused.
+     */
+    fun withClaim(goals: Goals, reply: String, request: String = ""): Goals =
+        if (Goal.EDIT in goals.wanted || Goal.EDIT in goals.negated || Goal.OPEN_ONLY in goals.wanted || !MakeVideo.claimsMadeVideo(reply, request)) goals
+        else Goals(goals.wanted + Goal.EDIT, goals.negated)
 
     // ───── evidence (what this task's tools actually returned)
     /** (tool, result) of this task, in order; [taskStartMs] when the task began; [playingNow] AudioManager says music plays now (null = not asked). */
@@ -182,7 +194,7 @@ object GoalGate {
     }
 
     /** The honest reply when the gate holds the finish a second time — never a success claim. */
-    fun honest(unmet: List<Goal>, goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): String {
+    fun honest(unmet: List<Goal>, goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault(), request: String = ""): String {
         val done = goals.required.filter { it !in unmet && satisfied(it, ev, tz) }
         val opened = ev.tools.lastOrNull { (t, r) -> (t == "open_url" || t == "open_app") && r.startsWith(FinishGate.VERIFIED) }?.first
         val lead = when {
@@ -195,6 +207,9 @@ object GoalGate {
         val tail = if (Goal.DOWNLOAD in unmet) "؛ فایل تازه‌ای توی گوشی ندیدم." else "."
         if (Goal.EDIT in unmet) {
             val r = ev.tools.lastOrNull { it.first == EDIT_TOOL }?.second.orEmpty()
+            // 2.32.48 §147 d: a MAKE request (or a «made it» claim) — what really happened + one question with Velora's own proposal
+            if (request.isNotBlank() && (MakeVideo.isMakeRequest(request) || !EditCheck.isEditRequest(request)))
+                return MakeVideo.honest(r, ev.tools.any { (t, res) -> t in MakeVideo.SAVING_TOOLS && ok(res) }, request)
             return if (r.startsWith(EditCheck.Out.SAME_AS_SOURCE.name)) EditCheck.NOT_EDITED_HONEST else EditCheck.NO_OUTPUT_HONEST
         }
         return (lead?.let { "$it ولی " } ?: "") + unmet.joinToString(" و ") { fa(it) } + " انجام نشد" + tail

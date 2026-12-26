@@ -37,6 +37,8 @@ object RequestRoute {
         val t = n(text)
         if (t.isEmpty()) return Mode.QUICK
         if (screenRef.containsMatchIn(t)) return Mode.TASK
+        // 2.32.48 §147 a: making/editing a video is a multi-step job in an editor (edit_plan is not a quick tool)
+        if (EditCheck.isEditRequest(text)) return Mode.TASK
         val words = t.split(' ').size
         val multi = multiStep.containsMatchIn(t)
         val inApp = inAppVerb.containsMatchIn(t)
@@ -55,6 +57,7 @@ object RequestRoute {
         val t = n(text)
         if (t.isEmpty()) return "empty → quick"
         if (screenRef.containsMatchIn(t)) return "refers to the screen"
+        if (EditCheck.isEditRequest(text)) return "video make/edit (§147)"
         val words = t.split(' ').size
         val inApp = inAppVerb.containsMatchIn(t)
         val app = appNames.containsMatchIn(t)
