@@ -68,19 +68,98 @@ class Policy23248Test {
         assertFalse(MakeVideo.claimsMadeVideo("یادآور ساختم"))
         assertFalse(MakeVideo.claimsMadeVideo("ویدیو دانلود شد و آماده است", "این ویدیو رو دانلود کن"))
         assertFalse(MakeVideo.claimsMadeVideo("ویدیو رو نساختم؛ فقط همون ویدیو ذخیره شد"))
-        // a download task whose reply claims «ویدیو رو ساختم» must show the edit too
+        // a reply claiming a made video in a task without a media goal ⇒ the general ARTIFACT check (not a new goal per type)
         val dl = GoalGate.of("این ویدیو رو دانلود کن")
         val withClaim = GoalGate.withClaim(dl, "ویدیو رو ساختم", "این ویدیو رو دانلود کن")
-        assertTrue(GoalGate.Goal.EDIT in withClaim.required)
+        assertTrue(GoalGate.Goal.ARTIFACT in withClaim.required)
+        assertEquals(ArtifactCheck.Kind.VIDEO, withClaim.artifact?.kind)
         assertTrue(GoalGate.Goal.DOWNLOAD in withClaim.required)
+        // a checked download is a new file ⇒ proven
         val ev = GoalGate.Evidence(listOf("download_file" to "${FinishGate.VERIFIED} فایل f1 دانلود شد"), 0L)
-        assertEquals(FinishGate.Verdict.RETRY, GoalGate.decide(withClaim, ev, true, 0).verdict)
+        assertEquals(FinishGate.Verdict.ACCEPT, GoalGate.decide(withClaim, ev, true, 0).verdict)
+        val chat = GoalGate.withClaim(GoalGate.NONE, "عکست رو ساختم")
+        assertEquals(ArtifactCheck.Kind.IMAGE, chat.artifact?.kind)
+        assertEquals(FinishGate.Verdict.RETRY, GoalGate.decide(chat, GoalGate.Evidence(emptyList(), 0L), true, 0).verdict)
         // no claim ⇒ unchanged
         val plain = GoalGate.withClaim(dl, "دانلود شد", "این ویدیو رو دانلود کن")
         assertEquals(dl, plain)
         // a refused edit stays refused
         val neg = GoalGate.Goals(emptySet(), setOf(GoalGate.Goal.EDIT))
         assertEquals(neg, GoalGate.withClaim(neg, "ویدیو رو ساختم"))
+    }
+
+    // ── §147 e: ONE general check for every media-producing request — ARTIFACT_NEW
+    @Test fun artifactNeedTable() {
+        data class R(val text: String, val kind: ArtifactCheck.Kind?, val verb: ArtifactCheck.Verb? = null)
+        listOf(
+            R("یک ویدیو تبلیغاتی بساز", ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.MAKE),
+            R("یه تیزر درست کن", ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.MAKE),
+            R("یه پوستر برای کافه طراحی کن", ArtifactCheck.Kind.IMAGE, ArtifactCheck.Verb.MAKE),
+            R("این عکس رو ادیت کن", ArtifactCheck.Kind.IMAGE, ArtifactCheck.Verb.EDIT),
+            R("این ویدیو رو تو گالری ذخیره کن", ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.SAVE),
+            R("عکس رو ذخیره کن", ArtifactCheck.Kind.IMAGE, ArtifactCheck.Verb.SAVE),
+            R("این آهنگ رو سیوش کن", ArtifactCheck.Kind.AUDIO, ArtifactCheck.Verb.SAVE),
+            R("save this video", ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.SAVE),
+            // not media-producing
+            R("این پست رو تو اینستا ذخیره کن", null),           // an in-app bookmark
+            R("ویدیویی که ذخیره شد رو بفرست", null),            // a past state, not an order
+            R("شماره علی رو ذخیره کن", null),
+            R("یه یادآور بساز", null),
+            R("یه متن تبلیغاتی بساز", null),
+            R("اسکرین شات بگیر", null),
+            R("عکس بگیر", null),
+            R("آهنگ بذار", null),
+            R("چطوری ویدیو بسازم؟", null),
+            R("", null),
+        ).forEach { r ->
+            val n = ArtifactCheck.need(r.text)
+            assertEquals("kind «${r.text}»", r.kind, n?.kind)
+            if (r.verb != null) assertEquals("verb «${r.text}»", r.verb, n?.verb)
+            assertEquals("goal «${r.text}»", r.kind != null, GoalGate.Goal.ARTIFACT in GoalGate.of(r.text).required)
+        }
+    }
+
+    @Test fun artifactCompare() {
+        val src = EditCheck.Media(12000, 5_000_000, "aa", "in.mp4")
+        assertEquals(ArtifactCheck.Out.ARTIFACT_NONE, ArtifactCheck.compare(null, listOf(src)).first)
+        assertEquals(ArtifactCheck.Out.ARTIFACT_SAME, ArtifactCheck.compare(EditCheck.Media(12000, 5_000_000, "aa", "copy.mp4"), listOf(src)).first)
+        assertEquals(ArtifactCheck.Out.ARTIFACT_SAME, ArtifactCheck.compare(EditCheck.Media(12100, 5_000_000, null, "copy.mp4"), listOf(src.copy(sha256 = null))).first)
+        assertEquals(ArtifactCheck.Out.ARTIFACT_NEW, ArtifactCheck.compare(EditCheck.Media(15000, 4_100_000, null, "out.mp4"), listOf(src)).first)
+        assertEquals(ArtifactCheck.Out.ARTIFACT_NEW, ArtifactCheck.compare(EditCheck.Media(0, 120_000, null, "poster.jpg"), emptyList()).first)
+        assertEquals(ArtifactCheck.Out.ARTIFACT_NONE, ArtifactCheck.compare(EditCheck.Media(0, 0, null, "empty.jpg"), emptyList()).first)
+    }
+
+    @Test fun artifactGateBlocksSuccessWording() {
+        val req = "عکس رو ذخیره کن"
+        val g = GoalGate.of(req)
+        assertEquals(ArtifactCheck.Need(ArtifactCheck.Kind.IMAGE, ArtifactCheck.Verb.SAVE), g.artifact)
+        val tapped = listOf("tap" to "تپ انجام شد")
+        // a tap on «Save» is not a new image
+        assertEquals(FinishGate.Verdict.RETRY, GoalGate.decide(g, GoalGate.Evidence(tapped, 0L), true, 0).verdict)
+        assertTrue(GoalGate.feedback(g, listOf(GoalGate.Goal.ARTIFACT)).contains("ARTIFACT_NEW"))
+        val none = tapped + (ArtifactCheck.TOOL to ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_NONE, "no new image"))
+        val d = GoalGate.decide(g, GoalGate.Evidence(none, 0L), true, 1)
+        assertEquals(FinishGate.Verdict.DOWNGRADE, d.verdict)
+        val h = GoalGate.honest(d.unmet, g, GoalGate.Evidence(none, 0L), request = req)
+        assertEquals("عکس ذخیره نشد؛ فایل تازه‌ای توی گوشی ندیدم. دوباره امتحان کنم؟", h)
+        assertNull(h, ArtifactCheck.claimedKind(h))
+        val same = tapped + (ArtifactCheck.TOOL to ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_SAME, "same bytes"))
+        assertTrue(GoalGate.honest(listOf(GoalGate.Goal.ARTIFACT), g, GoalGate.Evidence(same, 0L), request = req).contains("همون عکس قبلی"))
+        val ok = tapped + (ArtifactCheck.TOOL to ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_NEW, "IMG_1.jpg"))
+        assertEquals(FinishGate.Verdict.ACCEPT, GoalGate.decide(g, GoalGate.Evidence(ok, 0L), true, 0).verdict)
+        // the app's own screenshot is a new image
+        assertTrue(ArtifactCheck.proven(listOf("global_action" to "${FinishGate.VERIFIED} اسکرین‌شات گرفته شد"), ArtifactCheck.Kind.IMAGE))
+        assertTrue(GoalGate.note(g).contains("ARTIFACT_NEW"))
+        assertEquals("ویدیو رو ویرایش نکردم؛ فایل تازه‌ای توی گوشی ندیدم. دوباره امتحان کنم؟",
+            ArtifactCheck.honest(ArtifactCheck.Need(ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.EDIT), "ARTIFACT_NONE: x"))
+    }
+
+    @Test fun claimedKinds() {
+        assertEquals(ArtifactCheck.Kind.VIDEO, ArtifactCheck.claimedKind("ویدیو رو ساختم"))
+        assertEquals(ArtifactCheck.Kind.IMAGE, ArtifactCheck.claimedKind("عکس ذخیره شد"))
+        assertEquals(ArtifactCheck.Kind.AUDIO, ArtifactCheck.claimedKind("آهنگ رو سیو کردم"))
+        assertNull(ArtifactCheck.claimedKind("ویدیو رو نساختم"))
+        assertNull(ArtifactCheck.claimedKind("پیام فرستاده شد"))
     }
 
     // ── §147 b: the promo plan

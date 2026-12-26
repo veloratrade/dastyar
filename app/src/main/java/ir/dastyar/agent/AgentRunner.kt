@@ -1384,7 +1384,13 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (claimed && GoalGate.Goal.PLAY in taskGoals.required && !GoalGate.satisfied(GoalGate.Goal.PLAY, ev))
             ev = ev.copy(playingNow = try { service.actions.music.waitPlaying(1500) } catch (e: CancellationException) { throw e } catch (_: Exception) { false })
         if (claimed && GoalGate.Goal.EDIT in taskGoals.required) ev = goalEditLook(ev)
+        if (claimed && GoalGate.Goal.ARTIFACT in taskGoals.required && GoalGate.Goal.EDIT !in taskGoals.required && !ArtifactCheck.proven(ev.tools, taskGoals.artifact?.kind))
+            ev = goalArtifactLook(ev, taskGoals.artifact?.kind ?: ArtifactCheck.Kind.VIDEO)
         val d = GoalGate.decide(taskGoals, ev, claimed, goalRejects)
+        // 2.32.48 §147 e: a success claim for a media-producing request without ARTIFACT_NEW ⇒ blocked + one claim_blocked report per task
+        if (d.verdict != FinishGate.Verdict.ACCEPT && goalRejects == 0 && d.unmet.any { it == GoalGate.Goal.ARTIFACT || it == GoalGate.Goal.EDIT })
+            Reporter.problem(ArtifactCheck.REPORT_TAG, "unmet ${d.unmet.joinToString("+") { it.name }} kind=${taskGoals.artifact?.kind?.name ?: "-"} verb=${taskGoals.artifact?.verb?.name ?: "-"} " +
+                "evidence=${ev.tools.lastOrNull { it.first == ArtifactCheck.TOOL || it.first == GoalGate.EDIT_TOOL }?.second?.substringBefore(':')?.take(24) ?: "none"}")
         if (d.verdict != FinishGate.Verdict.ACCEPT) AudioDiag.log("turn", "goal gate (§118): required=${taskGoals.required.joinToString("+") { it.name }} unmet=${d.unmet.joinToString("+") { it.name }} → ${d.verdict}")
         if (d.verdict == FinishGate.Verdict.DOWNGRADE) Reporter.problem("goalgate", "unmet ${d.unmet.joinToString("+") { it.name }}")
         return d to ev
@@ -1416,6 +1422,15 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         return ev.copy(tools = taskTools.toList())
     }
 
+    /** 2.32.48 §147 e: the app's own look for a new file of the requested kind (ARTIFACT_NEW / _SAME / _NONE / _UNKNOWN) */
+    private suspend fun goalArtifactLook(ev: GoalGate.Evidence, kind: ArtifactCheck.Kind): GoalGate.Evidence {
+        val r = try { service.actions.artifactProbe(kind.store, taskStartedAt) } catch (e: CancellationException) { throw e } catch (_: Exception) { null }
+            ?: ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_UNKNOWN, "probe failed")
+        AudioDiag.log("turn", "goal gate (§147): app looked for a new ${kind.store} → ${r.take(120)}")
+        noteTaskTool(ArtifactCheck.TOOL, r)
+        return ev.copy(tools = taskTools.toList())
+    }
+
     /** finish مدل: 0 = پذیرفته؛ 1 = نگه داشته شد و متن کم‌بود به [results] اضافه شد؛ 2 = جواب صادق داده شد (نوبت تمام) */
     /** 2.32.48 §147: the task's own words (first request + the answers that continue it) for the claim check and the honest reply */
     private fun goalRequestText(): String = listOfNotNull(taskRequest, service.currentRequest).filter { it.isNotBlank() }.distinct().joinToString("\n")
@@ -1442,7 +1457,8 @@ class AgentRunner(private val service: AgentService, private val prefs: Prefs) {
         if (text.isBlank() || GoalGate.isQuestion(text)) return null
         val taskGoals = GoalGate.withClaim(this.taskGoals, text, goalRequestText())
         // 2.32.48 §147 c: a text-only «ساختم» counts as a claim even with no phone action (QUICK path / chat answer)
-        if (!phoneActions && GoalGate.Goal.EDIT !in taskGoals.required) return null
+        // only a reply that really claims a made/saved file is checked when nothing was done on the phone (an honest «نمی‌تونم…» passes)
+        if (!phoneActions && (ArtifactCheck.claimedKind(text) == null && !MakeVideo.claimsMadeVideo(text, goalRequestText()))) return null
         val (goal, ev) = goalDecision(true, text)
         return when (goal.verdict) {
             FinishGate.Verdict.ACCEPT -> null

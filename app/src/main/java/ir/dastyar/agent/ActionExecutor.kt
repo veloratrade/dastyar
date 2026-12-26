@@ -129,6 +129,31 @@ class ActionExecutor(private val service: AgentService) {
         }
     }
 
+    /**
+     * 2.32.48 §147 e: ARTIFACT_NEW — the newest file of [kind] (video/image/audio) written since [sinceMs], compared with the files this task
+     * listed that existed before it (sha256 when a size matches, else size + duration). Waits up to 6 s for a writer to finish.
+     */
+    suspend fun artifactProbe(kind: String, sinceMs: Long): String {
+        val slack = 60_000L
+        var out: FileActions.Found? = null
+        val t0 = System.currentTimeMillis()
+        while (out == null && System.currentTimeMillis() - t0 < 6000) {
+            val list = files.recent(kind, 1, 10) ?: return ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_UNKNOWN, "no access to $kind files")
+            out = list.firstOrNull { it.modified >= sinceMs - slack && it.size > 0 }
+            if (out == null) delay(1000)
+        }
+        val o = out ?: return ArtifactCheck.evidence(ArtifactCheck.Out.ARTIFACT_NONE, "no new $kind file since the task began").also { AudioDiag.log("hands", "artifact (§147): none ($kind)") }
+        val inputs = (files.known() + editSources).filter { it.uri != o.uri && it.modified < sinceMs - slack }.distinctBy { it.uri.toString() }
+        return withContext(Dispatchers.IO) {
+            val same = inputs.filter { it.size == o.size }
+            val om = mediaOf(o, if (same.isNotEmpty()) sha(o) else null)
+            val sm = same.map { mediaOf(it, sha(it)) }
+            val (v, why) = ArtifactCheck.compare(om, sm)
+            AudioDiag.log("hands", "artifact (§147): «${o.name.take(40)}» → ${v.name} ($why; ${inputs.size} inputs)")
+            ArtifactCheck.evidence(v, why)
+        }
+    }
+
     private fun mediaOf(f: FileActions.Found, sha: String?): EditCheck.Media {
         val r = android.media.MediaMetadataRetriever()
         val d = try { r.setDataSource(service, f.uri); r.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L } catch (_: Exception) { 0L }

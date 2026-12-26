@@ -181,6 +181,9 @@ class FileActions(private val service: AgentService) {
      * A file by id («f3»), URI or name: this process's listing first, then the persistent [FileRef]s (§121) — so an id from an earlier
      * turn, or a file downloaded by download_file, still resolves after the service restarted.
      */
+    /** 2.32.48 §147 e: every file this process has listed so far (the task's possible inputs) */
+    fun known(): List<Found> = synchronized(found) { found.values.toList() }
+
     fun get(ref: String): Found? {
         val r = ref.trim()
         found[r]?.let { return it }

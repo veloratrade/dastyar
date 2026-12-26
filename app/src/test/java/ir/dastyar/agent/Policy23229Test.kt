@@ -1,5 +1,6 @@
 package ir.dastyar.agent
 
+import ir.dastyar.agent.GoalGate.Goal.ARTIFACT
 import ir.dastyar.agent.GoalGate.Goal.DOWNLOAD
 import ir.dastyar.agent.GoalGate.Goal.OPEN_ONLY
 import ir.dastyar.agent.GoalGate.Goal.PLAY
@@ -28,7 +29,7 @@ class Policy23229Test {
             R("دانلودش کن و پخشش نکن", setOf(DOWNLOAD), setOf(PLAY)),
             R("فقط پیام رو آماده کن، ارسال نکن.", emptySet(), setOf(SEND)),
             R("این فایل رو پیدا کن و برای من بازش کن.", emptySet()),
-            R("این عکس رو ذخیره کن و بعد بفرست.", setOf(SAVE, SEND)),
+            R("این عکس رو ذخیره کن و بعد بفرست.", setOf(SAVE, SEND, ARTIFACT)),   // 2.32.48 §147 e: saving an image needs a new image file
             R("عکس آخر رو باز کن و برای دوستم بفرست.", setOf(SEND)),
             // phone 2026-12-23 10:55 (§115/§116)
             R("آهنگ دانلود کن", setOf(DOWNLOAD)),

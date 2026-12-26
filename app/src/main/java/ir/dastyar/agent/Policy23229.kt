@@ -19,9 +19,10 @@ package ir.dastyar.agent
  */
 object GoalGate {
     /** 2.32.47 §146: EDIT = a video edit order; done only with a saved video that is not the source again ([EditCheck.output]) */
-    enum class Goal { DOWNLOAD, PLAY, SEND, SAVE, OPEN_ONLY, EDIT }
+    /** 2.32.48 §147 e: ARTIFACT = the one general media check — a media-producing request needs a new file ([ArtifactCheck]) */
+    enum class Goal { DOWNLOAD, PLAY, SEND, SAVE, OPEN_ONLY, EDIT, ARTIFACT }
 
-    data class Goals(val wanted: Set<Goal>, val negated: Set<Goal>) {
+    data class Goals(val wanted: Set<Goal>, val negated: Set<Goal>, val artifact: ArtifactCheck.Need? = null) {
         /** Goals a successful finish must have evidence for. OPEN_ONLY requires nothing beyond the opening. */
         val required: Set<Goal> get() = if (Goal.OPEN_ONLY in wanted) emptySet() else wanted - negated - Goal.OPEN_ONLY
     }
@@ -29,7 +30,7 @@ object GoalGate {
     val NONE = Goals(emptySet(), emptySet())
 
     /** Action goals (everything but OPEN_ONLY). */
-    private val ACTION = setOf(Goal.DOWNLOAD, Goal.PLAY, Goal.SEND, Goal.SAVE, Goal.EDIT)
+    private val ACTION = setOf(Goal.DOWNLOAD, Goal.PLAY, Goal.SEND, Goal.SAVE, Goal.EDIT, Goal.ARTIFACT)
 
     // ───── reading the request (normalized text: TurnIntent.norm — no ZWNJ, آ ⇒ ا, punctuation ⇒ space)
     /** «و» joins two orders in one sentence («دانلودش کن و پخشش نکن»): each side keeps its own negation. */
@@ -101,17 +102,22 @@ object GoalGate {
             // 2.32.48 §147: «ویدیو» in a make/edit order is the material, not something to play («… بساز و پخشش کن» keeps PLAY)
             if (!TurnIntent.strongPlay(n)) wanted.remove(Goal.PLAY)
         }
+        // 2.32.48 §147 e: make/create/edit/save a video, image or audio ⇒ a verified new file of that kind before any success wording
+        val need = ArtifactCheck.need(text)
+        if (need != null && Goal.SAVE !in neg && Goal.EDIT !in neg) wanted.add(Goal.ARTIFACT)
         if (openOnly && wanted.none { it in ACTION }) wanted.add(Goal.OPEN_ONLY)
-        return Goals(wanted, neg)
+        return Goals(wanted, neg, if (Goal.ARTIFACT in wanted) need else null)
     }
 
     /**
      * 2.32.48 §147 c: a reply that says a video was made/edited («ویدیو رو ساختم»، «کلیپ آماده شد» for a make request) needs the EDIT
      * evidence even when the request's words did not give the EDIT goal — the claim itself is checked. A refused EDIT stays refused.
      */
-    fun withClaim(goals: Goals, reply: String, request: String = ""): Goals =
-        if (Goal.EDIT in goals.wanted || Goal.EDIT in goals.negated || Goal.OPEN_ONLY in goals.wanted || !MakeVideo.claimsMadeVideo(reply, request)) goals
-        else Goals(goals.wanted + Goal.EDIT, goals.negated)
+    fun withClaim(goals: Goals, reply: String, request: String = ""): Goals {
+        if (Goal.ARTIFACT in goals.wanted || Goal.EDIT in goals.wanted || Goal.EDIT in goals.negated || Goal.OPEN_ONLY in goals.wanted) return goals
+        val kind = ArtifactCheck.claimedKind(reply) ?: (if (MakeVideo.claimsMadeVideo(reply, request)) ArtifactCheck.Kind.VIDEO else null) ?: return goals
+        return Goals(goals.wanted + Goal.ARTIFACT, goals.negated, ArtifactCheck.Need(kind, ArtifactCheck.Verb.MAKE))
+    }
 
     // ───── evidence (what this task's tools actually returned)
     /** (tool, result) of this task, in order; [taskStartMs] when the task began; [playingNow] AudioManager says music plays now (null = not asked). */
@@ -152,6 +158,7 @@ object GoalGate {
             (t == "find_file" && freshFile(r, ev.taskStartMs, tz)) }
         Goal.OPEN_ONLY -> true
         Goal.EDIT -> ev.tools.any { (t, r) -> t == EDIT_TOOL && r.startsWith(FinishGate.VERIFIED) }
+        Goal.ARTIFACT -> ArtifactCheck.proven(ev.tools, null)
     }
 
     fun unmet(goals: Goals, ev: Evidence, tz: java.util.TimeZone = java.util.TimeZone.getDefault()): List<Goal> =
@@ -177,7 +184,7 @@ object GoalGate {
     fun holdsQuickReply(goals: Goals, ev: Evidence): Boolean = unmet(goals, ev).isNotEmpty()
 
     // ───── texts
-    private fun fa(g: Goal) = when (g) { Goal.DOWNLOAD -> "دانلود"; Goal.PLAY -> "پخش"; Goal.SEND -> "ارسال"; Goal.SAVE -> "ذخیره"; Goal.OPEN_ONLY -> "باز کردن"; Goal.EDIT -> "ویرایش ویدیو" }
+    private fun fa(g: Goal) = when (g) { Goal.DOWNLOAD -> "دانلود"; Goal.PLAY -> "پخش"; Goal.SEND -> "ارسال"; Goal.SAVE -> "ذخیره"; Goal.OPEN_ONLY -> "باز کردن"; Goal.EDIT -> "ویرایش ویدیو"; Goal.ARTIFACT -> "فایل تازه" }
 
     /** What the model is told when its finish is held (first time). */
     fun feedback(goals: Goals, unmet: List<Goal>): String {
@@ -188,6 +195,7 @@ object GoalGate {
         if (Goal.SEND in unmet) sb.append("برای ارسال: پیام/فایل را واقعاً بفرست (send_message/share_file یا دکمه‌ی ارسال) و نتیجه را روی صفحه ببین. ")
         if (Goal.SAVE in unmet) sb.append("برای ذخیره: دکمه‌ی ذخیره را بزن و نتیجه را ببین. ")
         if (Goal.EDIT in unmet) sb.append("برای ویرایش ویدیو: ویدیوی ذخیره‌شده‌ی تازه‌ای که با ویدیوی اصلی فرق کند دیده نشد (همان ویدیو دوباره ذخیره شده یا خروجی نیامده). برنامه‌ی edit_plan را واقعاً انجام بده (برش‌ها با set_value + Split، آهنگ، فیلتر)، بعد Export و wait تا ذخیره. اگر نمی‌شود، finish با success=false و صادقانه بگو. ")
+        if (Goal.ARTIFACT in unmet) sb.append("برای ${goals.artifact?.kind?.fa ?: "فایل"}: برنامه فایل تازه‌ای از این نوع که با فایل‌های ورودی فرق کند در گوشی ندید (ARTIFACT_NEW). کار را واقعاً تا ذخیره‌ی فایل در گوشی انجام بده و wait بزن؛ اگر نمی‌شود، finish با success=false و صادقانه بگو؛ «ساختم/ذخیره شد» نگو. ")
         if (goals.negated.isNotEmpty()) sb.append("کاربر این‌ها را نخواسته، انجامشان نده: ${goals.negated.joinToString("، ") { fa(it) }}. ")
         sb.append("اگر ممکن نیست، finish با success=false و صادقانه بگو چه انجام نشد.")
         return sb.toString()
@@ -212,6 +220,14 @@ object GoalGate {
                 return MakeVideo.honest(r, ev.tools.any { (t, res) -> t in MakeVideo.SAVING_TOOLS && ok(res) }, request)
             return if (r.startsWith(EditCheck.Out.SAME_AS_SOURCE.name)) EditCheck.NOT_EDITED_HONEST else EditCheck.NO_OUTPUT_HONEST
         }
+        // 2.32.48 §147 e: no ARTIFACT_NEW ⇒ the success sentence is replaced (a make-video request keeps its own wording)
+        if (Goal.ARTIFACT in unmet) {
+            val need = goals.artifact ?: ArtifactCheck.Need(ArtifactCheck.Kind.VIDEO, ArtifactCheck.Verb.MAKE)
+            val r = ev.tools.lastOrNull { it.first == ArtifactCheck.TOOL || it.first == EDIT_TOOL }?.second.orEmpty()
+            if (need.kind == ArtifactCheck.Kind.VIDEO && MakeVideo.isMakeRequest(request))
+                return MakeVideo.honest(r, ev.tools.any { (t, res) -> t in MakeVideo.SAVING_TOOLS && ok(res) }, request)
+            return ArtifactCheck.honest(need, r)
+        }
         return (lead?.let { "$it ولی " } ?: "") + unmet.joinToString(" و ") { fa(it) } + " انجام نشد" + tail
     }
 
@@ -227,6 +243,7 @@ object GoalGate {
                 Goal.SAVE -> "ذخیره"
                 Goal.OPEN_ONLY -> "باز کردن"
                 Goal.EDIT -> "ویرایش ویدیو (ویدیوی تازه‌ی ذخیره‌شده که همان ویدیوی اصلی نباشد؛ برنامه خودش می‌سنجد)"
+                Goal.ARTIFACT -> "${goals.artifact?.kind?.fa ?: "فایل"} تازه در گوشی (ARTIFACT_NEW: فایل تازه‌ای غیر از ورودی‌ها؛ برنامه خودش می‌سنجد، بی آن «ساختم/ذخیره شد» پذیرفته نیست)"
             }
         })
         if (goals.negated.isNotEmpty()) parts.add("کاربر این‌ها را نخواسته، انجامشان نده: " + goals.negated.joinToString("، ") { fa(it) })
